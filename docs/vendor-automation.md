@@ -383,7 +383,7 @@ credentials. Shared-tool pin changes remain explicit infrastructure changes.
 - `update --to-ref main`（`--only` なし）は全行の ref を main にする。バイトが同じなら commit は動かさない。
 - 🧊 提供元の main からファイルが消えた行（移動・統合）は固定 commit のまま残し、`stuck` に出す（人が source を付け替える）。
 - 📌 workflow の行に `📌` を書いた固定（データのスナップショットなど、わざと固定するもの）は書き換えない。
-- `.github/workflows/reusable-follow-main.yml`: schedule / dispatch で follow-main → `uv lock` → `after` → commit → `check` → 最新mainへrebase → 必要時のみ再生成・再check → 非強制push。PRではpreview/checkのみ。
+- `.github/workflows/reusable-follow-main.yml`: ⏰ schedule（自動）だけで follow-main（手動実行はしない） → `uv lock` → `after` → commit → `check` → 最新mainへrebase → 必要時のみ再生成・再check → 非強制push。PRではpreview/checkのみ。
 - `check` 未指定で差分がある場合は **push禁止**。変更がなければcheck・pushとも省略。`after` は生成物を更新する呼び出し側の責務で、rebase時は `uv lock` と `after` を再実行する。
 - `scripts/follow_main_guard.py` は新規生成ファイルもstageするが、`.github/workflows` の変更はGitHub tokenでpushできないため検証前に除外し、差分をArtifactに残す。不要な未追跡ファイルが混入しないよう生成先や.gitignoreを管理する。
 - 検証前後のworktree変更を拒否し、検証済みGit tree SHAとpush候補のtree SHAを一致させる。同時main更新の場合は非強制pushとrebase・再生成を最大3回試み、tree変更時だけ再checkする。

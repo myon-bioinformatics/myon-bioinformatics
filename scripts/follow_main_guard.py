@@ -116,7 +116,7 @@ def main(argv: list[str] | None = None) -> int:
         if not changes:
             record["status"] = "unchanged"
             return 0
-        if os.environ.get("GITHUB_EVENT_NAME") == "pull_request" or (
+        if os.environ.get("GITHUB_EVENT_NAME") != "schedule" or (
             os.environ.get("GITHUB_REF", "refs/heads/main") != "refs/heads/main"
         ):
             record["status"] = "preview"
@@ -133,7 +133,9 @@ def main(argv: list[str] | None = None) -> int:
                        check=False).returncode == 0:
                 # A main update changes the base. Rebuild generated files and
                 # amend the replayed commit before deciding whether to recheck.
-                git("rebase", "-q", "FETCH_HEAD")
+                git("-c", "user.name=github-actions[bot]",
+                    "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com",
+                    "rebase", "-q", "FETCH_HEAD")
                 result = subprocess.run(["bash", "-euo", "pipefail",
                                          str(args.regenerate)])
                 if result.returncode:
@@ -151,7 +153,7 @@ def main(argv: list[str] | None = None) -> int:
                 raise GuardError("final tree differs from validated tree")
             record["final_commit_sha"] = sha("HEAD")
             record["final_tree_sha"] = sha("HEAD^{tree}")
-            pushed = git("push", "origin", "HEAD:refs/heads/main", check=False)
+            pushed = git("push", "origin", record["final_commit_sha"] + ":refs/heads/main", check=False)
             if pushed.returncode == 0:
                 record["status"] = "pushed"
                 record["pushed"] = True
