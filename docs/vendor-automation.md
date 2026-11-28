@@ -383,9 +383,13 @@ credentials. Shared-tool pin changes remain explicit infrastructure changes.
 - `update --to-ref main`（`--only` なし）は全行の ref を main にする。バイトが同じなら commit は動かさない。
 - 🧊 提供元の main からファイルが消えた行（移動・統合）は固定 commit のまま残し、`stuck` に出す（人が source を付け替える）。
 - 📌 workflow の行に `📌` を書いた固定（データのスナップショットなど、わざと固定するもの）は書き換えない。
-- `.github/workflows/reusable-follow-main.yml`: schedule / dispatch で follow-main → `uv lock` → `after` → `check` → main へ直接 push。PR では差分表示と check だけ。
-- ⚠️ GITHUB_TOKEN は workflow を書けない: `uses:` の @main 化は最初の 1 回だけ人の PR で入れる。
-- ⚠️ GITHUB_TOKEN の push は他の workflow を起動しない: push 前の `check` が最後の門。
+- `.github/workflows/reusable-follow-main.yml`: schedule / dispatch で follow-main → `uv lock` → `after` → commit → `check` → 最新mainへrebase → 必要時のみ再生成・再check → 非強制push。PRではpreview/checkのみ。
+- `check` 未指定で差分がある場合は **push禁止**。変更がなければcheck・pushとも省略。`after` は生成物を更新する呼び出し側の責務で、rebase時は `uv lock` と `after` を再実行する。
+- `scripts/follow_main_guard.py` は新規生成ファイルもstageするが、`.github/workflows` の変更はGitHub tokenでpushできないため検証前に除外し、差分をArtifactに残す。不要な未追跡ファイルが混入しないよう生成先や.gitignoreを管理する。
+- 検証前後のworktree変更を拒否し、検証済みGit tree SHAとpush候補のtree SHAを一致させる。同時main更新の場合は非強制pushとrebase・再生成を最大3回試み、tree変更時だけ再checkする。
+- checkがGit履歴やコミットSHAへ依存する場合、tree一致でも再検証が必要となり得る。そうしたチェックの扱いは別途検討する。
+- `GITHUB_TOKEN` のpushでは後続push CIは起動しない。`follow-main-evidence` Artifact（14日）に `follow-main/1` JSON・更新元SHA・共通ツール取得元SHA・検証済みcommit/tree SHA・最終commit/tree SHA・check回数・push成否・失敗理由を記録する。失敗時も保存する。
+- 回帰テスト: `python -S -m unittest discover -s tests -p test_follow_main_guard.py -v`。
 
 ## Current-main audit, 2026-10-03
 
