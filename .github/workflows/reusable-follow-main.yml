@@ -76,6 +76,8 @@ jobs:
         if: steps.follow.outcome == 'success'
         env:
           CHECK: ${{ inputs.check }}
+          AFTER: ${{ inputs.after }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           python -S "$RUNNER_TEMP/follow_main_guard.py" \
