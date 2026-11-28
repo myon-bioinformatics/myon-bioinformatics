@@ -6,8 +6,10 @@ import subprocess
 import sys
 import tempfile
 import datetime as dt
+import importlib
+from html import escape
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 
 def collect_repository_counts(snapshot, fetch):
@@ -747,33 +749,763 @@ def load_development_tasks(path):
     return document
 
 
-def write_workspace(snapshot, evidence, history, stage, source_root, previous=None):
-    ui = Path(source_root) / 'site/ui'
-    template = ui / 'unified.template.html'
-    if not template.exists():
+# --- 🛰️ The dashboard (index.html) ---------------------------------------------------------------------------------------------
+# Drawn here at build time from PySaiyanWeBoo parts: views_html (one page, a view per #name), records boards (🔎 filters, 🏷️ facets,
+# 📍 states and ➡️ next actions kept in the browser, ↓↑ JSON) and code blocks. The page has no script of its own: pswb-records.js and
+# views.js move it. The verdicts (summarize, open_membership, repo_overview) are Python, so tests read them without a browser.
+
+def _number(value):
+    try:
+        return float(value or 0)
+    except (TypeError, ValueError):
+        return float('nan')
+
+
+def summarize(r):
+    """🔎 One record's verdict: the latest run of each workflow on its current head, the reviews, the gaps, the flags and the priority (0 first)."""
+    events = r.get('events') or []
+    latest = {}
+    for e in events:
+        if e.get('type') != 'ci' or e.get('historical') or not e.get('head_sha') or e.get('head_sha') != r.get('head_sha'):
+            continue
+        key = (e.get('workflow_id') or e.get('name'), e.get('event') or '')
+        old = latest.get(key)
+        run = _number(e.get('run_number') or e.get('run_id'))
+        if old is None or run > _number(old.get('run_number') or old.get('run_id')) or (
+                run == _number(old.get('run_number') or old.get('run_id')) and _number(e.get('attempt')) > _number(old.get('attempt'))):
+            latest[key] = e
+    effective = list(latest.values())
+    failed = [e for e in effective if e.get('conclusion') in ('failure', 'timed_out', 'cancelled', 'action_required', 'startup_failure')]
+    reviews = {}
+    for e in sorted((e for e in events if e.get('type') == 'review' and e.get('state') in ('APPROVED', 'CHANGES_REQUESTED', 'DISMISSED')),
+                    key=lambda e: e.get('at') or '', reverse=True):
+        reviews.setdefault(e.get('actor'), e)
+    approved = any(e.get('state') == 'APPROVED' and e.get('review_sha') == r.get('head_sha') for e in reviews.values())
+    changes_requested = any(e.get('state') == 'CHANGES_REQUESTED' for e in reviews.values())
+    gaps = [name for name, missing in (('status sync', not r.get('metadata_checked')), ('コメント網羅', not r.get('comment_coverage'))) if missing]
+    if r.get('kind') == 'pr':
+        coverage, collection = r.get('review_coverage'), r.get('current_collection')
+        head = lambda part: part.get('head_sha') if isinstance(part, dict) else None
+        gaps += [name for name, missing in (
+            ('現head CI', not effective),
+            ('レビュー網羅', not coverage or bool(head(coverage)) and head(coverage) != r.get('head_sha')),
+            ('required checks', not r.get('required_checks_verified')), ('期待SHA', not r.get('expected_sha')), ('main SHA', not r.get('main_sha')),
+            ('run/attempt/job再取得', not collection or bool(head(collection)) and head(collection) != r.get('head_sha')))
+            if missing]
+    is_open = r.get('github_state') == 'open' and not r.get('inventory_absent')
+    review = r.get('review') if isinstance(r.get('review'), (int, float)) and not isinstance(r.get('review'), bool) else 0
+    flags = []
+    if is_open:
+        flags += [name for name, on in (
+            ('CI失敗', failed), ('競合', r.get('mergeable') is False), ('未解決レビュー', review > 0 or changes_requested),
+            ('証跡不足', gaps or bool(r.get('expected_sha')) and r.get('expected_sha') != r.get('head_sha')),
+            ('承認待ち', r.get('kind') == 'pr' and r.get('approval_required') is True and not approved), ('未クローズPR', r.get('kind') == 'pr')) if on]
+    if (r.get('migration') or {}).get('state') == 'ブロッカー':
+        flags.append('統合ブロッカー')
+    priority = 0 if {'CI失敗', '競合', '未解決レビュー', '統合ブロッカー'} & set(flags) else 1 if '証跡不足' in flags else 2 if is_open else 3
+    ci = ('失敗' if failed else '実行中' if any(e.get('status') != 'completed' for e in effective)
+          else '成功（観測分）' if effective and all(e.get('conclusion') == 'success' for e in effective) else 'skip等を含む' if effective else '未確認')
+    after = ('失敗jobとheadを照合' if failed else '重複ファイルと依存順を確認' if r.get('mergeable') is False
+             else 'レビュー対象SHAと未解決内容を確認' if review > 0 or changes_requested else '不足証跡を収集' if gaps
+             else '現headのレビューを確認' if not approved and r.get('kind') == 'pr' else '状態とclosureを再確認')
+    return {'open': is_open, 'approved': approved, 'changes_requested': changes_requested, 'gaps': gaps, 'flags': flags,
+            'priority': priority, 'ci': ci, 'effective': effective, 'next': after}
+
+
+def open_membership(snap):
+    """🔀 The open PRs of the OnTautoLogy snapshot: ``count`` only when every repository's open-PR list was read whole (else None)."""
+    records = snap.get('records') or []
+    raw = snap.get('open_pr_inventory')
+    rows = [r for r in raw if isinstance(r, dict) and isinstance(r.get('repository'), str)] if isinstance(raw, list) else []
+    scope = dict.fromkeys([*(r.get('repo') for r in snap.get('inventory') or []), *(r.get('repository') for r in records), *(r['repository'] for r in rows)])
+
+    def valid(row):
+        numbers = row.get('open_pr_numbers')
+        return (row.get('complete') is True and isinstance(numbers, list) and len(set(numbers)) == len(numbers)
+                and all(isinstance(n, int) and not isinstance(n, bool) and n > 0 for n in numbers))
+    observed = {}
+    for r in rows:
+        observed[r['repository']] = None if r['repository'] in observed else r
+    total, complete, found = 0, bool(scope) and isinstance(raw, list) and len(rows) == len(raw), []
+    for repo in scope:
+        row = observed.get(repo)
+        if not row or not valid(row):
+            complete = False
+            continue
+        total += len(row['open_pr_numbers'])
+        for number in row['open_pr_numbers']:
+            found.append(next((r for r in records if r.get('repository') == repo and r.get('number') == number), None) or {
+                'repository': repo, 'number': number, 'url': f'https://github.com/{repo}/pull/{number}', 'state': '調査中', 'runs': [],
+                'files': None, 'dependencies': [], 'gaps': [{'reason': '証跡未取得'}], 'detail_missing': True})
+    return {'count': total if complete else None, 'open': found}
+
+
+def repo_overview(counts, runs):
+    """▥ One row per repository: open PRs, pure Issues and the latest run on its current main (failures first)."""
+    latest = {}
+    for r in runs or []:
+        if isinstance(r, dict) and r.get('current_main') is True and isinstance(r.get('repository'), str):
+            old = latest.get(r['repository'])
+            if old is None or str(r.get('at') or r.get('checked') or '') > str(old.get('at') or old.get('checked') or ''):
+                latest[r['repository']] = r
+
+    def label(r):
+        conclusion = r.get('conclusion')
+        return ('失敗' if conclusion in ('failure', 'timed_out', 'action_required', 'startup_failure') else '実行中' if r.get('status') != 'completed' or conclusion is None
+                else {'success': '成功', 'cancelled': '取消', 'skipped': 'スキップ'}.get(conclusion, '不明'))
+
+    def pulls(c):
+        n, ids = c.get('pull_requests'), c.get('open_pr_numbers')
+        if isinstance(n, int) and not isinstance(n, bool) and n >= 0:
+            return n
+        ok = c.get('pulls_complete') is True and isinstance(ids, list) and len(set(ids)) == len(ids) and all(isinstance(i, int) and i > 0 for i in ids)
+        return len(ids) if ok else None
+    rows = []
+    for c in counts or []:
+        run = latest.get(c.get('repository'))
+        rows.append({'repository': c.get('repository'), 'pull_requests': pulls(c), 'issues': c.get('issues'), 'open_issues_count': c.get('open_issues_count'),
+                     'complete': c.get('complete') is True, 'checked': c.get('checked') or '',
+                     'main_ci': {'label': label(run), 'name': run.get('name') or '', 'url': run.get('url') or '', 'at': run.get('at') or run.get('checked') or ''} if run else None})
+    rows.sort(key=lambda r: (not (r['main_ci'] and r['main_ci']['label'] == '失敗'), str(r['repository']).lower()))
+
+    def metric(key):
+        known = [r[key] for r in rows if r[key] is not None]
+        return (sum(known) if known else None), len(known)
+    (pull_requests, pull_repos), (issues, issue_repos) = metric('pull_requests'), metric('issues')
+    return {'totals': {'repositories': len(rows), 'pull_requests': pull_requests, 'issues': issues,
+                       'main_failed': sum(1 for r in rows if r['main_ci'] and r['main_ci']['label'] == '失敗')},
+            'coverage': {'pull_requests': pull_repos, 'issues': issue_repos}, 'rows': rows}
+
+
+def _when(value):
+    """🕒 An ISO time in JST (未取得 without one)."""
+    if not value:
+        return '未取得'
+    try:
+        at = dt.datetime.fromisoformat(str(value).replace('Z', '+00:00'))
+    except ValueError:
+        return str(value)
+    return (at if at.tzinfo else at.replace(tzinfo=dt.timezone.utc)).astimezone(dt.timezone(dt.timedelta(hours=9))).strftime('%Y/%m/%d %H:%M JST')
+
+
+def _e(value):
+    return escape('—' if value is None else {True: 'true', False: 'false'}.get(value, value) if isinstance(value, bool) else str(value))
+
+
+def _link(url, label):
+    """A GitHub or Pages link (new tab); anything else stays text."""
+    try:
+        parts = urlsplit(str(url)) if url else None
+    except ValueError:
+        parts = None
+    if parts and parts.scheme == 'https' and parts.hostname in ('github.com', 'api.github.com', 'myon-bioinformatics.github.io'):
+        return f'<a href="{escape(str(url), quote=True)}" target="_blank" rel="noopener">{_e(label)}</a>'
+    return _e(label)
+
+
+def _tag(ui, text):
+    text = '—' if text is None else str(text)
+    return ui.badge(text, status='fail' if re.search('失敗|競合|ブロッカー|未解決', text) else 'changed' if re.search('不足|待ち|保留|未確認', text) else None)
+
+
+def _grid(ui, headers, rows, *, label='一覧', **table):
+    """A wide table that scrolls sideways (cells are trusted HTML); ∅ when there is nothing to list."""
+    if not rows:
+        return '<p><small>∅ 該当なし</small></p>'
+    return ui.scroll_html(ui.table(headers, rows, trusted_html=True, **table), label=label, kind='table')
+
+
+def _plain(ui, headers, rows):
+    return _grid(ui, headers, [tuple(_e(c) for c in row) for row in rows])
+
+
+def _token(ui, state):
+    """The records.js state token (todo, doing, pass, hold, block) of a 5-state label (調査中 … ブロッカー)."""
+    return {label: token for token, label in ui.STEP_STATUSES}.get(state, 'todo')
+
+
+def _editor(ui, key, slug, state, after):
+    """📍 state and ➡️ next action, kept as drafts under key (the card's data-status follows the state)."""
+    return ('<div class="ui-shell-controls">' + ui.draft_select(ui.STEP_STATUSES, key=f'{key}:state', id=f'{slug}-state', label='📍', selected=_token(ui, state), status=True)
+            + ui.draft_input(key=f'{key}:next', id=f'{slug}-next', label='➡️', value=after or '') + '</div>')
+
+
+def _slug(text):
+    return re.sub(r'[^A-Za-z0-9_-]+', '-', str(text)).strip('-') or 'x'
+
+
+def _toolbar(ui, target, prefix, *, repos=(), risks=(), past=None, states=True, records=None):
+    """🔎 text, 📍 state, 🏷️ facets and the shown count for one list; ↓↑ JSON of its drafts when ``records`` names the file."""
+    parts = [ui.filter_input(target, id=f'{prefix}-q', label='🔎', count_id=f'{prefix}-n')]
+    if states:
+        parts.append(ui.status_filter(target, id=f'{prefix}-st', label='📍'))
+    if repos:
+        parts.append(ui.facet_filter(target, 'repo', repos, id=f'{prefix}-repo', label='📦', all_label='全リポジトリ'))
+    if risks:
+        parts.append(ui.facet_filter(target, 'risk', risks, id=f'{prefix}-risk', label='⚠️', all_label='全リスク'))
+    if past:
+        parts.append(ui.facet_toggle(target, past[0], id=f'{prefix}-past', label=past[1], off=past[2]))
+    parts.append(f'<output id="{prefix}-n"></output>')
+    if records:
+        parts.append(ui.records_io(filename=records))
+    return '<div class="ui-shell-controls">' + ''.join(parts) + '</div>'
+
+
+def _facets(ui, **facets):
+    return ''.join(f' data-facet-{key}="{ui.facet_value([str(v) for v in values])}"' for key, values in facets.items())
+
+
+def _state(r, s):
+    return 'ブロッカー' if r.get('kind') == 'pr' and s['priority'] == 0 else (r.get('migration') or {}).get('state') or ('完了' if r.get('merged') else '調査中')
+
+
+def _metrics(ui, data, verdicts):
+    records = data['records']
+    open_ = [r for r in records if verdicts[r['id']]['open']]
+    prs = [r for r in open_ if r.get('kind') == 'pr']
+    runs = (data.get('main_workflows') or {}).get('runs') or []
+    return ui.stat_tiles((
+        ('🔁 今回再取得', f"{sum(1 for c in data['counts'] if c.get('fresh'))} / {len(data['counts'])}"), ('🔀 open PR', len(prs)),
+        ('❌ PR CI失敗', sum(1 for r in prs if 'CI失敗' in verdicts[r['id']]['flags'])),
+        ('🚨 main / bot失敗', sum(1 for r in runs if r.get('current_main') and r.get('conclusion') in ('failure', 'timed_out', 'action_required'))),
+        ('⚔️ 競合 / 未解決', sum(1 for r in prs if verdicts[r['id']]['priority'] == 0)), ('🧾 証跡不足', sum(1 for r in open_ if verdicts[r['id']]['gaps']))))
+
+
+def _corpus_cases(ui, run, exact=()):
+    labels, roles = {'unavailable-endpoint': '取得不能', 'missing-endpoint': 'ノード未登録', 'unlinked': 'リンク欠落'}, {'junit': 'JUnit', 'triage': 'トリアージ', 'ledger': '取得不能の台帳'}
+    html = []
+    for c in run.get('cases') or []:
+        links = c.get('links') or {}
+        scope = ('attempt・SHA一致' if c.get('id') in exact else '履歴 / 原本欠損' if c.get('historical')
+                 else '履歴 / attempt・SHA未確定' if c.get('attempt') is None or not c.get('head_sha') else '履歴 / 現行実行との一致未確認')
+        html.append(f"<p><b>{_e(c.get('name'))}</b> {_tag(ui, scope)}{' · ' + _e(c['assessment']) if c.get('assessment') else ''}<br>"
+                    + ' / '.join(_link(links[k], v) for k, v in roles.items() if links.get(k)) + ' '
+                    + ' '.join(_tag(ui, f"{labels.get(g.get('kind'), g.get('kind'))} / {g.get('relation')}") for g in c.get('findings') or []) + '</p>')
+    return ''.join(html)
+
+
+def _corpus_details(ui, data, ref):
+    run = ref and ((data.get('ci_failure_evidence') or {}).get('runs') or {}).get(ref.get('key'))
+    if not run:
+        return ''
+    exact = ref.get('exact_cases') or []
+    return (f"<details><summary>🧪 失敗コーパス {len(run.get('cases') or [])}件{f' / attempt・SHA一致 {len(exact)}件' if exact else ' / 履歴参照'}</summary>"
+            + _corpus_cases(ui, run, exact) + '</details>')
+
+
+def _main_failures(ui, data):
+    source = data.get('main_workflows') or {'runs': [], 'errors': [], 'scope': '未取得'}
+    failed = sorted((r for r in source.get('runs') or [] if r.get('conclusion') in ('failure', 'timed_out', 'action_required')),
+                    key=lambda r: (not r.get('current_main'), bool(r.get('bot'))))
+
+    def row(r):
+        jobs = ''.join(f"<div>{_link(j.get('url'), j.get('name'))} / {_e(j.get('conclusion'))}<br><small>{_e(' / '.join(j.get('failed_steps') or []) or '失敗stepなし')}</small></div>"
+                       for j in r.get('jobs') or [])
+        jobs += _tag(ui, 'jobs取得失敗') if r.get('jobs_error') else _tag(ui, 'jobs取得不完全') if r.get('jobs_complete') is False else ''
+        return (f"{_e(r.get('repository'))}<br>{_link(r.get('url'), r.get('name'))}<br>{_tag(ui, 'bot' if r.get('bot') else 'GitHub Actions')}",
+                f"{_tag(ui, '現main SHA' if r.get('current_main') else '旧SHA' if r.get('main_stable') else 'main移動・未確定')} <code>{_e(r.get('head_sha'))}</code>"
+                f"<br><small>run {_e(r.get('run_id'))} / attempt {_e(r.get('attempt'))} · {_e(_when(r.get('checked')))}</small>",
+                jobs, ('失敗stepの入力・ログ・権限を照合' if r.get('current_main') else '現mainでの再現有無を確認') + _corpus_details(ui, data, r.get('corpus_ref')))
+    headers = ('対象', 'SHA / run', '失敗job・step', '次')
+    now, past = [row(r) for r in failed if r.get('current_main')], [row(r) for r in failed if not r.get('current_main')]
+    html = (f"<h2>🚨 main / bot の失敗</h2><p><small>{_e(source.get('scope'))} · 再実行・修正はしていない</small></p>"
+            + (f"<p>{_tag(ui, '取得不足 ' + str(len(source['errors'])) + ' repo')}</p>" if source.get('errors') else '') + _grid(ui, headers, now, label='main の失敗'))
+    if past:
+        html += f'<details><summary>🕰️ 過去・旧SHA {len(past)}</summary>{_grid(ui, headers, past, label="過去の失敗")}</details>'
+    corpus = data.get('ci_failure_evidence')
+    if corpus and corpus.get('status') == 'unavailable':
+        html += f"<p>🧪 失敗コーパス {_tag(ui, '取得不能')}</p>"
+    elif corpus and corpus.get('status') != 'not-observed':
+        runs = list((corpus.get('runs') or {}).values())
+        html += (f'<details id="corpus-history"><summary>🧪 失敗コーパスの履歴 / {len(runs)} run</summary>'
+                 + (''.join(f"<details><summary>{_e(r.get('repository'))} / run {_e(r.get('run_id'))} / {len(r.get('cases') or [])}件</summary>"
+                            f"<p>{_link(r.get('url'), 'Actions run')}</p>{_corpus_cases(ui, r)}</details>" for r in runs) or '<p>∅</p>') + '</details>')
+    return html
+
+
+def _migration_cell(ui, r):
+    m = r.get('migration')
+    if not m:
+        return ''
+    registration = m.get('registration')
+    role = '最後に削除' if r['repository'] == 'PySaiyanWeBoo' else '親vendor更新' if r['repository'] == 'myon-bioinformatics' else '利用側 / 登録照合より先'
+    return (f"<p>🧩 {_tag(ui, m.get('state'))} {_e(role)}<br><small>台帳 {'一致' if registration and registration.get('matches') else '不一致' if registration else '未取得'}"
+            f" / main包含 {_e(m.get('main_contains_merge') if m.get('main_contains_merge') is not None else '未確認')}</small></p>")
+
+
+def _record_detail(ui, data, r, s):
+    reviews = ', '.join(e['review_sha'] for e in r['events'] if e.get('type') == 'review' and e.get('review_sha')) or 'レビューなし'
+    facts = (('head', r.get('head_sha')), ('main', r.get('main_sha')), ('期待SHA', r.get('expected_sha') or '未設定'),
+             ('mergeable', '未確認' if r.get('mergeable') is None else r.get('mergeable')), ('レビュー対象SHA', reviews), ('🕒', _when(r.get('metadata_checked'))))
+    html = '<dl class="ui-facts">' + ''.join(f'<dt>{k}</dt><dd><code>{_e(v)}</code></dd>' for k, v in facts) + '</dl>'
+    collection = r.get('current_collection')
+    if collection:
+        html += f"<p><small>{_e(collection.get('attempt_scope'))} / {_e(collection.get('jobs_scope'))}</small></p>"
+    m = r.get('migration')
+    if m:
+        html += f"<p>🧩 マージ {_e(_when(m.get('merged_at')))}</p>"
+        for phase in ('head', 'merge', 'main'):
+            p = (m.get('runs') or {}).get(phase) or {}
+            html += (f"<details><summary>{phase} / {len(p.get('runs') or [])} run / {'取得範囲完全' if p.get('complete') else '未取得・部分取得'}</summary>"
+                     + ''.join(f"<p>{_link(x.get('html_url'), x.get('name'))} / {_e(x.get('conclusion') or x.get('status'))} <code>{_e(x.get('head_sha'))}</code> attempt {_e(x.get('run_attempt'))}</p>"
+                               for x in p.get('runs') or []) + '</details>')
+        html += f'<details><summary>📄 観測JSON</summary><pre class="ui-output">{escape(json.dumps(m, ensure_ascii=False, indent=2))}</pre></details>'
+    events = sorted(r['events'], key=lambda e: e.get('at') or '', reverse=True)
+    html += f'<h4>🧾 イベント {len(events)}</h4><ul>' + ''.join(
+        f"<li>{_tag(ui, e.get('type'))} <small>{_e(_when(e.get('at')))}</small> {_link(e.get('url'), e.get('name') or e.get('state') or e.get('actor') or '根拠')}"
+        f"<br><small>{_e(e.get('conclusion') or e.get('status') or '')} · review {_e(e.get('review_sha'))} · head {_e(e.get('head_sha'))}"
+        f" · run {_e(e.get('run_id'))} / {_e(e.get('attempt'))} / job {_e(e.get('job_id'))}</small>{_corpus_details(ui, data, e.get('corpus_ref'))}"
+        + (f"<details><summary>本文</summary><p>{_e(e['text'])}</p></details>" if e.get('text') else '') + '</li>' for e in events) + '</ul>'
+    return html
+
+
+def _queue_view(ui, data, verdicts):
+    records = sorted(data['records'], key=lambda r: (verdicts[r['id']]['priority'], r['repository'].lower(), -r['number']))
+    cards = []
+    for r in records:
+        s = verdicts[r['id']]
+        flags = ''.join(_tag(ui, f) for f in s['flags']) or _tag(ui, 'merged' if r.get('merged') else '在庫消失 / closure未確認' if r.get('inventory_absent') else r.get('github_state') or '未確認')
+        fresh = '今回再取得' if (r.get('migration') or {}).get('checked_at') or r.get('current_collection') or r.get('fresh') else '保存済み観測'
+        slug = 'rec-' + _slug(r['id'])
+        cards.append(
+            f'<article class="ui-card" id="{slug}" data-ui-item data-status="{_token(ui, _state(r, s))}"'
+            + _facets(ui, repo=[r['repository']], risk=s['flags'], now=['now' if s['open'] or r.get('migration') else 'past']) + '>'
+            f"<h3>{_link(r.get('url'), r['repository'] + ' #' + str(r['number']))}</h3><p>{_e(r.get('title'))}</p><p>{flags}</p>"
+            f"<p><small>🔀 {_e(r.get('github_state'))}{' Draft' if r.get('draft') else ''} · 🔁 {_tag(ui, s['ci'])} {len(s['effective'])} wf · required {'照合済み' if r.get('required_checks_verified') else '未照合'}"
+            f"<br>👀 未解決 {_e(r.get('review') if r.get('review') is not None else '未確認')} · {'現head承認あり' if s['approved'] else '現head承認未確認'}"
+            f"<br>🧾 {_e(' / '.join(s['gaps']) or '不足記録なし')}<br>🕒 {fresh} {_e(_when(r.get('metadata_checked')))}</small></p>"
+            + _migration_cell(ui, r)
+            + f"<details><summary>🔍 SHA・イベント {len(r['events'])}</summary>{_record_detail(ui, data, r, s)}</details>"
+            + _editor(ui, r['id'], slug, _state(r, s), (r.get('migration') or {}).get('next') or s['next']) + '</article>')
+    m, c = data.get('pswb_migration'), data.get('comparison') or {}
+    head = ''
+    if m:
+        head += (f'<article class="ui-card" id="pswb-migration"><h2>🧩 PSWB #141 統合順序</h2><p>利用側6件 → vendor-consumers照合 → #141。親 #262 は参照。</p>'
+                 f"<p>✅ {sum(1 for x in m['rows'] if x.get('merged'))} / {len(m['rows'])} · 🕒 {_e(_when(m.get('checked_at')))}</p>"
+                 '<p><small>#141ローカル7失敗はmain共通の既知報告。独立再現なし。Actionsと分離。</small></p></article>')
+    head += (f"<article class=\"ui-card\"><h2>🆚 前回公開との差分</h2><p><small>{_e(_when(c.get('previous_at')))} → {_e(_when(c.get('current_at')))}</small></p>"
+             f"<p>🔀 open PR {_e(c['open_prs']['before'])} → {_e(c['open_prs']['after'])} · ➕ {len(c['added'])} · ✏️ {len(c['changed'])} · ❔ 不在 {len(c['absent'])}</p>"
+             '<p><a href="#records">📝 差分・週次</a></p></article>' if c.get('available') else '<p><small>🆚 前回公開の比較元なし</small></p>')
+    repos = sorted({r['repository'] for r in data['records']}, key=str.lower)
+    return (_metrics(ui, data, verdicts) + _main_failures(ui, data) + '<h2>🔀 PR / Issue</h2>' + head
+            + ui.records_board(_toolbar(ui, 'queue-list', 'queue', repos=repos, risks=('CI失敗', '競合', '未解決レビュー', '証跡不足', '承認待ち', '未クローズPR'),
+                                        past=('now', '🕰️ 過去も', 'now'), records='queue-records.json')
+                               + '<div id="queue-list" class="ui-grid">' + ''.join(cards) + '</div>', id='queue-board'))
+
+
+def _overview_view(ui, data, verdicts):
+    o = repo_overview(data['counts'], (data.get('main_workflows') or {}).get('runs') or [])
+    total = o['totals']['repositories']
+
+    def coverage(key):
+        known = o['coverage'][key]
+        return f"{'取得分のみ ' if known < total else ''}{known}/{total}"
+    count = lambda n: '未取得' if n is None else n
+    failed = [r for r in o['rows'] if r['main_ci'] and r['main_ci']['label'] == '失敗']
+    rows = [(_link('https://github.com/myon-bioinformatics/' + str(r['repository']), r['repository']) + ('' if r['complete'] else '<br><small>部分取得</small>'),
+             _e(count(r['pull_requests'])), _e(count(r['issues'])),
+             (_tag(ui, r['main_ci']['label']) + ' ' + _link(r['main_ci']['url'], r['main_ci']['name']) + f"<br><small>{_e(_when(r['main_ci']['at']))}</small>") if r['main_ci'] else '—',
+             _e(_when(r['checked']))) for r in o['rows']]
+    return (_metrics(ui, data, verdicts)
+            + f"<p>📦 {total} · 🔀 open PR {_e(count(o['totals']['pull_requests']))}（{coverage('pull_requests')}） · 📝 純Issue {_e(count(o['totals']['issues']))}（{coverage('issues')}）</p>"
+            + (ui.notice(f'⚠️ main CI失敗 {len(failed)}', tone='warn') + '<p>' + ' / '.join(_link(r['main_ci']['url'], f"{r['repository']} · {r['main_ci']['name']}") for r in failed) + '</p>' if failed else '')
+            + ui.records_board(_toolbar(ui, 'overview-list', 'overview', states=False)
+                               + _grid(ui, ('リポジトリ', '🔀 PR', '📝 Issue', '🔁 main CI', '🕒'), rows, label='リポジトリ', id='overview-list'), id='overview-board'))
+
+
+def _focus_graph(item, facts):
+    shown = facts[:14]
+    height = max(208, -(-len(shown) // 2) * 72 + 40)
+    cy = height // 2
+    svg = (f'<svg viewBox="0 0 1000 {height}" role="img" aria-label="選択した観測の関係グラフ"><rect x="8" y="{cy - 32}" width="240" height="64" rx="8" fill="var(--ui-primary,#375944)"/>'
+           f'<text x="24" y="{cy - 8}" fill="white">Observation / {_e(item["row"].get("state"))}</text><text x="24" y="{cy + 16}" fill="white">{_e(item["label"][:25])}</text>')
+    for i, n in enumerate(shown):
+        x, y = (712 if i % 2 else 400), 24 + (i // 2) * 72
+        svg += (f'<path d="M248 {cy} C320 {cy} {x - 48} {y + 24} {x} {y + 24}" fill="none" stroke="var(--ui-border,#c5cfc7)"/><g><title>{_e(n[1] + ": " + str(n[2]))}</title>'
+                f'<rect x="{x}" y="{y}" width="272" height="56" rx="8" fill="var(--ui-panel,#f3f8f3)" stroke="var(--ui-border,#c5cfc7)"/>'
+                f'<text x="{x + 8}" y="{y + 24}" fill="var(--ui-fg,#19211b)" font-size="12">{_e(n[0] + " / " + n[1])}</text>'
+                f'<text x="{x + 8}" y="{y + 48}" fill="var(--ui-fg,#19211b)" font-size="12">{_e(str(n[2])[:32])}</text></g>')
+    return svg + '</svg>'
+
+
+def _focus_facts(item):
+    r, facts = item['row'], []
+    add = lambda kind, relation, label, url=None: facts.append((kind, relation, label, url))
+    if item['id'].startswith('transfer:'):
+        source, target = r.get('source') or {}, r.get('target') or {}
+        add('Commit', 'hasHead', source.get('sha'))
+        for p in source.get('paths') or []:
+            add('File', 'migration_source', f"{source.get('repository')}/{p}", f"https://github.com/{source.get('repository')}/blob/{source.get('sha')}/{p}")
+        if target.get('repository'):
+            add('Repository', 'migration_target', target['repository'])
+        for p in target.get('paths') or []:
+            add('File', 'updates', p)
+        if (r.get('verification') or {}).get('evidence_url'):
+            add('Evidence', 'hasEvidence', '受入証跡', r['verification']['evidence_url'])
+        for missing, label in ((not target.get('repository'), '移管先未確定'), (not target.get('paths'), '移管先ファイル未確定'), (not r.get('verification'), '受入証跡未登録')):
+            if missing:
+                add('EvidenceGap', 'missingEvidence', label)
+    elif item['id'].startswith('repo:'):
+        if r.get('main'):
+            add('Commit', 'hasMain', r['main'])
+        for w in r.get('main_runs') or []:
+            add('ActionsRun', 'hasRun', f"{w.get('name')} / {w.get('conclusion') or w.get('status')} / attempt {w.get('run_attempt') if w.get('run_attempt') is not None else '未確認'}", w.get('html_url'))
+            for j in w.get('jobs') or []:
+                add('Job', 'hasJob', f"{j.get('name')} / {j.get('conclusion') or '未確認'}", j.get('html_url'))
+        for p in r.get('pin_records') or []:
+            add('FixedSHA', 'hasPin', f"{p.get('repository')}@{p.get('commit')} / {p.get('destination') or ''}")
+        for i in r.get('issues') or []:
+            add('Issue', 'hasIssue', i.get('title'), i.get('url'))
+        for g in r.get('gaps') or []:
+            add('EvidenceGap', 'missingEvidence', g if isinstance(g, str) else g.get('reason'))
+    else:
+        for value, kind, relation in ((r.get('head_sha'), 'Commit', 'hasHead'), (r.get('main_sha'), 'Commit', 'hasMain'), (r.get('base'), 'Branch', 'integrates_into')):
+            if value:
+                add(kind, relation, value)
+        for d in r.get('dependencies') or []:
+            add('PullRequest', 'depends_on', d)
+        for w in r.get('runs') or []:
+            add('ActionsRun', 'hasRun', f"{w.get('name')} / {w.get('conclusion') or w.get('status')} / attempt {w.get('run_attempt') if w.get('run_attempt') is not None else '未確認'}")
+            for j in w.get('jobs') or []:
+                add('Job', 'hasJob', f"{j.get('name')} / {j.get('conclusion') or '未確認'}", j.get('html_url'))
+        for v in r.get('reviews') or []:
+            add('Review', 'hasReview', v.get('state') or v.get('id') or 'レビュー', v.get('url'))
+        for p in r.get('pins') or []:
+            add('FixedSHA', 'hasPin', f"{p.get('repository')}@{p.get('sha')}")
+        for a in r.get('artifacts') or []:
+            add('GeneratedArtifact', 'hasGeneratedArtifact', a.get('name'), a.get('evidence_url'))
+        for g in r.get('gaps') or []:
+            add('EvidenceGap', 'missingEvidence', g.get('reason'))
+        for f in r.get('files') or []:
+            add('File', 'updates', f)
+    return facts
+
+
+def _convergence(ui, data):
+    snap = data.get('aoi_integration')
+    registry, items = data.get('transfer_registry') or {'status': '未取得'}, (snap or {}).get('transfers') or []
+    html = f"<h2>🧲 Flutter吸収台帳</h2><p>{_tag(ui, 'OTL台帳 ' + str(registry.get('status')))} <code>{_e(registry.get('source_sha') or '観測main SHA未取得')}</code></p>"
+    if registry.get('status') != '取得済み':
+        html += '<p>未吸収がゼロとは判断できません。OTL mainの固定SHAから台帳を再取得してください。</p>'
+    else:
+        pending, scope = [r for r in items if r.get('state') != '完了'], (snap or {}).get('transfer_scope') or {}
+        html += (f"<p>{_tag(ui, '未完了 ' + str(len(pending)))} 既存機能 {sum(1 for r in pending if r.get('kind') != 'request')} / 追加要望 {sum(1 for r in pending if r.get('kind') == 'request')} · "
+                 f"{'棚卸し完了の記録あり' if scope.get('inventory_complete') is True else '初期棚卸し・全件網羅は未確定'}</p>"
+                 '<p><small>完了は台帳の記録値。元SHA・移管先SHA・main反映・受入条件・Actions証跡はOTLのtransfersで照合。CIと機能同等性は独立再検証が必要。</small></p>')
+        rows = []
+        for i, r in enumerate(items):
+            source, target, receipt = r.get('source') or {}, r.get('target') or {}, r.get('verification') or {}
+            blob = f"https://github.com/{source.get('repository')}/blob/{source.get('sha')}/"
+            rows.append((f'<a href="#focus-transfer-{i}">{_e(r.get("title"))}</a><br>{"追加要望" if r.get("kind") == "request" else "既存機能"}',
+                         _link(f"https://github.com/{source.get('repository')}/tree/{source.get('sha')}", source.get('repository')) + f" <code>{_e(source.get('sha'))}</code>"
+                         + f"<details><summary>元ファイル {len(source.get('paths') or [])}</summary>"
+                         + ''.join('<div>' + _link(blob + p, p) + '</div>' for p in source.get('paths') or []) + '</details>',
+                         f"{_e(target.get('repository') or '未確定')} <code>{_e(target.get('sha') or '検証SHA未確定')}</code><br>{_e(', '.join(target.get('paths') or []) or '移管先ファイル未確定')}"
+                         f"<br><small>{_e(target.get('basis') or '移管先の根拠未確定')}</small>",
+                         _tag(ui, r.get('state') if r.get('state') in [label for _, label in ui.STEP_STATUSES] else '調査中') + f"<p>{_e(r.get('notes'))}</p>",
+                         ''.join(f"<div>{_e(c.get('id'))}: {_e(c.get('description'))}</div>" for c in r.get('acceptance') or [])
+                         + f"<p>{_link(receipt.get('evidence_url'), 'Actions受入証跡' if receipt.get('evidence_url') else '受入証跡未登録')}</p>"))
+        html += _grid(ui, ('機能', '移管元', '移管先', '状態', '受入条件'), rows, label='吸収台帳')
+    if not snap:
+        return html + '<h2>🎯 収束ボード</h2><p>OnTautoLogy連携JSONは未取得です。</p>'
+    membership, bad = open_membership(snap), ('failure', 'timed_out', 'cancelled', 'startup_failure', 'action_required')
+    effective = lambda r: summarize({**r, 'events': [{**w, 'type': 'ci', 'run_id': w.get('id'), 'attempt': w.get('run_attempt')} for w in r.get('runs') or []]})['effective']
+    files = {}
+    for r in membership['open']:
+        for f in r.get('files') or []:
+            files.setdefault((r['repository'], f), []).append(f"{r['repository']}#{r['number']}")
+    duplicates = lambda r: [f for f in r.get('files') or [] if len(files.get((r['repository'], f), [])) > 1]
+    weight = lambda r: (16 * (r.get('mergeable') is False) + 8 * any(w.get('conclusion') in bad for w in effective(r)) + 4 * bool(r.get('base') and r.get('base') != 'main')
+                        + 2 * bool(duplicates(r)) + bool(r.get('gaps')))
+    ranked = sorted(membership['open'], key=lambda r: (-weight(r), r['repository'].lower(), r['number']))
+    html += (f"<h2>🎯 収束ボード / OnTautoLogy</h2><p>{_tag(ui, 'open PR ' + str(membership['count'] if membership['count'] is not None else '未確認'))} "
+             f"{_tag(ui, '対象repo ' + str(len(snap.get('inventory') or [])))} 🕒 {_e(_when(snap.get('captured_at')))}</p>"
+             '<p><small>同じ監査JSONの関係を表示。GitHubへの変更なし。required checks・生成物の内容・コピー一致は未確定。</small></p>')
+    rows = []
+    for r in ranked:
+        failed, dup = [w for w in effective(r) if w.get('conclusion') in bad], duplicates(r)
+        notes = [t for t in ('mergeable=false' if r.get('mergeable') is False else '', 'CI失敗' if failed else '', f'変更パス重複候補 {len(dup)}' if dup else '',
+                             '証跡未取得' if r.get('detail_missing') else f"証跡不足 {len(r.get('gaps') or [])}" if r.get('gaps') else '') if t]
+        rows.append((_link(r.get('url'), f"{r['repository']} #{r['number']}") + f" <code>{_e(r.get('head_sha'))}</code>",
+                     _tag(ui, r.get('state')) + '<br>' + '<br>'.join(_e(t) for t in notes),
+                     f"{_e(r.get('base'))}<br>{_e(', '.join(r.get('dependencies') or []) or '記録済み依存なし')}" + ('<br>統合先と前提PRを確認' if r.get('base') and r.get('base') != 'main' else ''),
+                     _e('失敗jobの入力・ログを確認し、修正後に同じ対象SHAで再実行' if failed else 'レビュー・固定SHA・生成物を確認')
+                     + f"<details><summary>不足・重複候補</summary><pre class=\"ui-output\">{escape(json.dumps({'gaps': r.get('gaps'), 'duplicate_paths': dup}, ensure_ascii=False, indent=2))}</pre></details>"))
+    html += _grid(ui, ('PR / head', '状態', '統合先 / 依存', '候補'), rows, label='収束ボード')
+    plan = data['plan']
+    html += (f"<p>🔁 循環: {_e(' → '.join(plan['cycle']) if plan['cycle'] else '依存評価は未確認' if membership['count'] is None or any(r.get('detail_missing') for r in membership['open']) else '記録された依存では検出なし' if membership['open'] else '対象なし')}"
+             f" · 順序計算不能 {_e(', '.join(plan.get('blocked') or []) or 'なし')}</p>")
+    focus = ([{'id': f'transfer:{r.get("id")}', 'anchor': f'focus-transfer-{i}', 'label': str(r.get('title')), 'row': r} for i, r in enumerate(items)]
+             + [{'id': f'repo:{r.get("repo")}', 'anchor': f'focus-repo-{i}', 'label': f"{r.get('repo')} / main", 'row': r} for i, r in enumerate(snap.get('inventory') or [])]
+             + [{'id': f"pr:{r.get('repository')}#{r.get('number')}", 'anchor': f'focus-pr-{i}', 'label': f"{r.get('repository')} #{r.get('number')}", 'row': r} for i, r in enumerate(snap.get('records') or [])])
+    chosen = next((f for f in focus if f['row'].get('state') == 'ブロッカー'), focus[0] if focus else None)
+    if not focus:
+        return html + '<p>グラフ対象の観測なし。</p>'
+    html += '<h3>🕸️ 関係グラフ</h3>'
+    for item in focus:
+        facts = _focus_facts(item)
+        html += (f'<details id="{item["anchor"]}"{" open" if item is chosen else ""}><summary>{_e(item["label"])} · {len(facts)}</summary>'
+                 + _focus_graph(item, facts) + f'<p><small>関連 {len(facts)}件中 {min(len(facts), 14)}件を表示。hasJobはrunを経由。</small></p>'
+                 + _grid(ui, ('種別', '関係', '観測値 / 証跡'), [(_e(k), _e(rel), _link(url, label)) for k, rel, label, url in facts], label='関連する観測') + '</details>')
+    return html
+
+
+def _ontology(ui, data):
+    snap = data.get('aoi_integration')
+    if not snap:
+        return '<h2>🧠 オントロジー設計</h2><p>この観測JSONにはOnTautoLogy連携情報がありません。次回Pagesビルドで生成します。</p>'
+    entities = (('Repository', 'repository / owner/name'), ('PullRequest', 'repository + number'), ('Issue', 'issues / 同じリポジトリの参照'), ('Review', 'reviews / review_sha・状態'),
+                ('ActionsRun', 'runs / run ID + attempt'), ('Job', 'runs[].jobs / run ID + attempt + job ID'), ('Commit', 'head_sha / base_sha / main_sha / run自身のhead_sha'),
+                ('Branch', 'base / 統合先ref'), ('File', 'files / files_headが現headと一致する取得分'), ('FixedSHA', 'pins / 固定commit・取得元lock'),
+                ('GeneratedArtifact', 'artifacts / 未取得は空配列とcoverageで保持'), ('Evidence', 'evidence・gaps / 証跡・不足'), ('Observation', 'captured_at・source_record / 観測と原文'),
+                ('Task', 'tasks / 親の作業計画と観測を分離'), ('Snapshot', 'integration-audit/3 / 今回の観測集合'))
+    relations = (('depends_on', 'dependencies → dependsOn。始点が終点を待つ。順序に使用'), ('duplicates', 'overlapsWith。同じ変更パスの候補。競合・同一内容と断定しない'),
+                 ('updates', 'changesFile。現headの変更対象'), ('verified_by', 'PRからEvidenceへの参照。対象SHAは別のCommitで保持'),
+                 ('derived_from', 'ObservationからSnapshotへの出典。生成物のSHAはgeneratedFrom'), ('targets', 'observesの別名。ObservationからPullRequestへ接続'),
+                 ('blocks', 'depends_onの逆向き。前提PRが依存するPRをブロック'), ('integrates_into', 'targetsBranch。統合先ブランチ'), ('same_as', '明示的同一性のみ。推測生成しない'),
+                 ('supersedes', '明示的置換のみ。過去観測を削除しない'), ('has_status', '作業状態5種。CI結論と別。PR・Repositoryから時刻付きObservationへ接続'))
+    stack = (('Python / 推奨', 'integration-audit/3 → audit → plan。graphlib.TopologicalSorter。標準ライブラリのみ'), ('Node → Python', '標準child_processから引数配列・stdin JSONで呼ぶ。グラフ処理は複製しない'),
+             ('GraphQL / 任意', '収集層だけ。RESTと同じJSONへ正規化。認証・cursor・取得上限は取得側'), ('Python → Rust / 将来', '未実装・未計測。JSON契約を維持し、必要な計算だけsubprocess境界で交換'))
+    return (f'<details id="ontology-design"><summary>🧠 オントロジー設計 / OnTautoLogy</summary><p>既存の監査・証跡からJSONを出力。グラフ処理は {_link("https://github.com/myon-bioinformatics/OnTautoLogy", "OnTautoLogy")} に集約。</p>'
+            f"<p><a href=\"ontautology-snapshot.json\" download>⬇️ 連携JSON</a> · <small>{_e(len(snap.get('records') or []))} PR / {_e(snap.get('captured_at'))}。ブラウザの作業記録は混ぜない。</small></p>"
+            + _plain(ui, ('エンティティ', '既存監査との対応'), entities) + _plain(ui, ('関係名', '意味'), relations) + _plain(ui, ('構成', '境界・採用条件'), stack)
+            + '<p>OnTautoLogy #5のintegration-audit/3入力と互換。#5がmainへ入るまで親はvendor・実行しない。取得済みrun自身のSHA/attemptを保持し、未取得SHAをPR headで補完しない。'
+              '固定SHA・生成物バイト・required checks・main包含の未確認はgapsへ保持。</p>'
+            + ui.code_block('python -S ontautology.py audit ontautology-snapshot.json -o graph.json\npython -S ontautology.py plan graph.json\n'
+                            '# UTF-8 JSONを標準入力へ渡す（#5のstdin対応後）\npython -S ontautology.py audit - < ontautology-snapshot.json')
+            + '<p><small>終了コード：0＝回答、1＝入力エラー、2＝回答あり・要確認。GraphQL／Rustの性能比較は未実測。</small></p></details>')
+
+
+def _audit_view(ui, data):
+    counts = data['counts']
+    rows = []
+    for c in counts:
+        total = (c.get('issues') or 0) + (c.get('pull_requests') or 0)
+        verdict = '未取得・部分取得' if not c.get('complete') else '合算一致' if c.get('open_issues_count') == total and c.get('get_issues') == total else '差分あり'
+        rows.append((_link('https://github.com/myon-bioinformatics/' + str(c['repository']), c['repository']), _e(c.get('open_issues_count')), _e(c.get('get_issues')),
+                     _e(c.get('issues')), _e(c.get('pull_requests')),
+                     f"{_tag(ui, verdict)}<br><small>{'取得範囲内で完了' if c.get('complete') else '継続取得が必要'} / {'今回' if c.get('fresh') else '保存済み'}</small>", _e(_when(c.get('checked')))))
+    plan = data['plan']
+    pins = data['pins']
+    html = ('<h2>🧮 Issue / PRの分離</h2><p><small>ℹ️ 合算 = Issue + PR。純IssueはPRを除外。</small></p>'
+            + ui.records_board(_toolbar(ui, 'counts-list', 'counts', states=False)
+                               + _grid(ui, ('リポジトリ', 'open_issues_count', 'GET /issues', '純Issue', 'open PR', '整合', '🕒'), rows, label='件数', id='counts-list'), id='counts-board')
+            + '<h2 id="dependencies">🔗 依存順序</h2>' + ui.notice('⚠️ 順序案。承認・CIは別確認。更新後に再計算。', tone='warn')
+            + _plain(ui, ('順序', '対象', '前提'), [(i + 1, n, ', '.join(plan['edges'].get(n) or []) or '登録された前提なし') for i, n in enumerate(plan['order'])])
+            + (f"<p>{_tag(ui, '循環')} {_e(' → '.join(plan['cycle']))}</p>" if plan['cycle'] else '')
+            + (f"<p>{_tag(ui, 'ブロッカー')} {_e(', '.join(plan['blocked']))}</p>" if plan.get('blocked') else '')
+            + '<h2>📌 固定SHA / vendor参照</h2><p><small>ビルド時の固定SHA。mainとの差は互換性の判定とは別。採用前にhash・CIを確認。</small></p>'
+            + ui.records_board(_toolbar(ui, 'pins-list', 'pins', states=False, repos=sorted({p['repository'] for p in pins}, key=str.lower))
+                               + _grid(ui, ('利用側 / 配置先', '供給元', '固定SHA', '比較main', '判定'),
+                                       [(f"{_e(p.get('repository'))}<br>{_e(p.get('destination'))}", _e(p.get('source_repository')), f"<code>{_e(p.get('commit'))}</code>",
+                                         f"<code>{_e(p.get('main_sha'))}</code>", f"{_e(p.get('freshness'))}<br>{_e(p.get('compatibility'))}") for p in pins],
+                                       label='固定SHA', id='pins-list', row_facets=[{'repo': [p['repository']]} for p in pins]), id='pins-board')
+            + '<h2>🏗️ 共通ビルダー / 生成カタログ / CI基準</h2>'
+            + _plain(ui, ('対象', '確認結果', '次'), (('共通ビルダー', '📌 tools/uv_tool_build.py：既存証跡あり', '🔎 pin・hash・同梱module・CLI'),
+                                                     ('生成カタログ', f"{(data.get('catalog') or {}).get('status') or '未取得'} / 観測親main {(data.get('catalog') or {}).get('ref') or '未取得'}",
+                                                      (data.get('catalog') or {}).get('adoption') or '取得範囲を確認'),
+                                                     ('Node 26', 'Node 26：Pages CIで検証', 'Node 26上で再確認'), ('Python 3.11+', 'Python 3.11+：対応基準', '3.11で互換性確認'),
+                                                     ('setup-uv', '📌 version=latest', '🔎 全workflow・pinを確認'), ('依存削減', '✅ 追加依存なし', '🔎 描画・ビルド依存を確認'))))
+    return html + _convergence(ui, data) + _ontology(ui, data)
+
+
+def _ops_view(ui, data):
+    operations = data['operations']
+    cards = []
+    for i, r in enumerate(operations):
+        slug = f'op-{i + 1}'
+        details = (f"<p>現行：{_e(r.get('current'))}<br>目標：{_e(r.get('target'))}<br>不足：{_e(r.get('gap'))}<br>移管：{_e(r.get('transfer'))}</p>"
+                   + (f"<h4>🧰 導入・更新・削除・確認</h4>{ui.code_block(r['maintenance'])}" if r.get('maintenance') else '')
+                   + (f"<p>{_link(r['guide_url'], '📘 詳細ガイド・検証先')}</p>" if r.get('guide_url') else '')
+                   + '<p>' + _link(f"https://github.com/myon-bioinformatics/{r.get('repo')}/blob/{r.get('source_sha')}/README.md", '📖 README')
+                   + f" <code>{_e(r.get('source_sha'))}</code> 🕒 {_e(_when(r.get('checked_at')))}</p>")
+        cards.append(f'<article class="ui-card" id="{slug}" data-ui-item data-status="{_token(ui, r.get("state"))}"' + _facets(ui, repo=[r['repo']]) + '>'
+                     f"<p><small>{i + 1}. {_e(r.get('repo'))} / {_e(r.get('execution'))}</small></p><h3>{_e(r.get('title'))}</h3>"
+                     '<dl class="ui-facts">' + ''.join(f'<dt>{k}</dt><dd>{_e(r.get(f))}</dd>' for k, f in (('📥', 'input'), ('📤', 'output'), ('🧩', 'dep'), ('🩹', 'failure'))) + '</dl>'
+                     + ui.code_block(r.get('command') or '') + (f"<p><small>{_e(r['note'])}</small></p>" if r.get('note') else '')
+                     + f'<details><summary>🧭 責務・検証・移管</summary>{details}</details>' + _editor(ui, r['id'], slug, r.get('state'), r.get('next')) + '</article>')
+    flow = ui.scroll_html(''.join(f'<a class="ui-tag" href="#op-{i + 1}">{i + 1}. {_e(r.get("repo"))}</a> ' for i, r in enumerate(operations)), label='手順', kind='row')
+    return (flow + '<p><small>プロジェクト別の実行例。実行範囲は各カードを確認。自動連結は未検証。</small></p>'
+            + ui.records_board(_toolbar(ui, 'ops-list', 'ops', repos=sorted({r['repo'] for r in operations}, key=str.lower), records='ops-records.json')
+                               + '<div id="ops-list" class="ui-grid">' + ''.join(cards) + '</div>', id='ops-board')
+            + ui.module_script(ui.EMBEDDED_UI_JS + '\nbindCopy(document.getElementById("ops-board"));'))
+
+
+def _research_view(ui, data):
+    a = data.get('research')
+    if not a:
+        return '<p>研究監査データ未取得。保存済みJSONの時刻を確認してください。</p>'
+    rank, sources = {'ブロッカー': 0, '調査中': 1, '着手中': 2, '保留': 3, '完了': 4}, a.get('sources') or {}
+    source_url = lambda key: (sources.get(key) or {}).get('url')
+    current = next((r.get('main_sha') for r in data['records'] if r['repository'] == 'Aoi'), None)
+    issue30 = ('<a href="#rec-Aoi-i30">共通台帳 Issue #30</a>' if any(r['id'] == 'Aoi#i30' for r in data['records'])
+               else _link(source_url('issue30'), '共通台帳 Issue #30'))
+    html = (ui.notice(f"⚠ 研究監査後にAoi mainが変わっています。研究監査main {a.get('main_sha')} / ビルドmain {current}。ケース専用再検証が必要です。", tone='warn')
+            if current and current != a.get('main_sha') else '')
+    html += (f"<article class=\"ui-card\"><h2>🧬 研究登録・未解釈入力</h2><p>ケースごとに判定・根拠・導入・検証を分けて追跡。共通のPR・Issue・CI証跡は1件に集約。</p>"
+             f"<p>{ui.badge('登録監査 6件・未完了', status='changed')} {ui.badge('Q5 現main再検証待ち', status='changed')} {ui.badge('外部変更 0件')}</p>"
+             f"<p><small>研究監査 🕒 {_e(_when(a.get('observed_at')))} · 親子監査 🕒 {_e(_when(data.get('built_at')))}。研究ケースの再実行は含まない。</small></p></article>"
+             '<article class="ui-card"><h2>⚠ #42：当時と現在を区別</h2><p><b>2026-10-16の検証記録：</b>実装・同一head検証済み。Draft・未マージ・main未導入。</p>'
+             '<p><b>保存済み監査時点のGitHub確認：</b>#42はclosed / Draft / 未マージ。後継#46は10月17日にマージ済み。#42のheadは現在のmainの祖先で、原文/span保持コードも存在します。「main未導入」を現在の状態としては扱いません。</p>'
+             f"<p>{_link(source_url('pr42'), 'Aoi #42')} · {_link(source_url('pr46'), '後継 #46')} · {issue30}</p>"
+             f"<dl class=\"ui-facts\"><dt>#42 検証対象head</dt><dd><code>{_e(a.get('head_sha'))}</code></dd><dt>研究監査で確認したmain</dt><dd><code>{_e(a.get('main_sha'))}</code></dd></dl>"
+             '<p><small>旧head CI：CI / Links success。現main：pytest 3.11〜3.15 success（個別check取得）。ケースごとの新規実行・CLI／ログ／受領記録の採取は未実施。</small></p></article>')
+    cards = []
+    for c in sorted(a.get('cases') or [], key=lambda c: (rank.get(c.get('state'), 1), c['id'])):
+        fields = ({'registration_status': c.get('registration_status'), 'registration_reason': c.get('reason'), 'registration_evidence': c.get('registration_evidence'),
+                   'independently_confirmed': c.get('independently_confirmed'), 'E/P契約': c.get('contract'), 'JSONL・表示・cache整合': c.get('consistency'),
+                   '成立率・判例不変': c.get('invariance')} if c.get('registration_status') else c.get('input_contract') or {})
+        history, timeline = c.get('history') or [], []
+        for i, e in enumerate(history):
+            changed = lambda k: ' class="ui-changed"' if i and history[i - 1].get(k) != e.get(k) else ''
+            timeline.append((f"{_tag(ui, e.get('state'))}", f'<span{changed("summary")}>{_e(e.get("at"))}<br>{_e(e.get("summary"))}</span>',
+                             f'<small{changed("scope")}>{_e(e.get("scope"))}</small>',
+                             f'<code{changed("head_sha")}>{_e(e.get("head_sha") or "未取得")}</code><br><code{changed("main_sha")}>{_e(e.get("main_sha") or "当時未取得")}</code>'))
+        related = [sources[k] for k in c.get('source_ids') or [] if k in sources]
+        cards.append(f'<article class="ui-card" id="case-{_slug(c["id"])}" data-ui-item data-status="{_token(ui, c.get("state"))}"'
+                     + _facets(ui, open=['done' if c.get('state') == '完了' else 'open']) + '>'
+                     f"<h3>{_e(c['id'])} · {_e(c.get('title'))}</h3><p>{_tag(ui, c.get('state'))} {_e(c.get('registration_status') or c.get('parse_status') or '未確認')}"
+                     f" <small>{_e(c.get('reason'))}</small></p><p><small>🧾 {_e(' / '.join(c.get('gaps') or []))}<br>➡️ {_e(c.get('next'))}</small></p>"
+                     f"<details{' open' if c['id'] == 'E25' else ''}><summary>🔍 監査項目・手順・時系列</summary>"
+                     + _grid(ui, ('監査項目', '値・確認範囲'), [(_e(k), f'<pre class="ui-output">{_e(json.dumps(v, ensure_ascii=False, indent=2) if isinstance(v, (dict, list)) else v)}</pre>')
+                                                          for k, v in fields.items()], label='監査項目')
+                     + '<h4>➡️ 次の確認手順</h4><ol>' + ''.join(f'<li>{_e(s)}</li>' for s in c.get('steps') or []) + '</ol>'
+                     + f"<p>🔗 {' / '.join(_link(s.get('url'), s.get('title')) for s in related)}</p><h4>🕰️ 時系列（前回から変わった欄に印）</h4>"
+                     + _grid(ui, ('状態', '日時・要約', '範囲', 'head / main'), timeline, label='時系列') + '</details></article>')
+    html += ('<h2>🔎 未完了・証跡不足から確認</h2>'
+             + ui.records_board(_toolbar(ui, 'research-list', 'research', past=('open', '✅ 完了も', 'open'))
+                                + '<p><a href="research-audit.json" download>⬇️ 研究監査JSON</a></p><div id="research-list" class="ui-grid">' + ''.join(cards) + '</div>', id='research-board'))
+    html += ('<h2>🧾 共通証跡 / 同一head・main</h2><p><small>各ケースから参照する共通記録。CI成功だけで登録監査や研究の独立確認を完了にしない。</small></p>'
+             + _grid(ui, ('証跡', '対象SHA / 範囲', '結果・限界'), [(_link(s.get('url'), s.get('title')), f"<code>{_e(s.get('sha') or '番号で関連付け / SHAなし')}</code>", _e(s.get('result')))
+                                                         for s in sources.values()], label='共通証跡')
+             + f"<details><summary>✅ 現mainの個別checks（{len(a.get('checks') or [])}件）</summary>"
+             + _grid(ui, ('check', '結果', '対象SHA'), [(_link(c.get('url'), c.get('name')), _e(c.get('conclusion') or c.get('status')), f"<code>{_e(c.get('head_sha'))}</code>")
+                                                     for c in a.get('checks') or []], label='checks') + '</details>')
+    return html
+
+
+def _records_view(ui, data):
+    c = data.get('comparison') or {}
+    if c.get('available'):
+        diffs = ([(_link(r.get('url'), r.get('id')), '➕ 追加', '—', _e(r.get('title'))) for r in c['added']]
+                 + [(_link(r.get('url'), r.get('id')), _e(k), f"<code>{_e(v.get('before'))}</code>", f"<code>{_e(v.get('after'))}</code>") for r in c['changed'] for k, v in (r.get('changes') or {}).items()]
+                 + [(_link(r.get('url'), r.get('id')), '❔ 一覧から不在', _e(r.get('title')), 'closureは証跡で確認') for r in c['absent']])
+        html = (f"<h2>🆚 前回公開との差分</h2><p><small>{_e(_when(c.get('previous_at')))} → {_e(_when(c.get('current_at')))}。不在はclosed・mergedと断定しない。</small></p>"
+                + _grid(ui, ('対象', '差分', '前回', '今回'), diffs, label='差分') + '<h2>🔢 件数の変化</h2>'
+                + _plain(ui, ('repo', '集計', '前回', '今回'), [(r.get('repository'), k, v.get('before'), v.get('after')) for r in c.get('counts') or [] for k, v in (r.get('changes') or {}).items()]))
+    else:
+        html = '<h2>🆚 前回公開との差分</h2><p>比較元なし。次回公開から比較します。</p>'
+    html += ('<h2>🧾 保存済み証跡との差分</h2>'
+             + _grid(ui, ('対象', '差分', '前回', '今回'), [(_e(x.get('id')), _e(x.get('change')), f"<code>{_e(x.get('before'))}</code>", f"<code>{_e(x.get('after'))}</code>") for x in data['changes']], label='証跡の差分')
+             + '<h2>📍 作業記録</h2><p>📍 状態と ➡️ 次アクションはこのブラウザに残る（GitHub状態とは別）。持ち出しは 🔎 優先確認・▶️ 実行手順の ↓ JSON、戻すのは ↑ JSON。</p>'
+             + '<h2 id="history">🗓️ 週次スナップショット</h2>' + _plain(ui, ('週', '🕒'), [(w.get('week'), _when(w.get('at'))) for w in (data.get('history') or {}).get('weeks') or []]))
+    return html
+
+
+def _plan_view(ui, data):
+    steps = (('調査中', '取得範囲とSHAを固定', '🔎 ビルド時の監査値。消失PRのclosureを確認。'), ('ブロッカー', '失敗・競合・レビューを先に確認', '🔎 head・run/attempt/job・必須CI・承認・期待SHA。'),
+             ('調査中', '依存順序を再計算', '🔗 TopologicalSorter：順序・循環。重複ファイル・統合先を確認。'),
+             ('着手中', 'CLIの受渡しを確認', '▶️ ErrorRoadRunner → olnm → BlueProbe → QueRyu/xprobe → 分析 → DRAgoWing。'),
+             ('完了', '共通UIで組む', '🧰 PySaiyanWeBoo の views・records（🔎 🏷️ 📍 ↓↑）・code block。この画面の独自スクリプトなし。GitHub判定は親で管理。'),
+             ('保留', '受入検証とPages差分確認', '🔎 Node 26 / Python 3.11+ / setup-uv / 狭幅 / 公開後CI。'))
+    return ('<div class="ui-grid">' + ''.join(f'<article class="ui-card"><p>{i + 1}. {_tag(ui, s)}</p><h3>{_e(t)}</h3><p>{_e(n)}</p></article>' for i, (s, t, n) in enumerate(steps)) + '</div>'
+            + '<h2>🧭 画面・担当</h2>'
+            + _plain(ui, ('表示', '統合先 / 所有する情報', '再利用・移管先'), (('GitHub証跡・PR一覧', 'Issue/PR：repo・番号。証跡：SHA・run/attempt/job。', 'GitHub固有のモデルは利用側'),
+                                                                     ('親子監査', '件数・固定SHA・vendor・ビルダー・カタログ', '既存の監査データとTopologicalSorterを再利用'),
+                                                                     ('各ツール運用', 'コマンド・入出力・失敗確認・担当', 'READMEと固定SHAを参照'),
+                                                                     ('作業記録', '5状態・次アクション（ブラウザ内）', 'records の ↓↑ JSON'),
+                                                                     ('共通UI', 'PySaiyanWeBoo の views・records・code block', '描画は Python（組み立て時）')))
+            + f"<h2>🔍 監査詳細</h2><p><a href=\"report.html\">📄 監査・fleetの生成レポート</a> · {_link('https://myon-bioinformatics.github.io/myon-bioinformatics/', '親Pages')} · "
+            + _link(f"https://github.com/myon-bioinformatics/myon-bioinformatics/tree/{data['source']['parent_main']}/scripts/unified_operations.py", '確認したmainの描画') + '</p>')
+
+
+def _artifacts_view(ui, data):
+    report = data.get('pages_links')
+    html = '<h2>🔗 Pagesサイト間のリンク検証</h2>'
+    if not report:
+        html += '<p>検証データ未取得</p>'
+    else:
+        statuses = {'available': '取得済み', 'partial': '一部検証', 'unavailable': '取得不能', 'missing_file': 'ファイルなし', 'missing_anchor': 'アンカーなし',
+                    'target_unavailable': '参照先Artifact取得不能', 'anchor_unverified': 'アンカー未検証'}
+        s = report['summary']
+        html += (f"<p>🕒 {_e(_when(report.get('generated_at')))} · {_e(s.get('in_scope_references'))} 参照 · ファイルなし {_e(s.get('missing_file'))} · アンカーなし {_e(s.get('missing_anchor'))}"
+                 f" · 参照先未検証 {_e((s.get('target_unavailable') or 0) + (s.get('anchor_unverified') or 0))}</p>"
+                 + _grid(ui, ('サイト', 'Artifact', 'ファイル', 'HTML', '対象SHA', '証跡'),
+                         [(_e(r.get('repository') or r.get('base_url')), _e(statuses.get(r.get('status'))), _e(r.get('file_count')), _e(r.get('html_count')), _e(r.get('head_sha') or '—'),
+                           _link(r['artifact_url'], 'Artifact') if r.get('artifact_url') else '—') for r in report['sites']], label='サイト')
+                 + _grid(ui, ('判定', '参照元', '参照先'), [(_e(statuses.get(r.get('status'))), _link(r.get('source_url'), r.get('source_url')), _e(r.get('target_url'))) for r in report['findings']], label='判定'))
+    rows = [(_e(r.get('repository')), _e(r.get('status')), _e(r.get('head_sha') or '未取得') + ('（過去SHA）' if r.get('current_main') is False else ''), _e(r.get('workflow_status') or '未取得'),
+             _e(r.get('browser_status')), _link(r['report_url'], '報告Artifact') if r.get('report_url') else _link(r['url'], 'Actions') if r.get('url') else '未取得')
+            for r in data.get('pages_inspections') or []]
+    return html + '<h2>📦 公開Artifact検査</h2>' + _grid(ui, ('リポジトリ', '検査報告', '対象SHA', 'CI', '公開後ブラウザ', '証跡'), rows, label='公開Artifact')
+
+
+def _tasks_view(ui, data):
+    d = data.get('development_tasks')
+    if not d or d.get('schema') != 'development-tasks/1':
+        return '<p>公開用スナップショット未取得。ChatGPTタスクのライブ状態ではありません。</p>'
+    info = d.get('capacity') or {}
+    used, limit = info.get('active'), info.get('limit')
+    free = limit - used if all(isinstance(n, int) and not isinstance(n, bool) for n in (used, limit)) and limit >= used else '未確認'
+    tasks = [(f"<b>{_e(t.get('title'))}</b><br><small>{_e(t.get('schedule') or '')}</small>", _tag(ui, t.get('state')), _e(t.get('summary') or ''), _e(' / '.join(t.get('merged_from') or []) or '—'))
+             for t in d.get('tasks') or []]
+    prs = []
+    for p in d.get('pr_tracking') or []:
+        live = next((r for r in data['records'] if r['repository'] == p.get('repository') and r['number'] == p.get('number') and r.get('kind') == 'pr'), None)
+        progress = ('GitHub観測：マージ済み' if live.get('merged') else 'GitHub観測：open' if live.get('github_state') == 'open' else 'GitHub観測：' + str(live.get('github_state') or '不明')) if live else '今回のPR観測なし'
+        prs.append((_link(p.get('url'), f"{p.get('repository')} #{p.get('number')}"), _tag(ui, p.get('state')), f"<code>{_e(p.get('expected_sha') or '—')}</code>", _e(p.get('next')), _e(progress)))
+    return (f"<p><small>公開GitHub開発関連のみ。{_e(d.get('captured_at'))} 時点の手動記録（ChatGPTの自動化API・GitHubの現在状態と同期しない）。作業状態とPRのCI結論は別。</small></p>"
+            + ui.stat_tiles((('🗂️ 登録済み（記録時点）', f'{used} / {limit}'), ('🪑 空き枠（記録時点）', free)))
+            + '<h3>🧺 集約済みタスク</h3>' + _grid(ui, ('タスク / 頻度', '状態', '対象', '集約元（停止済み）'), tasks, label='タスク')
+            + '<h3>👀 PR監視・公開後検証</h3>' + _grid(ui, ('対象', '作業状態', '承認対象SHA', '残る確認', 'PR取得状況'), prs, label='PR監視')
+            + '<p><small>更新は site/ui/development-tasks.json を編集し、次回のPagesビルドで反映。非公開のタスクID・指示本文・認証情報は収録しない。</small></p>')
+
+
+def dashboard_page(ui, data, *, theme='green', head=''):
+    """🛰️ index.html: the views (queue first) around one 🏠 list, drawn from ``data`` (view_data's dictionary); ``head`` joins the
+    document's head (the site's favicon links)."""
+    if data.get('schema') != 'integrated-operations/1':
+        raise ValueError('integrated-operations/1 のデータが必要です')
+    verdicts = {r['id']: summarize(r) for r in data['records']}
+    views = (('queue', '🔎 優先確認', 'CI・競合・レビュー・SHA', lambda: _queue_view(ui, data, verdicts)),
+             ('overview', '▥ リポジトリ概要', '件数・main CI', lambda: _overview_view(ui, data, verdicts)),
+             ('audit', '🔗 監査・依存', '件数・固定SHA・vendor・収束', lambda: _audit_view(ui, data)),
+             ('ops', '▶️ 実行手順', 'コマンド・入出力・検証', lambda: _ops_view(ui, data)),
+             ('research', '🧬 Aoi研究監査', '登録根拠・未解釈入力・時系列', lambda: _research_view(ui, data)),
+             ('records', '📝 記録・差分', '前回との差分・作業記録・週次', lambda: _records_view(ui, data)),
+             ('plan', '📋 再編・実行順序', '担当・確認順序', lambda: _plan_view(ui, data)),
+             ('artifacts', '📦 公開Artifact', '検査報告・リンク検証', lambda: _artifacts_view(ui, data)),
+             ('tasks', '🗂️ 開発タスク', '集約・監視（手動記録）', lambda: _tasks_view(ui, data)))
+    documents = [{'source': f'index.html#{name}', 'title': title, 'about': about,
+                  'document': ui.render_document(trusted_html='<main class="ui-page">' + ui.page_heading(title, lead=about, level=2) + draw() + '</main>', title=title)}
+                 for name, title, about, draw in views]
+    parts = ui.component_parts('views', documents, at='index.html', home={'title': '🛰️', 'about': data.get('coverage') or ''})
+    heading = ui.page_heading('🛰️ 継続監査', eyebrow='myon-bioinformatics', stamp={'label': '🕒', 'value': _when(data.get('built_at'))},
+                           chips=[('🏠', '#home'), *((title.split(' ')[0], f'#{name}') for name, title, _, _ in views)])
+    links = (('📄 レポート', 'report.html'), ('🗃️ フォーマットラボ', 'tools/format-lab/index.html'), ('🗜️ 圧縮', 'compaction.html'),
+             ('📏 ベンチ', 'nano-environment-benchmarks.html'), ('💾 JSON', 'unified-data.json'))
+    body = ('<div class="ui-page">' + heading + '</div>' + parts['html'] + '<footer class="ui-page"><p>' + ' · '.join(f'<a href="{href}">{label}</a>' for label, href in links)
+            + f"</p><small>🔒 外部変更なし · {_e(data.get('coverage'))}</small></footer>"
+            '<script type="module" src="pswb-records.js"></script>' + ui.module_script(parts['js']) + '<script type="module" src="pswb-scroll.js"></script>')
+    return ui.render_document(trusted_html=body, title='継続監査', theme=theme, css=ui.bundled_css() + parts['css']).replace('</title>', '</title>' + head, 1)
+
+
+def write_workspace(snapshot, evidence, history, stage, source_root, previous=None, ui=None, head=''):
+    """🛰️ workspace.html (the build renames it index.html), unified-data.json and ontautology-snapshot.json in ``stage``; ``ui`` is PySaiyanWeBoo."""
+    folder = Path(source_root) / 'site/ui'
+    if not (folder / 'operations-data.json').exists():
         return  # Older fixture/checkout: existing workspace remains intact.
-    operations = json.loads((ui / 'operations-data.json').read_text(encoding='utf-8'))
+    operations = json.loads((folder / 'operations-data.json').read_text(encoding='utf-8'))
     data = view_data(snapshot, evidence, history, operations, previous)
-    research = ui / 'research-audit.json'
+    research = folder / 'research-audit.json'
     if research.exists():
         data['research'] = json.loads(research.read_text(encoding='utf-8'))
-    task_snapshot = ui / 'development-tasks.json'
+    task_snapshot = folder / 'development-tasks.json'
     if task_snapshot.exists():
         data['development_tasks'] = load_development_tasks(task_snapshot)
-    content = template.read_text(encoding='utf-8')
-    for token, name in [('CSS', 'unified.css'), ('MODEL', 'unified-model.js'), ('APP', 'unified-app.js')]:
-        text = (ui / name).read_text(encoding='utf-8')
-        if token == 'APP':
-            research_script = ui / 'research-audit.js'
-            content = content.replace('/*__RESEARCH__*/', research_script.read_text(encoding='utf-8') if research_script.exists() else '')
-        if token == 'MODEL':
-            text = '\n'.join([(ui / module).read_text(encoding='utf-8')
-                              for module in ('shared-ui.js', 'audit-model.js')] + [text])
-        content = content.replace('/*__' + token + '__*/', text)
-    encoded = json.dumps(data, ensure_ascii=False).replace('<', '\\u003c').replace('>', '\\u003e').replace('&', '\\u0026')
-    content = content.replace('/*__DATA__*/', encoded)
-    (Path(stage) / 'workspace.html').write_text(content, encoding='utf-8')
-    (Path(stage) / 'unified-data.json').write_text(encoded, encoding='utf-8')
+    ui = ui or importlib.import_module('pysaiyanweboo')
+    (Path(stage) / 'workspace.html').write_text(dashboard_page(ui, data, head=head), encoding='utf-8')
+    (Path(stage) / 'unified-data.json').write_text(json.dumps(data, ensure_ascii=False), encoding='utf-8')
     (Path(stage) / 'ontautology-snapshot.json').write_text(
         json.dumps(data['aoi_integration'], ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     return data

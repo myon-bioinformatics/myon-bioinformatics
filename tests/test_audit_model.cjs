@@ -1,32 +1,6 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const compaction=require('../site/ui/compaction-review.js');
-test('convergence uses authoritative membership instead of missing detail records',()=>{
- const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path'),M=require('../site/ui/unified-model.js');
- const source=fs.readFileSync(path.join(__dirname,'../site/ui/unified-app.js'),'utf8');
- const start=source.indexOf('function convergenceBoard()'),end=source.indexOf('\ndocument.addEventListener',start+1);
- const cases=[
-  [{complete:true,open_pr_numbers:[]},'0',false],
-  [{complete:false,open_pr_numbers:null},'未確認',false],
-  [{complete:true,open_pr_numbers:[301]},'1',true],
-  [null,'未確認',false]
- ];
- for(const [row,count,missing] of cases){
-  const snap={records:[],inventory:[],captured_at:'2026-11-15T00:00:00Z'};
-  if(row)snap.open_pr_inventory=[{repository:'o/r',...row}];
-  const context={M,data:{aoi_integration:snap,plan:{cycle:[],blocked:[]}},convergenceFocus:'',E:M.esc,
-   absorptionBoard:()=>'',badge:s=>s,observed:s=>s,table:(h,s)=>s,link:(url,label)=>label};
-  vm.createContext(context);vm.runInContext(source.slice(start,end)+'\noutput=convergenceBoard();',context);
-  assert.ok(context.output.includes('open PR '+count),context.output);
-  assert.equal(context.output.includes('証跡未取得'),missing);
-  if(count==='未確認'||missing){assert.ok(context.output.includes('依存評価は未確認'));assert.ok(!context.output.includes('循環: 対象なし'))}
- }
- const stale={repository:'o/r',number:1,github_state:'open'};
- assert.equal(M.openMembership({records:[stale],inventory:[],open_pr_inventory:[{repository:'o/r',complete:false,open_pr_numbers:null}]}).open.length,0);
- assert.equal(M.openMembership({records:[],inventory:[],open_pr_inventory:[null]}).count,null);
- assert.equal(M.openMembership({records:[stale],inventory:[],open_pr_inventory:[{repository:'o/r',complete:true,open_pr_numbers:[]}]}).open.length,0);
- assert.equal(M.openMembership({records:[],inventory:[{repo:'o/missing'}],open_pr_inventory:[{repository:'o/r',complete:true,open_pr_numbers:[]}]}).count,null);
-});
 test('compaction keeps #284 rate display on legacy counts while zero denominators stay unavailable',()=>{
  assert.equal(compaction.legacyRate('8/10'),'8/10 (80.00%)');
  assert.equal(compaction.legacyRate('0/0'),'0/0 (分母ゼロ)');
@@ -190,38 +164,6 @@ test('workspace pages keep local assets and source pins',()=>{
 });
 }
 
-test('unified evidence coverage expires when the PR head moves',()=>{
- const u=require('../site/ui/unified-model.js'),head='a'.repeat(40),old='b'.repeat(40);
- const r={kind:'pr',head_sha:head,main_sha:head,metadata_checked:'2026-11-13',comment_coverage:{},events:[],github_state:'open',review_coverage:{head_sha:old},current_collection:{head_sha:old}};
- assert(u.summarize(r).gaps.includes('レビュー網羅'));
- assert(u.summarize(r).gaps.includes('run/attempt/job再取得'));
-});
-test('unified CI keeps workflow events distinct',()=>{
- const u=require('../site/ui/unified-model.js'),head='a'.repeat(40);
- const s=u.summarize({kind:'pr',head_sha:head,github_state:'open',events:[
-  {type:'ci',head_sha:head,workflow_id:1,event:'push',run_number:2,status:'completed',conclusion:'success'},
-  {type:'ci',head_sha:head,workflow_id:1,event:'schedule',run_number:1,status:'completed',conclusion:'failure'}]});
- assert.equal(s.effective.length,2);assert(s.flags.includes('CI失敗'));
-});
-
-test('closed migration blockers remain ahead of ordinary open PRs',()=>{
- const u=require('../site/ui/unified-model.js');
- const r={kind:'pr',github_state:'closed',merged:true,events:[],migration:{state:'ブロッカー'}};
- assert.equal(u.summarize(r).priority,0);
- assert.equal(u.summarize(r).open,false);
- assert.ok(u.summarize(r).flags.includes('統合ブロッカー'));
-});
-
-test('approval waiting requires an explicit requirement and comments do not dismiss a review',()=>{
- const u=require('../site/ui/unified-model.js'),r={kind:'pr',head_sha:'head',github_state:'open',events:[]};
- assert.ok(!u.summarize(r).flags.includes('承認待ち'));
- assert.ok(u.summarize({...r,approval_required:true}).flags.includes('承認待ち'));
- const events=[{type:'review',actor:'a',state:'APPROVED',review_sha:'head',at:'2026-11-12'},
-               {type:'review',actor:'a',state:'COMMENTED',review_sha:'head',at:'2026-11-13'}];
- assert.ok(u.summarize({...r,approval_required:true,events}).approved);
- assert.ok(!u.summarize({...r,approval_required:true,events}).flags.includes('承認待ち'));
-});
-
 test('compaction work state is independent of measurements and old v2 records remain readable',()=>{
  const r={id:'pending',date:'2026-11-14T10:28',type:'保留事項',execution:'未実行',mode:'対象外',title:'case'};
  assert.equal(compaction.validate(r).workState,'調査中');
@@ -232,30 +174,6 @@ test('compaction work state is independent of measurements and old v2 records re
  assert.equal(loaded.records[0].workState,'調査中');
 });
 
-test('convergence uses current head latest attempt without dropping historical evidence',()=>{
- const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path'),M=require('../site/ui/unified-model.js');
- const source=fs.readFileSync(path.join(__dirname,'../site/ui/unified-app.js'),'utf8');
- const start=source.indexOf('function convergenceBoard()'),end=source.indexOf('\ndocument.addEventListener',start+1);
- const head='a'.repeat(40),old='b'.repeat(40);
- const run=(id,attempt,sha,conclusion)=>({id,run_attempt:attempt,head_sha:sha,workflow_id:1,event:'pull_request',name:'test',status:'completed',conclusion});
- const cases=[
-  [[run(1,1,old,'failure'),run(2,1,head,'success')],false],
-  [[run(2,1,head,'failure'),run(2,2,head,'success')],false],
-  [[run(2,1,head,'failure'),run(3,1,head,'success')],false],
-  [[run(2,1,head,'success'),run(2,2,head,'failure')],true],
-  [[run(2,1,head,'cancelled')],true]
- ];
- for(const [runs,failed] of cases){
-  const record={repository:'o/r',number:1,head_sha:head,state:'調査中',runs,files:[],dependencies:[],gaps:[]};
-  const snap={records:[record],inventory:[],open_pr_inventory:[{repository:'o/r',complete:true,open_pr_numbers:[1]}]};
-  const context={M,data:{aoi_integration:snap,plan:{cycle:[],blocked:[]}},convergenceFocus:'',E:M.esc,
-   absorptionBoard:()=>'',badge:s=>s,observed:s=>s,table:(h,s)=>s,link:(url,label)=>label};
-  vm.createContext(context);vm.runInContext(source.slice(start,end)+'\noutput=convergenceBoard();',context);
-  assert.equal(context.output.includes('CI失敗'),failed);
-  assert.equal(context.output.includes('修正後に同じ対象SHAで再実行'),failed);
-  assert.ok(context.output.includes('関連する観測一覧 '+(runs.length+1)+'件'));
- }
-});
 test('repo overview joins counts with the latest current-main run per repository',()=>{
  const snap={summary:{repositories:2,pull_requests:3,issues:4},
   repository_counts:[{repository:'Aoi',pull_requests:1,issues:2,open_issues_count:3,complete:true,checked:'2026-11-19T21:27:19+00:00'},{repository:'BlueProbe',pull_requests:2,issues:2,open_issues_count:4,complete:true,checked:'2026-11-19T21:27:20+00:00'}],
@@ -322,53 +240,4 @@ test('repo overview never treats missing counts as verified zero or a complete t
   assert.deepEqual(result.coverage,{pull_requests:0,issues:0});
   assert.match(render(snap)[0],/<small>オープンIssue<\/small><strong>未取得<\/strong>/);
  }
-});
-const U=require('../site/ui/unified-model.js');
-test('unified repo overview joins counts with the latest current-main run per repository',()=>{
- const counts=[{repository:'Aoi',pull_requests:1,issues:2,open_issues_count:3,complete:true,checked:'2026-11-19T21:27:19+00:00'},{repository:'BlueProbe',pull_requests:2,issues:2,open_issues_count:4,complete:true,checked:'2026-11-19T21:27:20+00:00'}];
- const runs=[
-  {repository:'Aoi',current_main:true,conclusion:'success',status:'completed',name:'CI',url:'https://github.com/run/1',at:'2026-11-19T00:00:00Z'},
-  {repository:'Aoi',current_main:true,conclusion:'failure',status:'completed',name:'CI',url:'https://github.com/run/2',at:'2026-11-19T01:00:00Z'},
-  {repository:'Aoi',current_main:false,conclusion:'success',status:'completed',name:'CI',url:'https://github.com/run/3',at:'2026-11-19T02:00:00Z'},
-  {repository:'BlueProbe',current_main:true,conclusion:null,status:'in_progress',name:'CI',url:'https://github.com/run/4',at:'2026-11-19T01:00:00Z'}];
- const o=U.repoOverview(counts,runs);
- assert.deepEqual(o.totals,{repositories:2,pull_requests:3,issues:4,main_failed:1});
- assert.equal(o.rows[0].repository,'Aoi');assert.equal(o.rows[0].main_ci.label,'失敗');assert.equal(o.rows[0].main_ci.url,'https://github.com/run/2');
- assert.equal(o.rows[1].repository,'BlueProbe');assert.equal(o.rows[1].main_ci.label,'実行中');
-});
-test('unified repo overview tolerates missing runs',()=>{
- const o=U.repoOverview([{repository:'Aoi',pull_requests:0,issues:5,open_issues_count:5,complete:true,checked:''}],undefined);
- assert.equal(o.rows.length,1);assert.equal(o.rows[0].main_ci,null);assert.equal(o.totals.issues,5);assert.equal(o.totals.main_failed,0);
- assert.deepEqual(U.repoOverview(undefined,undefined).rows,[]);
-});
-test('unified overview reuses verified PR inventories and renders per-metric partial totals',()=>{
- const vm=require('node:vm');
- const source=require('node:fs').readFileSync(require('node:path').join(__dirname,'../site/ui/unified-app.js'),'utf8');
- const start=source.indexOf('function overview()'),end=source.indexOf('function audit()',start);
- const missing={pull_requests:null,issues:null,complete:false};
- const counts=[
-  {repository:'Zero',pull_requests:0,issues:0,complete:true,pulls_complete:true,open_pr_numbers:[7]},
-  {...missing,repository:'Positive',pulls_complete:true,open_pr_numbers:[43]},
-  {...missing,repository:'Empty',pulls_complete:true,open_pr_numbers:[]},
-  {...missing,repository:'Unverified',pulls_complete:false,open_pr_numbers:[79]},
-  {...missing,repository:'Duplicate',pulls_complete:true,open_pr_numbers:[43,43]},
- ];
- const render=rows=>vm.runInNewContext(source.slice(start,end)+'\noverview()',{
-  M:U,data:{counts:rows},$:()=>({value:''}),table:(_,html)=>html,
-  badge:String,link:(_,label)=>label,E:String,observed:String
- });
- const o=U.repoOverview(counts,[]);
- assert.deepEqual(o,m.repoOverview({repository_counts:counts}));
- assert.equal(o.totals.pull_requests,1);
- assert.equal(o.totals.issues,0);
- assert.deepEqual(o.coverage,{pull_requests:3,issues:1});
- const html=render(counts);
- assert.match(html,/オープンPR 1（取得分のみ 3\/5リポジトリ） \/ 純Issue 0（取得分のみ 1\/5リポジトリ）/);
- assert.match(html,/Zero<\/td><td>0<\/td><td>0<\/td>/);
- assert.match(html,/Positive<div class="small">部分取得<\/div><\/td><td>1<\/td><td>未取得<\/td>/);
- assert.match(html,/Empty<div class="small">部分取得<\/div><\/td><td>0<\/td><td>未取得<\/td>/);
- for(const name of ['Unverified','Duplicate']) {
-  assert.ok(html.includes(name+'<div class="small">部分取得</div></td><td>未取得</td><td>未取得</td>'));
- }
- assert.match(render(counts.slice(3)),/オープンPR 未取得（取得分のみ 0\/2リポジトリ） \/ 純Issue 未取得/);
 });
