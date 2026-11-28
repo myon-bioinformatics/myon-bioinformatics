@@ -1,7 +1,7 @@
 name: Reusable follow main
 
 # 🔁 Own sources follow main (2026-11-28): vendor copies, own git deps and own uses: move to the owner's main.
-# Pull requests only show the diff and run the check; schedule/dispatch on main push the result straight to main.
+# Pull requests only show the diff and run the check; the schedule on main pushes the result straight to main (no manual runs).
 # GITHUB_TOKEN cannot write .github/workflows, so uses: rewrites are reported for a person to commit once.
 
 on:
