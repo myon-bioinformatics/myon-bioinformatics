@@ -519,8 +519,8 @@ A future incompatible contract needs a new schema version.
     "source": "helpers/standalone.py",
     "reason": "Illustrative override, not a live recommendation",
     "consumers": {
-      "owner/unused_consumer": {
-        "enrollment": "enrolled", "reason": "safe_unused_copy"
+      "owner/selected_consumer": {
+        "enrollment": "enrolled", "reason": "reviewed_consumer_use"
       },
       "owner/incompatible_consumer": {
         "enrollment": "skipped", "reason": "requires_external_package"
@@ -530,14 +530,25 @@ A future incompatible contract needs a new schema version.
 }
 ```
 
-Absent consumer decisions default to `enrolled` with
-`reason: default_single_file_policy`. Both explicit decision types require a
-machine-readable lowercase snake_case reason. Enrollment here is **policy**,
-not proof of placement, runtime use, safety, or passing tests. Catalog maintainers
-must assess the Issue #46 inert single-file/stdlib threshold before publishing a
-recommendation; unused alone is not a skip reason. Skip neither removes existing
-locked entries nor hides their comparison. LICENSE remains separately and
-explicitly locked under the existing vendor rules; this catalog is not a complete
+Enrollment decisions use one shared rule: an explicit `consumers` decision takes
+precedence over the tool's explicit `default_enrollment`. Both accept `enrolled`
+or `skipped` with a machine-readable lowercase snake_case reason. With neither
+setting, an already adopted source remains `enrolled` with
+`reason: already_locked_by_consumer`; an unadopted source is `skipped` with
+`reason: explicit_consumer_only`. Comparison reads adoption from the supplied
+lock; the fleet registration plan reads it from `vendor-consumers.json` and only
+plans for registered consumer repositories. A catalog recommendation alone does
+not propose a new copy or reintroduce a removed copy. New enrollment requires an
+explicit consumer decision or an explicit tool default, and removing unused
+copies does not require per-consumer skip exceptions.
+
+Enrollment here is **policy**, not proof of placement, runtime use, safety, or
+passing tests. Catalog maintainers must assess the Issue #46 inert single-file/
+stdlib threshold before publishing a recommendation. Existing adopted copies
+continue to receive candidate comparisons unless explicitly skipped. Skip neither
+removes existing locked entries nor hides their comparison, and the registry's
+adopted topology, source provenance and byte audits remain mandatory. LICENSE
+remains separately and explicitly locked under the existing vendor rules; this catalog is not a complete
 placement manifest. Source overrides do not infer source renames in old locks.
 Changing a source path, even at the same commit, intentionally reports `missing`
 when no lock entry matches that new repository/source. Treat it as a new artifact:

@@ -33,7 +33,9 @@ an exact inspected default-branch SHA explicitly; this is not automatic
 development-head promotion.
 
 `default_enrollment` is an optional `{enrollment, reason}` decision. A consumer
-entry overrides it. Without either, the existing default enrollment applies.
+entry overrides it. Without either, existing adoption remains enrolled and
+unadopted sources are skipped until explicitly selected; catalog coverage alone
+does not request new copies in consumer repositories.
 Archived repositories use `skipped(archived_repository)`; external-library apps
 use `skipped(requires_external_package)`; vendor_sync/catalog/stage remain
 `skipped(parent_managed_tool)`. ci_status requires its sibling vendor/gh_identity layout and uses `skipped(requires_companion_tool)`. These files are discoverable targets, not promises
