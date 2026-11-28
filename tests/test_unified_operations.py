@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+import pysaiyanweboo as pswb
 from scripts.unified_operations import view_data, write_workspace, collect_main_runs, snapshot_comparison, collect_repository_counts
 
 from scripts.unified_operations import refresh_evidence
@@ -229,14 +230,11 @@ class UnifiedOperationsTests(unittest.TestCase):
         snap,ev=self.values();ev['records'][1]['title']='</script><script>alert(1)</script>'
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp);ui=root/'site/ui';ui.mkdir(parents=True);stage=root/'out';stage.mkdir()
-            (ui/'unified.template.html').write_text('<script type="application/json">/*__DATA__*/</script><script>/*__RESEARCH__*/</script>')
-            (ui/'research-audit.json').write_text(json.dumps({'note': '</script><script>alert(2)</script>'}))
-            (ui/'research-audit.js').write_text('/* research module */')
+            (ui/'research-audit.json').write_text(json.dumps({'note': '</script><script>alert(2)</script>', 'sources': {}, 'cases': []}))
             (ui/'operations-data.json').write_text('[]')
-            for n in ('shared-ui.js','audit-model.js','unified.css','unified-model.js','unified-app.js'):(ui/n).write_text('')
-            write_workspace(snap,ev,{'weeks':[]},stage,root)
-            self.assertNotIn('</script><script>alert', (stage/'workspace.html').read_text())
-            self.assertIn('/* research module */', (stage/'workspace.html').read_text())
+            write_workspace(snap,ev,{'weeks':[]},stage,root,ui=pswb)
+            page=(stage/'workspace.html').read_text()
+            self.assertNotIn('<script>alert', page);self.assertIn('&lt;/script&gt;&lt;script&gt;alert(1)', page)
             self.assertEqual(json.loads((stage/'unified-data.json').read_text())['research']['note'], '</script><script>alert(2)</script>')
             self.assertEqual(json.loads((stage/'unified-data.json').read_text())['records'][1]['title'],ev['records'][1]['title'])
 if __name__=='__main__':unittest.main()
@@ -322,9 +320,11 @@ class OntologyExportTests(unittest.TestCase):
         self.assertTrue(result['plan']['cycle'])
 
     def test_design_is_in_existing_audit_view_and_download_is_same_observation(self):
-        app = (Path(__file__).resolve().parents[1] / 'site/ui/unified-app.js').read_text()
-        self.assertIn('return html+convergenceBoard()+ontologyDesign()', app)
-        self.assertIn("download('ontautology-snapshot.json',data.aoi_integration)", app)
+        from scripts.unified_operations import _audit_view
+        snap, evidence = self.values()
+        html = _audit_view(pswb, view_data(snap, evidence, {'weeks': []}, []))
+        self.assertLess(html.index('🎯 収束ボード'), html.index('id="ontology-design"'))
+        self.assertIn('<a href="ontautology-snapshot.json" download>', html)
 
 
 
@@ -504,3 +504,206 @@ class FailureCorpusTests(unittest.TestCase):
             self.assertEqual(collect_failure_evidence(snapshot)['status'], 'unavailable')
         snapshot['repositories'] = []
         self.assertEqual(collect_failure_evidence(snapshot)['status'], 'not-observed')
+
+
+class DashboardTests(unittest.TestCase):
+    """🛰️ index.html: the verdicts (Python, ported from the old unified-model.js) and the page PySaiyanWeBoo draws from them."""
+    head, old = 'a' * 40, 'b' * 40
+
+    def test_evidence_coverage_expires_when_the_pr_head_moves(self):
+        from scripts.unified_operations import summarize
+        r = {'kind': 'pr', 'head_sha': self.head, 'main_sha': self.head, 'metadata_checked': '2026-11-13', 'comment_coverage': {}, 'events': [],
+             'github_state': 'open', 'review_coverage': {'head_sha': self.old}, 'current_collection': {'head_sha': self.old}}
+        self.assertTrue({'レビュー網羅', 'run/attempt/job再取得'} <= set(summarize(r)['gaps']))
+        self.assertIn('run/attempt/job再取得', summarize(dict(r, review_coverage='complete', current_collection=None))['gaps'])  # not a dict: no head to match
+
+    def test_ci_keeps_workflow_events_distinct_and_blockers_stay_first(self):
+        from scripts.unified_operations import summarize
+        s = summarize({'kind': 'pr', 'head_sha': self.head, 'github_state': 'open', 'events': [
+            {'type': 'ci', 'head_sha': self.head, 'workflow_id': 1, 'event': 'push', 'run_number': 2, 'status': 'completed', 'conclusion': 'success'},
+            {'type': 'ci', 'head_sha': self.head, 'workflow_id': 1, 'event': 'schedule', 'run_number': 1, 'status': 'completed', 'conclusion': 'failure'}]})
+        self.assertEqual(len(s['effective']), 2)
+        self.assertIn('CI失敗', s['flags'])
+        closed = summarize({'kind': 'pr', 'github_state': 'closed', 'merged': True, 'events': [], 'migration': {'state': 'ブロッカー'}})
+        self.assertEqual((closed['priority'], closed['open']), (0, False))
+        self.assertIn('統合ブロッカー', closed['flags'])
+
+    def test_approval_waiting_needs_a_requirement_and_comments_do_not_dismiss_a_review(self):
+        from scripts.unified_operations import summarize
+        r = {'kind': 'pr', 'head_sha': 'head', 'github_state': 'open', 'events': []}
+        self.assertNotIn('承認待ち', summarize(r)['flags'])
+        self.assertIn('承認待ち', summarize(dict(r, approval_required=True))['flags'])
+        events = [{'type': 'review', 'actor': 'a', 'state': 'APPROVED', 'review_sha': 'head', 'at': '2026-11-12'},
+                  {'type': 'review', 'actor': 'a', 'state': 'COMMENTED', 'review_sha': 'head', 'at': '2026-11-13'}]
+        self.assertTrue(summarize(dict(r, approval_required=True, events=events))['approved'])
+        self.assertNotIn('承認待ち', summarize(dict(r, approval_required=True, events=events))['flags'])
+
+    def test_open_membership_counts_only_whole_inventories(self):
+        from scripts.unified_operations import open_membership
+        stale = {'repository': 'o/r', 'number': 1, 'github_state': 'open'}
+        self.assertEqual(open_membership({'records': [stale], 'inventory': [], 'open_pr_inventory': [{'repository': 'o/r', 'complete': False, 'open_pr_numbers': None}]})['open'], [])
+        self.assertIsNone(open_membership({'records': [], 'inventory': [], 'open_pr_inventory': [None]})['count'])
+        self.assertEqual(open_membership({'records': [stale], 'inventory': [], 'open_pr_inventory': [{'repository': 'o/r', 'complete': True, 'open_pr_numbers': []}]})['open'], [])
+        self.assertIsNone(open_membership({'records': [], 'inventory': [{'repo': 'o/missing'}], 'open_pr_inventory': [{'repository': 'o/r', 'complete': True, 'open_pr_numbers': []}]})['count'])
+
+    def test_convergence_uses_authoritative_membership_instead_of_missing_detail_records(self):
+        from scripts.unified_operations import _convergence
+        for row, count, missing in (({'complete': True, 'open_pr_numbers': []}, '0', False), ({'complete': False, 'open_pr_numbers': None}, '未確認', False),
+                                    ({'complete': True, 'open_pr_numbers': [301]}, '1', True), (None, '未確認', False)):
+            snap = {'records': [], 'inventory': [], 'captured_at': '2026-11-15T00:00:00Z'}
+            if row:
+                snap['open_pr_inventory'] = [dict(row, repository='o/r')]
+            html = _convergence(pswb, {'aoi_integration': snap, 'plan': {'cycle': [], 'blocked': []}})
+            self.assertIn('open PR ' + count, html)
+            self.assertEqual('証跡未取得' in html, missing)
+            if count == '未確認' or missing:
+                self.assertIn('依存評価は未確認', html)
+                self.assertNotIn('循環: 対象なし', html)
+
+    def test_convergence_uses_the_current_head_latest_attempt_without_dropping_history(self):
+        from scripts.unified_operations import _convergence
+        run = lambda i, attempt, sha, conclusion: {'id': i, 'run_attempt': attempt, 'head_sha': sha, 'workflow_id': 1, 'event': 'pull_request', 'name': 'test',
+                                                   'status': 'completed', 'conclusion': conclusion}
+        for runs, failed in (([run(1, 1, self.old, 'failure'), run(2, 1, self.head, 'success')], False), ([run(2, 1, self.head, 'failure'), run(2, 2, self.head, 'success')], False),
+                             ([run(2, 1, self.head, 'failure'), run(3, 1, self.head, 'success')], False), ([run(2, 1, self.head, 'success'), run(2, 2, self.head, 'failure')], True),
+                             ([run(2, 1, self.head, 'cancelled')], True)):
+            record = {'repository': 'o/r', 'number': 1, 'head_sha': self.head, 'state': '調査中', 'runs': runs, 'files': [], 'dependencies': [], 'gaps': []}
+            html = _convergence(pswb, {'aoi_integration': {'records': [record], 'inventory': [], 'open_pr_inventory': [{'repository': 'o/r', 'complete': True, 'open_pr_numbers': [1]}]},
+                                       'plan': {'cycle': [], 'blocked': []}})
+            self.assertEqual('CI失敗' in html, failed)
+            self.assertEqual('修正後に同じ対象SHAで再実行' in html, failed)
+            self.assertIn(f'o/r #1 · {len(runs) + 1}</summary>', html)
+
+    def test_repo_overview_joins_counts_with_the_latest_current_main_run(self):
+        from scripts.unified_operations import repo_overview
+        counts = [{'repository': 'Aoi', 'pull_requests': 1, 'issues': 2, 'open_issues_count': 3, 'complete': True, 'checked': '2026-11-19T21:27:19+00:00'},
+                  {'repository': 'BlueProbe', 'pull_requests': 2, 'issues': 2, 'open_issues_count': 4, 'complete': True, 'checked': '2026-11-19T21:27:20+00:00'}]
+        runs = [{'repository': 'Aoi', 'current_main': True, 'conclusion': 'success', 'status': 'completed', 'name': 'CI', 'url': 'https://github.com/run/1', 'at': '2026-11-19T00:00:00Z'},
+                {'repository': 'Aoi', 'current_main': True, 'conclusion': 'failure', 'status': 'completed', 'name': 'CI', 'url': 'https://github.com/run/2', 'at': '2026-11-19T01:00:00Z'},
+                {'repository': 'Aoi', 'current_main': False, 'conclusion': 'success', 'status': 'completed', 'name': 'CI', 'url': 'https://github.com/run/3', 'at': '2026-11-19T02:00:00Z'},
+                {'repository': 'BlueProbe', 'current_main': True, 'conclusion': None, 'status': 'in_progress', 'name': 'CI', 'url': 'https://github.com/run/4', 'at': '2026-11-19T01:00:00Z'}]
+        o = repo_overview(counts, runs)
+        self.assertEqual(o['totals'], {'repositories': 2, 'pull_requests': 3, 'issues': 4, 'main_failed': 1})
+        self.assertEqual([(r['repository'], r['main_ci']['label']) for r in o['rows']], [('Aoi', '失敗'), ('BlueProbe', '実行中')])
+        self.assertEqual(o['rows'][0]['main_ci']['url'], 'https://github.com/run/2')
+        lone = repo_overview([{'repository': 'Aoi', 'pull_requests': 0, 'issues': 5, 'open_issues_count': 5, 'complete': True, 'checked': ''}], None)
+        self.assertEqual((lone['rows'][0]['main_ci'], lone['totals']['issues'], lone['totals']['main_failed']), (None, 5, 0))
+        self.assertEqual(repo_overview(None, None)['rows'], [])
+
+    def test_overview_reuses_verified_pr_inventories_and_shows_per_metric_partial_totals(self):
+        from scripts.unified_operations import repo_overview, _overview_view
+        missing = {'pull_requests': None, 'issues': None, 'complete': False}
+        counts = [{'repository': 'Zero', 'pull_requests': 0, 'issues': 0, 'complete': True, 'pulls_complete': True, 'open_pr_numbers': [7]},
+                  dict(missing, repository='Positive', pulls_complete=True, open_pr_numbers=[43]), dict(missing, repository='Empty', pulls_complete=True, open_pr_numbers=[]),
+                  dict(missing, repository='Unverified', pulls_complete=False, open_pr_numbers=[79]), dict(missing, repository='Duplicate', pulls_complete=True, open_pr_numbers=[43, 43])]
+        o = repo_overview(counts, [])
+        self.assertEqual((o['totals']['pull_requests'], o['totals']['issues'], o['coverage']), (1, 0, {'pull_requests': 3, 'issues': 1}))
+        render = lambda rows: _overview_view(pswb, {'counts': rows, 'records': []}, {})
+        html = render(counts)
+        self.assertIn('🔀 open PR 1（取得分のみ 3/5） · 📝 純Issue 0（取得分のみ 1/5）', html)
+        self.assertIn('>Zero</a></td><td>0</td><td>0</td>', html)
+        self.assertIn('>Positive</a><br><small>部分取得</small></td><td>1</td><td>未取得</td>', html)
+        for name in ('Unverified', 'Duplicate'):
+            self.assertIn(f'>{name}</a><br><small>部分取得</small></td><td>未取得</td><td>未取得</td>', html)
+        self.assertIn('🔀 open PR 未取得（取得分のみ 0/2） · 📝 純Issue 未取得', render(counts[3:]))
+
+    def page(self):
+        from scripts.unified_operations import dashboard_page
+        snap, ev = self.values()
+        operations = json.loads((Path(__file__).resolve().parents[1] / 'site/ui/operations-data.json').read_text(encoding='utf-8'))
+        data = view_data(snap, ev, {'weeks': [{'week': '2026-W47', 'at': '2026-11-20T00:00:00Z'}]}, operations)
+        data['research'] = json.loads((Path(__file__).resolve().parents[1] / 'site/ui/research-audit.json').read_text(encoding='utf-8'))
+        return data, dashboard_page(pswb, data)
+
+    def values(self):
+        snap = {'generated_at': '2026-11-13T00:00:00Z', 'owner': 'demo', 'records': [{'id': 'demo#1'}, {'id': 'Aoi#2'}], 'integrations': [{'repository': 'demo', 'head_sha': self.head}]}
+        ev = {'records': [{'id': 'demo#1', 'repository': 'demo', 'number': 1, 'kind': 'pr', 'github_state': 'open', 'head_sha': self.head, 'title': '<b>first</b>',
+                           'mergeable': False, 'events': [{'type': 'ci', 'head_sha': self.head, 'name': 'CI', 'run_id': 1, 'status': 'completed', 'conclusion': 'failure'}]},
+                          {'id': 'Aoi#2', 'repository': 'Aoi', 'number': 2, 'kind': 'issue', 'github_state': 'closed', 'title': 'second', 'events': []}],
+              'repository_counts': [{'repository': 'demo', 'open_issues_count': 3, 'issues': 2, 'pull_requests': 1, 'complete': True}], 'changes': []}
+        return snap, ev
+
+    def test_the_page_is_pswb_views_with_records_boards_and_no_script_of_its_own(self):
+        import re
+        data, page = self.page()
+        names = re.findall(r'<section id="([a-z]+)" data-ui-view', page)
+        self.assertEqual(names, ['home', 'queue', 'overview', 'audit', 'ops', 'research', 'records', 'plan', 'artifacts', 'tasks'])
+        self.assertIn('<script type="module" src="pswb-records.js"></script>', page)
+        self.assertNotIn('unified-app', page)
+        self.assertNotIn('<b>first</b>', page)
+        ids = re.findall(r'\sid="([^"]+)"', page)
+        self.assertEqual(len(ids), len(set(ids)), [i for i in ids if ids.count(i) > 1][:5])
+        for control in ('data-ui-filter="#queue-list"', 'data-ui-filter-facet="#queue-list" data-ui-facet="repo"', 'data-ui-facet="risk"',
+                        'data-ui-facet-off="now"', 'data-ui-export="queue-records.json"', 'data-ui-export="ops-records.json"', 'data-ui-filter-status="#research-list"'):
+            self.assertIn(control, page)
+        card = re.search(r'<article class="ui-card" id="rec-demo-1"[^>]*>', page).group(0)
+        self.assertIn('data-status="block"', card)                      # 競合 + CI失敗: the queue's blocker
+        self.assertIn('data-facet-risk="CI失敗|競合|証跡不足|未クローズPR"', card)
+        self.assertIn('data-facet-now="now"', card)
+        self.assertIn('data-facet-now="past"', re.search(r'<article class="ui-card" id="rec-Aoi-2"[^>]*>', page).group(0))
+        self.assertIn('data-ui-draft="demo#1:state"', page)
+        self.assertIn('id="dependencies"', page)
+
+    def test_dashboard_in_a_phone_browser(self):
+        """📱 392×800: every view fits the width, the queue's facets, state and ↓ JSON work; PSWB_GIFS keeps a GIF of it."""
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            self.skipTest('Playwright is not installed')
+        import functools, http.server, os, threading
+        data, page = self.page()
+        with tempfile.TemporaryDirectory() as temp:
+            (Path(temp) / 'index.html').write_text(page, encoding='utf-8')
+            (Path(temp) / 'pswb-records.js').write_text(pswb.js_source('records.js'), encoding='utf-8')
+            quiet = type('Quiet', (http.server.SimpleHTTPRequestHandler,), {'log_message': lambda *a: None})
+            server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(quiet, directory=temp))
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            base = f'http://127.0.0.1:{server.server_address[1]}/index.html'
+            try:
+                with sync_playwright() as playwright:
+                    browser = playwright.chromium.launch()
+                    try:
+                        p = browser.new_page(viewport={'width': 392, 'height': 800}, accept_downloads=True)
+                        errors = []
+                        p.on('pageerror', lambda error: errors.append(str(error)))
+                        p.goto(base)
+                        cam = pswb.GifCamera(p)
+                        cam.hold(400)
+                        for name in ('queue', 'overview', 'audit', 'ops', 'research', 'records', 'plan', 'artifacts', 'tasks'):
+                            p.goto(f'{base}#{name}')
+                            p.wait_for_selector(f'#{name} main')
+                            for detail in p.locator(f'#{name} details').all():
+                                detail.evaluate('d => d.open = true')
+                            self.assertLessEqual(p.evaluate('document.documentElement.scrollWidth'), 392, name)
+                        p.goto(f'{base}#queue')
+                        shown = lambda: p.locator('#queue-list > article:not([hidden])').count()
+                        self.assertEqual(shown(), 1)                                        # the closed Issue waits behind 🕰️
+                        cam.hold(400)
+                        p.check('#queue-past')
+                        self.assertEqual(shown(), 2)
+                        p.select_option('#queue-risk', '競合')
+                        self.assertEqual(shown(), 1)
+                        cam.hold(400)
+                        p.select_option('#queue-st', 'block')
+                        self.assertEqual(shown(), 1)
+                        p.select_option('#rec-demo-1-state', 'doing')                       # 📍 moved: it leaves the blocker filter
+                        self.assertEqual(shown(), 0)
+                        p.select_option('#queue-st', '')
+                        p.fill('#rec-demo-1-next', 'rebase')
+                        cam.hold(400)
+                        with p.expect_download() as saved:
+                            p.click('#queue-board [data-ui-export]')
+                        drafts = json.loads(Path(saved.value.path()).read_text(encoding='utf-8'))['drafts']
+                        self.assertEqual((drafts['demo#1:state'], drafts['demo#1:next']), ('doing', 'rebase'))
+                        p.goto(f'{base}#op-1')
+                        self.assertTrue(p.locator('#op-1').is_visible())
+                        cam.hold(400)
+                        self.assertEqual(errors, [])
+                        gif = pswb.encode_gif(cam.shots)
+                        self.assertTrue(gif.startswith(b'GIF89a'))
+                        if os.environ.get('PSWB_GIFS'):
+                            pswb.gif_targets_from(os.environ['PSWB_GIFS'], ['dashboard-queue'])['dashboard-queue'].write_bytes(gif)
+                    finally:
+                        browser.close()
+            finally:
+                server.shutdown()

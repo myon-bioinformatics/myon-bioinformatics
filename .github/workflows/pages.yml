@@ -71,9 +71,6 @@ jobs:
           uv run --locked --only-group pages python -m unittest discover -s tests -p test_ci_status.py
           uv run --locked --only-group pages python -m unittest discover -s tests -p test_audit_pages.py
           uv run --locked --only-group pages python -m unittest discover -s tests -p test_unified_operations.py
-          node --check site/ui/unified-app.js
-          node --check site/ui/unified-model.js
-          node --check site/ui/shared-ui.js
           node --check site/ui/app.js
           node --test tests/test_audit_model.cjs
   live-smoke:

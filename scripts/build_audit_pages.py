@@ -659,7 +659,8 @@ def build(out, *, repos=None, previous=None, previous_history=None, source_root=
         evidence = write_github_evidence(snapshot, stage, source_root=source_root, observe_details=observe_details)
         from scripts.unified_operations import write_workspace
         workspace_snapshot = dict(snapshot, ci_failure_evidence=failure_evidence)
-        workspace = write_workspace(workspace_snapshot, evidence, history, stage, source_root, previous=before)
+        workspace = write_workspace(workspace_snapshot, evidence, history, stage, source_root, previous=before,
+                                    ui=ci._load_pysaiyanweboo(), head=favicon_link_tags())
         # Publish the standalone operations guide alongside the audit workspace.
         if (source_root / 'tools/format-lab').is_dir():
             subprocess.run([sys.executable, source_root / 'tools/format-lab/build.py',

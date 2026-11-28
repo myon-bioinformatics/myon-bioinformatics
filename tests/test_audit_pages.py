@@ -156,8 +156,8 @@ class PublicationTests(unittest.TestCase):
             for path in ('index.html','app.js','style.css','audit-model.js','compaction.html','compaction-review.js','pswb-shell.css','pswb-scroll.js','pswb-records.js','data.json','report.html','history.json','pages-source.zip','.nojekyll'):
                 self.assertTrue((out/path).is_file(),path)
             html=(out/'index.html').read_text()
-            self.assertIn('統合運用', html)
-            self.assertIn('data-tab="overview"', html)
+            self.assertIn('<title>継続監査</title>', html)
+            self.assertIn('<section id="overview" data-ui-view', html)
             self.assertIn('href="nano-environment-benchmarks.html"', html)
             ledger = (out / 'nano-environment-benchmarks.html').read_text()
             source = build.ROOT / 'site/nano-environment-benchmarks.md'
@@ -171,9 +171,8 @@ class PublicationTests(unittest.TestCase):
             self.assertIn('<td>未計測</td>', ledger)
             self.assertIn('25.8%・悪化', ledger)
             self.assertIn('href="https://github.com/myon-bioinformatics/Aoi/actions/runs/45094876674/artifacts/14782783203"', ledger)
-            self.assertIn('root.AuditModel=model', html)
-            self.assertLess(html.index('root.AuditModel=model'),html.index('root.UnifiedModel=api'))
-            self.assertIn('id="data"', html)
+            self.assertIn('<script type="module" src="pswb-records.js"></script>', html)               # 🛰️ PSWB views and records, no app script
+            self.assertNotIn('UnifiedModel', html)
             self.assertIn('Pagesサイト間のリンク検証', html)
             links = json.loads((out/'unified-data.json').read_text())['pages_links']
             self.assertEqual(links['schema'], 'pages-links-audit/1')
@@ -189,7 +188,7 @@ class PublicationTests(unittest.TestCase):
             self.assertEqual((out/'pswb-shell.css').read_text(), ''.join(ui.css_source(name) for name in ('tokens.css', 'shell.css', 'records.css', 'scroll.css')))
             for name in ('scroll.js', 'records.js'):
                 self.assertEqual((out/('pswb-' + name)).read_text(), ui.js_source(name))
-            self.assertIn('integrated-operations/1', html)
+            self.assertEqual(json.loads((out/'unified-data.json').read_text())['schema'], 'integrated-operations/1')
             self.assertNotIn('Repository Observatory', html)
             self.assertNotIn('renderIntegrations', (out/'app.js').read_text())                               # Python writes that card now
             self.assertIn(f'body[data-ui-theme="{build.THEME}"]', (out/'pswb-shell.css').read_text())      # the page's palette is PSWB's
@@ -559,11 +558,10 @@ class DevelopmentTasksPublicationTests(unittest.TestCase):
                     load_development_tasks(output)
 
     def test_development_task_tab_and_safe_escaping(self):
-        path = Path(__file__).resolve().parents[1] / 'site/ui'
-        template = (path / 'unified.template.html').read_text(encoding='utf-8')
-        script = (path / 'unified-app.js').read_text(encoding='utf-8')
-        self.assertIn('data-tab="tasks"', template)
-        self.assertIn("tasks:developmentTasks", script)
-        self.assertIn("E(t.title)", script)
-        self.assertIn("E(t.summary||'')", script)
-        self.assertIn('ChatGPTの自動化APIやGitHubの現在状態と同期しません', script)
+        from scripts.unified_operations import load_development_tasks, _tasks_view
+        tasks = load_development_tasks(Path(__file__).resolve().parents[1] / 'site/ui/development-tasks.json')
+        tasks['tasks'][0]['title'] = tasks['tasks'][0]['summary'] = '</p><script>alert(1)</script>'
+        html = _tasks_view(ci._load_pysaiyanweboo(), {'development_tasks': tasks, 'records': []})
+        self.assertNotIn('<script>alert', html)
+        self.assertIn('&lt;script&gt;alert(1)&lt;/script&gt;', html)
+        self.assertIn('ChatGPTの自動化API・GitHubの現在状態と同期しない', html)
