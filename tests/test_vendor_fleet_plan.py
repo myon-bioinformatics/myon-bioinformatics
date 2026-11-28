@@ -42,10 +42,25 @@ def test_registered_and_missing_are_distinct_and_inputs_unchanged():
     assert result["read_only"] is True
     assert result["candidate_compatibility"] == "unverified"
     assert result["counts"]["registered"] == 1
-    assert result["counts"]["needs_registration"] == 1
+    assert result["counts"]["needs_registration"] == 0
+    assert result["counts"]["skipped"] == 1
     assert result["rows"][0]["destination"] == "vendor/tool.py"
+    assert result["rows"][0]["enrollment"] == "enrolled"
+    assert result["rows"][0]["reason"] == "already_locked_by_consumer"
     assert result["rows"][1]["destination"] is None
+    assert result["rows"][1]["reason"] == "explicit_consumer_only"
     assert (cat, reg) == before
+
+
+def test_removed_registration_is_not_proposed_again():
+    cat, reg = fixtures()
+    reg["consumers"][0]["entries"] = copy.deepcopy(reg["consumers"][1]["entries"])
+    result = vendor_fleet_plan.plan(cat, reg, active_consumers=["owner/app"])
+    assert result["rows"][0]["action"] == "skipped"
+    assert result["rows"][0]["destination"] is None
+    cat["tools"][0]["default_enrollment"] = {
+        "enrollment": "enrolled", "reason": "reviewed_tool_default"}
+    assert vendor_fleet_plan.plan(cat, reg)["counts"]["needs_registration"] == 2
 
 
 def test_skip_override_and_explicit_selection():
@@ -108,6 +123,8 @@ def test_canonical_owner_is_excluded_without_self_vendor():
 
 def test_strict_mode_detects_missing_without_mutation(tmp_path):
     cat, reg = fixtures()
+    cat["tools"][0]["consumers"] = {
+        "owner/other": {"enrollment": "enrolled", "reason": "reviewed_consumer_use"}}
     catalog = tmp_path / "catalog.json"
     registry = tmp_path / "registry.json"
     catalog.write_text(json.dumps(cat), encoding="utf-8")

@@ -342,54 +342,6 @@
       }
     },
     {
-      "repository": "myon-bioinformatics/BrowserTestKit",
-      "commit": "0f73f07530040461914af53cc469b893d4b4cbdd",
-      "reason": "Catalog gap: already locked by consumers but previously uncatalogued; pinned to the commit locked by the most consumers registered in vendor-consumers.json. Not an automatic promotion.",
-      "source": "scripts/check_evidence.py",
-      "consumers": {
-        "myon-bioinformatics/Err-o-RoadRunner": {
-          "enrollment": "enrolled",
-          "reason": "already_locked_by_consumer"
-        }
-      },
-      "default_enrollment": {
-        "enrollment": "skipped",
-        "reason": "explicit_consumer_only"
-      }
-    },
-    {
-      "repository": "myon-bioinformatics/BrowserTestKit",
-      "commit": "0f73f07530040461914af53cc469b893d4b4cbdd",
-      "reason": "Catalog gap: already locked by consumers but previously uncatalogued; pinned to the commit locked by the most consumers registered in vendor-consumers.json. Not an automatic promotion.",
-      "source": "scripts/jsonl_digest.py",
-      "consumers": {
-        "myon-bioinformatics/Err-o-RoadRunner": {
-          "enrollment": "enrolled",
-          "reason": "already_locked_by_consumer"
-        }
-      },
-      "default_enrollment": {
-        "enrollment": "skipped",
-        "reason": "explicit_consumer_only"
-      }
-    },
-    {
-      "repository": "myon-bioinformatics/BrowserTestKit",
-      "commit": "0f73f07530040461914af53cc469b893d4b4cbdd",
-      "reason": "Catalog gap: already locked by consumers but previously uncatalogued; pinned to the commit locked by the most consumers registered in vendor-consumers.json. Not an automatic promotion.",
-      "source": "scripts/check_png.py",
-      "consumers": {
-        "myon-bioinformatics/Err-o-RoadRunner": {
-          "enrollment": "enrolled",
-          "reason": "already_locked_by_consumer"
-        }
-      },
-      "default_enrollment": {
-        "enrollment": "skipped",
-        "reason": "explicit_consumer_only"
-      }
-    },
-    {
       "repository": "myon-bioinformatics/mcp-toolcall-lab",
       "commit": "30121e7f713fb689a9a3d0f0b7a4d3444831864e",
       "reason": "Catalog gap: already locked by consumers but previously uncatalogued; pinned to the commit locked by the most consumers registered in vendor-consumers.json. Not an automatic promotion.",

@@ -173,11 +173,16 @@ def test_live_workflow_is_read_only_and_uses_recommendation():
     assert steps[0]['with']['persist-credentials'] is False
 
 
-def test_missing_enrollment_and_legacy_are_unverified(fixture):
+@pytest.mark.parametrize('explicit_enrollment', [False, True])
+def test_missing_enrollment_and_legacy_are_unverified(fixture, explicit_enrollment):
     fixture[1]['tools'][0]['source'] = 'other.py'
+    if explicit_enrollment:
+        fixture[1]['tools'][0]['consumers'] = {
+            'owner/consumer': {'enrollment': 'enrolled', 'reason': 'reviewed_consumer_use'}}
     receipt, _ = candidate.verify_candidate(*fixture, 'owner/consumer', 'owner/example', 'other.py', ['test_use.py'],
         snapshot=lambda *a: pytest.fail('network'))
-    assert receipt['status'] == 'unverified' and receipt['reason'] == 'not_enrolled'
+    assert receipt['status'] == 'unverified'
+    assert receipt['reason'] == ('not_enrolled' if explicit_enrollment else 'skipped')
     fixture[2]['consumers'][0].update(state='legacy', lock=None, reason='legacy_format', legacy_provenance=['provenance.json'])
     receipt, _ = candidate.verify_candidate(*fixture, 'owner/consumer', 'owner/example', 'other.py', ['test_use.py'])
     assert receipt['reason'] == 'legacy_consumer'
