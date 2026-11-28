@@ -1086,7 +1086,7 @@ ALLOW = (
     "vendor/gh_identity.py",
     ".github/workflows/sync-readme.yml",
     ".github/workflows/update-readme-stats.yml",
-    ".github/workflows/reusable-follow-main.yml",  # 🔁 pushes follow-main results to the caller's main
+    "scripts/follow_main_guard.py",  # reviewed follow-main push implementation
 )
 SKIP_PREFIXES = ("tests/", "docs/", ".git/")
 # Pattern hits that are not GitHub writes (none today).
@@ -1098,6 +1098,7 @@ WRITE_PATTERNS = (
     re.compile(r'method\s*=\s*"(?:PUT|POST|PATCH|DELETE)"'),
     re.compile(r'\bgit commit\b'),
     re.compile(r'\bgit push\b'),
+    re.compile(r'\bgit\(\s*["\x27]push["\x27]'),
     re.compile(r'--method'),
 )
 

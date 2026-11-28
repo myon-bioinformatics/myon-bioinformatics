@@ -12,7 +12,7 @@ on:
         type: string
         default: ""
       check:
-        description: "Bash that must pass before anything is pushed"
+        description: "Required before any automatic push; Bash check of the exact candidate"
         type: string
         default: ""
       node-version:
@@ -25,7 +25,7 @@ permissions:
 
 jobs:
   follow-main:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: write
@@ -42,42 +42,78 @@ jobs:
         if: inputs.node-version != ''
         with:
           node-version: ${{ inputs.node-version }}
-      - name: 🔁 Follow own main
+      - name: 🔁 Follow own main and regenerate
+        id: follow
         env:
+          GITHUB_TOKEN: ${{ github.token }}
+          AFTER: ${{ inputs.after }}
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD > "$RUNNER_TEMP/follow-main-source.txt"
+          read -r parent_sha _ <<< "$(git ls-remote https://github.com/myon-bioinformatics/myon-bioinformatics.git refs/heads/main)"
+          [[ "$parent_sha" =~ ^[0-9a-f]{40}$ ]]
+          printf '%s\n' "$parent_sha" > "$RUNNER_TEMP/follow-main-tool-sha.txt"
+          curl -fsSL "https://raw.githubusercontent.com/myon-bioinformatics/myon-bioinformatics/${parent_sha}/vendor_sync.py" -o "$RUNNER_TEMP/vendor_sync.py"
+          curl -fsSL "https://raw.githubusercontent.com/myon-bioinformatics/myon-bioinformatics/${parent_sha}/scripts/follow_main_guard.py" -o "$RUNNER_TEMP/follow_main_guard.py"
+          cat > "$RUNNER_TEMP/follow-main-regenerate.sh" <<'BASH'
+          set -euo pipefail
+          python -S "$RUNNER_TEMP/vendor_sync.py" follow-main --root . > "$RUNNER_TEMP/follow.json"
+          mapfile -t upgrade < <(python -S -c '
+          import json,os
+          doc=json.load(open(os.path.join(os.environ["RUNNER_TEMP"],"follow.json")))
+          for name in doc["uv_upgrade"]: print(name)
+          ')
+          if [[ -f uv.lock && ${#upgrade[@]} -gt 0 ]]; then
+            options=()
+            for name in "${upgrade[@]}"; do options+=(--upgrade-package "$name"); done
+            uv lock "${options[@]}"
+          fi
+          if [[ -n "$AFTER" ]]; then bash -euo pipefail -c "$AFTER"; fi
+          BASH
+          bash -euo pipefail "$RUNNER_TEMP/follow-main-regenerate.sh"
+      - name: ✅ Check final candidate and push (if safe)
+        id: gate
+        if: steps.follow.outcome == 'success'
+        env:
+          CHECK: ${{ inputs.check }}
+          AFTER: ${{ inputs.after }}
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tool="$RUNNER_TEMP/vendor_sync.py"
-          curl -fsSL https://raw.githubusercontent.com/myon-bioinformatics/myon-bioinformatics/main/vendor_sync.py -o "$tool"
-          python -S "$tool" follow-main --root . | tee "$RUNNER_TEMP/follow.json"
-          read -ra upgrade <<< "$(python -S -c 'import json, sys; print(" ".join("--upgrade-package " + n for n in json.load(open(sys.argv[1]))["uv_upgrade"]))' "$RUNNER_TEMP/follow.json")"
-          if [[ -f uv.lock && ${#upgrade[@]} -gt 0 ]]; then uv lock "${upgrade[@]}"; fi
-      - name: 🛠️ After
-        if: inputs.after != ''
+          python -S "$RUNNER_TEMP/follow_main_guard.py" \
+            --audit "$RUNNER_TEMP/follow-main-audit.json" \
+            --regenerate "$RUNNER_TEMP/follow-main-regenerate.sh" \
+            --source-sha "$(cat "$RUNNER_TEMP/follow-main-source.txt")" \
+            --tool-sha "$(cat "$RUNNER_TEMP/follow-main-tool-sha.txt")" \
+            --follow-json "$RUNNER_TEMP/follow.json"
+      - name: 🧾 Preserve failure evidence
+        if: always()
         env:
-          AFTER: ${{ inputs.after }}
-        run: bash -euo pipefail -c "$AFTER"
-      - name: ✅ Check
-        if: inputs.check != ''
-        env:
-          CHECK: ${{ inputs.check }}
-        run: bash -euo pipefail -c "$CHECK"
-      - name: 🚀 Push to main
+          FOLLOW_OUTCOME: ${{ steps.follow.outcome }}
+          GATE_OUTCOME: ${{ steps.gate.outcome }}
         run: |
-          set -euo pipefail
-          git diff --stat
-          if ! git diff --quiet -- .github/workflows; then
-            echo "::warning::🔁 uses: moved to @main here; GITHUB_TOKEN cannot push workflows, commit them once by hand"
-          fi
-          git add -u -- . ':!.github/workflows'
-          if git diff --cached --quiet; then echo "✅ already on main"; exit 0; fi
-          if [[ "$GITHUB_EVENT_NAME" == "pull_request" || "$GITHUB_REF" != "refs/heads/main" ]]; then
-            echo "👀 not on main: diff shown only"; exit 0
-          fi
-          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -q -m "🔁 follow own main"
-          # main may have moved during the run (another job of the same schedule, say): replay on top of it
-          git fetch -q --depth=50 origin main
-          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            rebase -q origin/main
-          git push origin HEAD:main
+          python -S - <<'PY'
+          import json, os
+          from pathlib import Path
+          dest = Path(os.environ["RUNNER_TEMP"]) / "follow-main-audit.json"
+          if not dest.exists():
+              dest.write_text(json.dumps({
+                  "schema": "follow-main/1", "status": "failed",
+                  "pushed": False, "check_runs": 0,
+                  "follow_outcome": os.environ["FOLLOW_OUTCOME"],
+                  "gate_outcome": os.environ["GATE_OUTCOME"]
+              }, sort_keys=True) + "\n")
+          PY
+      - name: 📦 Upload follow-main evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: follow-main-evidence
+          path: |
+            ${{ runner.temp }}/follow-main-audit.json
+            ${{ runner.temp }}/follow.json
+            ${{ runner.temp }}/follow-main-source.txt
+            ${{ runner.temp }}/follow-main-tool-sha.txt
+            ${{ runner.temp }}/follow-main-workflows.patch
+          if-no-files-found: warn
+          retention-days: 14

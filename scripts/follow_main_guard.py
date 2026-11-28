@@ -1,0 +1,178 @@
+"""Fail-closed push gate for reusable-follow-main (Python 3.11+, stdlib only).
+
+The checked Git tree must equal the pushed tree. On concurrent main updates we
+regenerate and recheck only when that tree changes. No forced pushes.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+
+class GuardError(RuntimeError):
+    """A candidate was not safe to push."""
+
+
+def git(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+    result = subprocess.run(["git", *args], text=True, capture_output=True)
+    if check and result.returncode:
+        raise GuardError("git " + args[0] + " failed (exit " + str(result.returncode) + ")")
+    return result
+
+
+def sha(ref: str) -> str:
+    return git("rev-parse", ref).stdout.strip()
+
+
+def dirty() -> bool:
+    return bool(git("status", "--porcelain=v1", "--untracked-files=all").stdout)
+
+
+def prepare() -> bool:
+    """Remove unpushable workflow edits BEFORE checking and stage generated files."""
+    excluded = Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "follow-main-workflows.patch"
+    excluded.write_text(git("diff", "--binary", "HEAD", "--", ".github/workflows").stdout,
+                        encoding="utf-8")
+    tracked = git("ls-files", "--", ".github/workflows").stdout
+    if tracked:
+        git("restore", "--source=HEAD", "--staged", "--worktree", "--", ".github/workflows")
+    untracked = git("ls-files", "--others", "--exclude-standard", "-z",
+                    "--", ".github/workflows").stdout
+    for name in filter(None, untracked.split("\0")):
+        # Git provides paths relative to the repository root.
+        if not name.startswith(".github/workflows/"):
+            raise GuardError("unexpected untracked workflow path")
+        Path(name).unlink()
+    git("add", "-A", "--", ".", ":!.github/workflows")
+    return git("diff", "--cached", "--quiet", check=False).returncode != 0
+
+
+def run_check(command: str, audit: dict) -> None:
+    if not command.strip():
+        raise GuardError("check is required for an automatic push")
+    if dirty():
+        raise GuardError("working tree is dirty before check")
+    tree = sha("HEAD^{tree}")
+    commit = sha("HEAD")
+    result = subprocess.run(["bash", "-euo", "pipefail", "-c", command])
+    audit["check_runs"] += 1
+    if result.returncode:
+        raise GuardError("check failed (exit " + str(result.returncode) + ")")
+    if dirty() or sha("HEAD") != commit or sha("HEAD^{tree}") != tree:
+        raise GuardError("check changed repository contents or HEAD")
+    audit["validated_commit_sha"] = commit
+    audit["validated_tree_sha"] = tree
+
+
+def commit_candidate(amend: bool = False) -> None:
+    args = ["-c", "user.name=github-actions[bot]",
+            "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com",
+            "commit", "-q"]
+    if amend:
+        args.extend(["--amend", "--no-edit"])
+    else:
+        args.extend(["-m", "🔁 follow own main"])
+    git(*args)
+
+
+def audit_write(path: Path, record: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n",
+                    encoding="utf-8")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--audit", required=True, type=Path)
+    parser.add_argument("--regenerate", required=True, type=Path)
+    parser.add_argument("--source-sha", required=True)
+    parser.add_argument("--tool-sha", required=True)
+    parser.add_argument("--follow-json", type=Path)
+    parser.add_argument("--max-attempts", type=int, default=3)
+    args = parser.parse_args(argv)
+    started = time.monotonic()
+    record = {
+        "schema": "follow-main/1", "status": "unverified", "pushed": False,
+        "source_sha": args.source_sha, "tool_sha": args.tool_sha,
+        "base_sha": sha("HEAD"), "validated_commit_sha": None,
+        "validated_tree_sha": None, "final_commit_sha": None,
+        "final_tree_sha": None, "check_runs": 0, "retry_count": 0,
+        "elapsed_ms": None,
+    }
+    try:
+        if args.max_attempts < 1 or args.max_attempts > 10:
+            raise GuardError("invalid max-attempts")
+        changes = prepare()
+        if args.follow_json and args.follow_json.is_file():
+            try:
+                record["sources"] = json.loads(args.follow_json.read_text(encoding="utf-8"))
+            except (ValueError, OSError) as error:
+                raise GuardError("invalid follow-main evidence") from error
+        if not changes:
+            record["status"] = "unchanged"
+            return 0
+        if os.environ.get("GITHUB_EVENT_NAME") != "schedule" or (
+            os.environ.get("GITHUB_REF", "refs/heads/main") != "refs/heads/main"
+        ):
+            record["status"] = "preview"
+            # Check the exact preview candidate without pushing it.
+            commit_candidate()
+            run_check(os.environ.get("CHECK", ""), record)
+            return 0
+        commit_candidate()
+        run_check(os.environ.get("CHECK", ""), record)
+        for attempt in range(args.max_attempts):
+            git("fetch", "-q", "--no-tags", "--depth=100", "origin", "main")
+            remote = sha("FETCH_HEAD")
+            if not git("merge-base", "--is-ancestor", remote, "HEAD",
+                       check=False).returncode == 0:
+                # A main update changes the base. Rebuild generated files and
+                # amend the replayed commit before deciding whether to recheck.
+                git("-c", "user.name=github-actions[bot]",
+                    "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com",
+                    "rebase", "-q", "FETCH_HEAD")
+                result = subprocess.run(["bash", "-euo", "pipefail",
+                                         str(args.regenerate)])
+                if result.returncode:
+                    raise GuardError("regeneration after rebase failed")
+                changed = prepare()
+                if changed:
+                    commit_candidate(amend=True)
+                if dirty():
+                    raise GuardError("regeneration left an uncommitted change")
+                if sha("HEAD^{tree}") != record["validated_tree_sha"]:
+                    run_check(os.environ.get("CHECK", ""), record)
+                else:
+                    record["validated_commit_sha"] = sha("HEAD")
+            if dirty() or sha("HEAD^{tree}") != record["validated_tree_sha"]:
+                raise GuardError("final tree differs from validated tree")
+            record["final_commit_sha"] = sha("HEAD")
+            record["final_tree_sha"] = sha("HEAD^{tree}")
+            pushed = git("push", "origin", record["final_commit_sha"] + ":refs/heads/main", check=False)
+            if pushed.returncode == 0:
+                record["status"] = "pushed"
+                record["pushed"] = True
+                return 0
+            failure = pushed.stderr.lower()
+            if not any(marker in failure for marker in
+                       ("rejected", "fetch first", "non-fast-forward", "stale info")):
+                raise GuardError("push failed for a reason other than concurrent update")
+            record["retry_count"] += 1
+        raise GuardError("concurrent main updates exhausted retry limit")
+    except (GuardError, OSError, subprocess.SubprocessError) as error:
+        record["status"] = "failed"
+        record["error"] = str(error)
+        print("::error::" + str(error), file=sys.stderr)
+        return 1
+    finally:
+        record["elapsed_ms"] = int((time.monotonic() - started) * 1000)
+        audit_write(args.audit, record)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
