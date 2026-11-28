@@ -73,3 +73,37 @@ test("PPTX evidence needs a complete, hash-matching set of rendered images", {
     await browser.close();
   }
 });
+
+test("published page and offline ZIP preserve the Markdown preview contract", async () => {
+  const { chromium } = require(process.env.PLAYWRIGHT_NODEJS_PATH || "playwright");
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "formatlab-contract-"));
+  const python = process.env.PYTHON || "python3";
+  const site = path.join(temp, "site");
+  const offline = path.join(temp, "offline");
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
+  try {
+    execFileSync(python, [path.join(__dirname, "../tools/format-lab/build.py"), site]);
+    execFileSync(python, ["-m", "zipfile", "-e", path.join(site, "format-lab.zip"), offline]);
+    const source = [
+      "| Link | Code |", "| --- | --- |", "| [bad](javascript:1) | `[hidden](./no)` |",
+      "", "[guide][id]", "", "[id]: ./manual", "", "~~~js", "<raw>", "~~~",
+    ].join("\n");
+    for (const root of [site, offline]) {
+      const page = await browser.newPage();
+      await page.goto(pathToFileURL(path.join(root, "index.html")).href);
+      await page.locator("[data-fl-source]").fill(source);
+      const preview = page.locator("[data-fl-preview]");
+      assert.deepEqual(await preview.locator("td").allTextContents(), ["bad", "[hidden](./no)"]);
+      assert.equal(await preview.locator("pre code.language-js").textContent(), "<raw>\n");
+      const exported = await page.locator("[data-fl-code]").textContent();
+      assert.doesNotMatch(exported, /(?:href|src)="javascript:/i);
+      assert.deepEqual(await page.locator("[data-fl-refs] code").allTextContents(), [
+        "🌐 外部リンク　javascript:1", "📄 ファイル　./manual",
+      ]);
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+});
