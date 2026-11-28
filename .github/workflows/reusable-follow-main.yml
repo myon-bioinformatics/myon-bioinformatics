@@ -45,8 +45,8 @@ jobs:
       - name: 🔁 Follow own main and regenerate
         id: follow
         env:
-          GITHUB_TOKEN: ${ github.token }
-          AFTER: ${ inputs.after }
+          GITHUB_TOKEN: ${{ github.token }}
+          AFTER: ${{ inputs.after }}
         run: |
           set -euo pipefail
           git rev-parse HEAD > "$RUNNER_TEMP/follow-main-source.txt"
@@ -75,7 +75,7 @@ jobs:
         id: gate
         if: steps.follow.outcome == 'success'
         env:
-          CHECK: ${ inputs.check }
+          CHECK: ${{ inputs.check }}
         run: |
           set -euo pipefail
           python -S "$RUNNER_TEMP/follow_main_guard.py" \
@@ -87,8 +87,8 @@ jobs:
       - name: 🧾 Preserve failure evidence
         if: always()
         env:
-          FOLLOW_OUTCOME: ${ steps.follow.outcome }
-          GATE_OUTCOME: ${ steps.gate.outcome }
+          FOLLOW_OUTCOME: ${{ steps.follow.outcome }}
+          GATE_OUTCOME: ${{ steps.gate.outcome }}
         run: |
           python -S - <<'PY'
           import json, os
@@ -108,10 +108,10 @@ jobs:
         with:
           name: follow-main-evidence
           path: |
-            ${ runner.temp }/follow-main-audit.json
-            ${ runner.temp }/follow.json
-            ${ runner.temp }/follow-main-source.txt
-            ${ runner.temp }/follow-main-tool-sha.txt
-            ${ runner.temp }/follow-main-workflows.patch
+            ${{ runner.temp }}/follow-main-audit.json
+            ${{ runner.temp }}/follow.json
+            ${{ runner.temp }}/follow-main-source.txt
+            ${{ runner.temp }}/follow-main-tool-sha.txt
+            ${{ runner.temp }}/follow-main-workflows.patch
           if-no-files-found: warn
           retention-days: 14
