@@ -123,14 +123,10 @@ jobs:
               "icon-512.png=$GUIDE_BRAND.icon@512:opaque" --cache "$site"
             rm -f "$site/.cacherecycle.json"
           fi
-          # 📲 A guide with an icon also gets square icon-180/192/512.png, manifest.webmanifest and the spec with its
-          # Base64 cache (home) next to the page, so "Add to Home Screen" and shortcuts show the repository's own icon.
-          cp "$GUIDE_PAGE" "$site/guide.page.json"
-          home=()
-          if python3 -c 'import json, sys; sys.exit(0 if "icon" in json.load(open(sys.argv[1], encoding="utf-8")) else 1)' "$GUIDE_PAGE"; then
-            home=(--home-screen "$site")
-          fi
-          # 📚 A 機能全一覧 tab lists every CLI command and public name, read from the code (add_features).
+          # 📘 The guide as PySaiyanWeBoo builds it (guide_site; the same command builds it on a laptop): 🧩 the 機能全一覧 from the
+          # repository's own module unless guide_features (- for none) or guide_features_config name others, 🤖 the runbook steps
+          # marked "run": true run in the checkout, 📲 a spec with an icon gets icon-180/192/512.png, the manifest and its Base64
+          # cache, and 🏠 portfolio · 🐙 repository come first. index.html and guide.page.json land in the site.
           features=()
           if [ -n "$GUIDE_FEATURES_CONFIG" ]; then
             if [ -n "$GUIDE_FEATURES" ]; then
@@ -138,31 +134,13 @@ jobs:
               exit 1
             fi
             features=(--features-config "$GUIDE_FEATURES_CONFIG")
-          elif [ "$GUIDE_FEATURES" != "-" ]; then
-            read -r -a modules <<< "$GUIDE_FEATURES"
-            if [ "${#modules[@]}" -eq 0 ]; then
-              # 🔍 <name>.py (lower case, - as _), then the initials (search_seq_including_spaces → ssis.py, CaChereCyCle → cccc.py)
-              read -r -a guesses <<< "$(python3 -c 'import re, sys; n = sys.argv[1]; w = re.findall(r"[A-Z]?[a-z0-9]+|[A-Z]+(?![a-z])", n)
-          print(n.lower().replace("-", "_") + ".py", "".join(x[0] for x in w).lower() + ".py")' "${GUIDE_REPOSITORY#*/}")"
-              for guess in "${guesses[@]}"; do
-                if [ -f "$guess" ]; then
-                  modules=("$guess")
-                  break
-                fi
-              done
-            fi
-            for module in "${modules[@]}"; do
-              features+=(--features "$module")
-            done
           fi
-          # 🤖 A 🔬 検証ガイド (runbook block) whose steps say "run": true: they run here, in the checkout, and the guide shows what came out.
-          run=()
-          if grep -Eq '"run": *true' "$GUIDE_PAGE"; then
-            run=(--run-steps)
-          fi
-          # 🏠 portfolio · 🐙 repository: the way back comes from the pinned renderer (back_nav_html).
-          uv run --no-project --with "$PSWB" python -m pysaiyanweboo --page "$site/guide.page.json" "${home[@]}" "${features[@]}" "${run[@]}" \
-            --repository "$GUIDE_REPOSITORY" > "$site/index.html"
+          read -r -a modules <<< "$GUIDE_FEATURES"
+          for module in "${modules[@]}"; do
+            features+=(--features "$module")
+          done
+          uv run --no-project --with "$PSWB" python -m pysaiyanweboo --page "$GUIDE_PAGE" --site "$site" "${features[@]}" \
+            --repository "$GUIDE_REPOSITORY"
           grep -qF 'data-ui-back' "$site/index.html"
       - if: inputs.build != ''
         name: Build

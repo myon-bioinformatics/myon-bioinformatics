@@ -1014,8 +1014,8 @@ def test_pages_guide_inputs_reach_the_shell_through_env_and_the_renderer_is_pinn
                             "GUIDE_DIR": "${{ inputs.guide_dir }}",
                             "ARTIFACT_PATH": "${{ inputs.artifact_path }}",
                             "GUIDE_REPOSITORY": "${{ github.repository }}"}
-    assert 'python -m pysaiyanweboo --page "$site/guide.page.json" "${home[@]}"' in guide["run"]
-    assert '--repository "$GUIDE_REPOSITORY" > "$site/index.html"' in guide["run"]  # 🏠 the way back comes from the pinned renderer
+    assert 'python -m pysaiyanweboo --page "$GUIDE_PAGE" --site "$site" "${features[@]}"' in guide["run"]   # 📘 guide_site decides the rest
+    assert '--repository "$GUIDE_REPOSITORY"' in guide["run"]  # 🏠 the way back comes from the pinned renderer
     assert "grep -qF 'data-ui-back' \"$site/index.html\"" in guide["run"]
     assert re.fullmatch(r"pysaiyanweboo @ git\+https://github\.com/myon-bioinformatics/PySaiyanWeBoo@main", doc["env"]["PSWB"])  # 🔁 follows main
     # 📌 One PySaiyanWeBoo pin: the audit pages' pages group (pyproject.toml) holds the very string the guides use.
@@ -1029,12 +1029,17 @@ def test_a_pull_request_pages_build_cannot_cancel_a_default_branch_deploy():
     assert doc["concurrency"]["group"] == "pages-${{ github.repository }}-${{ github.ref }}"
 
 
+# 📘 Stands in for PySaiyanWeBoo's guide_site (--page FILE --site DIR): it writes DIR/index.html holding the arguments it was given.
+_RENDERER = ("#!/bin/sh\nall=\"$*\"\nwhile [ $# -gt 0 ]; do [ \"$1\" = --site ] && site=\"$2\"; shift; done\n"
+             "mkdir -p \"$site\"\nprintf '<main class=\"ui-page\"><nav data-ui-back>%s</nav></main>' \"$all\" > \"$site/index.html\"\n")
+
+
 def test_pages_guide_step_renders_the_spec_and_copies_named_assets(tmp_path):
     _, build, _ = _pages()
     guide = next(s for s in build["steps"] if s.get("name") == "Build the guide")
     (tmp_path / "bin").mkdir()
     (tmp_path / "bin/uv").write_text(  # stands in for the renderer; it echoes the arguments it was given
-        "#!/bin/sh\nprintf '<main class=\"ui-page\"><nav data-ui-back>%s</nav></main>' \"$*\"\n", encoding="utf-8")
+        _RENDERER, encoding="utf-8")
     (tmp_path / "bin/uv").chmod(0o755)
     (tmp_path / "icon.png").write_bytes(b"icon")
     (tmp_path / "docs/demos").mkdir(parents=True)
@@ -1046,26 +1051,23 @@ def test_pages_guide_step_renders_the_spec_and_copies_named_assets(tmp_path):
            "GUIDE_REPOSITORY": "example/widget"}
     subprocess.run(["bash", "-e", "-o", "pipefail", "-c", guide["run"]], cwd=tmp_path, env=env, check=True)
     html = (tmp_path / "_site/index.html").read_text(encoding="utf-8")
-    # 📲 with an icon the renderer also writes the home-screen icons, the manifest and the spec with its cache
-    assert "--with pinned python -m pysaiyanweboo --page _site/guide.page.json --home-screen _site --repository example/widget" in html
-    assert (tmp_path / "_site/guide.page.json").is_file()
+    # 📘 the renderer gets the spec and the site; it writes the guide, its spec and (with an icon) the home-screen files there
+    assert "--with pinned python -m pysaiyanweboo --page docs/guide.page.json --site _site --repository example/widget" in html
     assert (tmp_path / "_site/favicon.png").read_bytes() == b"icon"
     assert (tmp_path / "_site/assets/brand/icon.png").read_bytes() == b"icon"  # A nested NAME gets its folder.
     assert (tmp_path / "_site/demos/D01.gif").read_bytes() == b"gif"  # A folder SOURCE is copied whole.
     subprocess.run(["bash", "-e", "-o", "pipefail", "-c", guide["run"]], cwd=tmp_path, env={**env, "GUIDE_ASSETS": ""}, check=True)
-    (tmp_path / "docs/guide.page.json").write_text('{"schema": "web-ui-page/1", "title": "W"}', encoding="utf-8")
-    subprocess.run(["bash", "-e", "-o", "pipefail", "-c", guide["run"]], cwd=tmp_path, env=env, check=True)
-    assert "--home-screen" not in (tmp_path / "_site/index.html").read_text(encoding="utf-8")   # no icon, no home screen
-    (tmp_path / "bin/uv").write_text("#!/bin/sh\nprintf '<main class=\"ui-page\"></main>'\n", encoding="utf-8")
+    (tmp_path / "bin/uv").write_text(_RENDERER.replace("<nav data-ui-back>%s</nav>", "%s"), encoding="utf-8")   # no way back: fails
     assert subprocess.run(["bash", "-e", "-o", "pipefail", "-c", guide["run"]], cwd=tmp_path, env=env).returncode != 0
 
 
-def test_pages_guide_features_name_the_repository_module_or_the_given_files(tmp_path):
-    """🧩 Empty guide_features passes <repository>.py, else <initials>.py, when it exists; a list passes each file; - passes none."""
+def test_pages_guide_features_pass_the_given_files_or_none_and_the_renderer_guesses_the_rest(tmp_path):
+    """🧩 A guide_features list passes each file, - passes -, guide_features_config passes the config; empty passes nothing, and
+    PySaiyanWeBoo's guide_site reads the repository's own module (feature_modules) and runs the run: true steps itself."""
     _, build, _ = _pages()
     guide = next(s for s in build["steps"] if s.get("name") == "Build the guide")
     (tmp_path / "bin").mkdir()
-    (tmp_path / "bin/uv").write_text("#!/bin/sh\nprintf '<main class=\"ui-page\"><nav data-ui-back>%s</nav></main>' \"$*\"\n", encoding="utf-8")
+    (tmp_path / "bin/uv").write_text(_RENDERER, encoding="utf-8")
     (tmp_path / "bin/uv").chmod(0o755)
     (tmp_path / "guide.page.json").write_text('{"schema": "web-ui-page/1", "title": "W"}', encoding="utf-8")
     (tmp_path / "err_o_roadrunner.py").write_text('"""Demo."""\n', encoding="utf-8")
@@ -1077,17 +1079,9 @@ def test_pages_guide_features_name_the_repository_module_or_the_given_files(tmp_
         subprocess.run(["bash", "-e", "-o", "pipefail", "-c", guide["run"]], cwd=tmp_path, env={**env, **changes}, check=True)
         return (tmp_path / "_site/index.html").read_text(encoding="utf-8")
 
-    assert "--features err_o_roadrunner.py --repository" in args(GUIDE_FEATURES="")   # lower case, - as _
-    assert "--features" not in args(GUIDE_FEATURES="", GUIDE_REPOSITORY="example/widget")   # no widget.py
-    (tmp_path / "ssis.py").write_text('"""Demo."""\n', encoding="utf-8")
-    (tmp_path / "olnm.py").write_text('"""Demo."""\n', encoding="utf-8")
-    assert "--features ssis.py --repository" in args(GUIDE_FEATURES="", GUIDE_REPOSITORY="example/search_seq_including_spaces")
-    assert "--features olnm.py --repository" in args(GUIDE_FEATURES="", GUIDE_REPOSITORY="example/OneLaunchNumerousModules")
-    (tmp_path / "err_o_roadrunner.py").rename(tmp_path / "eorr.py")
-    assert "--features eorr.py --repository" in args(GUIDE_FEATURES="")                      # Err-o-RoadRunner: E, o, R, R
+    assert "--site _site --repository" in args(GUIDE_FEATURES="")                          # the renderer finds err_o_roadrunner.py
     assert "--features a.py --features tools/b.py --repository" in args(GUIDE_FEATURES="a.py tools/b.py")
-    assert "--features" not in args(GUIDE_FEATURES="-")
-    assert "--run-steps" not in args(GUIDE_FEATURES="-")
+    assert "--site _site --features - --repository" in args(GUIDE_FEATURES="-")
 
     assert "--features-config docs/guide.features.json --repository" in args(
         GUIDE_FEATURES="", GUIDE_FEATURES_CONFIG="docs/guide.features.json")
@@ -1096,10 +1090,6 @@ def test_pages_guide_features_name_the_repository_module_or_the_given_files(tmp_
                               capture_output=True, text=True)
     assert conflict.returncode != 0
     assert "Specify only one" in conflict.stderr
-    (tmp_path / "guide.page.json").write_text('{"schema": "web-ui-page/1", "title": "W", "blocks": [{"type": "runbook", "books": [{"label": "a",'
-                                              ' "runbook": {"key": "a", "steps": [{"id": "s", "title": "s", "command": "true", "run": true}]}}]}]}',
-                                              encoding="utf-8")
-    assert "--features eorr.py --run-steps --repository" in args(GUIDE_FEATURES="")     # 🤖 steps marked run: true run in CI
 
 
 def test_pages_guide_dir_keeps_the_front_page_and_puts_the_guide_one_folder_down(tmp_path):
@@ -1107,7 +1097,7 @@ def test_pages_guide_dir_keeps_the_front_page_and_puts_the_guide_one_folder_down
     _, build, _ = _pages()
     guide = next(s for s in build["steps"] if s.get("name") == "Build the guide")
     (tmp_path / "bin").mkdir()
-    (tmp_path / "bin/uv").write_text("#!/bin/sh\nprintf '<main class=\"ui-page\"><nav data-ui-back>%s</nav></main>' \"$*\"\n", encoding="utf-8")
+    (tmp_path / "bin/uv").write_text(_RENDERER, encoding="utf-8")
     (tmp_path / "bin/uv").chmod(0o755)
     (tmp_path / "docs").mkdir()
     (tmp_path / "docs/index.html").write_text("front", encoding="utf-8")
@@ -1119,8 +1109,8 @@ def test_pages_guide_dir_keeps_the_front_page_and_puts_the_guide_one_folder_down
     subprocess.run(["bash", "-e", "-o", "pipefail", "-c", guide["run"]], cwd=tmp_path, env=env, check=True)
     assert (tmp_path / "docs/index.html").read_text(encoding="utf-8") == "front"
     page = (tmp_path / "docs/guide/index.html").read_text(encoding="utf-8")
-    assert "--page docs/guide/guide.page.json --home-screen docs/guide --repository example/widget" in page
-    assert (tmp_path / "docs/guide/icon.png").read_bytes() == b"icon" and (tmp_path / "docs/guide/guide.page.json").is_file()
+    assert "--page docs/guide.page.json --site docs/guide --features - --repository example/widget" in page
+    assert (tmp_path / "docs/guide/icon.png").read_bytes() == b"icon"
     for bad in ("../out", "/tmp/out"):
         assert subprocess.run(["bash", "-e", "-o", "pipefail", "-c", guide["run"]], cwd=tmp_path, env={**env, "GUIDE_DIR": bad},
                               capture_output=True).returncode != 0
@@ -1135,7 +1125,7 @@ def test_pages_guide_brand_reads_the_pinned_store_and_leaves_no_index(tmp_path):
     assert re.fullmatch(r"[0-9a-f]{40}", doc["env"]["CACHERECYCLE"]) and store["with"]["path"] == ".cacherecycle"
     guide = next(s for s in build["steps"] if s.get("name") == "Build the guide")
     (tmp_path / "bin").mkdir()
-    (tmp_path / "bin/uv").write_text("#!/bin/sh\nprintf '<main class=\"ui-page\"><nav data-ui-back></nav></main>'\n", encoding="utf-8")
+    (tmp_path / "bin/uv").write_text(_RENDERER, encoding="utf-8")
     (tmp_path / "bin/uv").chmod(0o755)
     (tmp_path / ".cacherecycle").mkdir()
     (tmp_path / ".cacherecycle/cacherecycle.py").write_text(  # stands in for sync: each NAME holds its SPEC
