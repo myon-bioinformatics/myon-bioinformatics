@@ -11,8 +11,9 @@ dependencies = []
 package = false
 
 [dependency-groups]
+catalog-test = ["pytest>=8"]
 dev = [
-  "pytest>=8",
+  { include-group = "catalog-test" },
   "PyYAML>=6",
   "coverage>=7",
   "pip>=23",
