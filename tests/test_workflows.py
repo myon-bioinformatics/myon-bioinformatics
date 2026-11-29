@@ -168,13 +168,16 @@ def test_explicit_paths_keep_precedence(repo, tmp_path):
 # ═══ · change detection rollout ══════════════════════════════════════════════════════════════════════════
 # Execute the actual reusable classifier with controlled Git diff output.
 
-def classify(tmp_path, files, *, event='pull_request', forced='', fail=False, missing_base=False,
-            push_forced=False, push_before_sha=None):
+def classifier_script():
     doc = yaml.safe_load((ROOT / '.github/workflows/reusable-change-detection.yml').read_text())
     step = doc['jobs']['changes']['steps'][1]
     assert step['uses'] == 'myon-bioinformatics/myon-bioinformatics/.github/actions/classify-changes@main'
     action = yaml.safe_load((ROOT / '.github/actions/classify-changes/action.yml').read_text())
-    script = action['runs']['steps'][0]['run']
+    return action['runs']['steps'][0]['run']
+
+
+def classify(tmp_path, files, *, event='pull_request', forced='', fail=False, missing_base=False,
+            push_forced=False, push_before_sha=None, suite_paths='', fail_suite_diff=False):
     paths = tmp_path / 'paths'
     paths.write_bytes(b''.join(p.encode() + b'\0' for p in files))
     git = tmp_path / 'git'
@@ -188,6 +191,7 @@ def classify(tmp_path, files, *, event='pull_request', forced='', fail=False, mi
         'if [[ "$1" == "fetch" ]]; then exit 0; fi\n'
         'if [[ "$1" == "diff" ]]; then\n'
         '  [[ "${FAKE_DIFF_FAIL:-}" == "1" ]] && exit 128\n'
+        '  [[ "${FAKE_SUITE_DIFF_FAIL:-}" == "1" && " $* " == *" --merge-base "* ]] && exit 128\n'
         '  cat "$FAKE_PATHS"\n'
         '  exit 0\n'
         'fi\n'
@@ -198,12 +202,14 @@ def classify(tmp_path, files, *, event='pull_request', forced='', fail=False, mi
     before = push_before_sha if push_before_sha is not None else 'a' * 40
     env = dict(os.environ, PATH=str(tmp_path) + ':' + os.environ['PATH'],
                FAKE_PATHS=str(paths), GITHUB_OUTPUT=str(out), RUNNER_TEMP=str(tmp_path),
+               ACTION_PATH=str(ROOT / '.github/actions/classify-changes'), SUITE_PATHS=suite_paths,
                EVENT_NAME=event, PR_BASE_SHA='a'*40, PR_HEAD_SHA='b'*40,
                PUSH_BEFORE_SHA=before, PUSH_HEAD_SHA='b'*40, FORCE_HEAVY_PATHS=forced,
                PUSH_FORCED='true' if push_forced else 'false',
                FAKE_MISSING_BASE='1' if missing_base else '0',
-               FAKE_DIFF_FAIL='1' if fail else '0')
-    result = subprocess.run(['bash', '-c', script], env=env, capture_output=True)
+               FAKE_DIFF_FAIL='1' if fail else '0',
+               FAKE_SUITE_DIFF_FAIL='1' if fail_suite_diff else '0')
+    result = subprocess.run(['bash', '-c', classifier_script()], env=env, capture_output=True)
     values = dict(line.split('=', 1) for line in out.read_text().splitlines()) if out.exists() else {}
     return result, values
 
@@ -231,6 +237,7 @@ def test_exact_rollout_paths_and_legacy_outputs(tmp_path, files, product, docs, 
     assert values['docs_only'] == str(docs).lower()
     assert values['non_docs_changed'] == str(not docs).lower()
     assert values['workflow_changed'] == str(workflow).lower()
+    assert values['run_all'] == 'true'
 
 
 def test_force_override_and_manual_keep_product_tests(tmp_path):
@@ -255,6 +262,63 @@ def test_diff_failure_cannot_claim_product_skip(tmp_path):
     result, values = classify(tmp_path, [], fail=True)
     assert result.returncode != 0
     assert values.get('product_changed') != 'false'
+
+
+@pytest.mark.parametrize('files,mapping,expected,reason', [
+    (['tests/check.py', 'lib/ü with space.py'], '{"smoke":["tests/check.py"],"unit":["lib/"]}',
+     ['smoke', 'unit'], 'matched'),
+    (['lib/check.py'], '{"unit":["lib/"],"smoke":["lib/check.py"]}', ['smoke', 'unit'], 'matched'),
+    (['library/check.py'], '{"unit":["lib/"]}', [], 'unmapped_path'),
+    (['lib/check.py', 'ci/shared.yml'], '{"unit":["lib/"]}', [], 'unmapped_path'),
+    (['lib/odd\nname.py'], '{"unit":["lib/"]}', [], 'unreliable_diff'),
+    ([], '{"unit":["lib/"]}', [], 'no_paths'),
+    (['lib/check.py'], '{"unit":["../lib/"]}', [], 'invalid_mapping'),
+    (['lib/check.py'], 'not JSON', [], 'invalid_mapping'),
+])
+def test_opt_in_suite_selection(tmp_path, files, mapping, expected, reason):
+    result, values = classify(tmp_path, files, suite_paths=mapping)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(values['selected_suites']) == expected
+    assert values['run_all'] == str(not expected).lower()
+    assert values['suite_selection_reason'] == reason
+    assert not list(tmp_path.glob('changed-paths.*'))
+
+
+@pytest.mark.parametrize('options,reason', [
+    ({'event': 'push'}, 'not_pull_request'),
+    ({'missing_base': True}, 'unreliable_diff'),
+    ({'fail': True}, 'unreliable_diff'),
+    ({'fail_suite_diff': True}, 'unreliable_diff'),
+    ({'forced': 'lib'}, 'forced_path'),
+])
+def test_suite_selection_runs_full_suite_when_diff_unreliable(tmp_path, options, reason):
+    result, values = classify(tmp_path, ['lib/check.py'], suite_paths='{"unit":["lib/"]}', **options)
+    assert result.returncode == 0, result.stderr
+    assert values['selected_suites'] == '[]'
+    assert values['run_all'] == 'true'
+    assert values['suite_selection_reason'] == reason
+
+
+def test_suite_selection_counts_both_rename_paths_from_merge_base(repo, tmp_path):
+    write(repo, 'before/check.py')
+    base = commit(repo)
+    git(repo, 'checkout', '-qb', 'feature')
+    (repo / 'after').mkdir()
+    git(repo, 'mv', 'before/check.py', 'after/check.py')
+    head = commit(repo)
+    git(repo, 'checkout', '-qb', 'updated-base', base)
+    write(repo, 'unrelated.txt')
+    updated_base = commit(repo)
+    out = tmp_path / 'suite-output'
+    env = dict(os.environ, GITHUB_OUTPUT=str(out), RUNNER_TEMP=str(tmp_path),
+               ACTION_PATH=str(ROOT / '.github/actions/classify-changes'),
+               SUITE_PATHS='{"old":["before/"],"new":["after/"]}', FORCE_HEAVY_PATHS='',
+               EVENT_NAME='pull_request', PR_BASE_SHA=updated_base, PR_HEAD_SHA=head)
+    result = subprocess.run(['bash', '-c', classifier_script()], cwd=repo, env=env, capture_output=True)
+    assert result.returncode == 0, result.stderr
+    values = dict(line.split('=', 1) for line in out.read_text().splitlines())
+    assert json.loads(values['selected_suites']) == ['new', 'old']
+    assert values['run_all'] == 'false'
 
 
 def test_missing_push_base_fails_open_with_workflow_lint(tmp_path):

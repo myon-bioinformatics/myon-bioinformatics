@@ -8,6 +8,11 @@ on:
         required: false
         type: string
         default: ""
+      suite_paths:
+        description: 'Optional JSON object mapping suite names to exact paths or directory prefixes ending in /.'
+        required: false
+        type: string
+        default: ""
     outputs:
       docs_only:
         description: "true only when every changed file is documentation-only."
@@ -24,6 +29,15 @@ on:
       changed_count:
         description: "Number of changed files observed."
         value: ${{ jobs.changes.outputs.changed_count }}
+      selected_suites:
+        description: JSON array of suite names selected for a pull request.
+        value: ${{ jobs.changes.outputs.selected_suites }}
+      run_all:
+        description: Run the full suite when selection is unavailable or unsafe.
+        value: ${{ jobs.changes.outputs.run_all }}
+      suite_selection_reason:
+        description: Why the suites were selected or the full suite was required.
+        value: ${{ jobs.changes.outputs.suite_selection_reason }}
 
 permissions:
   contents: read
@@ -37,6 +51,9 @@ jobs:
       product_changed: ${{ steps.classify.outputs.product_changed }}
       workflow_changed: ${{ steps.classify.outputs.workflow_changed }}
       changed_count: ${{ steps.classify.outputs.changed_count }}
+      selected_suites: ${{ steps.classify.outputs.selected_suites }}
+      run_all: ${{ steps.classify.outputs.run_all }}
+      suite_selection_reason: ${{ steps.classify.outputs.suite_selection_reason }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -46,3 +63,4 @@ jobs:
         uses: myon-bioinformatics/myon-bioinformatics/.github/actions/classify-changes@main
         with:
           force_heavy_paths: ${{ inputs.force_heavy_paths }}
+          suite_paths: ${{ inputs.suite_paths }}
