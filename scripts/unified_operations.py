@@ -1496,19 +1496,22 @@ def _tasks_view(ui, data):
             + '<p><small>更新は site/ui/development-tasks.json を編集し、次回のPagesビルドで反映。非公開のタスクID・指示本文・認証情報は収録しない。</small></p>')
 
 
-# 🧰 The site's pages, named once: the shared header and 🚪 lead to them from every page, so no page keeps a list of links of its own.
-SITE_PAGES = (('🏠 継続監査', 'index.html'), ('📄 レポート', 'report.html'), ('🗃️ フォーマットラボ', 'tools/format-lab/index.html'),
+# 🧰 The site's pages, named once: the shared 🚪 leads to them from every page, so no page keeps a list of links of its own.
+SITE_PAGES = (('🛰️ 継続監査', 'index.html'), ('📄 レポート', 'report.html'), ('🗃️ フォーマットラボ', 'tools/format-lab/index.html'),
               ('🗜️ 圧縮', 'compaction.html'), ('📏 ベンチ', 'nano-environment-benchmarks.html'))
 
 
 def site_chrome(ui, page, path='index.html'):
-    """🧰 The header, side and foot every page of this site carries, on a built page at ``path`` (PySaiyanWeBoo's add_site_chrome): 🏠 the
-    dashboard and the site's other pages by their emoji, ☰ the page's own sections (the view that shows), ⭐ ⚙️ 🌐, and 🚪 the same pages
-    as a pull-down at the foot."""
+    """🧰 The header, side and foot every page of this site carries, on a built page at ``path`` (PySaiyanWeBoo's add_site_chrome), as
+    on every other site of the owner's: the header has the way back (🏠 the portfolio, 🐙 this repository on GitHub), ⭐ ⚙️ 🌐 and ☰ the
+    page's own sections (the view that shows); 🚪 at the foot is the pull-down of the site's pages (this one marked), then the way out."""
     at = lambda target: ('' if (way := posixpath.relpath(target, posixpath.dirname(path) or '.')).startswith('.') else './') + way
-    places = [(label.partition(' '), at(href)) for label, href in SITE_PAGES]
-    return ui.add_site_chrome(page, [{'label': ' '.join(label[::2]), 'href': href} for label, href in places], title='AUDIT',
-                              site={'door': [{'emoji': label[0], 'label': label[2], 'href': href} for label, href in places], 'here': at(path)})   # 🚪 a site of its own: this page is one of its pages
+    back = [(('🏠', ' ', 'ポートフォリオ'), 'https://myon-bioinformatics.github.io/'),
+            (('🐙', ' ', 'GitHub リポジトリ'), 'https://github.com/myon-bioinformatics/myon-bioinformatics')]
+    pages = [(label.partition(' '), at(href)) for label, href in SITE_PAGES]
+    return ui.add_site_chrome(page, [{'label': ' '.join(label[::2]), 'href': href} for label, href in back], title='AUDIT',
+                              site={'door': [{'emoji': label[0], 'label': label[2], 'href': href} for label, href in pages + back],   # 🚪 this site's pages first (its own home leads), then the way out
+                                    'here': at(path)})
 
 
 def dashboard_page(ui, data, *, theme='green', head=''):

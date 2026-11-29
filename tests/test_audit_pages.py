@@ -125,7 +125,7 @@ class PublicationTests(unittest.TestCase):
                 self.assertEqual((text.count('<div class="ui-door-foot">'), text.count(' data-ui-chrome ')), (1, 1), name)
                 for _, other in SITE_PAGES:                                                         # index.html → ./report.html; the lab → ../../report.html
                     way = posixpath.relpath(other, posixpath.dirname(name) or '.')
-                    self.assertIn(f'href="{way if way.startswith(".") else "./" + way}"', text, (name, other))
+                    self.assertIn(f'<option value="{way if way.startswith(".") else "./" + way}"', text, (name, other))
                     self.assertTrue((out / name).parent.joinpath(way).resolve().samefile(out / other), (name, other))
                 here = posixpath.basename(name)                                                     # 🚪 … and shows the page itself as the current one
                 self.assertEqual(re.findall(r'<option value="([^"]*)" selected disabled>', text), [f'./{here}'], name)
@@ -161,9 +161,10 @@ class PublicationTests(unittest.TestCase):
                 self.assertEqual((out/('pswb-' + name)).read_text(), ui.js_source(name))
             self.assertEqual(json.loads((out/'unified-data.json').read_text())['schema'], 'integrated-operations/1')
             self.assertNotIn('Repository Observatory', html)
-            shown = re.sub(r'<script\b.*?</script>', '', html, flags=re.S)                # (the shared header's script carries every word of its catalogue)
-            for forbidden in ('data-ui-back', 'aria-label="関連リンク"', 'ポートフォリオ', 'href="https://myon-bioinformatics.github.io/"'):
-                self.assertNotIn(forbidden, shown)                                        # no guide back-nav on the audit page
+            for _, name in SITE_PAGES:                                                    # 🏠 🐙 the way back, as on every other site: the portfolio, the repository
+                text = (out / name).read_text(encoding='utf-8')
+                self.assertIn('class="ui-world-home" href="https://myon-bioinformatics.github.io/"', text, name)
+                self.assertIn('href="https://github.com/myon-bioinformatics/myon-bioinformatics"', text, name)
             import zipfile
             with zipfile.ZipFile(out/'pages-source.zip') as archive:
                 self.assertEqual(archive.read('site/ui/compaction.page.json'), (build.ROOT/'site/ui/compaction.page.json').read_bytes())
@@ -184,8 +185,9 @@ class PublicationTests(unittest.TestCase):
             self.assertNotIn('href="/favicon', html)
 
     def test_the_sites_pages_share_one_header_and_door_in_a_phone_browser(self):
-        """🧰 392×800: from any page of the built site the shared 🚪 and the header's emoji lead to the others (from the format lab, two
-        folders down, too), each page shows itself as the current one, and none is wider than the phone. PSWB_GIFS keeps a GIF."""
+        """🧰 392×800: from any page of the built site the shared 🚪 leads to the others (from the format lab, two folders down, too)
+        and the header's 🏠 to the portfolio, each page shows itself as the current one, and none is wider than the phone.
+        PSWB_GIFS keeps a GIF."""
         try:
             from playwright.sync_api import sync_playwright
         except ImportError:
@@ -215,16 +217,17 @@ class PublicationTests(unittest.TestCase):
                             cam = cam or pswb.GifCamera(p)
                             chosen = p.locator(door).evaluate('s => s.options[s.selectedIndex].textContent')
                             self.assertTrue(chosen.startswith(label), (name, chosen))                     # 🚪 this page, as the current one
-                            self.assertEqual(p.locator(f'{door} option').count(), len(SITE_PAGES), name)
+                            self.assertEqual(p.locator(f'{door} option').count(), len(SITE_PAGES) + 2, name)   # 🏠 🐙 the way back, then the site's pages
                             self.assertLessEqual(p.evaluate('document.documentElement.scrollWidth'), 392, name)
                             cam.hold(500)
                         p.goto(base + 'tools/format-lab/index.html')                                      # from two folders down …
                         p.wait_for_selector('.ui-chrome[data-js]')
-                        p.select_option(door, index=4)                                                    # 🚪 → 📏 the ledger
+                        p.select_option(door, value='../../nano-environment-benchmarks.html')            # 🚪 → 📏 the ledger
                         p.wait_for_url('**/nano-environment-benchmarks.html')
                         p.wait_for_selector('.ui-chrome[data-js]')
                         cam.hold(600)
-                        p.click('.ui-chrome .ui-world-home')                                              # 🏠 → the dashboard
+                        self.assertEqual(p.get_attribute('.ui-chrome .ui-world-home', 'href'), 'https://myon-bioinformatics.github.io/')   # 🏠 the portfolio
+                        p.select_option(door, value='./index.html')                                       # 🚪 → 🛰️ the dashboard
                         p.wait_for_url('**/index.html')
                         p.wait_for_selector('.ui-chrome[data-js]')
                         cam.hold(600)
