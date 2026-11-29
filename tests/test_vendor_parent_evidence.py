@@ -203,16 +203,16 @@ def test_autofix_accepts_template_removal_but_preserves_head_when_required_lane_
     monkeypatch.setattr(sync, '_offline_parent_vendor_check', lambda *a: {})
     written = {}
 
-    def capture(repo, branch, title, body, files, token):
+    def capture(repo, message, files, token, **kwargs):
         written.update(json.loads(files['child-heads.json']))
-        return {'url': 'https://example.invalid/1'}
+        return {'branch': 'main', 'commits': [], 'url': 'https://example.invalid/1'}
 
-    monkeypatch.setattr(sync, '_open_or_update_autofix_pr', capture)
-    monkeypatch.setattr(sync, '_dispatch_parent_workflow', lambda *a, **k: None)
+    monkeypatch.setattr(sync, '_push_autofix_to_main', capture)
     report = sync.run_parent_child_ci(registry, heads, parent_root=tmp_path,
                                       skip_source_diff=True, autofix=True, token='fixture')
     assert written['heads'][NAME]['sha'] == (SHA if removed else NEW)
     assert bool(report['heads_refresh_skipped']) is removed
+    assert report['failure_count'] == len(report['heads_refresh_skipped'])   # pushed to main; a head held for review keeps the run red
     assert registry['consumers'][0]['locked_ci']['sha256'] == hashlib.sha256(LOCKED_WORKFLOW).hexdigest()
 
 
@@ -374,12 +374,11 @@ def test_autofix_drops_unmonitored_stale_heads(tmp_path, monkeypatch):
     monkeypatch.setattr(sync, '_fetch_repo_text', lambda *a, **k: json.dumps(lock))
     captured = {}
 
-    def capture_pr(repo, branch, title, body, files, token):
+    def capture_pr(repo, message, files, token, **kwargs):
         captured['heads'] = json.loads(files['child-heads.json'].decode())['heads']
-        return {'pull_number': 1, 'url': 'https://example.invalid/1', 'branch': branch}
+        return {'branch': 'main', 'commits': [], 'url': 'https://example.invalid/1'}
 
-    monkeypatch.setattr(sync, '_open_or_update_autofix_pr', capture_pr)
-    monkeypatch.setattr(sync, '_dispatch_parent_workflow', lambda *a, **k: None)
+    monkeypatch.setattr(sync, '_push_autofix_to_main', capture_pr)
     report = sync.run_parent_child_ci(registry, heads, parent_root=tmp_path,
                                       skip_source_diff=True, autofix=True, token='fixture')
     assert stale_name not in captured['heads']
@@ -396,7 +395,7 @@ def test_parent_ci_counts_source_failure_and_does_not_write(tmp_path, monkeypatc
     monkeypatch.setattr(sync, '_copy_parent_vendor_baseline', lambda *a: tmp_path)
     monkeypatch.setattr(sync, '_offline_parent_vendor_check', lambda *a: {})
     monkeypatch.setattr(sync, '_public_git_snapshot', lambda *a: (_ for _ in ()).throw(ValueError(sync.PUBLIC_GIT_FETCH_ERROR)))
-    monkeypatch.setattr(sync, '_open_or_update_autofix_pr', lambda *a, **k: pytest.fail('write'))
+    monkeypatch.setattr(sync, '_push_autofix_to_main', lambda *a, **k: pytest.fail('write'))
     report = sync.run_parent_child_ci(registry, heads, parent_root=tmp_path, skip_source_diff=True)
     assert report['failure_count'] == 1
     assert report['audit_failure_count'] == 1
@@ -472,12 +471,11 @@ def test_autofix_keeps_old_head_when_audit_fails(tmp_path, monkeypatch):
     monkeypatch.setattr(sync, 'commit_merged_into_default', lambda *a, **k: True)
     captured = {}
 
-    def capture_pr(repo, branch, title, body, files, token):
+    def capture_pr(repo, message, files, token, **kwargs):
         captured['heads'] = json.loads(files['child-heads.json'].decode())['heads']
-        return {'pull_number': 1, 'url': 'https://example.invalid/1', 'branch': branch}
+        return {'branch': 'main', 'commits': [], 'url': 'https://example.invalid/1'}
 
-    monkeypatch.setattr(sync, '_open_or_update_autofix_pr', capture_pr)
-    monkeypatch.setattr(sync, '_dispatch_parent_workflow', lambda *a, **k: None)
+    monkeypatch.setattr(sync, '_push_autofix_to_main', capture_pr)
     report = sync.run_parent_child_ci(registry, heads, parent_root=tmp_path,
                                       skip_source_diff=True, autofix=True, token='fixture')
     assert captured['heads'][NAME]['sha'] == SHA
@@ -521,12 +519,11 @@ def test_autofix_records_new_head_after_child_fixes_main(tmp_path, monkeypatch):
                         (sha, {p: (sync.git_blob(DATA), DATA) for p in paths}))
     captured = {}
 
-    def capture_pr(repo, branch, title, body, files, token):
+    def capture_pr(repo, message, files, token, **kwargs):
         captured['heads'] = json.loads(files['child-heads.json'].decode())['heads']
-        return {'pull_number': 1, 'url': 'https://example.invalid/1', 'branch': branch}
+        return {'branch': 'main', 'commits': [], 'url': 'https://example.invalid/1'}
 
-    monkeypatch.setattr(sync, '_open_or_update_autofix_pr', capture_pr)
-    monkeypatch.setattr(sync, '_dispatch_parent_workflow', lambda *a, **k: None)
+    monkeypatch.setattr(sync, '_push_autofix_to_main', capture_pr)
     validate_report = sync.run_parent_child_ci(
         registry, heads, parent_root=tmp_path, skip_source_diff=True, pr_validation=True,
     )
@@ -560,18 +557,18 @@ def test_autofix_continues_when_one_repo_skipped(tmp_path, monkeypatch):
     writes = []
     captured = {}
 
-    def capture_pr(repo, branch, title, body, files, token):
+    def capture_pr(repo, message, files, token, **kwargs):
         writes.append(1)
         captured['heads'] = json.loads(files['child-heads.json'].decode())['heads']
-        return {'pull_number': 1, 'url': 'https://example.invalid/1', 'branch': 'vendor/child-heads-sync'}
+        return {'branch': 'main', 'commits': [], 'url': 'https://example.invalid/1'}
 
-    monkeypatch.setattr(sync, '_open_or_update_autofix_pr', capture_pr)
-    monkeypatch.setattr(sync, '_dispatch_parent_workflow', lambda *a, **k: None)
+    monkeypatch.setattr(sync, '_push_autofix_to_main', capture_pr)
     report = sync.run_parent_child_ci(registry, heads, parent_root=tmp_path,
                                       skip_source_diff=True, autofix=True, token='fixture')
     assert writes
     assert captured['heads'][NAME]['sha'] == SHA
     assert any(row['reason'] == 'workflow_template_mismatch' for row in report['heads_refresh_skipped'])
+    assert report['failure_count'] >= len(report['heads_refresh_skipped']) > 0
 
 
 def test_autofix_refreshes_head_when_vendor_child_ci_removed(tmp_path, monkeypatch):
@@ -595,12 +592,11 @@ def test_autofix_refreshes_head_when_vendor_child_ci_removed(tmp_path, monkeypat
     monkeypatch.setattr(sync, '_fetch_repo_text', fetch_text)
     captured = {}
 
-    def capture_pr(repo, branch, title, body, files, token):
+    def capture_pr(repo, message, files, token, **kwargs):
         captured['heads'] = json.loads(files['child-heads.json'].decode())['heads']
-        return {'pull_number': 1, 'url': 'https://example.invalid/1', 'branch': 'vendor/child-heads-sync'}
+        return {'branch': 'main', 'commits': [], 'url': 'https://example.invalid/1'}
 
-    monkeypatch.setattr(sync, '_open_or_update_autofix_pr', capture_pr)
-    monkeypatch.setattr(sync, '_dispatch_parent_workflow', lambda *a, **k: None)
+    monkeypatch.setattr(sync, '_push_autofix_to_main', capture_pr)
     report = sync.run_parent_child_ci(registry, heads, parent_root=tmp_path,
                                       skip_source_diff=True, autofix=True, token='fixture')
     assert captured['heads'][NAME]['sha'] == NEW

@@ -38,7 +38,6 @@ __all__ = [
 ]
 
 PARENT_PR_REF_SCHEMA = "parent-pr-ref/1"
-AUTOFIX_BRANCH_PREFIX = "vendor/child-heads-sync"
 
 SCHEMA = "vendor-lock/1"
 HTML_IMPORT_SCHEMA = "html-import-vendor/1"
@@ -1511,17 +1510,6 @@ def audit_child_workflow_templates(registry, document, template_text, *, token=N
     return {"failures": failures, "missing": missing, "locked_ci_checked": locked_ci_checked}
 
 
-def _dispatch_parent_workflow(parent_repository, workflow_path, ref, token):
-    parent_repository = _normalize_repository(parent_repository)
-    api_repo = "https://api.github.com/repos/" + parent_repository
-    _github_api(
-        "POST",
-        api_repo + "/actions/workflows/" + quote(workflow_path, safe="/") + "/dispatches",
-        token,
-        {"ref": ref},
-    )
-
-
 def _coerce_repository_id(value):
     if isinstance(value, bool) or value is None:
         raise ValueError("expected repository id")
@@ -1921,53 +1909,33 @@ def _encode_child_heads(document):
     return (json.dumps(validate_child_heads(document), indent=2, ensure_ascii=False, sort_keys=True) + "\n").encode("utf-8")
 
 
-def _open_or_update_autofix_pr(parent_repository, branch, title, body, files, token):
+def _push_autofix_to_main(parent_repository, message, files, token, *, parent_root="."):
+    """Commit refreshed files straight to the default branch: no branch, no pull request.
+
+    A file is written only when the default branch still holds the bytes this run read from
+    ``parent_root`` (otherwise ValueError: rerun on the new main) and only when the new bytes
+    differ. Commits made with the workflow token do not start other workflows.
+    """
     parent_repository = _normalize_repository(parent_repository)
     api_repo = "https://api.github.com/repos/" + parent_repository
-    base = _github_api("GET", api_repo, token)
-    default_branch = base["default_branch"]
-    base_sha = _github_api("GET", api_repo + "/git/ref/heads/" + quote(default_branch, safe=""), token)["object"]["sha"]
-    existing = _github_api("GET", api_repo + "/pulls?state=open&head=" +
-                           quote(parent_repository.split("/")[0] + ":" + branch, safe=""), token)
-    pr_number = existing[0]["number"] if isinstance(existing, list) and existing else None
-    branch_ref = api_repo + "/git/refs/heads/" + quote(branch, safe="")
-    try:
-        _github_api("GET", api_repo + "/git/ref/heads/" + quote(branch, safe=""), token)
-        _github_api("PATCH", branch_ref, token, {"sha": base_sha, "force": True})
-    except HTTPError as error:
-        if error.code != 404:
-            raise
-        _github_api("POST", api_repo + "/git/refs", token, {
-            "ref": "refs/heads/" + branch,
-            "sha": base_sha,
-        })
+    default_branch = _github_api("GET", api_repo, token)["default_branch"]
+    commits = []
     for path, content in files.items():
-        encoded = base64.b64encode(content).decode("ascii")
-        get_url = api_repo + "/contents/" + quote(path, safe="/") + "?ref=" + quote(branch, safe="")
-        try:
-            current = _github_api("GET", get_url, token)
-            file_sha = current.get("sha")
-        except HTTPError as error:
-            if error.code != 404:
-                raise
-            file_sha = None
-        body_payload = {"message": "chore: refresh " + path, "content": encoded, "branch": branch}
-        if file_sha:
-            body_payload["sha"] = file_sha
-        _github_api("PUT", api_repo + "/contents/" + quote(path, safe="/"), token, body_payload)
-    if pr_number is None:
-        created = _github_api("POST", api_repo + "/pulls", token, {
-            "title": title,
-            "head": branch,
-            "base": default_branch,
-            "body": body,
+        url = api_repo + "/contents/" + quote(path, safe="/")
+        current = _github_api("GET", url + "?ref=" + quote(default_branch, safe=""), token)
+        local = (Path(parent_root) / path).read_bytes()
+        if current.get("sha") != git_blob(local):
+            raise ValueError(path + " changed on " + default_branch + " after this run read it; rerun on the new " + default_branch)
+        if content == local:
+            continue
+        written = _github_api("PUT", url, token, {
+            "message": message,
+            "content": base64.b64encode(content).decode("ascii"),
+            "branch": default_branch,
+            "sha": current["sha"],
         })
-        pr_number = created["number"]
-        pr_url = created["html_url"]
-    else:
-        pr = _github_api("GET", api_repo + "/pulls/" + str(pr_number), token)
-        pr_url = pr["html_url"]
-    return {"pull_number": pr_number, "url": pr_url, "branch": branch}
+        commits.append({"path": path, "sha": written["commit"]["sha"], "url": written["commit"]["html_url"]})
+    return {"branch": default_branch, "commits": commits, "url": commits[-1]["url"] if commits else None}
 
 
 def _head_sha_map(heads):
@@ -2266,24 +2234,13 @@ def run_parent_child_ci(registry, document, *, parent_root=".", remotes=None, to
         encoded_heads = validate_child_heads({
             "schema": CHILD_HEADS_SCHEMA, "ref": ref, "heads": refresh_plan["heads"],
         })
-        branch = AUTOFIX_BRANCH_PREFIX
-        autofix_result = _open_or_update_autofix_pr(
+        autofix_result = _push_autofix_to_main(
             parent_repository,
-            branch,
             "chore: refresh child default-branch heads",
-            "Automated refresh of `child-heads.json` after live `main` drift.\n\n"
-            "Parent CI never merges this pull request automatically.\n\n"
-            "If the autofix pull request does not run checks automatically, ensure a GitHub App "
-            "token or re-run `workflow_dispatch` on the autofix branch.",
             {"child-heads.json": _encode_child_heads(encoded_heads)},
             token,
+            parent_root=parent_root,
         )
-        workflow_path = ".github/workflows/vendor-parent-child-ci.yml"
-        _dispatch_parent_workflow(parent_repository, workflow_path, branch, token)
-        autofix_result["workflow_dispatch"] = {
-            "workflow": workflow_path,
-            "ref": branch,
-        }
         autofix_result["heads_refresh_skipped"] = refresh_plan["skipped"]
         autofix_result["heads_dropped_unmonitored_count"] = heads_dropped_unmonitored_count
     drift_failures = len(drift) + len(missing_heads) + len(extra_heads)
@@ -2292,7 +2249,9 @@ def run_parent_child_ci(registry, document, *, parent_root=".", remotes=None, to
     else:
         failure_count = drift_failures + len(identity_failures) + len(extra_heads) + audit_failure_count
     if autofix and autofix_result and needs_heads_refresh:
-        failure_count = len(identity_failures) + len(extra_heads) + audit_failure_count
+        # Refreshed heads are on main now; a head held back for review keeps the run red.
+        failure_count = (len(identity_failures) + len(extra_heads) + audit_failure_count
+                         + len(autofix_result["heads_refresh_skipped"]))
     return {
         "schema": "parent-child-ci/1",
         "ref": ref,
@@ -2854,7 +2813,10 @@ def _write_child_heads_summary(report, summary_path):
             else:
                 lines.append(f"**{report['drift_count']} child head(s) drifted from child-heads.json.**")
             if report.get("autofix"):
-                lines.append(f"Auto-fix PR: {report['autofix']['url']}")
+                held = len(report["autofix"].get("heads_refresh_skipped", []))
+                lines.append(f"Auto-fix pushed to `{report['autofix']['branch']}`: "
+                             f"{report['autofix']['url'] or 'no change'}"
+                             + (f" ({held} head(s) held back for parent review)" if held else ""))
             lines.append("")
             lines.append("| Repository | Recorded | Live |")
             lines.append("| --- | --- | --- |")
@@ -3117,7 +3079,7 @@ def main(argv=None, *, get=_get):
     parser.add_argument("--ref-file", default="templates/parent-pr.ref.json",
                         help="parent-pr-ref/1 JSON for resolve-parent-pr verification")
     parser.add_argument("--autofix", action="store_true",
-                        help="open or update a parent pull request with refreshed child-heads.json")
+                        help="commit the refreshed child-heads.json straight to the parent default branch")
     parser.add_argument("--skip-source-diff", action="store_true",
                         help="skip cross-repo branch diff scan (pull request validation only)")
     parser.add_argument("--pr-validation", action="store_true",

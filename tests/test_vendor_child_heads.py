@@ -1,4 +1,4 @@
-import json, os, subprocess
+import base64, json, os, subprocess
 from pathlib import Path; from urllib.error import HTTPError
 
 import pytest
@@ -394,12 +394,11 @@ def test_parent_observation_is_separate_from_child_drift(parent_and_child_heads,
         assert recorded[parent]["sha"] in summary.read_text() and live[parent]["sha"] in summary.read_text()
 
     proposed = []
-    def capture_pr(repo, branch, title, body, files, token):
+    def capture_pr(repo, message, files, token, **kwargs):
         proposed.append(json.loads(files["child-heads.json"])["heads"])
-        return {"url": "https://example.invalid/1"}
+        return {"branch": "main", "commits": [], "url": "https://example.invalid/1"}
 
-    monkeypatch.setattr(sync, "_open_or_update_autofix_pr", capture_pr)
-    monkeypatch.setattr(sync, "_dispatch_parent_workflow", lambda *args: None)
+    monkeypatch.setattr(sync, "_push_autofix_to_main", capture_pr)
     monkeypatch.setattr(sync, "_fetch_repo_text", lambda *args: None)
     sync.run_parent_child_ci(registry, document, parent_repository=parent, parent_root=tmp_path,
                              skip_source_diff=True, autofix=True, token="fixture")
@@ -553,65 +552,45 @@ def test_audit_templates_only_monitored_public_repos(monkeypatch):
     assert "secret" not in json.dumps(report).casefold()
 
 
-def test_open_or_update_autofix_pr_resets_branch_to_main(monkeypatch):
-    calls = []
+def test_push_autofix_to_main_commits_only_onto_the_bytes_it_read(monkeypatch, tmp_path):
+    """No branch and no pull request: one contents write on the default branch, guarded by the blob this run read."""
+    old, new = b'{"old": 1}\n', b'{"new": 2}\n'
+    (tmp_path / "child-heads.json").write_bytes(old)
+    calls, state = [], {"sha": sync.git_blob(old)}
 
     def fake_api(method, url, token=None, body=None):
         calls.append((method, url, body))
         if method == "GET" and url.endswith("/repos/owner/parent"):
             return {"default_branch": "main"}
-        if method == "GET" and url.endswith("/repos/owner/parent/git/ref/heads/main"):
-            return {"object": {"sha": "m" * 40}}
-        if method == "GET" and "pulls?state=open" in url:
-            return []
-        if method == "GET" and "/git/ref/heads/vendor" in url:
-            return {"object": {"sha": "o" * 40}}
-        if method == "PATCH" and "/git/refs/heads/vendor" in url:
-            return {}
-        if method == "GET" and "/contents/child-heads.json" in url:
-            raise HTTPError(url, 404, "not found", None, None)
-        if method == "PUT" and "/contents/" in url:
-            return {}
-        if method == "POST" and url.endswith("/pulls"):
-            return {"number": 9, "html_url": "https://example.invalid/9"}
+        if method == "GET" and url.endswith("/contents/child-heads.json?ref=main"):
+            return {"sha": state["sha"]}
+        if method == "PUT" and url.endswith("/contents/child-heads.json"):
+            return {"commit": {"sha": "c" * 40, "html_url": "https://example.invalid/commit/c"}}
         raise AssertionError((method, url))
 
     monkeypatch.setattr(sync, "_github_api", fake_api)
-    sync._open_or_update_autofix_pr(
-        "owner/parent",
-        "vendor/child-heads-sync",
-        "title",
-        "body",
-        {"child-heads.json": b"{}\n"},
-        "token",
-    )
-    patch = next(
-        (body for method, url, body in calls if method == "PATCH" and "/git/refs/heads/vendor" in url),
-        None,
-    )
-    assert patch == {"sha": "m" * 40, "force": True}
+    push = lambda content: sync._push_autofix_to_main("owner/parent", "chore: refresh", {"child-heads.json": content},
+                                                      "token", parent_root=tmp_path)
+    result = push(new)
+    assert result == {"branch": "main", "url": "https://example.invalid/commit/c",
+                      "commits": [{"path": "child-heads.json", "sha": "c" * 40, "url": "https://example.invalid/commit/c"}]}
+    writes = [body for method, _url, body in calls if method != "GET"]
+    assert writes == [{"message": "chore: refresh", "content": base64.b64encode(new).decode("ascii"),
+                       "branch": "main", "sha": sync.git_blob(old)}]
+    assert not any("/pulls" in url or "/git/refs" in url or "/dispatches" in url for _method, url, _body in calls)
+
+    calls.clear()                                                    # same bytes: nothing is written
+    assert push(old) == {"branch": "main", "commits": [], "url": None}
+    assert [method for method, _url, _body in calls] == ["GET", "GET"]
+
+    state["sha"] = "f" * 40                                          # main moved under this run: refuse, never overwrite
+    calls.clear()
+    with pytest.raises(ValueError, match="changed on main"):
+        push(new)
+    assert all(method == "GET" for method, _url, _body in calls)
 
 
-def test_dispatch_parent_workflow_posts_dispatch(monkeypatch):
-    posted = []
-
-    def fake_api(method, url, token=None, body=None):
-        posted.append((method, url, body))
-        return None
-
-    monkeypatch.setattr(sync, "_github_api", fake_api)
-    sync._dispatch_parent_workflow(
-        "owner/parent",
-        ".github/workflows/vendor-parent-child-ci.yml",
-        "vendor/child-heads-sync",
-        "token",
-    )
-    assert posted[0][0] == "POST"
-    assert "actions/workflows" in posted[0][1]
-    assert posted[0][2] == {"ref": "vendor/child-heads-sync"}
-
-
-def test_run_parent_child_ci_autofix_propagates_dispatch_failure(tmp_path, monkeypatch):
+def test_run_parent_child_ci_autofix_propagates_push_failure(tmp_path, monkeypatch):
     consumer = "myon-bioinformatics/public-one"
     registry = _registry(consumer)
     parent = tmp_path / "parent"
@@ -632,16 +611,10 @@ def test_run_parent_child_ci_autofix_propagates_dispatch_failure(tmp_path, monke
     monkeypatch.setattr(sync, "fetch_child_head_record", lambda *args, **kwargs: _head("2" * 40, 1))
     monkeypatch.setattr(sync, "audit_child_workflow_templates", lambda *args, **kwargs: {"failures": [], "missing": []})
     monkeypatch.setattr(sync, "source_diff_report", lambda *args, **kwargs: _source_diff_empty())
-    monkeypatch.setattr(
-        sync,
-        "_open_or_update_autofix_pr",
-        lambda *args, **kwargs: {"pull_number": 1, "url": "https://example.invalid/1", "branch": "vendor/child-heads-sync"},
-    )
-
     def boom(*args, **kwargs):
-        raise HTTPError("https://api.github.com/dispatch", 403, "forbidden", None, None)
+        raise HTTPError("https://api.github.com/contents", 403, "forbidden", None, None)
 
-    monkeypatch.setattr(sync, "_dispatch_parent_workflow", boom)
+    monkeypatch.setattr(sync, "_push_autofix_to_main", boom)
     with pytest.raises(HTTPError):
         sync.run_parent_child_ci(registry, document, parent_root=parent, autofix=True, token="token")
 

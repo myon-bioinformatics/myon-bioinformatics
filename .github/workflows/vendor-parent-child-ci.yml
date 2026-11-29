@@ -42,7 +42,9 @@ env:
 
 jobs:
   validate:
-    if: github.event_name != 'workflow_dispatch' || !inputs.strict-pin-readiness
+    # Pull requests only. Schedule and manual runs go through `autofix`, which runs the same audit,
+    # commits refreshed heads to main and stays red for whatever needs a parent review.
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -165,17 +167,14 @@ jobs:
           retention-days: 14
 
   autofix:
-    if: ${{ always() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.strict-pin-readiness)) }}
-    needs: validate
+    if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.strict-pin-readiness) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      pull-requests: write
-      actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          persist-credentials: true
+          persist-credentials: false
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           version: "latest"
@@ -185,7 +184,9 @@ jobs:
           # Pull requests restore the cache and never write it; only main saves it.
           save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           prune-cache: true
-      - name: Refresh child-heads and open or update autofix pull request
+      # No branch and no pull request: the refreshed child-heads.json is committed straight to main, only onto
+      # the bytes this run read. Heads whose lock, workflow or identity changed are held back and fail the run.
+      - name: Audit the fleet, then commit refreshed child-heads to main
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
