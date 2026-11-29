@@ -46,8 +46,22 @@ class LicenseNotAllowed(Exception):
     """The stated SPDX license is outside the allow list and was not reviewed."""
 
 
+# Vendored from cli_args.py. Refresh with python scripts/sync_github_file_urls.py.
+def github_file_urls(repository: str, ref: str, path: str) -> dict[str, str]:
+    """Encode unescaped GitHub file coordinates. Slashes delimit paths but belong to one query value."""
+    from urllib.parse import quote
+
+    file_path = quote(path, safe="/")
+    revision = quote(ref, safe="/")
+    return {
+        "blob": f"https://github.com/{repository}/blob/{revision}/{file_path}",
+        "raw": f"https://raw.githubusercontent.com/{repository}/{revision}/{file_path}",
+        "contents_api": f"https://api.github.com/repos/{repository}/contents/{file_path}?ref={quote(ref, safe='')}",
+    }
+
+
 def raw_url(repository: str, ref: str, path: str) -> str:
-    return f"https://raw.githubusercontent.com/{repository}/{quote(ref, safe='')}/{quote(path, safe='/')}"
+    return github_file_urls(repository, ref, path)["raw"]
 
 
 def cdn_url(entry: dict) -> str:

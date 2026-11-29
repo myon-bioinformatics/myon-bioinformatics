@@ -21,6 +21,7 @@ __all__ = [
     "render_output", "write_output", "pytest_command", "trim_output",
     "pytest_summary", "build_env", "NodeNotFoundError", "is_node_target",
     "resolve_node", "node_command", "run_node", "node_or_command",
+    "remote_repository", "github_file_urls", "github_links", "ls_remote",
 ]
 
 # Exit vocabulary shared by the agent-facing CLIs across the repositories
@@ -1024,6 +1025,89 @@ def build_env(extra: Mapping[str, str] | Sequence[str] | None = None, *,
         result[key] = value
 
     return result
+
+
+# ---- 🔗 GitHub links: assembled one way everywhere, from OWNER/NAME ------------------------------------------------------
+_PLAIN = re.compile(r"[A-Za-z0-9._][A-Za-z0-9._-]*")    # a remote, owner or name: no leading "-"
+_REMOTE_TAIL = re.compile(r"([^/:@]+)/([^/:]+?)(?:\.git)?/?$")
+
+
+def remote_repository(root: str | os.PathLike[str] = ".", remote: str = "origin") -> str | None:
+    """``OWNER/NAME`` of ``root``'s git ``remote`` — https, ssh, ``git@host:`` or a proxy URL alike (its last two path parts) —
+    or None (no git, no such remote). The URL itself is never returned, so credentials in it are not echoed."""
+    if not isinstance(remote, str) or not _PLAIN.fullmatch(remote):
+        raise ValueError(f"remote must be a plain remote name: {remote!r}")
+    try:
+        result = run_command(Command(("git",)).option("-C", os.fspath(root)).positional("remote", "get-url", remote), timeout=10)
+    except OSError:
+        return None
+    found = _REMOTE_TAIL.search(result.stdout.strip()) if result.returncode == 0 else None
+    return f"{found[1]}/{found[2]}" if found else None
+
+
+def github_file_urls(repository: str, ref: str, path: str) -> dict[str, str]:
+    """Encode unescaped GitHub file coordinates. Slashes delimit paths but belong to one query value."""
+    from urllib.parse import quote
+
+    file_path = quote(path, safe="/")
+    revision = quote(ref, safe="/")
+    return {
+        "blob": f"https://github.com/{repository}/blob/{revision}/{file_path}",
+        "raw": f"https://raw.githubusercontent.com/{repository}/{revision}/{file_path}",
+        "contents_api": f"https://api.github.com/repos/{repository}/contents/{file_path}?ref={quote(ref, safe='')}",
+    }
+
+
+def github_links(repository: str, *, ref: str | None = None, path: str | None = None,
+                 public_http: bool = False) -> dict[str, str]:
+    """🔗 The links of ``OWNER/NAME`` on GitHub, built without the network: ``repository`` (its page), ``git`` (what pip and uv
+    install, ``git+https://…`` with ``@ref`` when given), ``pages`` (``OWNER.github.io/NAME/``; the ``OWNER.github.io``
+    repository is the site root), ``portfolio`` (``OWNER.github.io/``), and with ``path`` ``blob`` and ``raw`` at ``ref``
+    (``HEAD`` when not given). GitHub ignores the case of OWNER and NAME, so a module name can stand for its repository.
+    public_http selects the anonymous resolver endpoints (repository, api, pages, raw and contents_api)."""
+    owner, _, name = repository.partition("/") if isinstance(repository, str) else ("", "", "")
+    if not _PLAIN.fullmatch(owner) or not re.fullmatch(r"[A-Za-z0-9._-]+", name) or (name.startswith("-") and not public_http):
+        raise ValueError(f"repository must be OWNER/NAME: {repository!r}")
+    if ref is not None and (not ref or (ref.startswith("-") and not public_http) or any(c.isspace() for c in ref)):
+        raise ValueError(f"ref must be a branch, tag or commit: {ref!r}")
+    web, site = f"https://github.com/{owner}/{name}", f"https://{owner if public_http else owner.lower()}.github.io/"
+    pages = site if name.lower() == f"{owner.lower()}.github.io" else f"{site}{name}/"
+    if public_http:
+        links = {"repository": web, "api": f"https://api.github.com/repos/{repository}", "pages": pages}
+    else:
+        links = {"repository": web, "git": f"git+{web}" + (f"@{ref}" if ref else ""), "pages": pages, "portfolio": site}
+    if path is not None:
+        if not isinstance(path, str) or not path or path.startswith("/") or ".." in path.split("/"):
+            raise ValueError(f"path must be a relative repository path: {path!r}")
+        urls = github_file_urls(repository, ref or "HEAD", path)
+        keys = ("raw", "contents_api") if public_http else ("blob", "raw")
+        links.update((key, urls[key]) for key in keys)
+    return links
+
+
+def ls_remote(repository: str, ref: str = "HEAD", *, timeout: float | None = 60) -> str | None:
+    """The commit ``ref`` points at in ``OWNER/NAME`` on GitHub (or a git URL), asked once with no prompt; None when the
+    repository or ref is missing, git is absent, the network fails or it times out."""
+    url = repository if "://" in repository or repository.startswith("git@") else github_links(repository)["repository"]
+    if url.startswith("-") or ref.startswith("-"):
+        raise ValueError("repository and ref must not start with '-'")
+    env = build_env({"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"})
+    env.setdefault("GIT_SSH_COMMAND", "ssh -o BatchMode=yes")
+    try:
+        result = run_command(Command(("git", "ls-remote", "--exit-code")).positional(url, ref), timeout=timeout,
+                             env=env, stdin=b"")
+    except OSError:
+        return None
+    if result.returncode == 0:
+        for line in result.stdout.splitlines():
+            fields = line.split()
+            if len(fields) != 2 or not re.fullmatch(r"[0-9a-fA-F]{40}(?:[0-9a-fA-F]{24})?", fields[0]):
+                continue
+            if ref == "HEAD" or (ref.startswith("refs/") and not any(c in ref for c in "*?[")):
+                if fields[1] != ref:
+                    continue
+            return fields[0]
+    return None
 
 
 class _CliRequestError(Exception):
