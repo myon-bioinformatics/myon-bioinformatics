@@ -6,7 +6,7 @@
       "repository_id": 1181998414,
       "recorded_sha": "72732140b17d4a077253dca0df2f4a40cc369721",
       "lock_sha256": "15111b61a30de0562024a697af3f6d0cad18cc1ea0aa03caa3b98b45e9da0125",
-      "target_consumer_sha256": "dbdd5274a1f058a80ed36f6899d1e2f20975fcd533649f83cbeb0c5f979ede9e",
+      "target_consumer_sha256": "14ae5073ee8165d3ae21c58dd8b01d9c9f47ed1ba0120ab5556652be7e7254e5",
       "old_entries": [
         {
           "repository": "myon-bioinformatics/ascii_artist",
