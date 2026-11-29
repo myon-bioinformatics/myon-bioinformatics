@@ -23,33 +23,26 @@ def snapshot(at='2026-11-08T00:00:00+00:00'):
             'errors':[], 'truncated':[], 'conventions':[], 'changes':{'new':[],'gone':[],'changed':[]}}
 
 
-class GuideBacklinkAbsenceTests(unittest.TestCase):
-    def test_observatory_page_does_not_include_guide_backlinks(self):
-        page = build.observatory_page()
-        self.assertNotIn('data-ui-back', page)                 # the guide nav (pysaiyanweboo back_nav_html)
-        self.assertNotIn('aria-label="関連リンク"', page)
-        self.assertNotIn('href="https://myon-bioinformatics.github.io/"', page)
-        self.assertNotIn('ポートフォリオ', page)
-
-
 class IntegrationSummaryTests(unittest.TestCase):
     def test_integration_card_is_written_by_python_and_escaped(self):
-        self.assertEqual(build.integration_summary([]), '')
-        self.assertIn('<section id="integration-summary" aria-label="統合後の確認"></section>', build.observatory_page())
+        """🔀 統合後の確認 lives in 🛰️ 継続監査's ▥ overview: every value escaped, the check states in words."""
+        from scripts.unified_operations import _integrations
+        ui = ci._load_pysaiyanweboo()
+        self.assertEqual(_integrations(ui, []), '')
         rows = [{
             'repository': 'A<b>', 'open_prs': 0, 'branch': None, 'head_sha': 'abc', 'checked_at': None, 'ci': 'NO CHECKS', 'next': None,
             'checks': [{'name': 'ci', 'conclusion': None, 'status': 'queued'}], 'explanations': ['x&y'],
             'references': [{'kind': 'vendor', 'consumer': 'B', 'state': '一致', 'sha': 's', 'revision': 'r'}],
             'evidence': [{'current': True, 'sha': 's', 'command': 'pytest', 'result': 'ok', 'source': 'log', 'facts': ['f1']}],
-            'merged': [{'url': 'https://example.test/"1', 'number': 1, 'title': 't', 'merged_at': 'm', 'merge_commit_sha': 'c'}]},
+            'merged': [{'url': 'https://github.com/"1', 'number': 1, 'title': 't', 'merged_at': 'm', 'merge_commit_sha': 'c'}]},
             {'repository': 'C', 'open_prs': 2, 'ci': 'ODD'}]
-        card = build.integration_summary(rows)
-        for part in ('A&lt;b&gt;<small>0件</small>', '<td>未取得<small>abc</small><small>未取得</small></td>', '<td>チェックなし<small>ci: queued</small></td>',
-                     '<td><small>x&amp;y</small><details>', '<p>vendor: B · 一致<small>s / 観測元 r</small></p>',
-                     '<p>現在SHAの記録 · s<small>pytest: ok</small><small>log</small><small>f1</small></p>', '直近のマージ 1件',
-                     'href="https://example.test/&quot;1"', '<td>ODD</td>', '直近のマージ 0件', '<div class="table-wrap" data-ui-scroll="table"><table>'):
+        card = _integrations(ui, rows)
+        for part in ('A&lt;b&gt;<br><small>🔀 0</small>', '未取得<br><small>abc</small><br><small>未取得</small>', 'チェックなし</span><br><small>ci: queued</small>',
+                     '<br><small>x&amp;y</small><details>', '<p>vendor: B · 一致<br><small>s / 観測元 r</small></p>',
+                     '<p>現在SHAの記録 · <code>s</code><br><small>pytest: ok</small><br><small>log</small><br><small>f1</small></p>', '🔀 直近のマージ 1',
+                     'href="https://github.com/&quot;1"', '>ODD</span>', '🔀 直近のマージ 0', 'data-ui-scroll="table"'):
             self.assertIn(part, card)
-        self.assertIn(f'aria-label="統合後の確認">{card}</section>', build.observatory_page({'integrations': rows}))
+        self.assertNotIn('<b>', card)
 
 
 class PublicationTests(unittest.TestCase):
@@ -92,46 +85,6 @@ class PublicationTests(unittest.TestCase):
             with self.assertRaises(ValueError):build.build(out,previous=str(before))
             self.assertEqual((out/'index.html').read_text(),'old')
 
-    def test_integration_summary_preserves_accessible_scroll_dashboard(self):
-        from html.parser import HTMLParser
-        class Elements(HTMLParser):
-            def __init__(self):
-                super().__init__()
-                self.rows = []
-            def handle_starttag(self, tag, attrs):
-                self.rows.append((tag, dict(attrs)))
-        html = build.observatory_page()
-        self.assertIn('rel="icon" href="favicon.ico"', html)
-        self.assertNotIn('href="/favicon', html)
-        self.assertIn('<option>調査中</option><option>着手中</option><option>完了</option><option>保留</option><option>ブロッカー</option>', html)
-        self.assertIn('<p class="ui-eyebrow">監査</p>', html)
-        self.assertIn('PR・Issue・CI・依存関係を確認します。', html)
-        self.assertNotIn('ENGINEERING HEALTH', html)
-        self.assertNotIn('気づく。揃える。次の週へつなぐ。', html)
-        self.assertEqual(html.count('href="component-ops/"'), 1)
-        self.assertEqual(html.count('href="evidence.html"'), 1)
-        self.assertLess(html.index('href="evidence.html"'), html.index('href="component-ops/"'))
-        self.assertFalse((Path(__file__).resolve().parents[1] / "site/ui/index.html").exists())   # assembled, not hand-written
-        self.assertEqual(html.count('data-view="history"'), 3)                                    # side, top, footer: one VIEWS list
-        self.assertEqual(html.count('data-view="overview"'), 3)                                   # side, top, footer: one VIEWS list
-        self.assertIn('<body data-ui-theme="green">', html)
-        self.assertEqual(html, build.observatory_page(None, theme=build.THEME))
-        parser = Elements()
-        parser.feed(html)
-        ids = [attrs.get("id") for _, attrs in parser.rows if "id" in attrs]
-        self.assertEqual(ids.count("integration-summary"), 1)
-        self.assertLess(ids.index("integration-summary"), ids.index("content"))
-        content = next(attrs for _, attrs in parser.rows if attrs.get("id") == "content")
-        self.assertEqual(content["tabindex"], "-1")
-        labels = {attrs.get("data-scroll-label") for _, attrs in parser.rows}
-        self.assertTrue({"上部ナビゲーション", "監査の操作", "フッターナビゲーション"} <= labels)
-        self.assertIn('class="skip-link" href="#content"', html)
-        self.assertIn('href="pswb-shell.css"', html)
-        self.assertIn('<script type="module" src="pswb-scroll.js">', html)               # PySaiyanWeBoo's module, no adapter
-        self.assertNotIn('scroll-controls.js', html)
-        scrolls = [attrs.get("data-ui-scroll") for _, attrs in parser.rows if "data-scroll-label" in attrs]
-        self.assertEqual(scrolls, ["row"] * len(scrolls))                                # every labelled row is a PSWB scroll row
-
     def test_success_builds_relocatable_ui_report_data_and_history(self):
         with tempfile.TemporaryDirectory() as tmp:
             out=Path(tmp)/'dist'
@@ -153,7 +106,9 @@ class PublicationTests(unittest.TestCase):
             ])
             typo.unlink()
             self.assertFalse((out/'scroll-controls.js').exists())
-            for path in ('index.html','app.js','style.css','audit-model.js','compaction.html','pswb-shell.css','pswb-scroll.js','pswb-records.js','data.json','report.html','history.json','pages-source.zip','.nojekyll'):
+            for gone in ('app.js', 'style.css', 'audit-model.js', 'integration.js', 'integration_plan.py', 'pswb-shell.css'):
+                self.assertFalse((out/gone).exists(), gone)                                         # 🗑️ the observatory page is retired
+            for path in ('index.html','compaction.html','pswb-scroll.js','pswb-records.js','data.json','report.html','history.json','pages-source.zip','.nojekyll'):
                 self.assertTrue((out/path).is_file(),path)
             html=(out/'index.html').read_text()
             self.assertIn('<title>継続監査</title>', html)
@@ -165,6 +120,8 @@ class PublicationTests(unittest.TestCase):
             self.assertEqual(ledger.count('<table>'), ledger.count('data-ui-scroll="table"'))
             self.assertGreaterEqual(ledger.count('<table>'), 2)
             self.assertIn('href="index.html"', ledger)
+            self.assertIn(f'<body data-ui-theme="{build.THEME}"', ledger)          # 📏 a PSWB document: no style.css
+            self.assertNotIn('style.css', ledger)
             self.assertIn('href="nano-environment-benchmarks.md" download', ledger)
             self.assertIn('<th>セットアップ時間（削減率）</th>', ledger)
             self.assertIn('<td>18 → 2 件（88.9%）</td>', ledger)
@@ -185,23 +142,15 @@ class PublicationTests(unittest.TestCase):
                 self.assertIn('url=index.html#'+target, (out/legacy).read_text())
             self.assertNotIn('src="/',html)
             ui = ci._load_pysaiyanweboo()
-            self.assertEqual((out/'pswb-shell.css').read_text(), ''.join(ui.css_source(name) for name in ('tokens.css', 'shell.css', 'records.css', 'scroll.css')))
             for name in ('scroll.js', 'records.js'):
                 self.assertEqual((out/('pswb-' + name)).read_text(), ui.js_source(name))
             self.assertEqual(json.loads((out/'unified-data.json').read_text())['schema'], 'integrated-operations/1')
             self.assertNotIn('Repository Observatory', html)
-            self.assertNotIn('renderIntegrations', (out/'app.js').read_text())                               # Python writes that card now
-            self.assertIn(f'body[data-ui-theme="{build.THEME}"]', (out/'pswb-shell.css').read_text())      # the page's palette is PSWB's
-            style = (out/'style.css').read_text()
-            self.assertIn('--green:var(--ui-accent)', style)
-            self.assertNotIn(':root{--ink', style)
-            import re
-            self.assertEqual(sorted(set(re.findall(r'#[0-9a-fA-F]{3,8}\b', style))), ['#987522', '#faf0da'])       # only the warning pair is chosen here
-            self.assertNotIn('white;', style.replace('white-space', ''))
+            for forbidden in ('data-ui-back', 'aria-label="関連リンク"', 'ポートフォリオ'):
+                self.assertNotIn(forbidden, html)                                         # no guide back-nav on the audit page
             import zipfile
             with zipfile.ZipFile(out/'pages-source.zip') as archive:
                 self.assertEqual(archive.read('site/ui/compaction.page.json'), (build.ROOT/'site/ui/compaction.page.json').read_bytes())
-                self.assertEqual(archive.read('site/ui/pswb-shell.css'), (out/'pswb-shell.css').read_bytes())
                 self.assertFalse(any(name.startswith('site/component-ops/') for name in archive.namelist()))
                 self.assertEqual(archive.read('site/' + source.name), source.read_bytes())
             compaction = (out/'compaction.html').read_text()                                   # 🗜️ drawn from the page data by PSWB
@@ -321,62 +270,6 @@ class StrictObservationTests(unittest.TestCase):
         with self.assertRaises(ValueError):build.ensure_complete(snap)
 
 
-import unittest
-import importlib.util
-from pathlib import Path
-spec = importlib.util.spec_from_file_location("audit_integration_plan", Path(__file__).resolve().parents[1] / "site/ui/integration_plan.py")
-module = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(module)
-calculate = module.calculate
-
-
-def pr(n,base='main',head=None,**extra):
-    return dict(id=f'A#{n}',kind='pr',repository='A',base_ref=base,head_ref=head or f'b{n}',**extra)
-
-
-class PlanTests(unittest.TestCase):
-    def test_stack(self):
-        p=calculate({'records':[pr(2,base='b1'),pr(1)]})
-        self.assertEqual(p['order'],['A#1','A#2'])
-
-    def test_cycle_and_independent_work(self):
-        p=calculate({'records':[pr(1,depends_on=['A#2']),pr(2,depends_on=['A#1']),pr(3)]})
-        self.assertTrue(p['cycle']);self.assertEqual(p['order'],['A#3'])
-        self.assertEqual(p['blocked'],['A#1','A#2'])
-
-    def test_missing_dependency_propagates(self):
-        p=calculate({'records':[pr(1,depends_on=['missing#2']),pr(2,base='b1')]})
-        self.assertEqual(p['unsafe_missing'],['A#1','A#2'])
-
-    def test_merged_dependency_and_draft_alias(self):
-        p=calculate({'records':[pr(1,merged=True),pr(2)],'drafts':{'A#2':{'dependencies':['A#1']}}})
-        self.assertEqual(p['order'],['A#2']);self.assertEqual(p['waiting'],{})
-
-    def test_same_branch_in_other_repository_is_not_dependency(self):
-        r=pr(2,base='b1');r['repository']='B';r['id']='B#2'
-        self.assertEqual(calculate({'records':[pr(1),r]})['waiting'],{})
-
-class ClosedPlanTests(unittest.TestCase):
-    def test_closed_unmerged_is_not_scheduled(self):
-        p=calculate({'records':[pr(1,github_state='closed'),pr(2,depends_on=['A#1']),pr(3)]})
-        self.assertNotIn('A#1',p['order'])
-        self.assertEqual(p['unsafe_missing'],['A#2'])
-        self.assertEqual(p['actionable_order'],['A#3'])
-
-    def test_old_merged_branch_is_not_inferred_as_dependency(self):
-        p=calculate({'records':[pr(1,merged=True),pr(2,base='b1')]})
-        self.assertEqual(p['waiting'],{})
-        self.assertEqual(p['order'],['A#2'])
-
-class TaskPlanTests(unittest.TestCase):
-    def test_explicit_tasks_do_not_infer_dependencies_from_missing_branch_names(self):
-        result=calculate({'records':[pr(1)],'dependency_tasks':[
-            {'id':'pin-update','kind':'pin-update','depends_on':['A#1']},
-            {'id':'independent-task','kind':'task','depends_on':[]}]})
-        self.assertFalse(result['cycle'])
-        self.assertEqual(result['edges']['independent-task'],[])
-        self.assertLess(result['order'].index('A#1'),result['order'].index('pin-update'))
-
 class PswbMigrationTests(unittest.TestCase):
     def test_scoped_build_does_not_probe_unselected_repositories(self):
         def fetch(path):
@@ -422,14 +315,7 @@ class PswbMigrationTests(unittest.TestCase):
         pswb = next(r for r in value['rows'] if r['repository'] == 'PySaiyanWeBoo')
         self.assertEqual(pswb['stage'], 3)
         self.assertEqual(len(pswb['dependencies']), 7)
-        html = build.pswb_migration_html(value)
-        self.assertIn('data-ui-scroll="table"', html)
-        self.assertIn('pswb-migration-observation', html)
-        self.assertIn('&lt;script&gt;', html)
-        self.assertNotIn('><script></a>', html)
-        self.assertIn('今回の独立再現なし', html)
         self.assertTrue(all('?ref=' + 'a' * 40 in p for p in calls if '/contents/' in p))
-        self.assertIn(html, build.observatory_page({'pswb_migration': value}))
 
     def test_partial_runs_moving_main_and_registry_failure_are_not_complete(self):
         for options in ({'move': True}, {'partial': True}, {'registry_error': True}):
@@ -531,7 +417,6 @@ class GithubEvidencePagesTests(unittest.TestCase):
             alias = (out/'dependencies.html').read_text()
             self.assertIn('url=index.html#audit', alias)
             self.assertNotIn('<table', alias)
-            self.assertIn("DOMContentLoaded',routeAuditView", (out/'app.js').read_text())
 
 
 class DevelopmentTasksPublicationTests(unittest.TestCase):
