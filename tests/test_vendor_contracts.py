@@ -212,14 +212,21 @@ POST_BASELINE_ENROLLMENTS = {
 # compares retired entries strictly with the merged child, so the child lands first; until the parent re-observes it,
 # a reviewed lock that holds none of the replacements is compared with the retired entries.
 POST_BASELINE_REPLACEMENTS = {
-    # Ironmate #310 retired four archived modules and their LICENSE files. Restore
-    # these *only* when checking immutable historical child-lock fixtures.
+    # Ironmate #310 and #313 retired eleven unused vendor sources and their LICENSE copies.
+    # Restore them only for immutable historical child-lock fixture comparisons.
     "myon-bioinformatics/Ironmate": {
         "retired": [
             {"repository":"myon-bioinformatics/LINENotifyAPI_Template","source":"LINENotifyAPI_Template.py","destination":"vendor/LINENotifyAPI_Template.py","license":"vendor/LINENotifyAPI_Template-LICENSE"},
             {"repository":"myon-bioinformatics/niconicoSearchAPI_Template","source":"niconico_search_api_template.py","destination":"vendor/niconico_search_api_template.py","license":"vendor/niconicoSearchAPI_Template-LICENSE"},
             {"repository":"myon-bioinformatics/scapy_GUI_for_Beginners","source":"scapy_gui.py","destination":"vendor/scapy_gui.py","license":"vendor/scapy_GUI_for_Beginners-LICENSE"},
             {"repository":"myon-bioinformatics/python3nmap_GUI_for_Beginners","source":"python3nmap_gui.py","destination":"vendor/python3nmap_gui.py","license":"vendor/python3nmap_GUI_for_Beginners-LICENSE"},
+            {"repository":"myon-bioinformatics/GitHub_api_Template","source":"github_api_template.py","destination":"vendor/github_api_template.py","license":"vendor/GitHub_api_Template-LICENSE"},
+            {"repository":"myon-bioinformatics/Qiita_API_Template","source":"qiita_api_template.py","destination":"vendor/qiita_api_template.py","license":"vendor/Qiita_API_Template-LICENSE"},
+            {"repository":"myon-bioinformatics/cumlative_usage","source":"cumlative_usage.py","destination":"vendor/cumlative_usage.py","license":"vendor/cumlative_usage-LICENSE"},
+            {"repository":"myon-bioinformatics/image_ext_converter_gui","source":"image_ext_converter_gui.py","destination":"vendor/image_ext_converter_gui.py","license":"vendor/image_ext_converter_gui-LICENSE"},
+            {"repository":"myon-bioinformatics/video2audio_gui","source":"video2audio_gui.py","destination":"vendor/video2audio_gui.py","license":"vendor/video2audio_gui-LICENSE"},
+            {"repository":"myon-bioinformatics/audio_any2any_gui","source":"audio_any2any_gui.py","destination":"vendor/audio_any2any_gui.py","license":"vendor/audio_any2any_gui-LICENSE"},
+            {"repository":"myon-bioinformatics/video_to_image_gui","source":"video_to_image_gui.py","destination":"vendor/video_to_image_gui.py","license":"vendor/video_to_image_gui-LICENSE"},
         ],
         "added": [],
     },
