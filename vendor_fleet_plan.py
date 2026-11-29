@@ -126,7 +126,8 @@ def plan(catalog, registry, *, active_consumers=None):
     Legacy consumers are reported separately; neither missing locks nor absent
     source entries imply a successful enrollment or compatible upgrade.
     """
-    catalog = _sibling("vendor_catalog").validate(catalog)
+    catalog_api = _sibling("vendor_catalog")
+    catalog = catalog_api.validate(catalog)
     registry = _sibling("vendor_consumers").validate(registry)
     selected = None if active_consumers is None else {x.casefold() for x in active_consumers}
     known = {entry["repository"].casefold(): entry for entry in registry["consumers"]}
@@ -145,14 +146,9 @@ def plan(catalog, registry, *, active_consumers=None):
             # The canonical owner must not vendor its own source (registry contract).
             if tool["repository"].casefold() == name.casefold():
                 continue
-            decision = next(
-                (value for key, value in tool.get("consumers", {}).items()
-                 if key.casefold() == name.casefold()),
-                tool.get("default_enrollment",
-                         {"enrollment": "enrolled", "reason": "default_single_file_policy"}),
-            )
             key = (tool["repository"].casefold(), tool["source"])
             match = declared.get(key)
+            decision = catalog_api.enrollment_decision(tool, name, adopted=match is not None)
             if consumer["state"] == "legacy":
                 action = "legacy_consumer_review"
             elif match is not None:

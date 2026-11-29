@@ -1215,7 +1215,7 @@ def test_refreshed_observation_matches_merged_lock(name):
     registry = restore_retired(registry, name, lock)
     assert consumers.compare(before_later_enrollments(registry, name, lock), lock, name)["matches"]
     if name != sync.PARENT_REPOSITORY:
-        assert all(row["ref"] == row["commit"] for row in lock["files"])
+        assert sync.pinned_or_following_main(lock)
 
 
 def test_current_transitions_and_aoi_observation_are_consistent():

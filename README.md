@@ -411,10 +411,11 @@ contract/generator pair is still maintained in
 The organization-wide target survey is in [docs/vendor-target-inventory.json](docs/vendor-target-inventory.json).
 Single-file candidates are catalogued even when they require an explicit skip:
 `default_enrollment` records a machine-readable default for every consumer;
-individual `consumers` entries override it. When absent, the original
-`default_single_file_policy` enrollment remains unchanged. Archived applications,
-external-package applications and parent-managed vendor tools are not implicitly
-placed into consumer trees. See [catalog coverage](docs/vendor-catalog-coverage.md).
+individual `consumers` entries override it. Without either, existing adopted
+sources remain enrolled, while new or removed copies require explicit enrollment.
+Catalog presence alone does not propose a copy in every consumer. Archived
+applications, external-package applications and parent-managed vendor tools keep
+their explicit skips. See [catalog coverage](docs/vendor-catalog-coverage.md).
 
 ## Discover production entry points
 

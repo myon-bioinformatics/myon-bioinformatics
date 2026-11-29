@@ -40,7 +40,8 @@ def test_matching_is_reproducible_and_read_only():
 def test_drift_and_missing_candidates_are_separate():
     catalog, registry, consumer, lock = fixture()
     catalog["tools"].append({"repository": "myon-bioinformatics/ascii_artist",
-                             "source": "ascii_artist.py", "commit": "d"*40, "reason": "test"})
+                             "source": "ascii_artist.py", "commit": "d"*40, "reason": "test",
+                             "consumers": {consumer: {"enrollment": "enrolled", "reason": "reviewed_consumer_use"}}})
     lock["files"][0]["commit"] = "e"*40
     lock["files"][0]["destination"] = "vendor/wrong.py"
     row = mod.reconcile(catalog, registry, {consumer: lock}, consumers=[consumer])["results"][0]
@@ -128,6 +129,8 @@ def sample_review(catalog, consumer, revision):
 def test_manual_evidence_is_never_automatic_registration():
     cat, registry, consumer, lock = fixture()
     # An unregistered source is eligible for a test-only trial, not enrollment.
+    cat["tools"][0]["consumers"] = {
+        consumer: {"enrollment": "enrolled", "reason": "reviewed_consumer_use"}}
     registry["consumers"][0]["entries"] = [{
         "repository": "myon-bioinformatics/cli_args",
         "source": "cli_args.py", "destination": "vendor/cli_args.py"}]

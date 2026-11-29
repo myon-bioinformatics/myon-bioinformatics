@@ -143,6 +143,7 @@ def test_compare_all_destinations_skip_unused_and_unrelated_license():
     row = catalog.compare(doc, lock, 'owner/consumer')['tools'][0]
     assert row['comparison'] == 'different'
     assert row['enrollment'] == 'enrolled'
+    assert row['reason'] == 'already_locked_by_consumer'
     assert len(row['locked']) == 1
     lock['files'][0]['commit'] = NEW
     assert catalog.compare(doc, lock, 'owner/consumer')['tools'][0]['comparison'] == 'at_recommended'
@@ -153,6 +154,21 @@ def test_compare_all_destinations_skip_unused_and_unrelated_license():
     assert row['enrollment'] == 'skipped' and len(row['locked']) == 2
     doc['tools'][0]['source'] = 'override.py'
     assert catalog.compare(doc, lock, 'owner/consumer')['tools'][0]['comparison'] == 'missing'
+
+
+def test_unadopted_source_requires_explicit_enrollment_and_preserves_lock():
+    doc, lock = manifest(), locked()
+    doc['tools'][0]['source'] = 'new.py'
+    before = copy.deepcopy((doc, lock))
+    row = catalog.compare(doc, lock, 'owner/consumer')['tools'][0]
+    assert (row['comparison'], row['enrollment'], row['reason']) == (
+        'missing', 'skipped', 'explicit_consumer_only')
+    assert (doc, lock) == before
+    doc['tools'][0]['consumers'] = {
+        'OWNER/consumer': {'enrollment': 'enrolled', 'reason': 'reviewed_consumer_use'}}
+    row = catalog.compare(doc, lock, 'owner/consumer')['tools'][0]
+    assert row['comparison'] == 'missing' and row['enrollment'] == 'enrolled'
+    assert lock == before[1]
 
 
 def test_recommendation_change_never_changes_lock_or_source(tmp_path, monkeypatch):

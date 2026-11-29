@@ -115,6 +115,18 @@ def validate(catalog, *, allow_legacy_implicit_source: bool = False, verify_pins
     return result
 
 
+def enrollment_decision(tool, consumer, *, adopted):
+    """Honor explicit policy; otherwise retain adoption without proposing new copies."""
+    explicit = next((value for name, value in tool.get("consumers", {}).items()
+                     if name.casefold() == consumer.casefold()), None)
+    if explicit is not None:
+        return explicit
+    if "default_enrollment" in tool:
+        return tool["default_enrollment"]
+    return {"enrollment": "enrolled" if adopted else "skipped",
+            "reason": "already_locked_by_consumer" if adopted else "explicit_consumer_only"}
+
+
 def compare(catalog, lock, consumer):
     """Offline pin comparison, not byte verification or compatibility evidence."""
     catalog = validate(catalog)
@@ -123,10 +135,9 @@ def compare(catalog, lock, consumer):
         raise ValueError("expected consumer owner/repository")
     rows = []
     for tool in catalog["tools"]:
-        decision = next((v for k, v in tool["consumers"].items() if k.casefold() == consumer.casefold()),
-                        tool.get("default_enrollment", {"enrollment": "enrolled", "reason": "default_single_file_policy"}))
         locked = [copy.deepcopy(item) for item in lock["files"]
                   if item["repository"].casefold() == tool["repository"].casefold() and item["source"] == tool["source"]]
+        decision = enrollment_decision(tool, consumer, adopted=bool(locked))
         status = "missing" if not locked else ("at_recommended" if all(i["commit"] == tool["commit"] for i in locked) else "different")
         rows.append({"repository": tool["repository"], "source": tool["source"],
                      "recommended_commit": tool["commit"], "locked": locked,
