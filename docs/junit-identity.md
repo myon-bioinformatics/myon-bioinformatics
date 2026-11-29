@@ -5,8 +5,9 @@ Report production stays in each repository. Keep pytest's exit code, disable
 matrix fail-fast when collecting all jobs, and upload raw XML with `if: always()`.
 Use distinct artifact names for every job/platform/Python version.
 
-After this workflow is merged, replace `FULL_COMMIT_SHA` with its immutable merge
-commit. Do not use a floating branch or invent a commit pin before merging.
+The owner's shared workflow and tools follow `main`; external Actions remain
+SHA-pinned. Consumers that retain an immutable workflow pin receive changes when
+they deliberately update that pin.
 
 ```yaml
   failure-identity:
@@ -15,7 +16,7 @@ commit. Do not use a floating branch or invent a commit pin before merging.
     permissions:
       contents: read
       actions: read
-    uses: myon-bioinformatics/myon-bioinformatics/.github/workflows/reusable-junit-identity.yml@FULL_COMMIT_SHA
+    uses: myon-bioinformatics/myon-bioinformatics/.github/workflows/reusable-junit-identity.yml@main
     with:
       expected-reports: '["junit-py3.12/pytest-3.12.xml", "junit-py3.14/pytest-3.14.xml"]'
       artifact-pattern: "junit-*"
@@ -41,9 +42,10 @@ artifact survives a multi-artifact expectation, its flattened paths cannot
 satisfy the expected set and collection remains incomplete; no artifact identity
 is guessed from filenames.
 
-The collector verifies a fixed xprobe Git blob before executing the importer.
-It never checks out or executes the caller's code. Raw reports stay separate;
-only compact failure identities and collection completeness are uploaded here.
+The collector obtains xprobe from its provider repository's `main` before
+executing the importer. It never checks out or executes the caller's code.
+Raw reports stay separate; the identity artifact contains only compact failure
+identities and collection completeness.
 Messages, tracebacks, parameter labels, arbitrary report paths and system output
 are omitted. Failure and error remain distinct; skip/xfail are not promoted to
 failures. This collector does not infer skip versus xfail details from XML.
@@ -67,9 +69,56 @@ collection of failing tests returns zero; the producer job remains failed.
 Artifact extraction occurs before these XML parsing limits; GitHub artifact
 download limits are separate. Raw JUnit is never added to Pages by this workflow.
 
+## Investigation after a failure
+
+The provider workflow selects expected, regular, readable JUnit files within its
+existing byte limits. XML must have a JUnit root, contain no DTD or entity
+declarations, and stay within 100,000 tags; truncated identity reports and files
+resolving outside the report directory are excluded. A failure or error under a
+testcase, or a collection error directly under a testsuite, triggers investigation.
+The selection recognizes XML namespaces without changing xprobe's identity
+format or completeness decisions. For example, a namespaced report that xprobe
+cannot import still leaves collection incomplete even when Err can diagnose it.
+
+Only when such a failure is present does the shared workflow fetch
+Err-o-RoadRunner `main`, once, and call its integrated entry point:
+
+```sh
+python -S shared-erroroadrunner/erroroadrunner.py squad \
+  --offline --squads none --format short --summary \
+  --report-json investigation/report.json --junit REPORT.xml
+```
+
+The actual call passes every selected expected report with a separate `--junit`
+argument, including passing matrix legs. An incomplete collection can therefore
+produce a diagnosis of the available evidence while retaining its original
+`complete: false` result. Unexpected XML cannot trigger or enter the diagnosis.
+When all reports pass, Err is neither fetched nor invoked.
+
+Err analyzes the saved evidence without rerunning tests. It provides triage,
+failure records, error groups, matrix comparisons, and evidence-based hypotheses.
+The caller's source and Git history are absent, so the invocation uses an empty
+temporary project directory and disables code/history/web squads with
+`--squads none --offline`. It does not mistake a provider checkout for the failing
+project. Runtime environment facts describe this collector's environment, not
+the test producer's environment.
+
+The separate **`<output-artifact>-investigation`** artifact contains `report.json`
+and `summary.txt`, and a human summary is appended to the Actions job summary.
+These outputs contain redacted failure details; the compact identity artifact
+continues to omit messages and tracebacks. Raw JUnit artifacts remain separate.
+Investigator checkout, execution, and artifact upload are best effort with
+timeouts; execution is limited to 90 seconds. Their failure does not replace
+the collector result or the original test job's exit status. No consumer runtime
+dependency, vendored Err copy, or additional workflow permissions are required.
+
 Local tests execute the workflow's actual Python body:
 
 ```sh
-XPROBE_SOURCE=/path/to/pinned/xprobe.py uv run pytest -q tests/test_junit_collection.py
+XPROBE_SOURCE=/path/to/xprobe.py ERROROADRUNNER_SOURCE=/path/to/Err-o-RoadRunner \
+  uv run pytest -q tests/test_junit_collection.py
 actionlint .github/workflows/reusable-junit-identity.yml .github/workflows/junit-collector-test.yml
 ```
+
+The collector's dedicated CI lane checks out Err to exercise the real integration
+against local test fixtures, including passing and failing matrix evidence.
