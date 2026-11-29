@@ -5,6 +5,14 @@ on:
       - browser_evidence.py
       - .github/workflows/browser-evidence.yml
       - scripts/unified_operations.py
+      - scripts/build_audit_pages.py
+      - ci_status.py
+      - tools/format-lab/**
+      - site/ui/compaction.page.json
+      - site/nano-environment-benchmarks.md
+      - tests/test_audit_pages.py
+      - pyproject.toml
+      - uv.lock
 
 permissions:
   contents: read
@@ -37,6 +45,18 @@ jobs:
             google-chrome --version
             sudo apt-get install -y fonts-noto-cjk
           fi
+      - name: Exercise the five-page phone navigation contract
+        if: matrix.engine == 'playwright'
+        env:
+          SDK: ${{ matrix.package }}
+        run: |
+          uv run --locked --only-group pages --with "$SDK" --with pillow==13.0.0 python - <<'PY'
+          import unittest
+          target = "tests.test_audit_pages.PublicationTests.test_the_sites_pages_share_one_header_and_door_in_a_phone_browser"
+          result = unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromName(target))
+          if result.testsRun != 1 or result.skipped or not result.wasSuccessful():
+              raise SystemExit("The five-page phone contract must run and pass without skips.")
+          PY
       - name: Draw the 🛰️ dashboard from the checked-in observations
         # The same dashboard_page the Pages build draws (scripts/unified_operations.py), with the pinned PySaiyanWeBoo.
         run: |
