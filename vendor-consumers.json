@@ -307,18 +307,6 @@
           "license": "vendor/convert_img_fmt_to_webp-GUI--LICENSE"
         },
         {
-          "repository": "myon-bioinformatics/GitHub_api_Template",
-          "source": "github_api_template.py",
-          "destination": "vendor/github_api_template.py",
-          "license": "vendor/GitHub_api_Template-LICENSE"
-        },
-        {
-          "repository": "myon-bioinformatics/Qiita_API_Template",
-          "source": "qiita_api_template.py",
-          "destination": "vendor/qiita_api_template.py",
-          "license": "vendor/Qiita_API_Template-LICENSE"
-        },
-        {
           "repository": "myon-bioinformatics/myon-bioinformatics",
           "source": "browser_evidence.py",
           "destination": "vendor/browser_evidence.py"
@@ -350,40 +338,10 @@
           "license": "vendor/HelpYouBuildServer-LICENSE"
         },
         {
-          "repository": "myon-bioinformatics/cumlative_usage",
-          "source": "cumlative_usage.py",
-          "destination": "vendor/cumlative_usage.py",
-          "license": "vendor/cumlative_usage-LICENSE"
-        },
-        {
           "repository": "myon-bioinformatics/oci-cost-analysis",
           "source": "oci-cost-analysis.py",
           "destination": "vendor/oci-cost-analysis.py",
           "license": "vendor/oci-cost-analysis-LICENSE"
-        },
-        {
-          "repository": "myon-bioinformatics/image_ext_converter_gui",
-          "source": "image_ext_converter_gui.py",
-          "destination": "vendor/image_ext_converter_gui.py",
-          "license": "vendor/image_ext_converter_gui-LICENSE"
-        },
-        {
-          "repository": "myon-bioinformatics/video2audio_gui",
-          "source": "video2audio_gui.py",
-          "destination": "vendor/video2audio_gui.py",
-          "license": "vendor/video2audio_gui-LICENSE"
-        },
-        {
-          "repository": "myon-bioinformatics/audio_any2any_gui",
-          "source": "audio_any2any_gui.py",
-          "destination": "vendor/audio_any2any_gui.py",
-          "license": "vendor/audio_any2any_gui-LICENSE"
-        },
-        {
-          "repository": "myon-bioinformatics/video_to_image_gui",
-          "source": "video_to_image_gui.py",
-          "destination": "vendor/video_to_image_gui.py",
-          "license": "vendor/video_to_image_gui-LICENSE"
         },
         {
           "repository": "myon-bioinformatics/yourself",
