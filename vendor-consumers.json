@@ -295,18 +295,6 @@
           "license": "vendor/xprobe-LICENSE"
         },
         {
-          "repository": "myon-bioinformatics/LINENotifyAPI_Template",
-          "source": "LINENotifyAPI_Template.py",
-          "destination": "vendor/LINENotifyAPI_Template.py",
-          "license": "vendor/LINENotifyAPI_Template-LICENSE"
-        },
-        {
-          "repository": "myon-bioinformatics/niconicoSearchAPI_Template",
-          "source": "niconico_search_api_template.py",
-          "destination": "vendor/niconico_search_api_template.py",
-          "license": "vendor/niconicoSearchAPI_Template-LICENSE"
-        },
-        {
           "repository": "myon-bioinformatics/convert_img_fmt_to_webp-CUI-",
           "source": "convert_img_fmt_to_webp(CUI).py",
           "destination": "vendor/convert_img_fmt_to_webp(CUI).py",
@@ -319,22 +307,10 @@
           "license": "vendor/convert_img_fmt_to_webp-GUI--LICENSE"
         },
         {
-          "repository": "myon-bioinformatics/scapy_GUI_for_Beginners",
-          "source": "scapy_gui.py",
-          "destination": "vendor/scapy_gui.py",
-          "license": "vendor/scapy_GUI_for_Beginners-LICENSE"
-        },
-        {
           "repository": "myon-bioinformatics/GitHub_api_Template",
           "source": "github_api_template.py",
           "destination": "vendor/github_api_template.py",
           "license": "vendor/GitHub_api_Template-LICENSE"
-        },
-        {
-          "repository": "myon-bioinformatics/python3nmap_GUI_for_Beginners",
-          "source": "python3nmap_gui.py",
-          "destination": "vendor/python3nmap_gui.py",
-          "license": "vendor/python3nmap_GUI_for_Beginners-LICENSE"
         },
         {
           "repository": "myon-bioinformatics/Qiita_API_Template",

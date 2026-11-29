@@ -25,6 +25,16 @@ if 'XPROBE_SOURCE' not in os.environ:
 SOURCE = Path(os.environ['XPROBE_SOURCE'])
 
 
+def workflow_python(step):
+    text = WORKFLOW.read_text().split('      - name: ' + step, 1)[1]
+    code = text.split("          python - <<'PY'\n", 1)[1].split('\n          PY', 1)[0]
+    return '\n'.join(line[10:] for line in code.splitlines())
+
+
+def investigation_outputs(tmp_path):
+    return dict(line.split('=', 1) for line in (tmp_path / 'collection-output').read_text().splitlines())
+
+
 def run_collection(tmp_path, reports, expected=None, commit_sha=None):
     reports = {name if '/' in name else 'fixture/' + name: data for name, data in reports.items()}
     if expected is None:
@@ -36,10 +46,9 @@ def run_collection(tmp_path, reports, expected=None, commit_sha=None):
         path = tmp_path / 'reports' / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
-    text = WORKFLOW.read_text().split('      - name: Import bounded reports', 1)[1]
-    code = text.split("          python - <<'PY'\n", 1)[1].split('\n          PY', 1)[0]
-    code = '\n'.join(line[10:] for line in code.splitlines())
-    env = dict(os.environ, PYTHONPATH=str(importer), SOURCE_REPOSITORY='owner/repo', EXPECTED_REPORTS=json.dumps(expected))
+    code = workflow_python('Import bounded reports')
+    env = dict(os.environ, PYTHONPATH=str(importer), SOURCE_REPOSITORY='owner/repo',
+               EXPECTED_REPORTS=json.dumps(expected), GITHUB_OUTPUT=str(tmp_path / 'collection-output'))
     env.pop('COMMIT_SHA', None)
     if commit_sha is not None:
         env['COMMIT_SHA'] = commit_sha
@@ -172,3 +181,136 @@ def test_artifact_layout_uses_exact_name_only_for_one_artifact(tmp_path, expecte
     result = run_command(Command([sys.executable, '-c', code]), env=env)
     assert result.returncode == 0
     assert output.read_text() == 'single_artifact=' + name + '\n'
+
+
+def test_successful_reports_do_not_request_investigator(tmp_path):
+    result, summary, _ = run_collection(tmp_path, {'job/a.xml': b'<testsuite><testcase name="ok"/></testsuite>'})
+    outputs = investigation_outputs(tmp_path)
+    assert result.returncode == 0 and summary['complete']
+    assert outputs['has_failures'] == 'false'
+
+
+def test_failure_investigation_keeps_passing_matrix_legs(tmp_path):
+    reports = {
+        'junit-py3.11/junit.xml': b'<testsuite><testcase name="a"><failure/></testcase></testsuite>',
+        'junit-py3.15/junit.xml': b'<testsuite><testcase name="a"/></testsuite>',
+    }
+    result, summary, _ = run_collection(tmp_path, reports)
+    outputs = investigation_outputs(tmp_path)
+    assert result.returncode == 0 and summary['complete']
+    assert outputs['has_failures'] == 'true'
+    assert json.loads(outputs['investigation_reports']) == sorted(reports)
+
+
+@pytest.mark.parametrize('xml', [
+    b'<testsuite><testcase><failure/></testcase>',
+    b'<!DOCTYPE testsuite [<!ENTITY x "failure">]><testsuite><testcase><failure>&x;</failure></testcase></testsuite>',
+    b'<testsuite><testcase><failure/></testcase></testsuite>' + b' ' * 1_000_001,
+    b'<testsuite>' + b'<testcase name="b"><failure/></testcase>' * 1001 + b'</testsuite>',
+], ids=['malformed', 'doctype', 'oversized', 'truncated'])
+def test_invalid_or_truncated_evidence_cannot_start_investigation(tmp_path, xml):
+    result, _, _ = run_collection(tmp_path, {'job/a.xml': xml})
+    outputs = investigation_outputs(tmp_path)
+    assert result.returncode == 1
+    assert outputs['has_failures'] == 'false'
+    assert json.loads(outputs['investigation_reports']) == []
+
+
+def test_unexpected_failure_cannot_start_investigation(tmp_path):
+    result, _, _ = run_collection(tmp_path, {
+        'job/a.xml': b'<testsuite/>',
+        'unexpected/b.xml': b'<testsuite><testcase><failure/></testcase></testsuite>',
+    }, expected=['job/a.xml'])
+    outputs = investigation_outputs(tmp_path)
+    assert result.returncode == 1
+    assert outputs['has_failures'] == 'false'
+    assert json.loads(outputs['investigation_reports']) == ['job/a.xml']
+
+
+def test_incomplete_collection_still_investigates_available_valid_reports(tmp_path):
+    result, summary, _ = run_collection(tmp_path, {
+        'job/a.xml': b'<testsuite><testcase><error/></testcase></testsuite>',
+        'job/b.xml': b'<testsuite/>',
+    }, expected=['job/a.xml', 'job/b.xml', 'missing/c.xml'])
+    outputs = investigation_outputs(tmp_path)
+    assert result.returncode == 1 and not summary['complete']
+    assert outputs['has_failures'] == 'true'
+    assert json.loads(outputs['investigation_reports']) == ['job/a.xml', 'job/b.xml']
+
+
+@pytest.mark.parametrize('xml,collector_code', [
+    (b'<testsuite xmlns="urn:junit"><testcase name="a"><failure/></testcase></testsuite>', 1),
+    (b'<testsuite tests="0" errors="1"><error message="ImportError: cannot collect tests"/></testsuite>', 0),
+])
+def test_namespace_and_collection_failures_reach_err_without_changing_identity_contract(tmp_path, xml, collector_code):
+    result, summary, cases = run_collection(tmp_path, {'job/a.xml': xml})
+    outputs = investigation_outputs(tmp_path)
+    assert result.returncode == collector_code
+    assert summary['complete'] is (collector_code == 0)
+    assert cases == []
+    assert outputs['has_failures'] == 'true'
+    assert json.loads(outputs['investigation_reports']) == ['job/a.xml']
+
+
+def test_symlinked_artifact_directory_cannot_supply_diagnostic_evidence(tmp_path):
+    outside = tmp_path / 'outside'
+    outside.mkdir()
+    reports = tmp_path / 'reports'
+    reports.mkdir()
+    (reports / 'job').symlink_to(outside, target_is_directory=True)
+    run_collection(tmp_path, {'job/a.xml': b'<testsuite><testcase><failure/></testcase></testsuite>'})
+    outputs = investigation_outputs(tmp_path)
+    assert outputs['has_failures'] == 'false'
+    assert json.loads(outputs['investigation_reports']) == []
+
+
+def run_investigation(tmp_path):
+    outputs = investigation_outputs(tmp_path)
+    env = dict(os.environ, INVESTIGATION_REPORTS=outputs['investigation_reports'],
+               GITHUB_STEP_SUMMARY=str(tmp_path / 'step-summary'))
+    return run_command(Command([sys.executable, '-c', workflow_python('Investigate failing reports')]),
+                       cwd=tmp_path, env=env)
+
+
+def test_diagnostic_failure_does_not_replace_collection_evidence(tmp_path):
+    result, summary, cases = run_collection(tmp_path, {
+        'job/a.xml': b'<testsuite><testcase name="a"><failure/></testcase></testsuite>',
+    })
+    identity_before = {p.name: p.read_bytes() for p in (tmp_path / 'identity').iterdir()}
+    provider = tmp_path / 'shared-erroroadrunner'
+    provider.mkdir()
+    (provider / 'erroroadrunner.py').write_text('print("investigator unavailable")\nraise SystemExit(7)\n')
+    diagnosis = run_investigation(tmp_path)
+    assert diagnosis.returncode == 7
+    assert result.returncode == 0 and summary['complete'] and len(cases) == 1
+    assert identity_before == {p.name: p.read_bytes() for p in (tmp_path / 'identity').iterdir()}
+    assert 'investigator unavailable' in (tmp_path / 'investigation/summary.txt').read_text()
+
+
+def test_real_err_entry_receives_saved_matrix_without_caller_checkout(tmp_path):
+    if 'ERROROADRUNNER_SOURCE' not in os.environ:
+        pytest.skip('Set ERROROADRUNNER_SOURCE to the provider Err checkout for integration coverage')
+    source = Path(os.environ['ERROROADRUNNER_SOURCE']).resolve()
+    provider = tmp_path / 'shared-erroroadrunner'
+    provider.mkdir()
+    for name in ('erroroadrunner.py', 'triage.py', 'sentinel.py', 'squad.py', 'pyproject.toml'):
+        shutil.copyfile(source / name, provider / name)
+    shutil.copytree(source / 'errlib', provider / 'errlib', ignore=shutil.ignore_patterns('__pycache__'))
+    result, summary, _ = run_collection(tmp_path, {
+        'junit-py3.11/junit.xml': b'<testsuite><testcase classname="tests.test_example" name="case"><failure message="AssertionError: mismatch"/></testcase></testsuite>',
+        'junit-py3.15/junit.xml': b'<testsuite><testcase classname="tests.test_example" name="case"/></testsuite>',
+    })
+    diagnosis = run_investigation(tmp_path)
+    assert result.returncode == diagnosis.returncode == 0, diagnosis.stderr
+    assert summary['complete']
+    report = json.loads((tmp_path / 'investigation/report.json').read_text())
+    assert report['mode'] == 'evidence'
+    assert report['command']['argv'] == []
+    assert report['outcome']['exit_code'] is None
+    assert report['outcome']['junit_failure'] is True
+    assert report['squads'] == []
+    assert report['matrix']['total'] == 2
+    assert report['matrix']['failing'] == 1
+    assert report['records'][0]['error_type'] == 'AssertionError'
+    assert Path(report['command']['cwd']).parent != tmp_path
+    assert (tmp_path / 'step-summary').is_file()

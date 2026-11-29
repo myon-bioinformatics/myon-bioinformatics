@@ -3844,12 +3844,25 @@ def url_search(query: str, *, kind: str = "code") -> dict:
     return {"ok": True, "web": web, "api": api}
 
 
+# Vendored from cli_args.py. Refresh with python scripts/sync_github_file_urls.py.
+def github_file_urls(repository: str, ref: str, path: str) -> dict[str, str]:
+    """Encode unescaped GitHub file coordinates. Slashes delimit paths but belong to one query value."""
+    from urllib.parse import quote
+
+    file_path = quote(path, safe="/")
+    revision = quote(ref, safe="/")
+    return {
+        "blob": f"https://github.com/{repository}/blob/{revision}/{file_path}",
+        "raw": f"https://raw.githubusercontent.com/{repository}/{revision}/{file_path}",
+        "contents_api": f"https://api.github.com/repos/{repository}/contents/{file_path}?ref={quote(ref, safe='')}",
+    }
+
+
 def url_raw(repo: str, ref: str, path: str) -> dict:
     """Direct raw-content URL for ``path`` at ``ref``, and the equivalent REST contents URL."""
     repo = _repo(repo)
-    web = f"https://raw.githubusercontent.com/{repo}/{_quote(ref)}/{_quote(path)}"
-    api = f"{API_ROOT}/repos/{repo}/contents/{_quote(path)}?" + urllib.parse.urlencode({"ref": ref})
-    return {"ok": True, "web": web, "api": api}
+    urls = github_file_urls(repo, ref, path)
+    return {"ok": True, "web": urls["raw"], "api": urls["contents_api"]}
 
 
 # --- CLI adapter ----------------------------------------------------------------

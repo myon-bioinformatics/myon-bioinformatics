@@ -11,8 +11,9 @@ dependencies = []
 package = false
 
 [dependency-groups]
+pytest-only = ["pytest>=8"]
 dev = [
-  "pytest>=8",
+  { include-group = "pytest-only" },
   "PyYAML>=6",
   "coverage>=7",
   "pip>=23",

@@ -402,7 +402,8 @@ def test_dev_group_matches_requirements_lower_bounds():
     assert project["project"]["requires-python"] == ">=3.11"
     assert project["project"]["dependencies"] == []
     assert project["tool"]["uv"]["package"] is False
-    assert project["dependency-groups"]["dev"] == ["pytest>=8", "PyYAML>=6", "coverage>=7", "pip>=23", {"include-group": "pages"}]
+    assert project["dependency-groups"]["pytest-only"] == ["pytest>=8"]
+    assert project["dependency-groups"]["dev"] == [{"include-group": "pytest-only"}, "PyYAML>=6", "coverage>=7", "pip>=23", {"include-group": "pages"}]
     assert not list((ROOT / "tests").glob("*requirements*.txt"))
     assert "uv.lock" not in (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
     lock = (ROOT / "uv.lock").read_text(encoding="utf-8")
@@ -414,7 +415,10 @@ def test_dev_group_matches_requirements_lower_bounds():
 def test_pytest_workflows_use_uv_run_pytest():
     for name in PYTEST_WORKFLOWS:
         text = (WORKFLOWS / name).read_text(encoding="utf-8")
-        assert "uv run pytest" in text, name
+        if name in {"vendor-consumers-compat.yml", "junit-collector-test.yml"}:
+            assert "uv run --only-group pytest-only pytest" in text, name
+        else:
+            assert "uv run pytest" in text, name
         assert "python -m pytest" not in text, name
         assert "python -m pip install" not in text, name
         if name == "workflow-wrapper-tests.yml":

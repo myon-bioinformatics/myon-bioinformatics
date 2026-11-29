@@ -73,6 +73,12 @@ def test_ironmate_registry_matches_reviewed_flow_lock():
     assert not vendor_consumers.compare(registry, changed, IRONMATE)['matches']
 
 
+def test_archived_ironmate_vendor_sources_are_not_in_live_registry():
+    row = vendor_consumers.get_consumer(load('vendor-consumers.json'), IRONMATE)
+    retired = ["myon-bioinformatics/LINENotifyAPI_Template","myon-bioinformatics/niconicoSearchAPI_Template","myon-bioinformatics/scapy_GUI_for_Beginners","myon-bioinformatics/python3nmap_GUI_for_Beginners"]
+    assert not any(entry['repository'] in retired for entry in row['entries'])
+
+
 def test_retired_sources_are_not_proposed_for_reenrollment():
     result = vendor_fleet_plan.plan(load('vendor-catalog.json'), load('vendor-consumers.json'),
                                    active_consumers=[IRONMATE])
@@ -80,8 +86,8 @@ def test_retired_sources_are_not_proposed_for_reenrollment():
         rows = [x for x in result['rows'] if x['tool_repository'] ==
                 'myon-bioinformatics/myon-bioinformatics' and x['source'] == source]
         assert len(rows) == 1 and rows[0]['action'] == 'skipped'
-    assert result['counts']['registered'] == 31   # + vendor/pillow_min.py from tools/stdlib_min/, + vendor/fleet_check.py
-    assert result['counts']['skipped'] == 18   # retired BTK rows removed; new copies require explicit enrollment
+    assert result['counts']['registered'] == 27   # four archived vendor tools retired in Ironmate #310
+    assert result['counts']['skipped'] == 22   # the four archived sources stay catalog-skipped, not re-enrolled
     py_launch = [x for x in result['rows'] if x['source'] == 'py_launch.cjs']
     assert len(py_launch) == 1
     assert py_launch[0]['action'] == 'registered'
@@ -99,7 +105,13 @@ def test_web_ui_flow_workspace_lock_is_not_accepted_after_the_move_to_ascii_arti
     old = load('tests/fixtures/ironmate-flow-workspace.lock.json')
     result = vendor_consumers.compare(load('vendor-consumers.json'), old, IRONMATE)
     assert not result['matches'] and len(old['files']) == 61
-    assert {x['repository'] for x in result['unexpected']} == {'myon-bioinformatics/PySaiyanWeBoo'}
+    assert {x['repository'] for x in result['unexpected']} == {
+        'myon-bioinformatics/PySaiyanWeBoo',
+        'myon-bioinformatics/LINENotifyAPI_Template',
+        'myon-bioinformatics/niconicoSearchAPI_Template',
+        'myon-bioinformatics/scapy_GUI_for_Beginners',
+        'myon-bioinformatics/python3nmap_GUI_for_Beginners',
+    }
     assert sorted((x['repository'], x['source']) for x in result['missing']) == [
         ('myon-bioinformatics/ascii_artist', 'examples/pr-flow.json'),
         ('myon-bioinformatics/myon-bioinformatics', 'fleet_check.py'),
