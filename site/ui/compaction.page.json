@@ -9,10 +9,6 @@
    "type": "links",
    "items": [
     {
-     "label": "🛰️ 継続監査",
-     "href": "index.html"
-    },
-    {
      "label": "🐙 この画面のデータ",
      "href": "https://github.com/myon-bioinformatics/myon-bioinformatics/blob/main/site/ui/compaction.page.json"
     }
