@@ -29,6 +29,20 @@ jobs:
           ref: main
           path: shared-xprobe
           persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: myon-bioinformatics/Err-o-RoadRunner
+          ref: main
+          path: shared-erroroadrunner
+          persist-credentials: false
+          sparse-checkout: |
+            /erroroadrunner.py
+            /triage.py
+            /sentinel.py
+            /squad.py
+            /errlib/
+            /pyproject.toml
+          sparse-checkout-cone-mode: false
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           version: "latest"
@@ -40,6 +54,7 @@ jobs:
       - run: uv run pytest -q tests/test_junit_collection.py --junitxml=build/collector-tests.xml
         env:
           XPROBE_SOURCE: shared-xprobe/xprobe.py
+          ERROROADRUNNER_SOURCE: shared-erroroadrunner
       - name: Preserve raw JUnit
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

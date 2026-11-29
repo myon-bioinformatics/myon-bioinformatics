@@ -26,7 +26,7 @@ permissions:
 jobs:
   collect:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 9  # Original collection budget plus bounded optional investigation.
     steps:
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
@@ -76,6 +76,7 @@ jobs:
           path: reports/${{ steps.layout.outputs.single_artifact }}
           merge-multiple: false
       - name: Import bounded reports
+        id: import_reports
         if: always()
         env:
           PYTHONPATH: shared-xprobe
@@ -91,9 +92,30 @@ jobs:
           from pathlib import Path
           import re
           import sys
+          import xml.etree.ElementTree as ET
 
           # 🔁 The importer is xprobe main, checked out by this workflow (own repository). Caller checkout is never executed.
           import xprobe
+
+          def contains_failure(text):
+              # This only selects evidence for Err; xprobe still owns identities
+              # and completeness. Include namespaced and suite-level errors.
+              if re.search(r'<!\s*(?:DOCTYPE|ENTITY)\b', text, re.I):
+                  raise ValueError("unsafe XML")
+              root = ET.fromstring(text)
+              if root.tag.split("}")[-1] not in ("testsuite", "testsuites"):
+                  raise ValueError("not JUnit")
+              failed = False
+              for count, element in enumerate(root.iter(), 1):
+                  if count > 100_000:
+                      raise ValueError("XML tag limit")
+                  tag = element.tag.split("}")[-1]
+                  kinds = {child.tag.split("}")[-1] for child in element}
+                  if tag == "testcase" and kinds & {"failure", "error"}:
+                      failed = True
+                  elif tag == "testsuite" and "error" in kinds:
+                      failed = True
+              return failed
 
           output = Path("identity")
           output.mkdir(exist_ok=True)
@@ -125,6 +147,9 @@ jobs:
           cases = []
           count = 0
           total_bytes = 0
+          investigation_reports = []
+          has_failures = False
+          report_root = Path("reports").absolute()
           for path in itertools.islice(Path("reports").rglob("*.xml"), 101):
               count += 1
               if count > 100:
@@ -138,6 +163,7 @@ jobs:
                   unexpected.append(report_id)
                   summary["complete"] = False
               item = {"report_id": report_id, "measured": False}
+              diagnostic_text = None
               try:
                   if path.is_symlink() or not path.is_file():
                       raise ValueError("non_regular")
@@ -146,8 +172,9 @@ jobs:
                   total_bytes += len(raw)
                   if total_bytes > 20_000_000 or len(raw) > 1_000_000:
                       raise ValueError("byte_limit")
+                  diagnostic_text = raw.decode("utf-8")
                   report = xprobe.cases_from_junit(
-                      raw.decode("utf-8"), repository=os.environ["SOURCE_REPOSITORY"],
+                      diagnostic_text, repository=os.environ["SOURCE_REPOSITORY"],
                       commit_sha=commit_sha, report_id=report_id,
                   )
                   item.update(measured=True, truncated=report["truncated"], failures=len(report["cases"]))
@@ -159,6 +186,16 @@ jobs:
               except (OSError, ValueError, UnicodeError) as error:
                   item["error"] = type(error).__name__
                   summary["complete"] = False
+              if relative in expected and diagnostic_text is not None and not item.get("truncated"):
+                  try:
+                      if not path.resolve().is_relative_to(report_root):
+                          raise ValueError("report outside input directory")
+                      failed = contains_failure(diagnostic_text)
+                  except (ET.ParseError, OSError, RuntimeError, ValueError):
+                      pass
+                  else:
+                      investigation_reports.append(relative)
+                      has_failures = has_failures or failed
               summary["reports"].append(item)
               if total_bytes > 20_000_000:
                   break
@@ -170,6 +207,13 @@ jobs:
               summary["complete"] = False
           (output / "failure-identity.jsonl").write_text(xprobe.corpus_to_json(cases, jsonl=True), encoding="utf-8")
           (output / "collection.json").write_text(json.dumps(summary, sort_keys=True, indent=2), encoding="utf-8")
+          if os.environ.get("GITHUB_OUTPUT"):
+              try:
+                  with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as handle:
+                      handle.write("has_failures=" + str(has_failures).lower() + "\n")
+                      handle.write("investigation_reports=" + json.dumps(sorted(investigation_reports)) + "\n")
+              except OSError:
+                  print("Optional investigation dispatch unavailable; collection evidence is preserved.", file=sys.stderr)
           sys.exit(0 if summary["complete"] else 1)
           PY
       - name: Preserve collection evidence
@@ -179,3 +223,71 @@ jobs:
           name: ${{ inputs.output-artifact }}
           path: identity/
           if-no-files-found: error
+      - name: Fetch failure investigator
+        id: erroroadrunner
+        if: ${{ !cancelled() && steps.import_reports.outputs.has_failures == 'true' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: myon-bioinformatics/Err-o-RoadRunner
+          ref: main
+          path: shared-erroroadrunner
+          persist-credentials: false
+          sparse-checkout: |
+            /erroroadrunner.py
+            /triage.py
+            /sentinel.py
+            /squad.py
+            /errlib/
+            /pyproject.toml
+          sparse-checkout-cone-mode: false
+      - name: Investigate failing reports
+        id: investigation
+        if: ${{ !cancelled() && steps.import_reports.outputs.has_failures == 'true' && steps.erroroadrunner.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          INVESTIGATION_REPORTS: ${{ steps.import_reports.outputs.investigation_reports }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+          import sys
+          import tempfile
+
+          paths = json.loads(os.environ["INVESTIGATION_REPORTS"])
+          entry = Path("shared-erroroadrunner/erroroadrunner.py").resolve()
+          output = Path("investigation").resolve()
+          output.mkdir(exist_ok=True)
+          command = [sys.executable, "-S", str(entry), "squad", "--offline", "--squads", "none",
+                     "--format", "short", "--summary", "--report-json", str(output / "report.json")]
+          for path in paths:
+              command.extend(["--junit", str((Path("reports") / path).resolve())])
+          # No caller source is available: never treat the provider checkout as
+          # the failing project. Err only reads the supplied JUnit evidence.
+          with tempfile.TemporaryDirectory(prefix="erroroadrunner-project-") as project:
+              command.extend(["--project-root", project])
+              with (output / "summary.txt").open("w", encoding="utf-8") as log:
+                  try:
+                      result = subprocess.run(command, cwd=project, stdout=log,
+                                              stderr=subprocess.STDOUT, timeout=90, check=False)
+                      code = result.returncode
+                  except subprocess.TimeoutExpired:
+                      log.write("Err-o-RoadRunner investigation timed out after 90 seconds.\n")
+                      code = 124
+          print((output / "summary.txt").read_text(encoding="utf-8"))
+          sys.exit(code)
+          PY
+      - name: Preserve failure investigation
+        if: ${{ !cancelled() && steps.import_reports.outputs.has_failures == 'true' && steps.investigation.outcome != 'skipped' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.output-artifact }}-investigation
+          path: investigation/
+          if-no-files-found: warn
+          retention-days: 14
