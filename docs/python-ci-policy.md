@@ -89,3 +89,25 @@ consumer root, pass its workflow's case JSON to the parent tool:
 ```sh
 python3.15 /path/to/parent/tools/compare_python_results.py "$CASE_JSON"
 ```
+
+## Selecting suites for a pull request
+
+To opt in, pass a JSON `suite_paths` map to `reusable-change-detection.yml`
+or directly to the `classify-changes` action. A path ending in `/` matches
+everything below that directory. Other paths match individual files.
+
+```yaml
+with:
+  suite_paths: '{"parser":["tests/test_option_suggestions.py"],"docs":["docs/"]}'
+```
+
+On a pull request, `selected_suites` is a JSON array to match against fixed
+test commands. Every changed path must match at least one suite. A rename
+checks both paths. A path may select multiple suites, for example when two
+suites cover the same shared library. The caller can omit shared files from
+the map to require a full run when those files change.
+
+Run the full suite whenever `run_all` is `true`. That includes pushes, manual
+runs, unmapped paths, and diffs the action cannot reliably inspect.
+`suite_selection_reason` explains which branch was taken. The existing
+documentation, product, and workflow outputs remain available to callers.

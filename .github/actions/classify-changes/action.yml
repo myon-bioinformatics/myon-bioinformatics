@@ -4,6 +4,9 @@ inputs:
   force_heavy_paths:
     description: Exact paths or prefixes that require heavy jobs
     default: ''
+  suite_paths:
+    description: 'Optional JSON object mapping suite names to exact paths or directory prefixes ending in /.'
+    default: ''
 outputs:
   docs_only:
     description: "true only when every changed file is documentation-only."
@@ -20,6 +23,15 @@ outputs:
   changed_count:
     description: "Number of changed files observed."
     value: ${{ steps.classify.outputs.changed_count }}
+  selected_suites:
+    description: JSON array of suite names selected for a pull request.
+    value: ${{ steps.classify.outputs.selected_suites }}
+  run_all:
+    description: Run the full suite when selection is unavailable or unsafe.
+    value: ${{ steps.classify.outputs.run_all }}
+  suite_selection_reason:
+    description: Why the suites were selected or the full suite was required.
+    value: ${{ steps.classify.outputs.suite_selection_reason }}
 runs:
   using: composite
   steps:
@@ -28,6 +40,8 @@ runs:
       shell: bash
       env:
         FORCE_HEAVY_PATHS: ${{ inputs.force_heavy_paths }}
+        SUITE_PATHS: ${{ inputs.suite_paths }}
+        ACTION_PATH: ${{ github.action_path }}
         EVENT_NAME: ${{ github.event_name }}
         PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -37,6 +51,10 @@ runs:
       run: |
         set -euo pipefail
 
+        write_full_suite_outputs() {
+          printf 'selected_suites=[]\nrun_all=true\nsuite_selection_reason=%s\n' "$1" >> "$GITHUB_OUTPUT"
+        }
+
         write_fail_open_outputs() {
           {
             echo "docs_only=false"
@@ -45,6 +63,7 @@ runs:
             echo "workflow_changed=true"
             echo "changed_count=0"
           } >> "$GITHUB_OUTPUT"
+          write_full_suite_outputs unreliable_diff
         }
 
         # Fail open: if the event has no reliable diff base, keep heavy jobs enabled.
@@ -75,15 +94,26 @@ runs:
           exit 0
         fi
 
-        # Preserve arbitrary filenames, and fail the job if diff retrieval fails.
-        git diff --name-only -z "$BASE" "$HEAD" > "$RUNNER_TEMP/changed-paths"
-        mapfile -d '' -t files < "$RUNNER_TEMP/changed-paths"
+        # Preserve arbitrary filenames without leaking across calls in the same job.
+        changed_paths=$(mktemp "${RUNNER_TEMP}/changed-paths.XXXXXX")
+        trap 'rm -f -- "$changed_paths"' EXIT
+        if git diff --name-only -z "$BASE" "$HEAD" > "$changed_paths"; then
+          mapfile -d '' -t files < "$changed_paths"
+        else
+          status=$?
+          if [[ -z "$SUITE_PATHS" ]]; then
+            exit "$status"
+          fi
+          write_fail_open_outputs
+          exit 0
+        fi
         mapfile -t forced < <(printf '%s\n' "$FORCE_HEAVY_PATHS" | tr ' ' '\n' | sed '/^$/d')
 
         docs_only=true
         non_docs_changed=false
         product_changed=false
         workflow_changed=false
+        force_full_suite=false
 
         for f in "${files[@]}"; do
           [[ "$f" == .github/workflows/* ]] && workflow_changed=true
@@ -97,6 +127,7 @@ runs:
           done
 
           if [[ "$forced_heavy" == true ]]; then
+            force_full_suite=true
             docs_only=false
             non_docs_changed=true
             product_changed=true
@@ -144,3 +175,15 @@ runs:
         echo "Changed files (${#files[@]}):"
         printf '%s\n' "${files[@]}"
         echo "outputs: docs_only=$docs_only non_docs_changed=$non_docs_changed workflow_changed=$workflow_changed"
+
+        if [[ -z "$SUITE_PATHS" ]]; then
+          write_full_suite_outputs no_mapping
+        elif [[ "$EVENT_NAME" != pull_request ]]; then
+          write_full_suite_outputs not_pull_request
+        elif [[ "$force_full_suite" == true ]]; then
+          write_full_suite_outputs forced_path
+        elif ! git diff --name-only -z --no-renames --merge-base "$BASE" "$HEAD" > "$changed_paths"; then
+          write_full_suite_outputs unreliable_diff
+        else
+          python3 "$ACTION_PATH/select_suites.py" "$changed_paths" >> "$GITHUB_OUTPUT"
+        fi
