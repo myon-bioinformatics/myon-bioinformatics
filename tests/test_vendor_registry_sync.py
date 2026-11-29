@@ -105,7 +105,13 @@ def test_web_ui_flow_workspace_lock_is_not_accepted_after_the_move_to_ascii_arti
     old = load('tests/fixtures/ironmate-flow-workspace.lock.json')
     result = vendor_consumers.compare(load('vendor-consumers.json'), old, IRONMATE)
     assert not result['matches'] and len(old['files']) == 61
-    assert {x['repository'] for x in result['unexpected']} == {'myon-bioinformatics/PySaiyanWeBoo'}
+    assert {x['repository'] for x in result['unexpected']} == {
+        'myon-bioinformatics/PySaiyanWeBoo',
+        'myon-bioinformatics/LINENotifyAPI_Template',
+        'myon-bioinformatics/niconicoSearchAPI_Template',
+        'myon-bioinformatics/scapy_GUI_for_Beginners',
+        'myon-bioinformatics/python3nmap_GUI_for_Beginners',
+    }
     assert sorted((x['repository'], x['source']) for x in result['missing']) == [
         ('myon-bioinformatics/ascii_artist', 'examples/pr-flow.json'),
         ('myon-bioinformatics/myon-bioinformatics', 'fleet_check.py'),

@@ -274,7 +274,23 @@ def restore_retired(registry, name, lock):
     consumer = next(c for c in registry["consumers"] if c["repository"].casefold() == name.casefold())
     added = {_key(e) for e in change["added"]}
     kept = [e for e in consumer["entries"] if _key(e) not in added]
-    consumer["entries"] = kept + copy.deepcopy([e for e in retired if _key(e) not in {_key(k) for k in kept}])
+    if name == "myon-bioinformatics/Ironmate":
+        # Retired tools were interleaved with still-adopted tools. Reconstruct
+        # their *historical* order from the immutable transition fixture, not
+        # by appending them at the end (the target digest includes entry order).
+        historical = next(t for t in REOBSERVED["recorded"]["transitions"]["transitions"]
+                          if t["consumer"] == name)["old_entries"]
+        positions = {e["destination"]: i for i, e in enumerate(historical)}
+        for entry in sorted(retired, key=lambda e: positions[e["destination"]]):
+            if _key(entry) in {_key(k) for k in kept}:
+                continue
+            index = next((i for i, item in enumerate(kept)
+                          if positions.get(item["destination"], len(positions)) >
+                          positions[entry["destination"]]), len(kept))
+            kept.insert(index, copy.deepcopy(entry))
+        consumer["entries"] = kept
+    else:
+        consumer["entries"] = kept + copy.deepcopy([e for e in retired if _key(e) not in {_key(k) for k in kept}])
     return registry
 
 
