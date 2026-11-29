@@ -225,7 +225,7 @@ jobs:
 
   failure-identity:
     needs: [pytest, vendor-portability]
-    if: always()
+    if: ${{ !cancelled() }}
     permissions:
       contents: read
       actions: read
