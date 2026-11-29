@@ -14,13 +14,13 @@ PRではPython標準unittestとNode 26の組込みテストを実行します。
 
 前回の `data.json` / `history.json` を公開先から読み、404だけを初回公開として許容します。403/429/5xx・壊れたJSON・サイズ超過は失敗します。失敗したビルドはPages artifactのupload/deployへ進まず、前回の公開内容を維持します。再実行はActionsから行えます。
 
-同じビルドで `vendor_fleet_plan.py` の依存・更新レポート（対象検出、依存グラフ、更新計画、行ごとのSHAと確認日時、前回差分、残る対応）を `data.json` の `fleet` に入れ、`report.html` の「🔗 依存・更新」と作業画面の「共通化の進捗」に表示します。取得は匿名の公開cloneだけで、失敗しても監査の公開は止めず「取得不能」と表示し、古い結果を現在の結果として出しません。残る対応は同じ事実を1件にまとめ、`FLEET-n` の番号を同じ事実に付け続けます。全依存（ノード・関係・出典）は同じ場所の `fleet.jsonld`（JSON-LD）にあります。
+同じビルドで `vendor_fleet_plan.py` の依存・更新レポート（対象検出、依存グラフ、更新計画、行ごとのSHAと確認日時、前回差分、残る対応）を `data.json` の `fleet` に入れ、`report.html` の「🔗 依存・更新」に表示します。取得は匿名の公開cloneだけで、失敗しても監査の公開は止めず「取得不能」と表示し、古い結果を現在の結果として出しません。残る対応は同じ事実を1件にまとめ、`FLEET-n` の番号を同じ事実に付け続けます。全依存（ノード・関係・出典）は同じ場所の `fleet.jsonld`（JSON-LD）にあります。
 
 ![依存・更新ビューと作業画面の列（2026-11-09 の実データ、Chromium）](audit-dashboard-fleet.gif)
 
-`index.html` は `scripts/build_audit_pages.py` の `observatory_page()` がビルド時に組み立てる操作画面（手書きの `site/ui/index.html` は無し。ナビ・操作・絞り込みの一覧は同ファイルの `VIEWS` / `ACTIONS` / `FILTERS` に1回だけ書く）で、「統合後の確認」の表は同じく Python の `integration_summary()` がビルド時に書き（読む人の作業記録に依らない観測値なので JS では描かない）、配色は `<body data-ui-theme>` が指す PySaiyanWeBoo のトークンテーマ（既定 `green`、`style.css` は `--ui-*` を読むだけ）、`report.html` は共通web_uiヘルパーによる生成レポートです。すべて相対参照なのでプロジェクトPagesのサブパスでも動作します。公開成果物のルートには `assets/brand` の `favicon.ico` と `favicon.png` をコピーし、HTML から相対パスで参照します（ルート絶対パス `/favicon.ico` はポートフォリオホストを指すため使いません）。最新head、観測日時、CI失敗のcheck名とURLを表示します。再読込ボタンは公開済みJSONを読むもので、GitHub Actionsの新規実行を起動するものではありません。
+`index.html` は 🛰️ 継続監査（下記）。🗑️ 旧「観測ページ」（`observatory_page`・`app.js`・`audit-model.js`・`style.css`・`integration.js`・`integration_plan.py`・`pswb-shell.css`）は削除しました。ビルド時の観測値だけでできる 🔀 統合後の確認は ▥ 概要ビューの表（`_integrations`）、依存順序は 🔗 監査・依存（`#dependencies`）。
 
-「概要」ビューは同じ観測JSONの `repository_counts` と `main_workflows` から、リポジトリ別のオープンPR・純Issue件数と最新main実行の結論を1表に並べます。集計と最新runの選択は `site/ui/audit-model.js` の `repoOverview`（この観測ページ）と `scripts/unified_operations.py` の `repo_overview`（本番の 🛰️ 継続監査、同じ規則の Python 版）が担い、新規の取得は行いません。main CIが失敗しているリポジトリを先頭に寄せて失敗runへのリンクをまとめます。対象は監査の取得範囲（`repository_counts` に載るリポジトリ）で、全公開リポジトリの一覧ではありません。不明な件数は「未取得」と表示し、確認済みの0件と区別します。合計は指標ごとに確認できたリポジトリ数を表示します。
+「概要」ビューは同じ観測JSONの `repository_counts` と `main_workflows` から、リポジトリ別のオープンPR・純Issue件数と最新main実行の結論を1表に並べます。集計と最新runの選択は `scripts/unified_operations.py` の `repo_overview` が担い、新規の取得は行いません。main CIが失敗しているリポジトリを先頭に寄せて失敗runへのリンクをまとめます。対象は監査の取得範囲（`repository_counts` に載るリポジトリ）で、全公開リポジトリの一覧ではありません。不明な件数は「未取得」と表示し、確認済みの0件と区別します。合計は指標ごとに確認できたリポジトリ数を表示します。
 
 ### 🛰️ 継続監査（本番の `index.html`）
 
@@ -76,30 +76,7 @@ CLIの終了コードは、確認済みの不整合なし・全Artifact検査済
 
 ## 共通スクロール操作
 
-固定した PSWB（`pyproject.toml` の `pages` グループ）の `css_source('tokens.css')`（配色トークン）と `css_source('shell.css')` から、
-ビルド時に `pswb-shell.css` を生成します。`ui-shell-scroll` を上部ナビ・操作列・
-フッターナビ・表へ適用し、共通CSSを手書きで複製しません。生成物は
-`pages-source.zip` にも同梱します。vendorの固定SHAやlockの変更は不要です。
-
-横幅が足りない領域には左右ボタンとスクロールバーを表示します。
-ヘッダーとフッターには同じ画面切替を置き、現在の画面を同期表示します。
-フッターから切り替えると、監査結果へフォーカスと表示位置を移します。
-表の上部バーと表本体の横位置は双方向に同期し、バー幅が異なっても右端が一致します。
-長い表は画面高の64%までの領域内で縦にスクロールし、列見出しを固定表示します。
-フィルタ・画面切替・比較ダイアログで再生成された表にも自動適用します。
-
-各スクロール領域をTabで選び、左右矢印・Home・Endで移動できます。
-テキスト入力やselect内部のキー操作は横取りせず、タッチ操作もネイティブのままです。
-JavaScriptによる補助が動かない場合もCSSの横スクロールを利用できます。
-ブラウザ用の追加パッケージ・CDN・GitHubへの書込みはありません。
-
-確認済み: Chromiumで320 / 390 / 768pxのiframeとデスクトップ表示を使用し、
-ページの横はみ出し、ヘッダー・フッターの右端到達、上下バーの右端一致、
-固定見出し、比較ダイアログ、検索後の表の再生成、依存画面の3表を確認しました。
-下の画像はプレビューで公開済みの2026-11-09観測JSONを読み込んだ証跡です。
-ほかのブラウザ・実機のタッチ操作は未検証です。
-
-![比較表の上部バーと表本体を右端まで同期した画面](audit-dashboard-scroll.jpg)
+横に長い表・行は PSWB の `scroll_html`（`data-ui-scroll`）と `pswb-scroll.js`。🛰️ 継続監査・📏 週次計測台帳とも CSS はページに埋め込み、`pswb-shell.css` は生成しません。`pswb-scroll.js` / `pswb-records.js` は固定の PSWB から出力し、`pages-source.zip` にも同梱します。
 
 ## 週次記録と手入力
 
@@ -118,8 +95,7 @@ JavaScriptによる補助が動かない場合もCSSの横スクロールを利�
 ```sh
 python3 -S -m unittest discover -s tests -p test_ci_status.py
 python3 -S -m unittest discover -s tests -p test_audit_pages.py
-node --test tests/test_audit_model.cjs
-node --check site/ui/app.js
+python3 -S -m unittest discover -s tests -p test_unified_operations.py
 # GH_TOKENを環境変数に設定した上で実データを検証する場合
 python3 -S scripts/build_audit_pages.py --repos cli_args,xprobe --previous '' --previous-history ''
 # 依存・更新だけ（GitHub APIもトークンも不要）
@@ -191,25 +167,9 @@ head・CI・レビュー件数・base・競合状態・タイトル・ラベル�
 最新main採用手順とpyproject共通化には、確認日・採用SHA・PRリンク・
 残作業を記録する根拠欄を用意する。進捗は証拠を確認して入力する。
 
-## Sitesの統合判断画面の反映
+## 統合判断（producer）
 
-`site/ui/integration.js` と配布用 `site/ui/integration_plan.py` を共通UIとして使用する。
-CI失敗・未解決レビュー・mergeable=falseは手入力の優先度より先にP1表示する。
-同じリポジトリのPR変更パスを比較し、重複ファイルと共通workflowを列挙する。
-重複パスは実際の内容競合を意味しない。変更パスは全ページ取得し、PR詳細の件数と
-照合する。取得途中のhead・base SHA/ref変更やページ欠落は公開を止める。
-最新headのCIはcheck-runsとcommit statusesを全ページ集計し、required checksの指定との
-照合は未実施と明記する。base/head SHA、mergeable_state、取得日時を比較画面に表示する。
-
-状態には保留・ブロッカー・統合済みを追加。再検証記録はhead/base両方が取得済みの
-場合にのみ保存し、観測SHAが変われば「再検証必要」とする。証跡は手入力の確認記録であり、
-GitHubへの書込み・CI起動・マージを意味しない。既存のfleetレポートと自動更新は維持する。
-
-手入力した依存を計画へ反映するには「計算用JSONを書出し」とPythonスクリプトを取得し、
-`python integration_plan.py integration-input.json --out integration-result.json` を実行して
-結果をJSON読込する。Python 3.11+・標準ライブラリのみ。明示的な依存タスクも引き継ぐ。
-closed未統合PRを明示依存した場合は欠損影響として扱い、merged PRは統合済みとして扱う。
-GitHub観測と個人の判断記録を分離し、SitesからのJSON記録も同じ形式で読み込める。
+同じリポジトリのPR変更パスを比較し、重複ファイルと共通workflowを列挙する。重複パスは実際の内容競合を意味しない。変更パスは全ページ取得し、PR詳細の件数と照合する。取得途中のhead・base SHA/ref変更やページ欠落は公開を止める。最新headのCIはcheck-runsとcommit statusesを全ページ集計し、required checksの指定との照合は未実施と明記する。依存順序は `ci_status.dependency_plan`（graphlib）で計算し、🔗 監査・依存に表示する。旧 `integration.js`・`integration_plan.py`（ブラウザで依存を書き換えて再計算する画面）は削除した。
 
 ## 統合後の確認
 
@@ -267,7 +227,7 @@ PSWB #134へ5状態の手順カードとフィルタを還元しました。採�
 📌 PSWB は `pyproject.toml` の `pages` グループで main のコミットに固定し、`reusable-pages-static.yml` の `PSWB` と同じ文字列にそろえる（`tests/test_workflows.py`）。動かすときは両方を書き換えて `uv lock`。
 見出し・観測日時・ビルド時の観測JSON保存・横スクロールは PSWB を利用します。
 横スクロールさせたい行・表は markup に `data-ui-scroll="row"` / `"table"` を書き、PSWB の `pswb-scroll.js` がそのまま拾います（以前の接続用 `scroll-controls.js` は削除）。
-生成する `pswb-scroll.js` / `pswb-records.js` / `pswb-shell.css` は同じ固定の PSWB から出力し、ソースZIPにも収録します。
+生成する `pswb-scroll.js` / `pswb-records.js` は同じ固定の PSWB から出力し、ソースZIPにも収録します。
 ブラウザの作業記録JSONとビルド時の観測JSONは別です。取得・CI判定・依存計算は親側に残します。
 
 ## 🗑️ 旧ページの整理
@@ -319,7 +279,7 @@ PSWB #141の利用側6件・親 #262・#141は、監査と同じrepo/PR番号で
 取得失敗は現在の証跡へ昇格させず、統合ブロッカーは完了済みPRでも優先表示する。
 ローカル7失敗は既知報告としてActionsから分離する。
 
-表の横スクロールは採用済みPSWBの`scroll.js`と`pswb-shell.css`を使用する。
+表の横スクロールは採用済みPSWBの`scroll.js`を使用する。
 🗜️ 圧縮の継続検証は `compaction.html`。中身は `site/ui/compaction.page.json`（`web-ui-page/1` のデータ）で、Pagesビルドが PSWB の `page_document` で描く（独自の HTML・JS なし）。
 6 つのタブ（優先候補・測定ケース・モデル別・説明差分・🧾 時系列・採用条件）と、PSWB の 🧾 `journal`：型つきの記録（実行完了のときだけ測定値、正解 ≤ 判定可能、辞退 ≤ 試行）、🎯 精度・🙅 辞退率、🆚 同じ条件の無効／有効の最新どうしの比較、✏️ 🗑️ ↓↑ JSON。記録はブラウザの `ui-journal:compaction`。旧 `compaction-lab-v1/v2` の記録は移さない。
 履歴的なGGUF数値は既存レビューの報告値であり、再計測ではない。クラス別回帰・辞退を含む分母を明示する。

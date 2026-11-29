@@ -643,6 +643,7 @@ class DashboardTests(unittest.TestCase):
         self.assertIn('data-facet-now="past"', re.search(r'<article class="ui-card" id="rec-Aoi-2"[^>]*>', page).group(0))
         self.assertIn('data-ui-draft="demo#1:state"', page)
         self.assertIn('id="dependencies"', page)
+        self.assertIn('id="integration-summary"', page)                     # 🔀 統合後の確認 in ▥ overview
 
     def test_dashboard_in_a_phone_browser(self):
         """📱 392×800: every view fits the width, the queue's facets, state and ↓ JSON work; PSWB_GIFS keeps a GIF of it."""

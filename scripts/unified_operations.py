@@ -707,7 +707,7 @@ def view_data(snapshot, evidence, history, operations, previous=None):
             'pages_links': snapshot.get('pages_links'),
             'main_workflows': main_workflows,
             'ci_failure_evidence': snapshot.get('ci_failure_evidence'),
-            'pswb_migration': migration,
+            'pswb_migration': migration, 'integrations': snapshot.get('integrations', []),
             'transfer_registry': snapshot.get('transfer_registry', {'status':'未取得'}),
             'catalog': snapshot.get('catalog_observation', {'status': '未取得'}),
             'plan': plan,
@@ -1093,6 +1093,39 @@ def _queue_view(ui, data, verdicts):
                                + '<div id="queue-list" class="ui-grid">' + ''.join(cards) + '</div>', id='queue-board'))
 
 
+def _integrations(ui, rows):
+    """🔀 統合後の確認: each repository's default branch after its merges (this build's observations; open PRs at zero is not "verified")."""
+    if not rows:
+        return ''
+    states = {'COMPLETE': '成功', 'FAILED': '失敗', 'RUNNING': '実行中', 'UNKNOWN': '取得不能', 'INCOMPLETE': '不完全', 'NO CHECKS': 'チェックなし'}
+
+    def small(*values):
+        return ''.join('<br><small>' + _e(v) + '</small>' for v in values)
+
+    def reference(x):
+        return f"<p>{_e(x.get('kind'))}: {_e(x.get('consumer'))} · {_e(x.get('state'))}" + small(f"{x.get('sha')} / 観測元 {x.get('revision')}") + '</p>'
+
+    def record(x):
+        where = '現在SHAの記録' if x.get('current') else '過去SHAの記録'
+        return f"<p>{where} · <code>{_e(x.get('sha'))}</code>" + small(f"{x.get('command')}: {x.get('result')}", x.get('source'), *(x.get('facts') or [])) + '</p>'
+
+    def merge(m):
+        return '<p>' + _link(m.get('url'), f"#{m.get('number')} {m.get('title')}") + small(f"{m.get('merged_at')} · {m.get('merge_commit_sha')}") + '</p>'
+    table = []
+    for r in rows:
+        checks = ''.join(small(f"{c.get('name')}: {c.get('conclusion') or c.get('status')}") for c in r.get('checks') or [])
+        merged = r.get('merged') or []
+        table.append((_e(r.get('repository')) + small(f"🔀 {r.get('open_prs')}"),
+                      _e(r.get('branch') or '未取得') + small(r.get('head_sha') or '未取得', _when(r.get('checked_at'))),
+                      _tag(ui, states.get(r.get('ci'), r.get('ci'))) + checks,
+                      _e(r.get('next')) + small(*(r.get('explanations') or []))
+                      + '<details><summary>🔗 参照・検証記録</summary>' + ''.join(map(reference, r.get('references') or [])) + ''.join(map(record, r.get('evidence') or [])) + '</details>'
+                      + f'<details><summary>🔀 直近のマージ {len(merged)}</summary>' + ''.join(map(merge, merged)) + '</details>'))
+    return ('<h2 id="integration-summary">🔀 統合後の確認</h2><p><small>オープンPRゼロと検証完了は別。履歴は直近に更新された closed PR 最大30件のうち既定ブランチへマージされたもの'
+            '（マージ順で、依存ではない）。CI成功は観測したチェックの結果。</small></p>'
+            + _grid(ui, ('リポジトリ / open PR', '既定ブランチ / SHA / 🕒', 'CI', '次 / マージ履歴'), table, label='統合後の確認'))
+
+
 def _overview_view(ui, data, verdicts):
     o = repo_overview(data['counts'], (data.get('main_workflows') or {}).get('runs') or [])
     total = o['totals']['repositories']
@@ -1110,7 +1143,8 @@ def _overview_view(ui, data, verdicts):
             + f"<p>📦 {total} · 🔀 open PR {_e(count(o['totals']['pull_requests']))}（{coverage('pull_requests')}） · 📝 純Issue {_e(count(o['totals']['issues']))}（{coverage('issues')}）</p>"
             + (ui.notice(f'⚠️ main CI失敗 {len(failed)}', tone='warn') + '<p>' + ' / '.join(_link(r['main_ci']['url'], f"{r['repository']} · {r['main_ci']['name']}") for r in failed) + '</p>' if failed else '')
             + ui.records_board(_toolbar(ui, 'overview-list', 'overview', states=False)
-                               + _grid(ui, ('リポジトリ', '🔀 PR', '📝 Issue', '🔁 main CI', '🕒'), rows, label='リポジトリ', id='overview-list'), id='overview-board'))
+                               + _grid(ui, ('リポジトリ', '🔀 PR', '📝 Issue', '🔁 main CI', '🕒'), rows, label='リポジトリ', id='overview-list'), id='overview-board')
+            + _integrations(ui, data.get('integrations') or []))
 
 
 def _focus_graph(item, facts):
@@ -1493,9 +1527,7 @@ def dashboard_page(ui, data, *, theme='green', head=''):
 def write_workspace(snapshot, evidence, history, stage, source_root, previous=None, ui=None, head=''):
     """🛰️ workspace.html (the build renames it index.html), unified-data.json and ontautology-snapshot.json in ``stage``; ``ui`` is PySaiyanWeBoo."""
     folder = Path(source_root) / 'site/ui'
-    if not (folder / 'operations-data.json').exists():
-        return  # Older fixture/checkout: existing workspace remains intact.
-    operations = json.loads((folder / 'operations-data.json').read_text(encoding='utf-8'))
+    operations = json.loads((folder / 'operations-data.json').read_text(encoding='utf-8')) if (folder / 'operations-data.json').exists() else []
     data = view_data(snapshot, evidence, history, operations, previous)
     research = folder / 'research-audit.json'
     if research.exists():
