@@ -137,9 +137,8 @@ class PublicationTests(unittest.TestCase):
             self.assertEqual(links['summary']['missing_file'], 0)
             self.assertNotIn(str(manifest), html)
             self.assertIn('pswb-scroll.js', html)
-            self.assertIn('../index.html#ops', (out/'component-ops/index.html').read_text())
-            for legacy, target in [('workspace.html','queue'), ('evidence.html','queue'), ('dependencies.html','audit'), ('records.html','records')]:
-                self.assertIn('url=index.html#'+target, (out/legacy).read_text())
+            for legacy in ('workspace.html', 'evidence.html', 'dependencies.html', 'operations.html', 'records.html', 'component-ops'):
+                self.assertFalse((out/legacy).exists(), legacy)                                   # 🗑️ no ↪️ pages for the old names
             self.assertNotIn('src="/',html)
             ui = ci._load_pysaiyanweboo()
             for name in ('scroll.js', 'records.js'):
@@ -166,8 +165,6 @@ class PublicationTests(unittest.TestCase):
             self.assertIn('rel="icon" href="favicon.ico"', html)
             self.assertIn('rel="icon" type="image/png" href="favicon.png"', html)
             self.assertNotIn('href="/favicon', html)
-            self.assertIn('href="favicon.ico"', (out/'dependencies.html').read_text())
-            self.assertIn('href="../favicon.ico"', (out/'component-ops/index.html').read_text())
 
     def test_fleet_section_is_published_with_the_snapshot_and_never_blocks_it(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -409,14 +406,10 @@ class GithubEvidencePagesTests(unittest.TestCase):
             self.assertTrue((out/'evidence-data.json').is_file())
             for gone in ('evidence.css','evidence.js','evidence-model.js','workspace.js','operations.js','hub.js','component-ops/app.js'):
                 self.assertFalse((out/gone).exists(), gone)                                         # 🗑️ the dashboard replaced these pages
-            self.assertIn('url=index.html#queue', (out/'evidence.html').read_text())
             with zipfile.ZipFile(out/'pages-source.zip') as archive:
                 self.assertIn('scripts/build_audit_pages.py', archive.namelist())
                 self.assertNotIn('site/ui/evidence.html', archive.namelist())
                 self.assertNotIn('site/ui/evidence-data.json', archive.namelist())
-            alias = (out/'dependencies.html').read_text()
-            self.assertIn('url=index.html#audit', alias)
-            self.assertNotIn('<table', alias)
 
 
 class DevelopmentTasksPublicationTests(unittest.TestCase):

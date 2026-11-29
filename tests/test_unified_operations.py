@@ -233,7 +233,7 @@ class UnifiedOperationsTests(unittest.TestCase):
             (ui/'research-audit.json').write_text(json.dumps({'note': '</script><script>alert(2)</script>', 'sources': {}, 'cases': []}))
             (ui/'operations-data.json').write_text('[]')
             write_workspace(snap,ev,{'weeks':[]},stage,root,ui=pswb)
-            page=(stage/'workspace.html').read_text()
+            page=(stage/'index.html').read_text()
             self.assertNotIn('<script>alert', page);self.assertIn('&lt;/script&gt;&lt;script&gt;alert(1)', page)
             self.assertEqual(json.loads((stage/'unified-data.json').read_text())['research']['note'], '</script><script>alert(2)</script>')
             self.assertEqual(json.loads((stage/'unified-data.json').read_text())['records'][1]['title'],ev['records'][1]['title'])

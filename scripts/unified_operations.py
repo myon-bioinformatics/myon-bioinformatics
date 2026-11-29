@@ -1525,7 +1525,7 @@ def dashboard_page(ui, data, *, theme='green', head=''):
 
 
 def write_workspace(snapshot, evidence, history, stage, source_root, previous=None, ui=None, head=''):
-    """🛰️ workspace.html (the build renames it index.html), unified-data.json and ontautology-snapshot.json in ``stage``; ``ui`` is PySaiyanWeBoo."""
+    """🛰️ index.html, unified-data.json and ontautology-snapshot.json in ``stage``; ``ui`` is PySaiyanWeBoo."""
     folder = Path(source_root) / 'site/ui'
     operations = json.loads((folder / 'operations-data.json').read_text(encoding='utf-8')) if (folder / 'operations-data.json').exists() else []
     data = view_data(snapshot, evidence, history, operations, previous)
@@ -1536,7 +1536,7 @@ def write_workspace(snapshot, evidence, history, stage, source_root, previous=No
     if task_snapshot.exists():
         data['development_tasks'] = load_development_tasks(task_snapshot)
     ui = ui or importlib.import_module('pysaiyanweboo')
-    (Path(stage) / 'workspace.html').write_text(dashboard_page(ui, data, head=head), encoding='utf-8')
+    (Path(stage) / 'index.html').write_text(dashboard_page(ui, data, head=head), encoding='utf-8')
     (Path(stage) / 'unified-data.json').write_text(json.dumps(data, ensure_ascii=False), encoding='utf-8')
     (Path(stage) / 'ontautology-snapshot.json').write_text(
         json.dumps(data['aoi_integration'], ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
