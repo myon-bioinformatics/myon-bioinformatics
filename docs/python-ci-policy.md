@@ -1,5 +1,18 @@
 # Python runtime and CI setup policy
 
+## Test on the newest 3.x (since 2026-11-29)
+
+Across the fleet, implementation and tests follow the newest Python 3.x
+(3.15 today). There is no "3.15 floor": per-version matrices, version
+branches and per-version completion lists for 3.11–3.14 are retired. An older
+version is confirmed by one SHA comparison against the newest result
+(`python-result-parity`, below). `requires-python` and each README state the
+versions with that backing (for example 3.11+ or 3.12+), next to "built and
+tested on the newest 3.x", "3.12 confirmed by SHA comparison" and
+"recommended: the newest 3.x". `fleet_check.python_floor` therefore accepts a
+runtime matrix that starts above the declared floor, including `"3.x"`.
+The parent's own matrices described below move last; rollout is tracked in #443.
+
 Runtime support and development tooling have separate floors. The parent vendor
 utilities retain their Python 3.9 standard-library contract; `gh_workflow.py`
 retains Python 3.10+. The `stdlib-runtime` jobs use `python -S` and `unittest`,
