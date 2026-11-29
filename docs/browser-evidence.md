@@ -1,13 +1,14 @@
 # Browser evidence: parent-owned contract (Issue #56)
 
-The `Browser capture evidence` workflow captures the checked-out evidence page
-with each SDK, waits for its saved records to render and publishes separate PNG
+The `Browser capture evidence` workflow draws the 🛰️ dashboard from the checked-in
+`site/evidence/observations.json.gz` (`scripts/unified_operations.py`, the Pages build's own `write_workspace`),
+captures it with each SDK, waits for its open records to render and publishes separate PNG
 and manifest pairs. The Stagehand lane uses a local SDK browser session and
 requires no model credentials. Run either engine locally after installing its
 SDK under `tools/browser` and starting the page you want to capture.
 
 ```sh
-node tools/browser/capture.mjs stagehand http://localhost:8000/evidence.html build/browser run-123 '#content .record'
+node tools/browser/capture.mjs stagehand 'http://localhost:8000/index.html#queue' build/browser run-123 '#queue-list > article:not([hidden])'
 ```
 
 Use a new output directory per run. The optional final argument waits for a

@@ -646,13 +646,6 @@ def build(out, *, repos=None, previous=None, previous_history=None, source_root=
         stage = Path(directory) / 'dist'
         ci.write_audit_site(snapshot, stage)
         (stage / 'index.html').rename(stage / 'report.html')
-        (stage / 'dependencies.html').write_text(
-            '<!doctype html><html lang="ja"><meta charset="utf-8">'
-            '<meta name="viewport" content="width=device-width,initial-scale=1">'
-            + favicon_link_tags() +
-            '<meta http-equiv="refresh" content="0;url=index.html#dependencies">'
-            '<title>依存・統合順序</title><a href="index.html#dependencies">依存・統合順序を開く</a></html>',
-            encoding='utf-8')
         for asset in (source_root / 'site/ui').iterdir():
             if asset.is_file():
                 shutil.copyfile(asset, stage / asset.name)
@@ -665,27 +658,23 @@ def build(out, *, repos=None, previous=None, previous_history=None, source_root=
         if (source_root / 'tools/format-lab').is_dir():
             subprocess.run([sys.executable, source_root / 'tools/format-lab/build.py',
                             stage / 'tools/format-lab'], check=True)
-        operations = source_root / 'site/component-ops'
-        if operations.is_dir():
-            shutil.copytree(operations, stage / 'component-ops')
         if workspace is not None:
             (stage / 'workspace.html').replace(stage / 'index.html')
-            aliases = {'workspace.html': 'queue', 'evidence.html': 'queue',
-                       'dependencies.html': 'audit', 'operations.html': 'ops', 'records.html': 'records',
-                       'component-ops/index.html': 'ops'}
-            for path, view in aliases.items():
-                target = ('../' if '/' in path else '') + 'index.html'
-                (stage / path).parent.mkdir(parents=True, exist_ok=True)
-                (stage / path).write_text(
-                    '<!doctype html><html lang="ja"><meta charset="utf-8">'
-                    '<meta name="viewport" content="width=device-width,initial-scale=1">'
-                    + favicon_link_tags('../' if '/' in path else '') +
-                    f'<meta http-equiv="refresh" content="0;url={target}#{view}">'
-                    f'<title>継続監査</title><a href="{target}#{view}">継続監査を開く</a>'
-                    f'<script>location.replace({json.dumps(target)}+(location.hash||"#{view}"))</script></html>',
-                    encoding='utf-8')
         else:
             (stage / 'index.html').write_text(observatory_page(snapshot), encoding='utf-8')
+        # ↪️ Old page names open the matching view (without the dashboard, the observatory's #dependencies).
+        aliases = ({'workspace.html': 'queue', 'evidence.html': 'queue', 'dependencies.html': 'audit', 'operations.html': 'ops',
+                    'records.html': 'records', 'component-ops/index.html': 'ops'} if workspace is not None else {'dependencies.html': 'dependencies'})
+        for path, view in aliases.items():
+            up = '../' if '/' in path else ''
+            (stage / path).parent.mkdir(parents=True, exist_ok=True)
+            (stage / path).write_text(
+                '<!doctype html><html lang="ja"><meta charset="utf-8">'
+                '<meta name="viewport" content="width=device-width,initial-scale=1">' + favicon_link_tags(up) +
+                f'<meta http-equiv="refresh" content="0;url={up}index.html#{view}">'
+                f'<title>継続監査</title><a href="{up}index.html#{view}">継続監査を開く</a>'
+                f'<script>location.replace({json.dumps(up + "index.html")}+(location.hash||"#{view}"))</script></html>',
+                encoding='utf-8')
         (stage / 'pswb-shell.css').write_text(pswb_css(), encoding='utf-8')
         ui = ci._load_pysaiyanweboo()
         ledger = source_root / 'site/nano-environment-benchmarks.md'
@@ -704,10 +693,6 @@ def build(out, *, repos=None, previous=None, previous_history=None, source_root=
             for path in sorted((source_root / 'site/ui').iterdir()):
                 if path.is_file():
                     archive.write(path, f'site/ui/{path.name}')
-            if operations.is_dir():
-                for path in sorted(operations.rglob('*')):
-                    if path.is_file():
-                        archive.write(path, path.relative_to(source_root))
             for name in ('pswb-shell.css', 'pswb-scroll.js', 'pswb-records.js'):
                 archive.write(stage / name, 'site/ui/' + name)
             archive.write(source_root / 'scripts/build_audit_pages.py', 'scripts/build_audit_pages.py')

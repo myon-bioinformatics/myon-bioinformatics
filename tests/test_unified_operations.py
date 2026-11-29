@@ -707,3 +707,12 @@ class DashboardTests(unittest.TestCase):
                         browser.close()
             finally:
                 server.shutdown()
+
+
+class OperationsDataTests(unittest.TestCase):
+    def test_operations_have_unique_ids_executions_and_pinned_sources(self):
+        """▶️ site/ui/operations-data.json: one card per id, an execution note, and the README at a full commit."""
+        import re
+        ops = json.loads((Path(__file__).resolve().parents[1] / 'site/ui/operations-data.json').read_text(encoding='utf-8'))
+        self.assertEqual(len({x['id'] for x in ops}), len(ops))
+        self.assertTrue(all(isinstance(x['execution'], str) and x['execution'] and re.fullmatch(r'[a-f0-9]{40}', x['source_sha']) for x in ops))

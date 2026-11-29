@@ -203,7 +203,7 @@ class PublicationTests(unittest.TestCase):
                 for name in ('compaction.html', 'compaction-review.js'):
                     self.assertEqual(archive.read('site/ui/' + name), (out/name).read_bytes())
                 self.assertEqual(archive.read('site/ui/pswb-shell.css'), (out/'pswb-shell.css').read_bytes())
-                self.assertEqual(archive.read('site/component-ops/index.html'), (build.ROOT/'site/component-ops/index.html').read_bytes())
+                self.assertFalse(any(name.startswith('site/component-ops/') for name in archive.namelist()))
                 self.assertEqual(archive.read('site/' + source.name), source.read_bytes())
             self.assertIn('&lt;script&gt;',(out/'report.html').read_text())
             self.assertEqual(json.loads((out/'data.json').read_text())['schema'],'parent-audit/1')
@@ -517,12 +517,13 @@ class GithubEvidencePagesTests(unittest.TestCase):
             out = Path(tmp)/'dist'
             with patch.object(build,'public_repositories',return_value=['Demo']), patch.object(ci,'audit',return_value=snapshot()), patch.object(ci,'integration_status',return_value={'repository':'Demo','ci':'UNKNOWN'}):
                 build.build(out)
-            for asset in ('evidence.html','evidence.css','evidence.js','evidence-model.js','evidence-data.json'):
-                self.assertTrue((out/asset).is_file(), asset)
+            self.assertTrue((out/'evidence-data.json').is_file())
+            for gone in ('evidence.css','evidence.js','evidence-model.js','workspace.js','operations.js','hub.js','component-ops/app.js'):
+                self.assertFalse((out/gone).exists(), gone)                                         # 🗑️ the dashboard replaced these pages
             self.assertIn('url=index.html#queue', (out/'evidence.html').read_text())
             with zipfile.ZipFile(out/'pages-source.zip') as archive:
                 self.assertIn('scripts/build_audit_pages.py', archive.namelist())
-                self.assertIn('site/ui/evidence.html', archive.namelist())
+                self.assertNotIn('site/ui/evidence.html', archive.namelist())
                 self.assertNotIn('site/ui/evidence-data.json', archive.namelist())
             alias = (out/'dependencies.html').read_text()
             self.assertIn('url=index.html#audit', alias)
