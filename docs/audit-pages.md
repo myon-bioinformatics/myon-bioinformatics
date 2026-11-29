@@ -238,17 +238,7 @@ CI成功は観測したチェックの成功であり、required checks充足や
 記録は報告値として表示するだけで、観測CIの判定を書き換えない。SHAが違う記録は過去の記録と明示する。
 この変更では子リポジトリからの記録生成・親への自動送信までは実装していない。
 
-## 利用導線と責務移管
-
-別画面の `component-ops/` は、エラー調査から取得・抽出・分析・描画までの手順と移管判断を示します。表示は2026-11-11時点の確認に基づく静的な資料で、GitHubの最新状態を自動取得しません。公開時に `site/component-ops/` を同じPages artifactへコピーし、監査画面のサイドナビから参照します。更新時は根拠と確認日時を見直してください。
-
-
-## GitHub検証証跡ビュー
-
-`evidence.html` を監査画面から開く。Issue・PRのstatus sync、コメント、レビュー対象SHA、
-head/main SHA、run/attempt/job、supersessionの記載、closureを同じ対象IDで確認する。
-依存・競合・統合順序は既存画面を再利用する。検索、条件別フィルタ、時系列、比較、
-確認順序、5状態の作業記録、次アクション、完了記録、週次差分、JSON保存・読込に対応する。
+## GitHub検証証跡（`evidence-data.json`）
 
 Pagesビルドは `scripts/build_audit_pages.py` の証跡生成処理 で公開時の `parent-audit/1` と
 `site/evidence/observations.json.gz`（公開リポジトリから取得済みの証跡）を結合する。
@@ -263,16 +253,7 @@ main以外の既定ブランチもmainと呼ばない。現行一覧からの消
 手入力の完了だけではGitHub closureを推定しない。マージ後成功は観測対象と
 merge commitが完全一致する場合だけ記録する。CI成功はrequired checksの充足や承認を意味しない。
 
-作業記録はoriginごとのlocalStorageに保存する。Sitesから移す場合は証跡ビューの
-JSON書出し・読込を使用する。週次記録は最大8件の比較用要約を保持し、追加・更新・消失IDを表示する。
-GitHubへの書込み、マージ、CI起動は行わない。取得範囲の不足は画面に明示する。
-
-
-## 証跡ビューの継続運用
-
-`evidence.html` の「集計・前回差分」はリポジトリ別の純Issue・open PR（Draft込み）を表示します。producerにrepository_countsがある場合だけAPI集計値を使用し、ない場合は監査一覧の件数とAPI未取得を区別します。前回値は保存済み証跡を基準にSHA・状態・マージ情報を比較し、消失をclosureとしません。
-
-CIのhistorical・superseded・後続attemptを現行判定から除外し、レビューは同じ投稿者の最新状態を使用します。競合・未解決レビュー・CI失敗を優先表示。状態・期待SHA・次アクション・完了記録・週次記録は従来の端末内保存とJSON移行を維持します。承認証跡なしは承認必須の断定ではありません。
+🛰️ 表示は継続監査の 🔎 優先確認（カードの 🔍）。旧 `evidence.html` は ↪️ 案内だけ。
 
 
 ## 重複画面の整理
@@ -287,36 +268,15 @@ PSWB #134へ5状態の手順カードとフィルタを還元しました。採�
 見出し・観測日時・ビルド時の観測JSON保存・横スクロールは PSWB を利用します。
 横スクロールさせたい行・表は markup に `data-ui-scroll="row"` / `"table"` を書き、PSWB の `pswb-scroll.js` がそのまま拾います（以前の接続用 `scroll-controls.js` は削除）。
 生成する `pswb-scroll.js` / `pswb-records.js` / `pswb-shell.css` は同じ固定の PSWB から出力し、ソースZIPにも収録します。
-旧 `component-ops/` は `operations.html` への案内になったため、見出しは差し込みません。
 ブラウザの作業記録JSONとビルド時の観測JSONは別です。取得・CI判定・依存計算は親側に残します。
 
-## 運用ページの責務整理
+## 🗑️ 旧ページの整理
 
-`workspace.html` は確認順序と各ページの入口です。依存・固定SHA・vendor参照は
-既存の `index.html#dependencies` を再利用し、別の表を作りません。
-`evidence.html` は既存の公開時生成 `evidence-data.json` を使用します。
-ローカル確認用の固定スナップショットは新たに公開しません。
-
-`operations.html` はREADME確認日とmain SHAを持つ9工程を案内します。
-コマンドは未実行であり、READMEの期待出力と実測結果は区別します。
-ErrorRoadRunnerのcheckout入口はtriage.py、配布入口はerroroadrunnerです。
-BlueProbeのURL取得・cache生成とQueRyuの条件付き取得・cache履歴を区別します。
-旧component-ops/は新ページへの案内です。
-
-`records.html` が証跡・運用の手動完了記録と比較用週次記録を扱います。
-両ページの保存先はmyon-workspace-v2、5状態と次アクションを共通化しました。
-監査ビルドが生成する13週の観測履歴は従来どおりhistory.jsonに保持します。
-旧originからはJSONで移行します。同originの旧記録移行は元データを削除せず、
-既存IDを上書きしません。監査独自チェック・旧historyは元のJSONで保持します。
-手入力の完了はGitHub closureやマージ許可、CI成功を意味しません。
-
-workspace.js/CSSはPSWBへの還元候補です。PSWBのvendor pinや子リポジトリは
-この変更では更新しません。Node 26・Python 3.11+・既存setup-uv方針を維持し、
-追加のnpm/Python実行依存やworkflow権限はありません。
+`workspace.html`・`evidence.html`・`operations.html`・`records.html`・`component-ops/` と、その JS・CSS（`workspace.js`・`evidence.js`・`evidence-model.js`・`operations.js`・`records.js`・`hub.js` ほか）は削除しました。🛰️ 継続監査（PySaiyanWeBoo の views・records）が同じ役目を持ちます。ビルドは旧ページ名を ↪️ 案内ページとして書き、対応するビュー（`#queue`・`#audit`・`#ops`・`#records`）へ送ります。📍 状態・➡️ 次アクションはボードごとの下書き（↓↑ JSON）で、旧 `myon-workspace-v2` の記録は移しません。
 
 ### 2026-11-13 継続監査の反映
 
-既存の `workspace.html` を使用し、5状態・検索・表・保存・週次記録を再利用する。PSWBに追加する汎用APIはない。`site/evidence/observations.json.gz` のコメント・レビュー・run/attempt/jobを更新し、固定mainのREADMEから実行手順を照合した。必須チェック規則・期待SHA・独立承認は未確認のまま表示する。
+🛰️ 継続監査（当時は `workspace.html`）で5状態・検索・表・保存を使う。`site/evidence/observations.json.gz` のコメント・レビュー・run/attempt/jobを更新し、固定mainのREADMEから実行手順を照合した。必須チェック規則・期待SHA・独立承認は未確認のまま表示する。
 
 ビルド時に既定ブランチの直近30 runを追加取得する。workflow/eventごとの最新を選び、現main SHAの失敗・bot・旧SHAを分離する。失敗jobは現mainの最新attemptのみを最大100件取得し、欠損・取得エラーを表示する。既定ブランチが取得中に動いた場合は現mainの証拠にしない。ログ本文は取得しない。既存の日次更新・Pages設定は維持する。
 
@@ -350,9 +310,9 @@ mainへの包含、固定mainのvendor-consumers.jsonと各main lockのsource/de
 
 ## 単一の継続監査入口
 
-`index.html` に既存の統合運用ビューを配置する。`workspace.html`・`evidence.html`・
-`dependencies.html`・`operations.html`・`records.html`・`component-ops/` は同じ入口の
-対応タブへ案内し、独立した一覧を公開しない。既存のhashと端末内の記録は保持する。
+`index.html` に 🛰️ 継続監査を配置する。`workspace.html`・`evidence.html`・
+`dependencies.html`・`operations.html`・`records.html`・`component-ops/` はビルドが書く ↪️ 案内ページで、
+対応ビューへ送る（`site/ui` に元のファイルは無い）。
 
 PSWB #141の利用側6件・親 #262・#141は、監査と同じrepo/PR番号で結合する。
 閉鎖後も統合工程・台帳・main包含・head/merge/mainのActionsを同じPR行と詳細で確認できる。
@@ -360,10 +320,8 @@ PSWB #141の利用側6件・親 #262・#141は、監査と同じrepo/PR番号で
 ローカル7失敗は既知報告としてActionsから分離する。
 
 表の横スクロールは採用済みPSWBの`scroll.js`と`pswb-shell.css`を使用する。
-圧縮の継続検証は `compaction.html` に集約し、PSWBの `records.js` でケース検索を行う。
-圧縮固有の条件一致・指標検証・履歴移行は `compaction-review.js` が所有する。
-有効・無効・辞退と実行状態を分離し、異なるモデル・dataset・tokenizer・template・context・runtime・設定は比較しない。
-従来の `compaction-lab-v1` は初回にv2へ移行し、元の保存値を保持する。JSON v1/v2も読込可能。
+🗜️ 圧縮の継続検証は `compaction.html`。中身は `site/ui/compaction.page.json`（`web-ui-page/1` のデータ）で、Pagesビルドが PSWB の `page_document` で描く（独自の HTML・JS なし）。
+6 つのタブ（優先候補・測定ケース・モデル別・説明差分・🧾 時系列・採用条件）と、PSWB の 🧾 `journal`：型つきの記録（実行完了のときだけ測定値、正解 ≤ 判定可能、辞退 ≤ 試行）、🎯 精度・🙅 辞退率、🆚 同じ条件の無効／有効の最新どうしの比較、✏️ 🗑️ ↓↑ JSON。記録はブラウザの `ui-journal:compaction`。旧 `compaction-lab-v1/v2` の記録は移さない。
 履歴的なGGUF数値は既存レビューの報告値であり、再計測ではない。クラス別回帰・辞退を含む分母を明示する。
 lab #213で対応済みの安全性仕様と、未解消のGGUF実行手順・未実測の実MCP経路を分けて表示する。
 既存の独自スクロールボタンは不要。PSWB API・vendor pin・追加依存・Pages設定は変更しない。

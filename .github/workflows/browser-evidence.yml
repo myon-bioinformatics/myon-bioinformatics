@@ -5,6 +5,7 @@ on:
       - browser_evidence.py
       - tools/browser/**
       - .github/workflows/browser-evidence.yml
+      - scripts/unified_operations.py
 
 permissions:
   contents: read
@@ -39,18 +40,34 @@ jobs:
             google-chrome --version
             sudo apt-get install -y fonts-noto-cjk
           fi
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - name: Draw the 🛰️ dashboard from the checked-in observations
+        # The same dashboard_page the Pages build draws (scripts/unified_operations.py), with the pinned PySaiyanWeBoo.
+        run: |
+          uv run --locked --only-group pages python - <<'PY'
+          import gzip, json
+          from pathlib import Path
+          import pysaiyanweboo as ui
+          from scripts.unified_operations import write_workspace
+          evidence = json.loads(gzip.open('site/evidence/observations.json.gz').read())
+          site = Path('evidence-site')
+          site.mkdir()
+          write_workspace({'generated_at': evidence['built_at'], 'records': [{'id': r['id']} for r in evidence['records']]},
+                          evidence, {'weeks': []}, site, Path('.'), ui=ui)
+          (site / 'workspace.html').rename(site / 'index.html')
+          (site / 'pswb-records.js').write_text(ui.js_source('records.js'), encoding='utf-8')
+          PY
       - name: Capture and verify screenshot from this checkout
         env:
           ENGINE: ${{ matrix.engine }}
           EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          gzip -dc site/evidence/observations.json.gz > site/ui/evidence-data.json
-          python3 -m http.server 8020 --bind 127.0.0.1 --directory site/ui &
+          python3 -m http.server 8020 --bind 127.0.0.1 --directory evidence-site &
           server=$!
           trap 'kill "$server"' EXIT
-          url=http://127.0.0.1:8020/evidence.html
-          curl -fsS --retry 10 --retry-connrefused "$url" -o /dev/null
-          node tools/browser/capture.mjs "$ENGINE" "$url" evidence "$GITHUB_RUN_ID" "#content .record"
+          url=http://127.0.0.1:8020/index.html#queue
+          curl -fsS --retry 10 --retry-connrefused http://127.0.0.1:8020/index.html -o /dev/null
+          node tools/browser/capture.mjs "$ENGINE" "$url" evidence "$GITHUB_RUN_ID" "#queue-list > article:not([hidden])"
           python3 - <<'PY'
           import json, os
           from pathlib import Path

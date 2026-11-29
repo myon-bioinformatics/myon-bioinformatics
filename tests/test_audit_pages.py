@@ -153,7 +153,7 @@ class PublicationTests(unittest.TestCase):
             ])
             typo.unlink()
             self.assertFalse((out/'scroll-controls.js').exists())
-            for path in ('index.html','app.js','style.css','audit-model.js','compaction.html','compaction-review.js','pswb-shell.css','pswb-scroll.js','pswb-records.js','data.json','report.html','history.json','pages-source.zip','.nojekyll'):
+            for path in ('index.html','app.js','style.css','audit-model.js','compaction.html','pswb-shell.css','pswb-scroll.js','pswb-records.js','data.json','report.html','history.json','pages-source.zip','.nojekyll'):
                 self.assertTrue((out/path).is_file(),path)
             html=(out/'index.html').read_text()
             self.assertIn('<title>継続監査</title>', html)
@@ -200,11 +200,14 @@ class PublicationTests(unittest.TestCase):
             self.assertNotIn('white;', style.replace('white-space', ''))
             import zipfile
             with zipfile.ZipFile(out/'pages-source.zip') as archive:
-                for name in ('compaction.html', 'compaction-review.js'):
-                    self.assertEqual(archive.read('site/ui/' + name), (out/name).read_bytes())
+                self.assertEqual(archive.read('site/ui/compaction.page.json'), (build.ROOT/'site/ui/compaction.page.json').read_bytes())
                 self.assertEqual(archive.read('site/ui/pswb-shell.css'), (out/'pswb-shell.css').read_bytes())
-                self.assertEqual(archive.read('site/component-ops/index.html'), (build.ROOT/'site/component-ops/index.html').read_bytes())
+                self.assertFalse(any(name.startswith('site/component-ops/') for name in archive.namelist()))
                 self.assertEqual(archive.read('site/' + source.name), source.read_bytes())
+            compaction = (out/'compaction.html').read_text()                                   # 🗜️ drawn from the page data by PSWB
+            self.assertIn('data-ui-journal="compaction"', compaction)
+            self.assertIn('export function bindJournal', compaction)
+            self.assertNotIn('compaction-review.js', compaction)
             self.assertIn('&lt;script&gt;',(out/'report.html').read_text())
             self.assertEqual(json.loads((out/'data.json').read_text())['schema'],'parent-audit/1')
             self.assertEqual(len(json.loads((out/'history.json').read_text())['weeks']),1)
@@ -517,12 +520,13 @@ class GithubEvidencePagesTests(unittest.TestCase):
             out = Path(tmp)/'dist'
             with patch.object(build,'public_repositories',return_value=['Demo']), patch.object(ci,'audit',return_value=snapshot()), patch.object(ci,'integration_status',return_value={'repository':'Demo','ci':'UNKNOWN'}):
                 build.build(out)
-            for asset in ('evidence.html','evidence.css','evidence.js','evidence-model.js','evidence-data.json'):
-                self.assertTrue((out/asset).is_file(), asset)
+            self.assertTrue((out/'evidence-data.json').is_file())
+            for gone in ('evidence.css','evidence.js','evidence-model.js','workspace.js','operations.js','hub.js','component-ops/app.js'):
+                self.assertFalse((out/gone).exists(), gone)                                         # 🗑️ the dashboard replaced these pages
             self.assertIn('url=index.html#queue', (out/'evidence.html').read_text())
             with zipfile.ZipFile(out/'pages-source.zip') as archive:
                 self.assertIn('scripts/build_audit_pages.py', archive.namelist())
-                self.assertIn('site/ui/evidence.html', archive.namelist())
+                self.assertNotIn('site/ui/evidence.html', archive.namelist())
                 self.assertNotIn('site/ui/evidence-data.json', archive.namelist())
             alias = (out/'dependencies.html').read_text()
             self.assertIn('url=index.html#audit', alias)
