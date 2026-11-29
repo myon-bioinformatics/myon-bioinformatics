@@ -855,7 +855,8 @@ def test_automatic_fleet_enforcement_waits_for_parent_owned_rollout():
     assert upload["if"] == "always()" and upload["with"]["retention-days"] == "14"
     assert "reports/parent-pin-readiness.json" in upload["with"]["path"]
     assert "!inputs.strict-pin-readiness" in workflow["jobs"]["autofix"]["if"]
-    assert "!inputs.strict-pin-readiness" in workflow["jobs"]["validate"]["if"]
+    assert workflow["jobs"]["validate"]["if"] == "github.event_name == 'pull_request'"   # schedule: autofix audits and pushes to main
+    assert workflow["jobs"]["autofix"]["permissions"] == {"contents": "write"} and "needs" not in workflow["jobs"]["autofix"]
 
 
 def test_reusable_child_layout_smoke(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

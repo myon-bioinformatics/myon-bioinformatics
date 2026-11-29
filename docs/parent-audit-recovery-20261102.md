@@ -55,6 +55,11 @@ repository/organization restriction. No setting was inspected or changed here.
 Do not infer one of these causes from a generic 403, bypass policy with a second
 credential, retry an ambiguous write, or report automatic recovery as verified.
 
+Update 2026-11-29: the scheduled run kept returning `actions_pr_creation_disabled`,
+so the autofix no longer opens a pull request. It commits the refreshed
+`child-heads.json` straight to `main` with `contents: write` alone (see the
+Auto-fix rule in `AGENTS.md`). The reason codes above remain for other API calls.
+
 Track continuing fleet governance in [issue #56](https://github.com/myon-bioinformatics/myon-bioinformatics/issues/56).
 
 ## Reduce repeated observations without weakening identity checks
