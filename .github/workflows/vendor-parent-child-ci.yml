@@ -13,6 +13,7 @@ on:
     branches: [main]
     paths:
       - "child-heads.json"
+      - "vendor-observation-transitions.json"
       - "vendor-consumers.json"
       - "vendor-catalog.json"
       - "vendor_sync.py"
@@ -62,7 +63,7 @@ jobs:
           while IFS= read -r path; do
             [[ -z "$path" ]] && continue
             case "$path" in
-              child-heads.json|vendor-consumers.json|vendor-catalog.json|vendor_sync.py|vendor.lock.json|vendor/*|templates/vendor-child-ci.workflow.yml|templates/parent-pr.ref.json|tests/test_parent_ci_api_recovery.py|tests/test_vendor_public_fetch_retry.py|tests/test_vendor_child_heads.py|tests/test_vendor_child_bootstrap.py|tests/test_vendor_parent_evidence.py)
+              child-heads.json|vendor-observation-transitions.json|vendor-consumers.json|vendor-catalog.json|vendor_sync.py|vendor.lock.json|vendor/*|templates/vendor-child-ci.workflow.yml|templates/parent-pr.ref.json|tests/test_parent_ci_api_recovery.py|tests/test_vendor_public_fetch_retry.py|tests/test_vendor_child_heads.py|tests/test_vendor_child_bootstrap.py|tests/test_vendor_parent_evidence.py)
                 echo run=true >> "$GITHUB_OUTPUT"
                 exit 0
                 ;;
