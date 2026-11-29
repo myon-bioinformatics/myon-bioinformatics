@@ -4,6 +4,7 @@ on:
     paths:
       - browser_evidence.py
       - .github/workflows/browser-evidence.yml
+      - .github/actions/setup-chromium/**
       - scripts/unified_operations.py
       - scripts/build_audit_pages.py
       - ci_status.py
@@ -34,17 +35,16 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-      - name: Install the capture SDK's browser
-        # 🐍 Each engine is its own Python SDK, added over the locked pages group only for its lane.
-        env:
-          SDK: ${{ matrix.package }}
+      - name: Install Chromium
+        if: matrix.engine == 'playwright'
+        uses: ./.github/actions/setup-chromium
+        with:
+          cli: uv run --locked --only-group pages --with "${{ matrix.package }}" python -m playwright
+      - name: Check Chrome and install fonts for Stagehand
+        if: matrix.engine == 'stagehand'
         run: |
-          if [[ "$SDK" == playwright==* ]]; then
-            uv run --locked --only-group pages --with "$SDK" python -m playwright install --with-deps --only-shell chromium
-          else
-            google-chrome --version
-            sudo apt-get install -y fonts-noto-cjk
-          fi
+          google-chrome --version
+          sudo apt-get install -y fonts-noto-cjk
       - name: Exercise the five-page phone navigation contract
         if: matrix.engine == 'playwright'
         env:

@@ -1,0 +1,58 @@
+name: Set up Playwright Chromium
+description: Install Chromium for the caller's resolved Playwright CLI on Linux.
+inputs:
+  cli:
+    description: Playwright CLI arguments up to the subcommand, parsed without a shell.
+    default: python -m playwright
+  profile:
+    description: "'shell' installs Headless Shell and its helper binaries. 'full' also installs Chromium for channel-based or headed tests."
+    default: shell
+  install-deps:
+    description: Install Linux libraries on this runner with Playwright install-deps.
+    default: "true"
+  cache:
+    description: Restore a matching browser archive and save misses on default-branch pushes.
+    default: "false"
+outputs:
+  browser-path:
+    description: Directory exported as PLAYWRIGHT_BROWSERS_PATH for following steps.
+    value: ${{ steps.browser.outputs.path }}
+  cache-key:
+    description: Resolved browser archive identity.
+    value: ${{ steps.browser.outputs.key }}
+  cache-hit:
+    description: Whether Actions restored an exact cache entry.
+    value: ${{ steps.restore.outputs.cache-hit == 'true' }}
+runs:
+  using: composite
+  steps:
+    - name: Resolve the installed Playwright version and browser path
+      id: browser
+      shell: bash
+      env:
+        CHROMIUM_CLI: ${{ inputs.cli }}
+        CHROMIUM_PROFILE: ${{ inputs.profile }}
+      run: python3 -S "$GITHUB_ACTION_PATH/chromium.py" resolve
+    - name: Restore matching Chromium binaries
+      if: inputs.cache == 'true'
+      id: restore
+      continue-on-error: true
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.browser.outputs.path }}
+        key: ${{ steps.browser.outputs.key }}
+    - name: Prepare Chromium and report setup times
+      shell: bash
+      env:
+        CHROMIUM_CLI: ${{ inputs.cli }}
+        CHROMIUM_PROFILE: ${{ inputs.profile }}
+        CHROMIUM_INSTALL_DEPS: ${{ inputs.install-deps }}
+        PLAYWRIGHT_BROWSERS_PATH: ${{ steps.browser.outputs.path }}
+      run: python3 -S "$GITHUB_ACTION_PATH/chromium.py" install
+    - name: Save Chromium binaries from the default branch
+      if: inputs.cache == 'true' && steps.restore.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+      continue-on-error: true
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.browser.outputs.path }}
+        key: ${{ steps.browser.outputs.key }}
