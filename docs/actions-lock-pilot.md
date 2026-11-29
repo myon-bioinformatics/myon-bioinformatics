@@ -40,7 +40,7 @@ References:
 The generated lockfile from successful pilot run 41441021443 is adopted for
 `workflow-wrapper-tests.yml` only. Its three action commits match the previously
 reviewed full SHAs. The workflow uses the exact version tags recorded by that
-machine-generated lockfile. Lock-only changes also trigger its Python 3.14 pilot run. The main Python workflow covers the wrapper across 3.11–3.15.
+machine-generated lockfile. Lock-only changes also trigger its Python 3.15 pilot run. The main Python workflow covers the wrapper across 3.11–3.15.
 
 `scripts/check_action_uses.py` accepts tagged actions only when that exact
 reference is recorded for that exact workflow in `actions.lock`. All other
