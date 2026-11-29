@@ -16,10 +16,10 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
-      - name: Install existing Playwright browser runner
-        run: |
-          python -m pip install playwright
-          python -m playwright install --with-deps chromium
+      - name: Install Playwright
+        run: python -m pip install playwright
+      - name: Install Chromium
+        uses: ./.github/actions/setup-chromium
       - name: Check live guide pages at 390px and 1200px
         run: python scripts/check_live_pages.py
       - name: Preserve results and screenshots
