@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
-"""Shared stdlib-only screenshot evidence manifest; independent browser engines."""
+"""📸 Screenshot evidence: ``capture`` shoots a page with one engine, ``record`` writes its stdlib-only manifest.
+
+Engines stay independent: Playwright and Stagehand are their own Python packages, imported only by ``capture``.
+"""
 from __future__ import annotations
 
-import argparse, hashlib, json, struct, zlib
+import argparse, asyncio, hashlib, json, os, shutil, struct, subprocess, tempfile, zlib
 from pathlib import Path
 
 SCHEMA = "browser-screenshot-evidence/1"
@@ -72,16 +75,79 @@ def record(engine: str, screenshot: Path, root: Path, *, run_id: str, head_sha: 
     }
 
 
+async def _shoot(engine: str, url: str, png: Path, ready: str | None) -> None:
+    """One headless screenshot with ``engine``'s own SDK; ``CHROME_BIN`` picks the browser binary when set."""
+    chrome = os.environ.get("CHROME_BIN")
+
+    async def shoot(page):
+        await page.goto(url)
+        if ready and not await page.wait_for_selector(ready):
+            raise RuntimeError("capture page did not become ready")
+        await page.screenshot(path=str(png))
+
+    if engine == "stagehand":
+        from stagehand import Stagehand, local_browser
+        browser = await local_browser.launch(headless=True, executable_path=chrome)
+        try:
+            sdk = await Stagehand.create(browser=browser)                   # 🔑 a local session: no model credentials
+            try:
+                await shoot(await browser.context.new_page())
+            finally:
+                await sdk.close()
+        finally:
+            await browser.close()
+    else:
+        from playwright.async_api import async_playwright
+        async with async_playwright() as playwright:
+            browser = await playwright.chromium.launch(executable_path=chrome)
+            try:
+                await shoot(await browser.new_page())
+            finally:
+                await browser.close()
+
+
+def capture(engine: str, url: str, root: Path, *, run_id: str, ready: str | None = None, head_sha: str | None = None) -> Path:
+    """📸 ``url`` with ``engine`` into ``root/<engine>/`` (screenshot.png + evidence.json); the folder appears only after both validate.
+    ``ready`` waits for a selector first; ``head_sha`` defaults to this checkout's HEAD."""
+    if engine not in ENGINES:
+        raise ValueError("unsupported browser engine")
+    head_sha = head_sha or subprocess.run(["git", "rev-parse", "--verify", "HEAD"], cwd=Path(__file__).resolve().parent,
+                                          capture_output=True, text=True, check=True).stdout.strip()
+    root = Path(root)
+    root.mkdir(parents=True, exist_ok=True)
+    work = Path(tempfile.mkdtemp(prefix=f".{engine}-", dir=root))
+    try:
+        png = work / "screenshot.png"
+        asyncio.run(_shoot(engine, url, png, ready))
+        manifest = record(engine, png, work, run_id=run_id, head_sha=head_sha)
+        (work / "evidence.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+        return work.rename(root / engine)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(description="Record one engine's screenshot evidence")
-    parser.add_argument("--engine", choices=sorted(ENGINES), required=True,help="browser engine that took the screenshot")
-    parser.add_argument("--root", type=Path, required=True,help="evidence directory that contains the screenshot")
-    parser.add_argument("--screenshot", type=Path, required=True,help="PNG inside --root")
-    parser.add_argument("--run-id", required=True,help="Actions run ID of the capture")
-    parser.add_argument("--head-sha", required=True,help="lowercase 40-hex commit SHA that was captured")
-    parser.add_argument("--output", type=Path, required=True,help="manifest JSON to write")
+    parser = argparse.ArgumentParser(description="📸 Capture or record one engine's screenshot evidence")
+    commands = parser.add_subparsers(dest="command", required=True)
+    shoot = commands.add_parser("capture", help="📸 screenshot a page into ROOT/ENGINE/ with its manifest")
+    shoot.add_argument("--engine", choices=sorted(ENGINES), required=True, help="browser engine (its Python SDK must be installed)")
+    shoot.add_argument("--url", required=True, help="page to capture")
+    shoot.add_argument("--root", type=Path, required=True, help="evidence directory; ENGINE/ appears inside it")
+    shoot.add_argument("--run-id", required=True, help="Actions run ID of the capture")
+    shoot.add_argument("--ready", help="CSS selector to wait for before the screenshot")
+    shoot.add_argument("--head-sha", help="lowercase 40-hex commit SHA (default: this checkout's HEAD)")
+    note = commands.add_parser("record", help="🧾 write the manifest of an existing screenshot")
+    note.add_argument("--engine", choices=sorted(ENGINES), required=True, help="browser engine that took the screenshot")
+    note.add_argument("--root", type=Path, required=True, help="evidence directory that contains the screenshot")
+    note.add_argument("--screenshot", type=Path, required=True, help="PNG inside --root")
+    note.add_argument("--run-id", required=True, help="Actions run ID of the capture")
+    note.add_argument("--head-sha", required=True, help="lowercase 40-hex commit SHA that was captured")
+    note.add_argument("--output", type=Path, required=True, help="manifest JSON to write")
     args = parser.parse_args(argv)
     try:
+        if args.command == "capture":
+            print(capture(args.engine, args.url, args.root, run_id=args.run_id, ready=args.ready, head_sha=args.head_sha))
+            return 0
         result = record(args.engine, args.screenshot, args.root, run_id=args.run_id, head_sha=args.head_sha)
     except (OSError, ValueError) as exc:
         parser.exit(2, "browser-evidence: " + str(exc) + "\n")

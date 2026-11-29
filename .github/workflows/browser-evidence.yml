@@ -3,7 +3,6 @@ on:
   pull_request:
     paths:
       - browser_evidence.py
-      - tools/browser/**
       - .github/workflows/browser-evidence.yml
       - scripts/unified_operations.py
 
@@ -16,9 +15,9 @@ jobs:
       matrix:
         include:
           - engine: stagehand
-            package: '@browserbasehq/stagehand@4.2.0'
+            package: stagehand==4.2.0
           - engine: playwright
-            package: playwright@1.64.0
+            package: playwright==1.64.0
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -26,21 +25,18 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '26'
-      - name: Install capture SDK and browser dependencies
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - name: Install the capture SDK's browser
+        # 🐍 Each engine is its own Python SDK, added over the locked pages group only for its lane.
         env:
           SDK: ${{ matrix.package }}
         run: |
-          npm install --prefix tools/browser --ignore-scripts --no-save --no-package-lock "$SDK"
-          if [[ "$SDK" == playwright@* ]]; then
-            tools/browser/node_modules/.bin/playwright install --with-deps --only-shell chromium
+          if [[ "$SDK" == playwright==* ]]; then
+            uv run --locked --only-group pages --with "$SDK" python -m playwright install --with-deps --only-shell chromium
           else
             google-chrome --version
             sudo apt-get install -y fonts-noto-cjk
           fi
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
       - name: Draw the 🛰️ dashboard from the checked-in observations
         # The same dashboard_page the Pages build draws (scripts/unified_operations.py), with the pinned PySaiyanWeBoo.
         run: |
@@ -60,6 +56,7 @@ jobs:
       - name: Capture and verify screenshot from this checkout
         env:
           ENGINE: ${{ matrix.engine }}
+          SDK: ${{ matrix.package }}
           EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           python3 -m http.server 8020 --bind 127.0.0.1 --directory evidence-site &
@@ -67,7 +64,8 @@ jobs:
           trap 'kill "$server"' EXIT
           url=http://127.0.0.1:8020/index.html#queue
           curl -fsS --retry 10 --retry-connrefused http://127.0.0.1:8020/index.html -o /dev/null
-          node tools/browser/capture.mjs "$ENGINE" "$url" evidence "$GITHUB_RUN_ID" "#queue-list > article:not([hidden])"
+          uv run --locked --only-group pages --with "$SDK" python browser_evidence.py capture --engine "$ENGINE" --url "$url" \
+            --root evidence --run-id "$GITHUB_RUN_ID" --ready "#queue-list > article:not([hidden])"
           python3 - <<'PY'
           import json, os
           from pathlib import Path

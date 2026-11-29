@@ -29,7 +29,8 @@ ROOT = Path(__file__).resolve().parents[1]
 import gh_ops
 import git_inspector as gi
 import preflight
-from browser_evidence import main, record
+import browser_evidence
+from browser_evidence import capture, main, record
 
 
 def load_vendored(name, relpath):
@@ -348,10 +349,22 @@ class BrowserEvidenceTests(unittest.TestCase):
             image = root / "shot.png"
             image.write_bytes(PNG)
             output = root / "manifest.json"
-            self.assertEqual(main(["--engine", "playwright", "--root", str(root),
+            self.assertEqual(main(["record", "--engine", "playwright", "--root", str(root),
                 "--screenshot", str(image), "--run-id", "7", "--head-sha", SHA,
                 "--output", str(output)]), 0)
             self.assertEqual(json.loads(output.read_text())["run_id"], "7")
+
+    def test_capture_publishes_only_a_valid_pair(self):
+        """📸 ROOT/ENGINE/ appears only once screenshot.png and evidence.json both validate; a bad shot leaves nothing behind."""
+        async def shoot(engine, url, png, ready):
+            png.write_bytes(PNG if engine == "playwright" else b"not png")
+        with tempfile.TemporaryDirectory() as directory, patch.object(browser_evidence, "_shoot", shoot):
+            root = Path(directory) / "evidence"
+            folder = capture("playwright", "http://127.0.0.1/", root, run_id="9", head_sha=SHA)
+            self.assertEqual(json.loads((folder / "evidence.json").read_text())["screenshot"], "screenshot.png")
+            with self.assertRaises(ValueError):
+                capture("stagehand", "http://127.0.0.1/", root, run_id="9", head_sha=SHA)
+            self.assertEqual([path.name for path in root.iterdir()], ["playwright"])
 
 
 # ═══ · cli ergonomics ════════════════════════════════════════════════════════════════════════════════════
