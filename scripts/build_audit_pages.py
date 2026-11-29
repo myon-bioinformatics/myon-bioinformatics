@@ -679,6 +679,10 @@ def build(out, *, repos=None, previous=None, previous_history=None, source_root=
         ui = ci._load_pysaiyanweboo()
         ledger = source_root / 'site/nano-environment-benchmarks.md'
         publish_benchmark_ledger(stage, ledger, ui)
+        # 🗜️ compaction.html: the web-ui-page/1 data in site/ui, drawn by PSWB (its 🧾 journal keeps the reader's records in the browser).
+        compaction = source_root / 'site/ui/compaction.page.json'
+        if compaction.exists():
+            (stage / 'compaction.html').write_text(ui.page_document(json.loads(compaction.read_text(encoding='utf-8'))), encoding='utf-8')
         for name in ('scroll.js', 'records.js'):
             (stage / ('pswb-' + name)).write_text(ui.js_source(name), encoding='utf-8')
         (stage / 'history.json').write_text(json.dumps(history, ensure_ascii=False) + '\n', encoding='utf-8')

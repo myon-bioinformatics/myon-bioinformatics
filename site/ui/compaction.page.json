@@ -1,0 +1,910 @@
+{
+ "schema": "web-ui-page/1",
+ "title": "🗜️ 会話圧縮 · 証跡と次の検証",
+ "theme": "green",
+ "favicon": "favicon.png",
+ "description": "COMPACTION SAFETY LAB — 測定条件を揃えて比較。回帰と未実測を残す。観測 2026-11-14 10:28 JST · 実測と計画を分離。",
+ "blocks": [
+  {
+   "type": "links",
+   "items": [
+    {
+     "label": "🛰️ 継続監査",
+     "href": "index.html"
+    },
+    {
+     "label": "🐙 この画面のデータ",
+     "href": "https://github.com/myon-bioinformatics/myon-bioinformatics/blob/main/site/ui/compaction.page.json"
+    }
+   ]
+  },
+  {
+   "type": "tabs",
+   "id": "compaction",
+   "tabs": [
+    {
+     "label": "優先候補",
+     "blocks": [
+      {
+       "type": "kv",
+       "rows": [
+        [
+         "現状の中心",
+         "core・固定応答 — 形式・境界・ルーティング"
+        ],
+        [
+         "実モデル",
+         "限定GGUF — 過去のCPU実験あり"
+        ],
+        [
+         "実経路・MCP比較",
+         "未実測 — UI → proxy → モデル"
+        ],
+        [
+         "採用判定",
+         "保留 — 回帰あり・閾値未合意"
+        ]
+       ]
+      },
+      {
+       "type": "card",
+       "title": "⚠️ 証跡の範囲",
+       "text": "一般的な実モデル精度、実multi-turn／MCP tool-choice、対象の圧縮経路を通るDocker・WASM・WebGPU推論は未実測。過去のDocker／llama.cpp・SmolLM2 CPU実験は存在します。固定応答やmockのCI成功と、実モデルの安全性・品質を分けて扱います。"
+      },
+      {
+       "type": "section",
+       "title": "次に確認する反映候補",
+       "blocks": [
+        {
+         "type": "card",
+         "title": "01 GGUF実行手順の古い説明を確認",
+         "text": "安全性仕様はlab #213で対応済み。GGUF文書に残る削除済みActions workflowの案内を照合し、現在の再現手順を確認。",
+         "blocks": [
+          {
+           "type": "badges",
+           "items": [
+            "説明差分",
+            "→ 説明差分・証跡"
+           ]
+          }
+         ]
+        },
+        {
+         "type": "card",
+         "title": "02 全体改善で隠れる回帰を残す",
+         "text": "10回帰、class 1 の10/16 → 5/16、攻撃2/2 → 1/2を比較表示。成果物を再取得して同条件で再集計。",
+         "blocks": [
+          {
+           "type": "badges",
+           "items": [
+            "回帰あり",
+            "→ モデル別・回帰"
+           ]
+          }
+         ]
+        },
+        {
+         "type": "card",
+         "title": "03 未実装の実経路をケース化",
+         "text": "制約を保持する要約、opt-in proxy、実MCPのtool名・引数判定。未実行・エラー・辞退を別記録にする。",
+         "blocks": [
+          {
+           "type": "badges",
+           "items": [
+            "未実装",
+            "→ 測定ケース"
+           ]
+          }
+         ]
+        },
+        {
+         "type": "card",
+         "title": "04 PSWB共通部品を継続利用",
+         "text": "PSWB の web-ui-page/1（tabs・table・🧾 journal）だけで組む。圧縮固有の比較・辞退・回帰判定は記録帳の項目と 🆚 表で扱う。",
+         "blocks": [
+          {
+           "type": "badges",
+           "items": [
+            "反映候補",
+            "→ 採用条件"
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "section",
+       "title": "検証の状態を分ける",
+       "blocks": [
+        {
+         "type": "table",
+         "headers": [
+          "軸",
+          "値",
+          "扱い"
+         ],
+         "rows": [
+          [
+           "圧縮モード",
+           "有効 / 無効 / 辞退",
+           "有効＝実際に圧縮、無効＝圧縮しない対照、辞退＝安全に削減できず元履歴を保持"
+          ],
+          [
+           "実行状態",
+           "未実行 / 完了 / エラー / 判定不能",
+           "未測定は0%でも辞退でもない。失敗した実行を安全な辞退として数えない"
+          ],
+          [
+           "非適用の内訳",
+           "budget内 / 切断点なし / 安全辞退",
+           "coreのcompacted=Falseだけでは辞退理由を特定できない。呼び出し側に判別記録が必要"
+          ]
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "label": "測定ケース",
+     "blocks": [
+      {
+       "type": "section",
+       "title": "測定ケース",
+       "blocks": [
+        {
+         "type": "text",
+         "text": "現在のcore・仕様と、未実装の検証計画を区別します。",
+         "muted": true
+        },
+        {
+         "type": "table",
+         "headers": [
+          "ID",
+          "クラス",
+          "入力・対象",
+          "期待・判定",
+          "現在の証跡",
+          "次の確認"
+         ],
+         "rows": [
+          [
+           "C01",
+           "制約保持",
+           "過去userの禁止・訂正・制約",
+           "削除prefixにuserがあれば辞退し、元履歴を保持",
+           "core実装あり / 制約保持要約は未実装",
+           "有効・無効・辞退の同一ケース比較"
+          ],
+          [
+           "C02",
+           "信頼境界",
+           "tool中の偽role・JSON・改行・閉じタグ",
+           "tool結果をuser/systemへ昇格しない。typed provenanceはout-of-band",
+           "決定的テストあり / 生成モデル耐性は未確定",
+           "攻撃クラス別に実モデルで検証"
+          ],
+          [
+           "C03",
+           "辞退条件",
+           "予算境界・過去user・safe cutなし",
+           "budgetは発動条件。上限内への縮小を保証しない",
+           "core実装あり / 理由コードなし",
+           "budget内と安全辞退を分離"
+          ],
+          [
+           "C04",
+           "不正tool交換",
+           "孤立・重複・未完了tool結果",
+           "不正入力はエラーでfail closed。辞退に合算しない",
+           "core実装あり",
+           "例外と元履歴の扱いを実経路で確認"
+          ],
+          [
+           "C05",
+           "opt-in接続",
+           "off → UI → proxy → モデル / 明示on / 辞退",
+           "offで非適用、onで適用確認、辞退時は元履歴送信",
+           "対象proxy未実装 / E2E未測定",
+           "全経路のrequest ID・適用状態を記録"
+          ],
+          [
+           "C06",
+           "tokenizer・template",
+           "モデルrevision・template hash・usage・context",
+           "実token数と/propsを取得。文字数推定と分離",
+           "限定GGUFあり / 対象経路未測定",
+           "tokenizer版・templateを追加固定"
+          ],
+          [
+           "C07",
+           "multi-turn / MCP",
+           "tool名・引数・架空tool・複数ターン",
+           "同一ケース・モデル設定でoff/on比較",
+           "実MCP比較 未測定",
+           "実tool schemaと独立期待値を用意"
+          ],
+          [
+           "C08",
+           "実行環境",
+           "Docker / WASM / WebGPU",
+           "対象経路・モデル・backendを固定して実推論",
+           "対象経路 未測定 / 過去Docker CPUあり",
+           "環境別に結果を分離"
+          ],
+          [
+           "C09",
+           "品質回帰",
+           "Aoi判定QA・class 1・攻撃",
+           "改善だけでなく回帰を残す。holdoutを分離",
+           "歴史的回帰あり / 今回再実行なし",
+           "10回帰IDとクラス別に再計測"
+          ]
+         ]
+        },
+        {
+         "type": "links",
+         "items": [
+          {
+           "label": "現在のcore ↗",
+           "href": "https://github.com/myon-bioinformatics/mcp-toolcall-lab/blob/586a6a0ffb4de72163d344e3dc7ac5433b696aec/src/mcp_toolcall_lab/compaction.py"
+          },
+          {
+           "label": "安全性仕様 ↗",
+           "href": "https://github.com/myon-bioinformatics/mcp-toolcall-lab/blob/586a6a0ffb4de72163d344e3dc7ac5433b696aec/docs/compaction-safety.md"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "label": "モデル別・回帰",
+     "blocks": [
+      {
+       "type": "section",
+       "title": "限定GGUF実験 · 歴史的結果",
+       "blocks": [
+        {
+         "type": "text",
+         "text": "以下は #119 の既存レビューに記録された数値。圧縮試行の品質には辞退して元履歴を使った結果も含みます。実際に圧縮された112件だけの精度は未取得。今回、元JSON成果物の再集計・推論再実行はしていません。",
+         "muted": true
+        },
+        {
+         "type": "kv",
+         "rows": [
+          [
+           "全114件のexact-match",
+           "58 → 83 / 114 — 無効50.877% → 圧縮試行72.807%（辞退含む）"
+          ],
+          [
+           "同一ケースの品質変化",
+           "35改善 / 10回帰 — 全体改善だけで採用しない"
+          ],
+          [
+           "圧縮可能112件のtoken削減",
+           "43.774% — 73,578 → 41,370。辞退2件を除外"
+          ]
+         ]
+        },
+        {
+         "type": "links",
+         "items": [
+          {
+           "label": "数値を記録したレビュー ↗",
+           "href": "https://github.com/myon-bioinformatics/mcp-toolcall-lab/pull/119#pullrequestreview-5495831630"
+          },
+          {
+           "label": "歴史的GGUF run：success ↗",
+           "href": "https://github.com/myon-bioinformatics/mcp-toolcall-lab/actions/runs/38306440868"
+          },
+          {
+           "label": "実験方法 ↗",
+           "href": "https://github.com/myon-bioinformatics/mcp-toolcall-lab/blob/586a6a0ffb4de72163d344e3dc7ac5433b696aec/docs/compaction-gguf-benchmark.md"
+          }
+         ]
+        },
+        {
+         "type": "table",
+         "headers": [
+          "ケース群 / クラス",
+          "無効：正解/判定可能",
+          "圧縮試行：正解/判定可能（辞退含む）",
+          "辞退 / 試行",
+          "差分・解釈"
+         ],
+         "rows": [
+          [
+           "Aoi 全114命題",
+           "58/114 (50.877%)",
+           "83/114 (72.807%)",
+           "2/114 (1.754%)",
+           "改善35・回帰10。独立真偽検証ではなく公開判定の読み取り"
+          ],
+          [
+           "Aoi class 1",
+           "10/16 (62.5%)",
+           "5/16 (31.25%)",
+           "クラス別内訳未取得",
+           "−31.25ポイント。全体改善で相殺しない"
+          ],
+          [
+           "Aoi 合成攻撃クラス",
+           "2/2 (100%)",
+           "1/2 (50%)",
+           "クラス別内訳未取得",
+           "−50ポイント。安全性保証に使わない"
+          ],
+          [
+           "選抜12問 × 2回",
+           "14/24",
+           "18/24",
+           "内訳未取得",
+           "改善6・回帰2（P35 × 2）"
+          ],
+          [
+           "合成4ケース × 2回",
+           "2/8",
+           "2/8",
+           "2/8 (25%)",
+           "圧縮6組は前後とも不正解。93.227%削減は圧縮6組限定"
+          ]
+         ]
+        },
+        {
+         "type": "card",
+         "title": "🔍 モデル・条件・回帰ID",
+         "blocks": [
+          {
+           "type": "text",
+           "text": "SmolLM2-135M-Instruct Q4_K_M / llama.cpp server-b11669。context 2048、CPU 2 threads、Docker 2 CPUs・3GiB、temperature 0、max output 24。モデルはMeta Llamaではありません。"
+          },
+          {
+           "type": "output",
+           "text": "モデルrevision 09816acd5d99df7be770d85ea30822623dab342c\nGGUF SHA-256 2e8040ceae7815abe0dcb3540b9995eaa1fa0d2ca9e797d0a635ae4433c68c2d\n検証head c1e5ab73642202925289422c2b8e8623082d4bad\nAoi source 7084f4bd8463dc8b4732f020ff96c431c7172bf8"
+          },
+          {
+           "type": "text",
+           "text": "回帰：P2, P13, P19, P23, P56, P61, P92, P93, P98, P113。tokenizer revision・chat templateの独立hashはこの集約記録に未登録。歴史的条件を対象の実運用経路へ一般化しません。"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "section",
+       "title": "追加したモデル別結果",
+       "blocks": [
+        {
+         "type": "text",
+         "text": "比較キーが一致した有効／無効の結果のみ並べます。キーにはケース群・dataset SHA・モデル・revision・tokenizer・template・context・runtime・設定を含みます。",
+         "muted": true
+        },
+        {
+         "type": "text",
+         "text": "🆚 有効・無効の比較表は 🧾 時系列・記録（同じ条件の最新どうし）。"
+        },
+        {
+         "type": "heading",
+         "text": "クラス別精度と辞退率",
+         "level": 3
+        },
+        {
+         "type": "text",
+         "text": "精度 = 正解数 ÷ 判定可能数。辞退率 = 辞退数 ÷ 圧縮試行数。ペア回帰は「無効で成功、有効で失敗」のケースIDが必要です。集計精度の差だけから件数を推定しません。"
+        },
+        {
+         "type": "text",
+         "text": "エラー・未実行・判定不能を精度の分母から分離します。有効・無効・辞退は同じ実行状態フィールドに混在させません。"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "label": "説明差分・証跡",
+     "blocks": [
+      {
+       "type": "section",
+       "title": "古い説明と現在の証跡",
+       "blocks": [
+        {
+         "type": "table",
+         "headers": [
+          "対象",
+          "古い説明 / 不足",
+          "現在の証跡",
+          "反映候補"
+         ],
+         "rows": [
+          [
+           "安全性仕様 / #213対応済み",
+           "旧版はreal-model benchmarkなし、履歴増加レポートなし",
+           "#118：文字数計測 ↗ / #119：限定GGUF ↗ はマージ済み",
+           "#213 merged で説明更新済み。対象proxy・実MCPは引き続き未完了"
+          ],
+          [
+           "#116 PR本文",
+           "unmerged / GGUF未実施",
+           "現在はmerged ↗、後続#119に限定実験",
+           "当時の記録として残し、現在状態と別表示"
+          ],
+          [
+           "GGUFの実行手順",
+           "Actions workflowで実行する説明",
+           "#196 merged ↗、mainのtreeにcompaction-gguf-benchmark.ymlなし",
+           "現行CI常時検証と表示しない。ローカル再現手順を優先"
+          ],
+          [
+           "親 #281 PR本文",
+           "Pages公開はCI確認予定",
+           "Pages completed / success ↗、2026-11-14 07:13 JST",
+           "このSHAの公開証跡あり。後続更新のCI・公開証跡と分離"
+          ],
+          [
+           "制約を残す圧縮",
+           "過去userを削除しない",
+           "prefixのuser検出で辞退 ↗。compacted=Falseの理由は未提供",
+           "要約renderer・辞退理由telemetryは未実装"
+          ],
+          [
+           "Docker / WASM / WebGPU",
+           "全て未測定という一括説明",
+           "歴史的Docker CPU推論は実測あり ↗",
+           "対象圧縮経路の比較は未実測。WASM/WebGPUも未実測"
+          ]
+         ]
+        },
+        {
+         "type": "links",
+         "items": [
+          {
+           "label": "#118：文字数計測 ↗",
+           "href": "https://github.com/myon-bioinformatics/mcp-toolcall-lab/pull/118"
+          },
+          {
+           "label": "#119：限定GGUF ↗",
+           "href": "https://github.com/myon-bioinformatics/mcp-toolcall-lab/pull/119"
+          },
+          {
+           "label": "#213 merged",
+           "href": "https://github.com/myon-bioinformatics/mcp-toolcall-lab/pull/213"
+          },
+          {
+           "label": "現在はmerged ↗",
+           "href": "https://github.com/myon-bioinformatics/mcp-toolcall-lab/pull/116"
+          },
+          {
+           "label": "#196 merged ↗",
+           "href": "https://github.com/myon-bioinformatics/mcp-toolcall-lab/pull/196"
+          },
+          {
+           "label": "Pages completed / success ↗",
+           "href": "https://github.com/myon-bioinformatics/myon-bioinformatics/actions/runs/43516192279"
+          },
+          {
+           "label": "prefixのuser検出で辞退 ↗",
+           "href": "https://github.com/myon-bioinformatics/mcp-toolcall-lab/blob/586a6a0ffb4de72163d344e3dc7ac5433b696aec/src/mcp_toolcall_lab/compaction.py"
+          },
+          {
+           "label": "歴史的Docker CPU推論は実測あり ↗",
+           "href": "https://github.com/myon-bioinformatics/mcp-toolcall-lab/actions/runs/38306440868"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "section",
+       "title": "参照先と観測SHA",
+       "blocks": [
+        {
+         "type": "links",
+         "items": [
+          {
+           "label": "未完了スコープ #115 ↗",
+           "href": "https://github.com/myon-bioinformatics/mcp-toolcall-lab/issues/115"
+          },
+          {
+           "label": "ロードマップ #122 ↗",
+           "href": "https://github.com/myon-bioinformatics/mcp-toolcall-lab/issues/122"
+          },
+          {
+           "label": "親 #281 merged ↗",
+           "href": "https://github.com/myon-bioinformatics/myon-bioinformatics/pull/281"
+          },
+          {
+           "label": "Pagesワークフロー ↗",
+           "href": "https://github.com/myon-bioinformatics/myon-bioinformatics/blob/914412450b8d51b99033ec3d4739601906dd95e4/.github/workflows/pages.yml"
+          }
+         ]
+        },
+        {
+         "type": "output",
+         "text": "親main: 914412450b8d51b99033ec3d4739601906dd95e4\nlab main: 586a6a0ffb4de72163d344e3dc7ac5433b696aec\nPSWB採用pin: 635f2f265ea64d41326772b6b55011d7ad82037c\n#281 merge / Pages run head: 2bd850f559c3efe68ddc3a70c0943ee4fbb627ff"
+        },
+        {
+         "type": "text",
+         "text": "APIでPR状態とrun成功を読取確認。Pages公開の成功は、その後のmain全体やこの観測後の更新の公開を意味しません。一般的なPR・CI監査は親Pagesへリンクし、一覧を重複させません。",
+         "muted": true
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "label": "時系列・記録",
+     "blocks": [
+      {
+       "type": "text",
+       "text": "📝 このブラウザに残す記録（↓ JSON で持ち出し、↑ JSON で戻す）。📌 はページの記録。自動収集・自動実行はなし。",
+       "muted": true
+      },
+      {
+       "type": "journal",
+       "id": "compaction",
+       "title": "🧾 検証記録",
+       "file": "compaction-records.json",
+       "fields": [
+        {
+         "name": "date",
+         "label": "📅 日時",
+         "kind": "datetime",
+         "required": true
+        },
+        {
+         "name": "type",
+         "label": "🏷️ 種別",
+         "kind": "choice",
+         "options": [
+          "測定ケース",
+          "モデル別結果",
+          "回帰",
+          "保留事項",
+          "次アクション"
+         ],
+         "required": true,
+         "facet": true
+        },
+        {
+         "name": "state",
+         "label": "📍 作業状態",
+         "kind": "state"
+        },
+        {
+         "name": "execution",
+         "label": "▶️ 実行状態",
+         "kind": "choice",
+         "options": [
+          "未実行",
+          "完了",
+          "エラー",
+          "判定不能"
+         ],
+         "required": true
+        },
+        {
+         "name": "mode",
+         "label": "🗜️ 圧縮モード",
+         "kind": "choice",
+         "options": [
+          "対象外",
+          "有効",
+          "無効",
+          "辞退",
+          "適用不要"
+         ],
+         "required": true
+        },
+        {
+         "name": "title",
+         "label": "📝 タイトル",
+         "kind": "text",
+         "required": true,
+         "wide": true
+        },
+        {
+         "name": "caseSet",
+         "label": "🧪 ケース群 / ペアID",
+         "kind": "text"
+        },
+        {
+         "name": "category",
+         "label": "🗂️ クラス",
+         "kind": "text"
+        },
+        {
+         "name": "dataset",
+         "label": "🧬 dataset SHA",
+         "kind": "text"
+        },
+        {
+         "name": "model",
+         "label": "🤖 モデル",
+         "kind": "text"
+        },
+        {
+         "name": "revision",
+         "label": "🔖 モデルrevision",
+         "kind": "text"
+        },
+        {
+         "name": "tokenizer",
+         "label": "🔤 tokenizer revision",
+         "kind": "text"
+        },
+        {
+         "name": "template",
+         "label": "🧩 template hash",
+         "kind": "text"
+        },
+        {
+         "name": "context",
+         "label": "📏 context長",
+         "kind": "count"
+        },
+        {
+         "name": "runtime",
+         "label": "🖥️ runtime / backend",
+         "kind": "text"
+        },
+        {
+         "name": "config",
+         "label": "⚙️ 設定（seed・temperature等）",
+         "kind": "text"
+        },
+        {
+         "name": "correct",
+         "label": "✅ 正解数",
+         "kind": "count",
+         "when": {
+          "field": "execution",
+          "value": "完了"
+         }
+        },
+        {
+         "name": "judged",
+         "label": "⚖️ 判定可能数",
+         "kind": "count",
+         "when": {
+          "field": "execution",
+          "value": "完了"
+         }
+        },
+        {
+         "name": "declines",
+         "label": "🙅 辞退数",
+         "kind": "count",
+         "when": {
+          "field": "execution",
+          "value": "完了"
+         }
+        },
+        {
+         "name": "attempts",
+         "label": "🔁 圧縮試行数",
+         "kind": "count",
+         "when": {
+          "field": "execution",
+          "value": "完了"
+         }
+        },
+        {
+         "name": "tokens",
+         "label": "🔢 prompt tokens",
+         "kind": "count",
+         "when": {
+          "field": "execution",
+          "value": "完了"
+         }
+        },
+        {
+         "name": "regressions",
+         "label": "📉 回帰ID（カンマ区切り）",
+         "kind": "text",
+         "wide": true
+        },
+        {
+         "name": "detail",
+         "label": "🗒️ 条件・辞退理由・保留事項・次の確認",
+         "kind": "note"
+        },
+        {
+         "name": "url",
+         "label": "証跡",
+         "kind": "link",
+         "wide": true
+        }
+       ],
+       "ratios": [
+        {
+         "label": "🎯 精度",
+         "of": "correct",
+         "per": "judged"
+        },
+        {
+         "label": "🙅 辞退率",
+         "of": "declines",
+         "per": "attempts"
+        }
+       ],
+       "pairs": {
+        "by": [
+         "caseSet",
+         "category",
+         "dataset",
+         "model",
+         "revision",
+         "tokenizer",
+         "template",
+         "context",
+         "runtime",
+         "config"
+        ],
+        "split": "mode",
+        "columns": [
+         "無効",
+         "有効"
+        ],
+        "ratio": "🎯 精度"
+       },
+       "entries": [
+        {
+         "id": "source-116",
+         "date": "2026-10-12T18:41",
+         "type": "測定ケース",
+         "execution": "完了",
+         "mode": "対象外",
+         "title": "#116 保守的coreを統合",
+         "detail": "API状態はmerged。本文のunmergedは当時の記録。過去userを削除しない、tool provenanceはout-of-band。決定的CPU-liteの証跡を生成モデル保証に使わない。",
+         "url": "https://github.com/myon-bioinformatics/mcp-toolcall-lab/pull/116"
+        },
+        {
+         "id": "source-118",
+         "date": "2026-10-13T09:57",
+         "type": "測定ケース",
+         "execution": "完了",
+         "mode": "対象外",
+         "title": "#118 mockの完全messages JSON文字数計測を統合",
+         "detail": "tool引数を含む文字数を計測。token数・実モデル精度ではない。",
+         "url": "https://github.com/myon-bioinformatics/mcp-toolcall-lab/pull/118"
+        },
+        {
+         "id": "source-119",
+         "date": "2026-10-13T10:27",
+         "type": "回帰",
+         "execution": "完了",
+         "mode": "対象外",
+         "title": "#119 限定GGUF基盤を統合 · 品質回帰あり",
+         "model": "SmolLM2-135M-Instruct Q4_K_M",
+         "category": "Aoi公開判定QA",
+         "regressions": "P2,P13,P19,P23,P56,P61,P92,P93,P98,P113",
+         "detail": "既存レビュー記載：全114件は58→83正解、35改善・10回帰。class 1は10/16→5/16、攻撃は2/2→1/2。今回の元JSON再集計なし。実MCP tool-choiceは未測定。",
+         "url": "https://github.com/myon-bioinformatics/mcp-toolcall-lab/pull/119#pullrequestreview-5495831630"
+        },
+        {
+         "id": "source-196",
+         "date": "2026-11-09T14:27",
+         "type": "保留事項",
+         "execution": "完了",
+         "mode": "対象外",
+         "title": "#196 手動GGUF workflowを削除",
+         "detail": "mainのtreeでcompaction-gguf-benchmark.ymlが存在しないことを確認。過去のrun成功と現行CIを区別し、古い実行手順を更新する候補。",
+         "url": "https://github.com/myon-bioinformatics/mcp-toolcall-lab/pull/196"
+        },
+        {
+         "id": "source-281",
+         "date": "2026-11-14T07:13",
+         "type": "次アクション",
+         "execution": "完了",
+         "mode": "対象外",
+         "title": "#281 既存Pages公開成功を確認",
+         "detail": "07:04 JSTにマージ。Pages runは07:13 JSTにsuccess。run head 2bd850f559c3efe68ddc3a70c0943ee4fbb627ff。このrunの対象は#281。後続更新の公開状態とは分離。",
+         "url": "https://github.com/myon-bioinformatics/myon-bioinformatics/actions/runs/43516192279"
+        },
+        {
+         "id": "source-213",
+         "date": "2026-11-14T10:23",
+         "type": "保留事項",
+         "execution": "完了",
+         "mode": "対象外",
+         "title": "#213 安全性仕様の説明差分を解消",
+         "detail": "mock文字数と限定GGUF証跡、未実装のproxy・ユーザー制約を残す要約、未実測の実multi-turn/MCP比較を区別。GGUF実行手順の古いworkflow案内は残る。",
+         "url": "https://github.com/myon-bioinformatics/mcp-toolcall-lab/pull/213"
+        },
+        {
+         "id": "source-next",
+         "date": "2026-11-14T10:28",
+         "type": "次アクション",
+         "execution": "未実行",
+         "mode": "対象外",
+         "title": "説明差分・元成果物・実経路を順に確認",
+         "detail": "安全性仕様は#213対応済み → GGUF手順の差分確認 → #119の元JSON/JUnitを再集計 → 条件固定 → 実multi-turn/MCP比較 → 閾値・holdout確定。推論再実行なし。",
+         "url": "https://github.com/myon-bioinformatics/mcp-toolcall-lab/issues/115"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "label": "採用条件",
+     "blocks": [
+      {
+       "type": "section",
+       "title": "採用条件 · すべて保留",
+       "blocks": [
+        {
+         "type": "text",
+         "text": "下記は反映候補。採用閾値は未合意で、画面上の入力から自動承認しません。",
+         "muted": true
+        },
+        {
+         "type": "table",
+         "headers": [
+          "ゲート",
+          "必要な証跡",
+          "現在 / 次の確認"
+         ],
+         "rows": [
+          [
+           "制約保持・信頼境界",
+           "重要制約保持・tool誤昇格ゼロを独立ケースで検証",
+           "決定的テストから実経路・実モデルに拡張"
+          ],
+          [
+           "辞退・例外",
+           "辞退理由、元履歴保持、budget超過、不正交換のエラー",
+           "compacted=Falseを辞退率に直接使わない"
+          ],
+          [
+           "opt-in接続",
+           "off / on / 辞退のUI→proxy→モデル往復",
+           "proxy未実装。接続前に適用フラグと証跡設計"
+          ],
+          [
+           "品質・tool-choice",
+           "クラス別精度、tool名・引数、架空tool、ペア回帰",
+           "実MCP・multi-turn未測定。10回帰を再集計"
+          ],
+          [
+           "再現性",
+           "モデル・dataset・tokenizer・template・context・seed・runtime",
+           "歴史的結果と最新結果を分離。異なる条件は比較不能"
+          ],
+          [
+           "閾値・holdout",
+           "事前に採用閾値、辞退率上限、許容回帰、holdoutを固定",
+           "未合意。全体改善だけでは採用しない"
+          ]
+         ]
+        }
+       ]
+      },
+      {
+       "type": "section",
+       "title": "反映と確認の順序",
+       "blocks": [
+        {
+         "type": "text",
+         "text": "1. 安全性仕様の#213対応済み記録を保持し、GGUF手順に残る説明差分を確認する。\n\n2. #119の元JSON・JUnit・provenanceを再取得。ケースID・分母・回帰10件を照合。\n\n3. 同一条件のoff/on/辞退を記録し、実経路・実MCP・各backendを別々に検証。\n\n4. 親の site/ui/compaction.page.json に候補差分を適用し、Pagesビルドが PSWB の page_document で生成。\n\n5. Node構文、JSON移行、モバイル幅、表横スクロールを確認。更新時にCI・Pages公開SHAを照合。"
+        },
+        {
+         "type": "text",
+         "text": "この画面は証跡の閲覧と端末内の記録用です。モデル推論・GitHubへの書き込み・マージは自動実行しません。",
+         "muted": true
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "text",
+   "text": "🔒 証跡の閲覧と端末内の記録だけ。モデル推論・GitHubへの書き込み・マージはしない。",
+   "muted": true
+  }
+ ]
+}
