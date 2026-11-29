@@ -111,6 +111,13 @@ def test_web_ui_flow_workspace_lock_is_not_accepted_after_the_move_to_ascii_arti
         'myon-bioinformatics/niconicoSearchAPI_Template',
         'myon-bioinformatics/scapy_GUI_for_Beginners',
         'myon-bioinformatics/python3nmap_GUI_for_Beginners',
+        'myon-bioinformatics/GitHub_api_Template',
+        'myon-bioinformatics/Qiita_API_Template',
+        'myon-bioinformatics/cumlative_usage',
+        'myon-bioinformatics/image_ext_converter_gui',
+        'myon-bioinformatics/video2audio_gui',
+        'myon-bioinformatics/audio_any2any_gui',
+        'myon-bioinformatics/video_to_image_gui',
     }
     assert sorted((x['repository'], x['source']) for x in result['missing']) == [
         ('myon-bioinformatics/ascii_artist', 'examples/pr-flow.json'),
