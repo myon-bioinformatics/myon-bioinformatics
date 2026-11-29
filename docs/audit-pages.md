@@ -28,10 +28,10 @@ PRではPython標準unittestを実行します（Nodeは使いません）。同
 
 `scripts/unified_operations.py` の `dashboard_page()` がビルド時に PySaiyanWeBoo の部品だけで描きます。独自の JS・CSS・テンプレートはありません。
 
-- 🧰 `add_site_chrome`（`site_chrome()`）：サイトの 5 ページ（🏠 継続監査・📄 レポート・🗃️ フォーマットラボ・🗜️ 圧縮・📏 ベンチ）に同じヘッダー（各ページへの絵文字、⭐ ⚙️ 🌐、☰ そのページの見出し）と、フッターの 🚪（同じページの一覧。いまのページに印）。ページの一覧は `SITE_PAGES` に 1 回だけ書き、どのページも独自のリンク列を持ちません。
-  📱 `PublicationTests.test_the_sites_pages_share_one_header_and_door_in_a_phone_browser`：392×800 で 5 ページを巡り、🚪 と 🏠 で行き来できること・各ページが「いまのページ」と出ること・横はみ出しがないことを確かめる。`PSWB_GIFS=フォルダ` で GIF を残す。
+- 🧰 `add_site_chrome`（`site_chrome()`）：サイトの 5 ページ（🛰️ 継続監査・📄 レポート・🗃️ フォーマットラボ・🗜️ 圧縮・📏 ベンチ）に、ほかのサイトと同じ共通ヘッダー（戻り道の 🏠 ポートフォリオ・🐙 GitHub リポジトリ、⭐ ⚙️ 🌐、☰ そのページの見出し）と、フッターの 🚪（5 ページの一覧。いまのページに印。続いて 🏠 🐙）。ページの一覧は `SITE_PAGES` に 1 回だけ書き、どのページも独自のリンク列を持ちません。
+  📱 `PublicationTests.test_the_sites_pages_share_one_header_and_door_in_a_phone_browser`：392×800 で 5 ページを巡り、🚪 で行き来できること・🏠 がポートフォリオへ向くこと・各ページが「いまのページ」と出ること・横はみ出しがないことを確かめる。`PSWB_GIFS=フォルダ` で GIF を残す。
 
-  ![サイト共通のヘッダーと 🚪：5 ページを巡り、フォーマットラボから 🚪 でベンチへ、🏠 で継続監査へ（392×800、Chromium）](site-chrome-walk.gif)
+  ![サイト共通のヘッダーと 🚪：5 ページを巡り、フォーマットラボから 🚪 でベンチへ、🚪 で継続監査へ（392×800、Chromium）](site-chrome-walk.gif)
 
 - 🧰 `views_html`：🏠 `#home` と 🔎 `#queue`・▥ `#overview`・🔗 `#audit`・▶️ `#ops`・🧬 `#research`・📝 `#records`・📋 `#plan`・📦 `#artifacts`・🗂️ `#tasks`。開くまで `<template>` のまま。
 - 🗂️ records ボード（`pswb-records.js`）：🔎 文字・📍 状態・🏷️ 分類（📦 リポジトリ・⚠️ リスク・🕰️ 過去も）で同じ一覧を絞る。
