@@ -212,6 +212,17 @@ POST_BASELINE_ENROLLMENTS = {
 # compares retired entries strictly with the merged child, so the child lands first; until the parent re-observes it,
 # a reviewed lock that holds none of the replacements is compared with the retired entries.
 POST_BASELINE_REPLACEMENTS = {
+    # Ironmate #310 retired four archived modules and their LICENSE files. Restore
+    # these *only* when checking immutable historical child-lock fixtures.
+    "myon-bioinformatics/Ironmate": {
+        "retired": [
+            {"repository":"myon-bioinformatics/LINENotifyAPI_Template","source":"LINENotifyAPI_Template.py","destination":"vendor/LINENotifyAPI_Template.py","license":"vendor/LINENotifyAPI_Template-LICENSE"},
+            {"repository":"myon-bioinformatics/niconicoSearchAPI_Template","source":"niconico_search_api_template.py","destination":"vendor/niconico_search_api_template.py","license":"vendor/niconicoSearchAPI_Template-LICENSE"},
+            {"repository":"myon-bioinformatics/scapy_GUI_for_Beginners","source":"scapy_gui.py","destination":"vendor/scapy_gui.py","license":"vendor/scapy_GUI_for_Beginners-LICENSE"},
+            {"repository":"myon-bioinformatics/python3nmap_GUI_for_Beginners","source":"python3nmap_gui.py","destination":"vendor/python3nmap_gui.py","license":"vendor/python3nmap_GUI_for_Beginners-LICENSE"},
+        ],
+        "added": [],
+    },
     # 📦 The audit pages render through the pinned PySaiyanWeBoo package (pyproject pages group) instead of a copy.
     "myon-bioinformatics/myon-bioinformatics": {
         "retired": [{"repository": "myon-bioinformatics/PySaiyanWeBoo", "source": "pysaiyanweboo.py", "destination": "vendor/pysaiyanweboo.py", "license": "vendor/pysaiyanweboo-LICENSE"}],
@@ -289,6 +300,9 @@ def baseline_registry(registry):
         name = consumer["repository"]
         fixture = REFRESHED_FIXTURES.get(name, FIXTURES.get(name))
         registry = before_later_enrollments(registry, name, fixture["lock"] if fixture else None)
+    # Baseline snapshots retain pre-retirement Ironmate entries; live registry does not.
+    registry = restore_retired(registry, "myon-bioinformatics/Ironmate",
+                               json.loads((ROOT / "tests/fixtures/ironmate-flow-ascii-artist.lock.json").read_text()))
     return registry
 
 
