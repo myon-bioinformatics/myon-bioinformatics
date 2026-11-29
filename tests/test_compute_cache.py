@@ -1,11 +1,12 @@
 """Offline cache API contracts; no Redis server or network required."""
 import hashlib
+import sqlite3
 import tempfile
 import time
 import unittest
 from pathlib import Path
 
-from compute_cache import Memory, SQLite, canonical_json, get_or_compute, key
+from compute_cache import Memory, SQLite, Redis, canonical_json, get_or_compute, key
 
 
 class ComputeCacheTests(unittest.TestCase):
@@ -39,10 +40,12 @@ class ComputeCacheTests(unittest.TestCase):
             self.assertIsNone(one.get(k))
             one.set(k, b"result")
             self.assertEqual(two.get(k), b"result")
-            with two._connect() as con:
+            with two._session() as con:
                 con.execute("UPDATE cache SET value = ? WHERE key = ?", (b"bad", k))
             self.assertIsNone(one.get(k))
             self.assertIsNone(two.get(k))
+            with self.assertRaises(sqlite3.ProgrammingError):
+                con.execute("SELECT 1")
 
     def test_memory_eviction_and_types(self):
         cache = Memory(max_entries=1)
@@ -55,6 +58,34 @@ class ComputeCacheTests(unittest.TestCase):
             cache.set(a, b"a", ttl=0)
         with self.assertRaises(TypeError):
             cache.set(a, "str")
+
+    def test_redis_adapter_uses_injected_client_without_dependency(self):
+        class Client:
+            def __init__(self):
+                self.items = {}
+                self.ttls = {}
+            def get(self, k):
+                return self.items.get(k)
+            def set(self, k, value, *, ex):
+                self.items[k] = value
+                self.ttls[k] = ex
+        client = Client()
+        cache = Redis(client, prefix="tests:v1")
+        k = key("unit", "1", b"remote")
+        self.assertIsNone(cache.get(k))
+        cache.set(k, b"result", ttl=0.1)
+        self.assertEqual(cache.get(k), b"result")
+        self.assertEqual(client.ttls["tests:v1:" + k], 1)
+        client.items["tests:v1:" + k] = b"tampered"
+        self.assertIsNone(cache.get(k))
+        with self.assertRaises(ValueError):
+            cache.set(k, b"result", ttl=0)
+        with self.assertRaises(ValueError):
+            cache.get("../unsafe")
+
+    def test_no_cache_bypasses_backend(self):
+        k = key("unit", "1", b"no-storage")
+        self.assertEqual(get_or_compute(None, k, lambda: b"direct"), (b"direct", False))
 
     def test_compute_failure_not_cached(self):
         cache = Memory()
