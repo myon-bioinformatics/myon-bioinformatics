@@ -152,7 +152,7 @@ version = "0.0.0"
 source = { virtual = "." }
 
 [package.dev-dependencies]
-catalog-test = [
+pytest-only = [
     { name = "pytest" },
 ]
 dev = [
@@ -169,7 +169,7 @@ pages = [
 [package.metadata]
 
 [package.metadata.requires-dev]
-catalog-test = [{ name = "pytest", specifier = ">=8" }]
+pytest-only = [{ name = "pytest", specifier = ">=8" }]
 dev = [
     { name = "coverage", specifier = ">=7" },
     { name = "pip", specifier = ">=23" },

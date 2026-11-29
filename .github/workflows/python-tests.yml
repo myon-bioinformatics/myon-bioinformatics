@@ -160,7 +160,7 @@ jobs:
           attempts=3
           delay=20
           for attempt in $(seq 1 "$attempts"); do
-            if uv run --only-group catalog-test pytest -q -m network tests/test_py_launch_catalog.py; then
+            if uv run --only-group pytest-only pytest -q -m network tests/test_py_launch_catalog.py; then
               echo "network catalog verification succeeded on attempt ${attempt}"
               exit 0
             fi

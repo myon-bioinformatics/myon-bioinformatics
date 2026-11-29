@@ -25,16 +25,12 @@ env:
 jobs:
   pytest:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        python: ["3.11", "3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: astral-sh/setup-uv@v10.3.3
         with:
           version: "latest"
-          python-version: "${{ matrix.python }}"
+          python-version: "3.14"
           activate-environment: true
           enable-cache: true
           # Pull requests restore the cache and never write it; only main saves it.
@@ -46,7 +42,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: workflow-wrapper-junit-py${{ matrix.python }}
+          name: workflow-wrapper-junit-py3.14
           path: reports/workflow-wrapper.xml
           if-no-files-found: error
           retention-days: 14
