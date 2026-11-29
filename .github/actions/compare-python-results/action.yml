@@ -1,0 +1,23 @@
+name: Compare Python results
+description: Exercise one repository contract on Python 3.15 and 3.12 and compare its output.
+inputs:
+  case:
+    description: JSON with script, args and optional stdin or output_tree.
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      with:
+        version: latest
+        enable-cache: false
+    - name: Compare results from the same checkout
+      shell: bash
+      env:
+        CASE_JSON: ${{ inputs.case }}
+      run: |
+        uv python install 3.15 3.12
+        reference=$(uv python find --managed-python 3.15)
+        candidate=$(uv python find --managed-python 3.12)
+        "$reference" -B -S "$GITHUB_ACTION_PATH/../../../tools/compare_python_results.py" \
+          "$CASE_JSON" --reference "$reference" --candidate "$candidate"

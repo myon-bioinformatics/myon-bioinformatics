@@ -66,3 +66,26 @@ Environments where uv does not apply (Python 3.9, `python -S`, uv missing)
 skip with a reason. `vendor.lock.json` and `child-heads.json` stay pinned. See
 `docs/uv-git-source-migration.md`. That earlier uv-git-source migration did
 not change child repositories or the child workflow template.
+
+## Comparing a public result across Python versions
+
+Keep the expected behavior and boundary assertions in the Python 3.15 suite.
+For each deterministic cross-version contract, run the same input against the
+same checkout on 3.15 and 3.12. The shared `.github/actions/compare-python-results`
+action runs both interpreters concurrently on Linux with separate temporary
+directories. Each command must exit successfully. CI compares standard output
+byte for byte by length and SHA-256. For a file-producing command, give it an
+`{output}` directory and set `output_tree` to true to compare relative filenames
+and contents. Each command must produce evidence. A shared bug can pass this
+comparison, so retain the independent expected-value tests on 3.15.
+
+Each consumer owns its case in `.github/workflows/python-result-parity.yml`.
+Choose a bounded offline input and keep writes inside the assigned temporary
+directory. For version-specific, dependency-specific or platform-specific
+behavior, retain its own test. Retire an older-version assertion when the
+comparison exercises its observable contract. For local reproduction from the
+consumer root, pass its workflow's case JSON to the parent tool:
+
+```sh
+python3.15 /path/to/parent/tools/compare_python_results.py "$CASE_JSON"
+```
