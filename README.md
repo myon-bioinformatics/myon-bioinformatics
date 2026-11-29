@@ -449,9 +449,9 @@ python3 -S scripts/build_audit_pages.py
 ```
 
 through the shared `reusable-pages-static.yml` (`build` input) and deploys `site/dist`. The same
-deployment also carries the 統合運用 (unified operations) app built by
-`scripts/unified_operations.py`, whose ▥ 概要 tab rolls every repository's PRs, Issues and CI into
-one overview. The producer
+deployment's `index.html` is the 🛰️ 継続監査 page that `scripts/unified_operations.py` (`dashboard_page`)
+draws at build time from PySaiyanWeBoo parts only (`views_html`, records boards with 🔎 / 📍 / 🏷️ filters and ↓↑ JSON
+drafts; no script of its own); its ▥ 概要 view rolls every repository's PRs, Issues and CI into one overview. The producer
 observes every open PR and Issue of the organization through the vendored `gh_identity.py` (head,
 base, `mergeable`, check runs of the latest head, stacked-PR dependencies where a base is another open
 PR's head), and the page is rendered from that `data.json` with the pinned PySaiyanWeBoo helpers (the `pages` group in `pyproject.toml`)

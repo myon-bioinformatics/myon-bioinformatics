@@ -14,6 +14,8 @@ from unittest.mock import patch
 from xml.etree import ElementTree
 from zipfile import ZipFile
 
+import pysaiyanweboo as pswb
+
 def load_vendored(name, relpath):
     """Load a vendored file by path under a repo-unique name (cli_args README: Loading a vendored copy)."""
     if name not in sys.modules:
@@ -64,7 +66,7 @@ class PptxBenchmarkTests(unittest.TestCase):
                 (Path(command[-2]) / "slides.pdf").write_bytes(b"generated PDF")
             else:
                 for number in pages:
-                    Path(f"{command[-1]}-{number}.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+                    Path(f"{command[-1]}-{number}.png").write_bytes(pswb.photo_png(64, 64, bytes((number * 64, 128, 192, 255)) * 4096))
             return subprocess.CompletedProcess(command, 0)
 
         with patch.object(bench.subprocess, "run", side_effect=run):
@@ -127,6 +129,80 @@ class PptxBenchmarkTests(unittest.TestCase):
         self.assertEqual([entry["file"] for entry in report["preview_pages"]], ["slide-1.png", "slide-2.png"])
         for entry in report["preview_pages"]:
             self.assertEqual(entry["sha256"], bench.sha256(self.output / entry["file"]))
+
+    def test_format_lab_in_a_phone_browser(self):
+        """📱 392×800, the published page and its offline ZIP: 🔗 the Markdown preview drops unsafe links, then 📦 a benchmark.json is
+        trusted only with every page's PNG and matching SHA-256. PSWB_GIFS keeps format-lab-deck (pysaiyanweboo.gif_targets_from naming)."""
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            self.skipTest("Playwright is not installed")
+        spec = importlib.util.spec_from_file_location("format_lab_build", ROOT / "tools/format-lab/build.py")
+        build = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(build)
+        report = self.benchmark()
+        images = [self.output / entry["file"] for entry in report["preview_pages"]]
+        site, offline = build.publish(self.ironmate / "site"), self.ironmate / "offline"
+        with ZipFile(site / "format-lab.zip") as archive:
+            archive.extractall(offline)
+        tricky = "\n".join(("| Link | Code |", "| --- | --- |", "| [bad](javascript:1) | `[hidden](./no)` |", "", "[guide][id]", "",
+                            "[id]: ./manual", "", "~~~js", "<raw>", "~~~"))
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            try:
+                page = browser.new_page(viewport={"width": 392, "height": 800})
+                errors = []
+                page.on("pageerror", lambda error: errors.append(str(error)))
+                for root in (site, offline):                                       # 🔗 the same preview contract in both copies
+                    page.goto((root / "index.html").as_uri())
+                    page.locator("[data-fl-source]").fill(tricky)
+                    preview = page.locator("[data-fl-preview]")
+                    self.assertEqual(preview.locator("td").all_text_contents(), ["bad", "[hidden](./no)"])
+                    self.assertEqual(preview.locator("pre code.language-js").text_content(), "<raw>\n")
+                    self.assertNotRegex(page.locator("[data-fl-code]").text_content(), r'(?i)(?:href|src)="javascript:')
+                    self.assertEqual(page.locator("[data-fl-refs] code").all_text_contents(), ["🌐 外部リンク　javascript:1", "📄 ファイル　./manual"])
+                cam = pswb.GifCamera(page)
+                page.locator("[data-fl-source]").fill(FIXTURE.read_text(encoding="utf-8"))
+                cam.hold(400)
+                summary, deck, status = (page.locator(f"[data-fl-deck{part}]") for part in ("-summary", "", "-status"))
+
+                def load(record, expected=None):                                  # 📦 import a benchmark.json from the first tab
+                    page.locator(".ui-tab").first.click()
+                    page.locator("[data-fl-pptx]").set_input_files({"name": "benchmark.json", "mimeType": "application/json",
+                                                                     "buffer": json.dumps(record).encode()})
+                    summary.wait_for(state="visible")
+                    if expected:
+                        self.assertRegex(summary.text_content(), expected)
+                        self.assertFalse(deck.is_visible())
+                    cam.hold(240)
+
+                load({**report, "rendering": {"status": "not_run", "requested": False}, "preview_pages": []}, "最終描画 未実施")
+                load({**report, "schema": "format-lab-pptx/1", "preview_error": "missing renderer"}, "構造検査 成功.*最終描画 失敗.*終了コード 0")
+                load({**report, "preview_pages": report["preview_pages"][:1]}, "最終描画 ページ数不一致")
+                load(report)
+                self.assertEqual(status.text_content(), "PNG未照合")
+                picker, shown = page.locator("[data-fl-deck-images]"), page.locator("[data-fl-deck-pages] img")
+                picker.set_input_files(images[:1])
+                page.get_by_text("PNGページ不足").wait_for()
+                self.assertEqual(shown.count(), 0)
+                cam.hold(240)
+                picker.set_input_files([{"name": path.name, "mimeType": "image/png", "buffer": images[0].read_bytes()} for path in images])
+                page.get_by_text("PNGのSHA-256不一致").wait_for()
+                self.assertEqual(shown.count(), 0)
+                cam.hold(240)
+                picker.set_input_files(images[::-1])                                 # 🔀 any order: the pages sort by the report
+                page.get_by_text("全2ページのPNGを照合済み").wait_for()
+                self.assertEqual(page.locator("[data-fl-deck-pages] figcaption").all_text_contents(), ["1 / 2", "2 / 2"])
+                deck.scroll_into_view_if_needed()
+                cam.hold(400)
+                self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), 392)
+                self.assertEqual(errors, [])
+                gif = pswb.encode_gif(cam.shots)
+                self.assertTrue(gif.startswith(b"GIF89a"))
+                if os.environ.get("PSWB_GIFS"):
+                    pswb.gif_targets_from(os.environ["PSWB_GIFS"], ["format-lab-deck"])["format-lab-deck"].write_bytes(gif)
+            finally:
+                browser.close()
 
 
 class NativeTableRenderingTests(unittest.TestCase):

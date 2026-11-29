@@ -1,27 +1,40 @@
-"""Publish the standalone Format Lab and its offline ZIP into a fresh directory."""
+"""Publish the format lab (PySaiyanWeBoo's ``formatlab`` component) with its CLIs and its offline ZIP into a fresh directory.
+
+The page is PySaiyanWeBoo's: ``formatlab_document`` writes the HTML, the shared stylesheet and the module that binds it, so nothing here
+draws or styles it (myon-bioinformatics#419). This folder keeps what runs outside the page: ``inspect_format.py`` (Python and TOML
+static checks), ``pptx_bench.py`` (Markdown → PPTX benchmark), ``verify.py`` (the exported workspace) and the vendored js-yaml the
+page loads for a YAML check."""
 import argparse
-from pathlib import Path
-import shutil
 import zipfile
+from pathlib import Path
+
+import pysaiyanweboo as ui
+
+SOURCE = Path(__file__).resolve().parent
+CLIS = {"inspect": "inspect_format.py", "bench": "pptx_bench.py", "verify": "verify.py"}
+BESIDE = (*CLIS.values(), "vendor/js-yaml/js-yaml.min.js", "vendor/js-yaml/LICENSE.txt")
+
+
+def page(*, bundle=True):
+    """The format lab's one page; ``bundle`` links the offline ZIP (the ZIP's own copy does not link itself)."""
+    return ui.formatlab_document(files={**CLIS, **({"bundle": "format-lab.zip"} if bundle else {})})
 
 
 def publish(destination):
-    source = Path(__file__).resolve().parent
-    assets = ('index.html', 'app.js', 'formats.js', 'style.css', 'verify.py',
-              'pptx_bench.py', 'inspect_format.py', 'vendor/js-yaml/js-yaml.min.js', 'vendor/js-yaml/LICENSE.txt')
+    destination = Path(destination)
     destination.mkdir(parents=True)
-    with zipfile.ZipFile(destination / 'format-lab.zip', 'w', zipfile.ZIP_DEFLATED) as archive:
-        for name in assets:
+    (destination / "index.html").write_text(page(), encoding="utf-8")
+    with zipfile.ZipFile(destination / "format-lab.zip", "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("index.html", page(bundle=False))
+        for name in BESIDE:
             target = destination / name
             target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(source / name, target)
+            target.write_bytes((SOURCE / name).read_bytes())
             archive.write(target, name)
-    index = destination / 'index.html'
-    index.write_text(index.read_text(encoding='utf-8').replace('<!-- FORMAT_LAB_DOWNLOAD -->',
-                     '<a class="source" download href="format-lab.zip">↓　最小構成を保存</a>'), encoding='utf-8')
+    return destination
 
 
-if __name__ == '__main__':
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('destination', type=Path)
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("destination", type=Path, help="a new folder for index.html, the CLIs and format-lab.zip")
     publish(parser.parse_args().destination)

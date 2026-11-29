@@ -6,7 +6,7 @@
 
 `.github/workflows/pages.yml` は関連ファイルのmain push、毎日06:17 JSTで検証後に `python3 -S scripts/build_audit_pages.py` を実行し、共通Pages workflowから `site/dist` を公開します。スケジュールはGitHub側で遅延する場合があります。初回はリポジトリの Settings → Pages → Source を **GitHub Actions** に設定します。GITHUB_TOKENでのPages初期有効化はGitHub側で許可されないため、管理設定を自動的に変更する処理やPATの追加は行いません。
 
-PRではPython標準unittestとNode 26の組込みテストを実行します。同一リポジトリのPRのみ、公開2リポジトリ（cli_args,xprobe）の実データで読み取り専用のビルドを追加検証します。PRからPages公開は行いません。実行時はUbuntu 24.04標準のPython 3.11以上を使用し、追加のpip/npm依存は不要です。公開jobにのみpages/id-token権限を与え、データ収集に使うGH_TOKENはGITHUB_TOKENを環境変数で渡します。GitHubトークンをブラウザへ送信しません。
+PRではPython標準unittestを実行します（Nodeは使いません）。同一リポジトリのPRのみ、公開2リポジトリ（cli_args,xprobe）の実データで読み取り専用のビルドを追加検証します。PRからPages公開は行いません。実行時はUbuntu 24.04標準のPython 3.11以上を使用し、追加のpip/npm依存は不要です。公開jobにのみpages/id-token権限を与え、データ収集に使うGH_TOKENはGITHUB_TOKENを環境変数で渡します。GitHubトークンをブラウザへ送信しません。
 
 ## データと失敗時の動作
 
@@ -14,13 +14,32 @@ PRではPython標準unittestとNode 26の組込みテストを実行します。
 
 前回の `data.json` / `history.json` を公開先から読み、404だけを初回公開として許容します。403/429/5xx・壊れたJSON・サイズ超過は失敗します。失敗したビルドはPages artifactのupload/deployへ進まず、前回の公開内容を維持します。再実行はActionsから行えます。
 
-同じビルドで `vendor_fleet_plan.py` の依存・更新レポート（対象検出、依存グラフ、更新計画、行ごとのSHAと確認日時、前回差分、残る対応）を `data.json` の `fleet` に入れ、`report.html` の「🔗 依存・更新」と作業画面の「共通化の進捗」に表示します。取得は匿名の公開cloneだけで、失敗しても監査の公開は止めず「取得不能」と表示し、古い結果を現在の結果として出しません。残る対応は同じ事実を1件にまとめ、`FLEET-n` の番号を同じ事実に付け続けます。全依存（ノード・関係・出典）は同じ場所の `fleet.jsonld`（JSON-LD）にあります。
+同じビルドで `vendor_fleet_plan.py` の依存・更新レポート（対象検出、依存グラフ、更新計画、行ごとのSHAと確認日時、前回差分、残る対応）を `data.json` の `fleet` に入れ、`report.html` の「🔗 依存・更新」に表示します。取得は匿名の公開cloneだけで、失敗しても監査の公開は止めず「取得不能」と表示し、古い結果を現在の結果として出しません。残る対応は同じ事実を1件にまとめ、`FLEET-n` の番号を同じ事実に付け続けます。全依存（ノード・関係・出典）は同じ場所の `fleet.jsonld`（JSON-LD）にあります。
 
 ![依存・更新ビューと作業画面の列（2026-11-09 の実データ、Chromium）](audit-dashboard-fleet.gif)
 
-`index.html` は `scripts/build_audit_pages.py` の `observatory_page()` がビルド時に組み立てる操作画面（手書きの `site/ui/index.html` は無し。ナビ・操作・絞り込みの一覧は同ファイルの `VIEWS` / `ACTIONS` / `FILTERS` に1回だけ書く）で、「統合後の確認」の表は同じく Python の `integration_summary()` がビルド時に書き（読む人の作業記録に依らない観測値なので JS では描かない）、配色は `<body data-ui-theme>` が指す PySaiyanWeBoo のトークンテーマ（既定 `green`、`style.css` は `--ui-*` を読むだけ）、`report.html` は共通web_uiヘルパーによる生成レポートです。すべて相対参照なのでプロジェクトPagesのサブパスでも動作します。公開成果物のルートには `assets/brand` の `favicon.ico` と `favicon.png` をコピーし、HTML から相対パスで参照します（ルート絶対パス `/favicon.ico` はポートフォリオホストを指すため使いません）。最新head、観測日時、CI失敗のcheck名とURLを表示します。再読込ボタンは公開済みJSONを読むもので、GitHub Actionsの新規実行を起動するものではありません。
+`index.html` は 🛰️ 継続監査（下記）。🗑️ 旧「観測ページ」（`observatory_page`・`app.js`・`audit-model.js`・`style.css`・`integration.js`・`integration_plan.py`・`pswb-shell.css`）は削除しました。ビルド時の観測値だけでできる 🔀 統合後の確認は ▥ 概要ビューの表（`_integrations`）、依存順序は 🔗 監査・依存（`#dependencies`）。
 
-「概要」ビューは同じ観測JSONの `repository_counts` と `main_workflows` から、リポジトリ別のオープンPR・純Issue件数と最新main実行の結論を1表に並べます。集計と最新runの選択は `site/ui/audit-model.js` の `repoOverview` が担い、新規の取得は行いません。表示は既存の統計タイル・pill・表とPSWBのトークンを再利用し、main CIが失敗しているリポジトリを先頭に寄せて失敗runへのリンクをまとめます。対象は監査の取得範囲（`repository_counts` に載るリポジトリ）で、全公開リポジトリの一覧ではありません。本番の `index.html` は統合運用アプリ（unified）が組み立てるため、同じ集計を統合アプリの「概要」タブにも表示します。統合JSONの `counts` と `main_workflows` は `site/ui/unified-model.js` から同じ `AuditModel.repoOverview` へ渡します。不明な件数は「未取得」と表示し、確認済みの0件と区別します。合計は指標ごとに確認できたリポジトリ数を表示します。
+「概要」ビューは同じ観測JSONの `repository_counts` と `main_workflows` から、リポジトリ別のオープンPR・純Issue件数と最新main実行の結論を1表に並べます。集計と最新runの選択は `scripts/unified_operations.py` の `repo_overview` が担い、新規の取得は行いません。main CIが失敗しているリポジトリを先頭に寄せて失敗runへのリンクをまとめます。対象は監査の取得範囲（`repository_counts` に載るリポジトリ）で、全公開リポジトリの一覧ではありません。不明な件数は「未取得」と表示し、確認済みの0件と区別します。合計は指標ごとに確認できたリポジトリ数を表示します。
+
+### 🛰️ 継続監査（本番の `index.html`）
+
+![継続監査の優先確認：🕰️・⚠️・📍 で絞り、📍 を変えて ↓ JSON（392×800、Chromium）](audit-dashboard-queue.gif)
+
+`scripts/unified_operations.py` の `dashboard_page()` がビルド時に PySaiyanWeBoo の部品だけで描きます。独自の JS・CSS・テンプレートはありません。
+
+- 🧰 `views_html`：🏠 `#home` と 🔎 `#queue`・▥ `#overview`・🔗 `#audit`・▶️ `#ops`・🧬 `#research`・📝 `#records`・📋 `#plan`・📦 `#artifacts`・🗂️ `#tasks`。開くまで `<template>` のまま。
+- 🗂️ records ボード（`pswb-records.js`）：🔎 文字・📍 状態・🏷️ 分類（📦 リポジトリ・⚠️ リスク・🕰️ 過去も）で同じ一覧を絞る。
+- 📍 状態と ➡️ 次アクションはブラウザ内の下書き。↓ JSON で持ち出し、↑ JSON で戻す（🔎 優先確認・▶️ 実行手順）。
+- 判定（`summarize`・`open_membership`・`repo_overview`）は Python。テストはブラウザなしで読める（`tests/test_unified_operations.py`）。
+- 📱 `DashboardTests.test_dashboard_in_a_phone_browser`：Playwright があれば 392×800 で全ビューの横はみ出しと絞り込み・↓ JSON を確かめる。`PSWB_GIFS=フォルダ` で GIF を残す。
+
+### 🗃️ フォーマットラボ（`tools/format-lab/`）
+
+![フォーマットラボ：benchmark.json を読み、PNG不足・SHA-256不一致を弾き、全ページ照合（392×800、Chromium）](format-lab-deck.gif)
+
+- 🧩 ページは PySaiyanWeBoo の `formatlab` 部品。`tools/format-lab/build.py` が CLI と 📦 オフライン ZIP を並べて書く。
+- 📱 `PptxBenchmarkTests.test_format_lab_in_a_phone_browser`：公開版と ZIP 版で 🔗 危険なリンクを落とすプレビュー、📦 `pptx_bench.py` の記録と PNG の照合を確かめる。`PSWB_GIFS=フォルダ` で GIF を残す。
 
 ## CI失敗の根拠
 
@@ -64,30 +83,7 @@ CLIの終了コードは、確認済みの不整合なし・全Artifact検査済
 
 ## 共通スクロール操作
 
-固定した PSWB（`pyproject.toml` の `pages` グループ）の `css_source('tokens.css')`（配色トークン）と `css_source('shell.css')` から、
-ビルド時に `pswb-shell.css` を生成します。`ui-shell-scroll` を上部ナビ・操作列・
-フッターナビ・表へ適用し、共通CSSを手書きで複製しません。生成物は
-`pages-source.zip` にも同梱します。vendorの固定SHAやlockの変更は不要です。
-
-横幅が足りない領域には左右ボタンとスクロールバーを表示します。
-ヘッダーとフッターには同じ画面切替を置き、現在の画面を同期表示します。
-フッターから切り替えると、監査結果へフォーカスと表示位置を移します。
-表の上部バーと表本体の横位置は双方向に同期し、バー幅が異なっても右端が一致します。
-長い表は画面高の64%までの領域内で縦にスクロールし、列見出しを固定表示します。
-フィルタ・画面切替・比較ダイアログで再生成された表にも自動適用します。
-
-各スクロール領域をTabで選び、左右矢印・Home・Endで移動できます。
-テキスト入力やselect内部のキー操作は横取りせず、タッチ操作もネイティブのままです。
-JavaScriptによる補助が動かない場合もCSSの横スクロールを利用できます。
-ブラウザ用の追加パッケージ・CDN・GitHubへの書込みはありません。
-
-確認済み: Chromiumで320 / 390 / 768pxのiframeとデスクトップ表示を使用し、
-ページの横はみ出し、ヘッダー・フッターの右端到達、上下バーの右端一致、
-固定見出し、比較ダイアログ、検索後の表の再生成、依存画面の3表を確認しました。
-下の画像はプレビューで公開済みの2026-11-09観測JSONを読み込んだ証跡です。
-ほかのブラウザ・実機のタッチ操作は未検証です。
-
-![比較表の上部バーと表本体を右端まで同期した画面](audit-dashboard-scroll.jpg)
+横に長い表・行は PSWB の `scroll_html`（`data-ui-scroll`）と `pswb-scroll.js`。🛰️ 継続監査・📏 週次計測台帳とも CSS はページに埋め込み、`pswb-shell.css` は生成しません。`pswb-scroll.js` / `pswb-records.js` は固定の PSWB から出力し、`pages-source.zip` にも同梱します。
 
 ## 週次記録と手入力
 
@@ -106,8 +102,7 @@ JavaScriptによる補助が動かない場合もCSSの横スクロールを利�
 ```sh
 python3 -S -m unittest discover -s tests -p test_ci_status.py
 python3 -S -m unittest discover -s tests -p test_audit_pages.py
-node --test tests/test_audit_model.cjs
-node --check site/ui/app.js
+python3 -S -m unittest discover -s tests -p test_unified_operations.py
 # GH_TOKENを環境変数に設定した上で実データを検証する場合
 python3 -S scripts/build_audit_pages.py --repos cli_args,xprobe --previous '' --previous-history ''
 # 依存・更新だけ（GitHub APIもトークンも不要）
@@ -151,7 +146,7 @@ mainがない場合も確認不能。取得失敗はpinのunknownとして残り
 
 不一致は「main先端と違う」だけで、祖先・分岐・互換性違反を意味しない。
 互換性は常にnot_assessed。固定SHAの更新やvendorファイルの置換は行わない。
-`dependencies.html` と生成レポートに表示し、操作画面からリンクする。
+🛰️ 継続監査の 🔗 監査・依存（`index.html#audit`）と生成レポートに表示する。
 従来の優先度、手入力記録、13週の履歴保存はそのまま維持する。
 
 検証:
@@ -179,25 +174,9 @@ head・CI・レビュー件数・base・競合状態・タイトル・ラベル�
 最新main採用手順とpyproject共通化には、確認日・採用SHA・PRリンク・
 残作業を記録する根拠欄を用意する。進捗は証拠を確認して入力する。
 
-## Sitesの統合判断画面の反映
+## 統合判断（producer）
 
-`site/ui/integration.js` と配布用 `site/ui/integration_plan.py` を共通UIとして使用する。
-CI失敗・未解決レビュー・mergeable=falseは手入力の優先度より先にP1表示する。
-同じリポジトリのPR変更パスを比較し、重複ファイルと共通workflowを列挙する。
-重複パスは実際の内容競合を意味しない。変更パスは全ページ取得し、PR詳細の件数と
-照合する。取得途中のhead・base SHA/ref変更やページ欠落は公開を止める。
-最新headのCIはcheck-runsとcommit statusesを全ページ集計し、required checksの指定との
-照合は未実施と明記する。base/head SHA、mergeable_state、取得日時を比較画面に表示する。
-
-状態には保留・ブロッカー・統合済みを追加。再検証記録はhead/base両方が取得済みの
-場合にのみ保存し、観測SHAが変われば「再検証必要」とする。証跡は手入力の確認記録であり、
-GitHubへの書込み・CI起動・マージを意味しない。既存のfleetレポートと自動更新は維持する。
-
-手入力した依存を計画へ反映するには「計算用JSONを書出し」とPythonスクリプトを取得し、
-`python integration_plan.py integration-input.json --out integration-result.json` を実行して
-結果をJSON読込する。Python 3.11+・標準ライブラリのみ。明示的な依存タスクも引き継ぐ。
-closed未統合PRを明示依存した場合は欠損影響として扱い、merged PRは統合済みとして扱う。
-GitHub観測と個人の判断記録を分離し、SitesからのJSON記録も同じ形式で読み込める。
+同じリポジトリのPR変更パスを比較し、重複ファイルと共通workflowを列挙する。重複パスは実際の内容競合を意味しない。変更パスは全ページ取得し、PR詳細の件数と照合する。取得途中のhead・base SHA/ref変更やページ欠落は公開を止める。最新headのCIはcheck-runsとcommit statusesを全ページ集計し、required checksの指定との照合は未実施と明記する。依存順序は `ci_status.dependency_plan`（graphlib）で計算し、🔗 監査・依存に表示する。旧 `integration.js`・`integration_plan.py`（ブラウザで依存を書き換えて再計算する画面）は削除した。
 
 ## 統合後の確認
 
@@ -226,17 +205,7 @@ CI成功は観測したチェックの成功であり、required checks充足や
 記録は報告値として表示するだけで、観測CIの判定を書き換えない。SHAが違う記録は過去の記録と明示する。
 この変更では子リポジトリからの記録生成・親への自動送信までは実装していない。
 
-## 利用導線と責務移管
-
-別画面の `component-ops/` は、エラー調査から取得・抽出・分析・描画までの手順と移管判断を示します。表示は2026-11-11時点の確認に基づく静的な資料で、GitHubの最新状態を自動取得しません。公開時に `site/component-ops/` を同じPages artifactへコピーし、監査画面のサイドナビから参照します。更新時は根拠と確認日時を見直してください。
-
-
-## GitHub検証証跡ビュー
-
-`evidence.html` を監査画面から開く。Issue・PRのstatus sync、コメント、レビュー対象SHA、
-head/main SHA、run/attempt/job、supersessionの記載、closureを同じ対象IDで確認する。
-依存・競合・統合順序は既存画面を再利用する。検索、条件別フィルタ、時系列、比較、
-確認順序、5状態の作業記録、次アクション、完了記録、週次差分、JSON保存・読込に対応する。
+## GitHub検証証跡（`evidence-data.json`）
 
 Pagesビルドは `scripts/build_audit_pages.py` の証跡生成処理 で公開時の `parent-audit/1` と
 `site/evidence/observations.json.gz`（公開リポジトリから取得済みの証跡）を結合する。
@@ -251,21 +220,12 @@ main以外の既定ブランチもmainと呼ばない。現行一覧からの消
 手入力の完了だけではGitHub closureを推定しない。マージ後成功は観測対象と
 merge commitが完全一致する場合だけ記録する。CI成功はrequired checksの充足や承認を意味しない。
 
-作業記録はoriginごとのlocalStorageに保存する。Sitesから移す場合は証跡ビューの
-JSON書出し・読込を使用する。週次記録は最大8件の比較用要約を保持し、追加・更新・消失IDを表示する。
-GitHubへの書込み、マージ、CI起動は行わない。取得範囲の不足は画面に明示する。
-
-
-## 証跡ビューの継続運用
-
-`evidence.html` の「集計・前回差分」はリポジトリ別の純Issue・open PR（Draft込み）を表示します。producerにrepository_countsがある場合だけAPI集計値を使用し、ない場合は監査一覧の件数とAPI未取得を区別します。前回値は保存済み証跡を基準にSHA・状態・マージ情報を比較し、消失をclosureとしません。
-
-CIのhistorical・superseded・後続attemptを現行判定から除外し、レビューは同じ投稿者の最新状態を使用します。競合・未解決レビュー・CI失敗を優先表示。状態・期待SHA・次アクション・完了記録・週次記録は従来の端末内保存とJSON移行を維持します。承認証跡なしは承認必須の断定ではありません。
+🛰️ 表示は継続監査の 🔎 優先確認（カードの 🔍）。
 
 
 ## 重複画面の整理
 
-依存・統合順序は `index.html#dependencies` に統一しました。従来の `dependencies.html` は同じタブへの案内として残し、別の依存表を生成しません。作業状態は調査中・着手中・完了・保留・ブロッカーに統一し、既存の保存値は読込時に移行します。GitHubのopen/closedとは別です。
+依存・統合順序は `index.html#dependencies` に統一し、別の依存表を生成しません。作業状態は調査中・着手中・完了・保留・ブロッカーに統一し、既存の保存値は読込時に移行します。GitHubのopen/closedとは別です。
 
 PSWB #134へ5状態の手順カードとフィルタを還元しました。採用先のvendor pin更新はPSWBのmain統合後に行います。証跡ビューはレビューSHA/run/attempt/job、運用ガイドは実行手順を扱うため、現段階では役割の異なる画面として維持します。監査のPR一覧・依存計算の複製は追加しません。
 
@@ -274,37 +234,16 @@ PSWB #134へ5状態の手順カードとフィルタを還元しました。採�
 📌 PSWB は `pyproject.toml` の `pages` グループで main のコミットに固定し、`reusable-pages-static.yml` の `PSWB` と同じ文字列にそろえる（`tests/test_workflows.py`）。動かすときは両方を書き換えて `uv lock`。
 見出し・観測日時・ビルド時の観測JSON保存・横スクロールは PSWB を利用します。
 横スクロールさせたい行・表は markup に `data-ui-scroll="row"` / `"table"` を書き、PSWB の `pswb-scroll.js` がそのまま拾います（以前の接続用 `scroll-controls.js` は削除）。
-生成する `pswb-scroll.js` / `pswb-records.js` / `pswb-shell.css` は同じ固定の PSWB から出力し、ソースZIPにも収録します。
-旧 `component-ops/` は `operations.html` への案内になったため、見出しは差し込みません。
+生成する `pswb-scroll.js` / `pswb-records.js` は同じ固定の PSWB から出力し、ソースZIPにも収録します。
 ブラウザの作業記録JSONとビルド時の観測JSONは別です。取得・CI判定・依存計算は親側に残します。
 
-## 運用ページの責務整理
+## 🗑️ 旧ページの整理
 
-`workspace.html` は確認順序と各ページの入口です。依存・固定SHA・vendor参照は
-既存の `index.html#dependencies` を再利用し、別の表を作りません。
-`evidence.html` は既存の公開時生成 `evidence-data.json` を使用します。
-ローカル確認用の固定スナップショットは新たに公開しません。
-
-`operations.html` はREADME確認日とmain SHAを持つ9工程を案内します。
-コマンドは未実行であり、READMEの期待出力と実測結果は区別します。
-ErrorRoadRunnerのcheckout入口はtriage.py、配布入口はerroroadrunnerです。
-BlueProbeのURL取得・cache生成とQueRyuの条件付き取得・cache履歴を区別します。
-旧component-ops/は新ページへの案内です。
-
-`records.html` が証跡・運用の手動完了記録と比較用週次記録を扱います。
-両ページの保存先はmyon-workspace-v2、5状態と次アクションを共通化しました。
-監査ビルドが生成する13週の観測履歴は従来どおりhistory.jsonに保持します。
-旧originからはJSONで移行します。同originの旧記録移行は元データを削除せず、
-既存IDを上書きしません。監査独自チェック・旧historyは元のJSONで保持します。
-手入力の完了はGitHub closureやマージ許可、CI成功を意味しません。
-
-workspace.js/CSSはPSWBへの還元候補です。PSWBのvendor pinや子リポジトリは
-この変更では更新しません。Node 26・Python 3.11+・既存setup-uv方針を維持し、
-追加のnpm/Python実行依存やworkflow権限はありません。
+`workspace.html`・`evidence.html`・`operations.html`・`records.html`・`component-ops/` と、その JS・CSS（`workspace.js`・`evidence.js`・`evidence-model.js`・`operations.js`・`records.js`・`hub.js` ほか）は削除しました。🛰️ 継続監査（PySaiyanWeBoo の views・records）が同じ役目を持ちます。旧ページ名の ↪️ 案内ページも書きません（`dependencies.html` を含め、各ビューは `index.html#queue`・`#audit`・`#ops`・`#records`）。📍 状態・➡️ 次アクションはボードごとの下書き（↓↑ JSON）で、旧 `myon-workspace-v2` の記録は移しません。
 
 ### 2026-11-13 継続監査の反映
 
-既存の `workspace.html` を使用し、5状態・検索・表・保存・週次記録を再利用する。PSWBに追加する汎用APIはない。`site/evidence/observations.json.gz` のコメント・レビュー・run/attempt/jobを更新し、固定mainのREADMEから実行手順を照合した。必須チェック規則・期待SHA・独立承認は未確認のまま表示する。
+🛰️ 継続監査（当時は `workspace.html`）で5状態・検索・表・保存を使う。`site/evidence/observations.json.gz` のコメント・レビュー・run/attempt/jobを更新し、固定mainのREADMEから実行手順を照合した。必須チェック規則・期待SHA・独立承認は未確認のまま表示する。
 
 ビルド時に既定ブランチの直近30 runを追加取得する。workflow/eventごとの最新を選び、現main SHAの失敗・bot・旧SHAを分離する。失敗jobは現mainの最新attemptのみを最大100件取得し、欠損・取得エラーを表示する。既定ブランチが取得中に動いた場合は現mainの証拠にしない。ログ本文は取得しない。既存の日次更新・Pages設定は維持する。
 
@@ -338,20 +277,17 @@ mainへの包含、固定mainのvendor-consumers.jsonと各main lockのsource/de
 
 ## 単一の継続監査入口
 
-`index.html` に既存の統合運用ビューを配置する。`workspace.html`・`evidence.html`・
-`dependencies.html`・`operations.html`・`records.html`・`component-ops/` は同じ入口の
-対応タブへ案内し、独立した一覧を公開しない。既存のhashと端末内の記録は保持する。
+`write_workspace` が `index.html` に 🛰️ 継続監査を直接書く。旧ページ名（`workspace.html`・`evidence.html`・
+`dependencies.html`・`operations.html`・`records.html`・`component-ops/`）は公開しない。
 
 PSWB #141の利用側6件・親 #262・#141は、監査と同じrepo/PR番号で結合する。
 閉鎖後も統合工程・台帳・main包含・head/merge/mainのActionsを同じPR行と詳細で確認できる。
 取得失敗は現在の証跡へ昇格させず、統合ブロッカーは完了済みPRでも優先表示する。
 ローカル7失敗は既知報告としてActionsから分離する。
 
-表の横スクロールは採用済みPSWBの`scroll.js`と`pswb-shell.css`を使用する。
-圧縮の継続検証は `compaction.html` に集約し、PSWBの `records.js` でケース検索を行う。
-圧縮固有の条件一致・指標検証・履歴移行は `compaction-review.js` が所有する。
-有効・無効・辞退と実行状態を分離し、異なるモデル・dataset・tokenizer・template・context・runtime・設定は比較しない。
-従来の `compaction-lab-v1` は初回にv2へ移行し、元の保存値を保持する。JSON v1/v2も読込可能。
+表の横スクロールは採用済みPSWBの`scroll.js`を使用する。
+🗜️ 圧縮の継続検証は `compaction.html`。中身は `site/ui/compaction.page.json`（`web-ui-page/1` のデータ）で、Pagesビルドが PSWB の `page_document` で描く（独自の HTML・JS なし）。
+6 つのタブ（優先候補・測定ケース・モデル別・説明差分・🧾 時系列・採用条件）と、PSWB の 🧾 `journal`：型つきの記録（実行完了のときだけ測定値、正解 ≤ 判定可能、辞退 ≤ 試行）、🎯 精度・🙅 辞退率、🆚 同じ条件の無効／有効の最新どうしの比較、✏️ 🗑️ ↓↑ JSON。記録はブラウザの `ui-journal:compaction`。旧 `compaction-lab-v1/v2` の記録は移さない。
 履歴的なGGUF数値は既存レビューの報告値であり、再計測ではない。クラス別回帰・辞退を含む分母を明示する。
 lab #213で対応済みの安全性仕様と、未解消のGGUF実行手順・未実測の実MCP経路を分けて表示する。
 既存の独自スクロールボタンは不要。PSWB API・vendor pin・追加依存・Pages設定は変更しない。
@@ -375,7 +311,7 @@ REST件数は親側の `collect_repository_counts()` でリポジトリ情報・
 
 ## Aoi研究監査
 
-`index.html#research` は既存ワークスペースの追加タブ。`site/ui/research-audit.json` の保存済み観測を、一般監査のビルド時刻と分けて表示する。登録状態・理由・構造化根拠、E/P契約、JSONL/表示/cache整合、成立率/判例不変、Q5原文/span・undetermined・理由コード・三経路・cache迂回をケース単位で確認する。
+`index.html#research` は 🛰️ 継続監査の 🧬 ビュー（🔎・📍・✅ 完了も で絞る）。`site/ui/research-audit.json` の保存済み観測を、一般監査のビルド時刻と分けて表示する。登録状態・理由・構造化根拠、E/P契約、JSONL/表示/cache整合、成立率/判例不変、Q5原文/span・undetermined・理由コード・三経路・cache迂回をケース単位で確認する。
 
 - PR #42のDraft・未マージ・main未導入は2026-10-16時点の履歴。後継#46のマージと現mainの祖先包含は別イベント。
 - CI成功はケース専用実行や研究の独立確認を意味しない。保存済み監査mainとビルドmainが異なる場合は再検証を表示する。

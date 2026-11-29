@@ -35,7 +35,6 @@ on:
       - tools/format-lab/**
       - site/**
       - tests/test_audit_pages.py
-      - tests/test_audit_model.cjs
       - tests/test_workflows.py
       - tests/fixtures/guide-backlinks/**
       - pyproject.toml
@@ -54,9 +53,6 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: "26"
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           version: "latest"
@@ -71,11 +67,6 @@ jobs:
           uv run --locked --only-group pages python -m unittest discover -s tests -p test_ci_status.py
           uv run --locked --only-group pages python -m unittest discover -s tests -p test_audit_pages.py
           uv run --locked --only-group pages python -m unittest discover -s tests -p test_unified_operations.py
-          node --check site/ui/unified-app.js
-          node --check site/ui/unified-model.js
-          node --check site/ui/shared-ui.js
-          node --check site/ui/app.js
-          node --test tests/test_audit_model.cjs
   live-smoke:
     needs: validate
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
