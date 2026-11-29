@@ -898,8 +898,9 @@ def test_fleet_check_python_floor_agrees_across_project_lock_and_runtime_job(tmp
         ("uv.lock", "requires-python", "python", "uv.lock requires-python differs"),
         ("pyproject.toml", '\nrequires-python = ">=3.11"', "", r"\[project\] requires-python"),
         ("pyproject.toml", '">=3.11"', '"==3.11.*"', r"\[project\] requires-python"),
-        (flow, '"3.11", ', "", "does not start at the floor 3.11"),
-        (flow, '"3.12", ', '"3.9", ', "does not start at the floor 3.11"),
+        (flow, '"3.11", ', "", r"include rows outside the matrix list: \['3.11'\]"),
+        (flow, '"3.12", ', '"3.9", ', "goes below the floor 3.11"),
+        (flow, '["3.12", "3.11", "3.14"]', "[]", "goes below the floor 3.11"),
         (flow, 'python: "3.11"', 'python: "3.13"', r"include rows outside the matrix list: \['3.13'\]"),
         (flow, "python -S -m", "python -m", "python -S -m unittest"),
         (flow, "    steps:", "    continue-on-error: true\n    steps:", "fail closed"),
@@ -910,6 +911,10 @@ def test_fleet_check_python_floor_agrees_across_project_lock_and_runtime_job(tmp
             fleet_check.python_floor(tmp_path)
     write(flow, "runtime:", "stdlib:")
     assert fleet_check.python_floor(tmp_path, "stdlib")[0] == "3.11"
+    # tests follow the newest 3.x: the list may start above the declared floor
+    files[flow] = files[flow].replace('["3.12", "3.11", "3.14"]', '["3.x"]').replace('python: "3.11"', 'python: "3.x"')
+    write("")
+    assert fleet_check.python_floor(tmp_path) == ("3.11", ["3.x"])
 
 
 def test_fleet_check_workflow_job_and_run_main(tmp_path):
