@@ -159,7 +159,7 @@ def publish_benchmark_ledger(stage, source, ui):
         lambda match: ui.scroll_html(match[0], label='週次計測', kind='table'),
         content, flags=re.DOTALL,
     )
-    nav = f'<nav aria-label="台帳の操作"><a href="index.html">🛰️ 継続監査</a> · <a href="{source.name}" download>📝 Markdown原本</a></nav>'
+    nav = f'<p><a href="{source.name}" download>📝 Markdown原本</a></p>'           # (the way to the other pages is the site's header and 🚪)
     page = ui.render_document(trusted_html=f'<main class="ui-page ui-elements">{nav}{content}</main><script type="module" src="pswb-scroll.js"></script>',
                               title='依存削減・環境軽量化の週次計測台帳', theme=THEME,
                               css=ui.core_css(THEME) + ui.css_source('scroll.css') + '.ui-elements table{min-width:1216px}')   # 9 columns: scroll sideways, not squeezed
@@ -483,6 +483,10 @@ def build(out, *, repos=None, previous=None, previous_history=None, source_root=
         compaction = source_root / 'site/ui/compaction.page.json'
         if compaction.exists():
             (stage / 'compaction.html').write_text(ui.page_document(json.loads(compaction.read_text(encoding='utf-8'))), encoding='utf-8')
+        from scripts.unified_operations import SITE_PAGES, site_chrome
+        for _, name in SITE_PAGES[1:]:                      # 🧰 one header, side and foot for the site (🏠 index.html has its own from dashboard_page)
+            if (stage / name).exists():
+                (stage / name).write_text(site_chrome(ui, (stage / name).read_text(encoding='utf-8'), name), encoding='utf-8')
         for name in ('scroll.js', 'records.js'):
             (stage / ('pswb-' + name)).write_text(ui.js_source(name), encoding='utf-8')
         (stage / 'history.json').write_text(json.dumps(history, ensure_ascii=False) + '\n', encoding='utf-8')

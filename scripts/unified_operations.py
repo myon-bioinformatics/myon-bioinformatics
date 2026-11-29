@@ -1,6 +1,7 @@
 """Read-only Pages view from the existing audit/evidence producers. Python 3.11+."""
 from __future__ import annotations
 import json
+import posixpath
 import re
 import subprocess
 import sys
@@ -1440,7 +1441,7 @@ def _plan_view(ui, data):
     steps = (('調査中', '取得範囲とSHAを固定', '🔎 ビルド時の監査値。消失PRのclosureを確認。'), ('ブロッカー', '失敗・競合・レビューを先に確認', '🔎 head・run/attempt/job・必須CI・承認・期待SHA。'),
              ('調査中', '依存順序を再計算', '🔗 TopologicalSorter：順序・循環。重複ファイル・統合先を確認。'),
              ('着手中', 'CLIの受渡しを確認', '▶️ ErrorRoadRunner → olnm → BlueProbe → QueRyu/xprobe → 分析 → DRAgoWing。'),
-             ('完了', '共通UIで組む', '🧰 PySaiyanWeBoo の views・records（🔎 🏷️ 📍 ↓↑）・code block。この画面の独自スクリプトなし。GitHub判定は親で管理。'),
+             ('完了', '共通UIで組む', '🧰 PySaiyanWeBoo の views・records（🔎 🏷️ 📍 ↓↑）・code block、サイト共通のヘッダーと 🚪。この画面の独自スクリプト・独自のリンク列なし。GitHub判定は親で管理。'),
              ('保留', '受入検証とPages差分確認', '🔎 Node 26 / Python 3.11+ / setup-uv / 狭幅 / 公開後CI。'))
     return ('<div class="ui-grid">' + ''.join(f'<article class="ui-card"><p>{i + 1}. {_tag(ui, s)}</p><h3>{_e(t)}</h3><p>{_e(n)}</p></article>' for i, (s, t, n) in enumerate(steps)) + '</div>'
             + '<h2>🧭 画面・担当</h2>'
@@ -1495,6 +1496,21 @@ def _tasks_view(ui, data):
             + '<p><small>更新は site/ui/development-tasks.json を編集し、次回のPagesビルドで反映。非公開のタスクID・指示本文・認証情報は収録しない。</small></p>')
 
 
+# 🧰 The site's pages, named once: the shared header and 🚪 lead to them from every page, so no page keeps a list of links of its own.
+SITE_PAGES = (('🏠 継続監査', 'index.html'), ('📄 レポート', 'report.html'), ('🗃️ フォーマットラボ', 'tools/format-lab/index.html'),
+              ('🗜️ 圧縮', 'compaction.html'), ('📏 ベンチ', 'nano-environment-benchmarks.html'))
+
+
+def site_chrome(ui, page, path='index.html'):
+    """🧰 The header, side and foot every page of this site carries, on a built page at ``path`` (PySaiyanWeBoo's add_site_chrome): 🏠 the
+    dashboard and the site's other pages by their emoji, ☰ the page's own sections (the view that shows), ⭐ ⚙️ 🌐, and 🚪 the same pages
+    as a pull-down at the foot."""
+    at = lambda target: ('' if (way := posixpath.relpath(target, posixpath.dirname(path) or '.')).startswith('.') else './') + way
+    places = [(label.partition(' '), at(href)) for label, href in SITE_PAGES]
+    return ui.add_site_chrome(page, [{'label': ' '.join(label[::2]), 'href': href} for label, href in places], title='AUDIT',
+                              site={'door': [{'emoji': label[0], 'label': label[2], 'href': href} for label, href in places], 'here': at(path)})   # 🚪 a site of its own: this page is one of its pages
+
+
 def dashboard_page(ui, data, *, theme='green', head=''):
     """🛰️ index.html: the views (queue first) around one 🏠 list, drawn from ``data`` (view_data's dictionary); ``head`` joins the
     document's head (the site's favicon links)."""
@@ -1514,14 +1530,12 @@ def dashboard_page(ui, data, *, theme='green', head=''):
                   'document': ui.render_document(trusted_html='<main class="ui-page">' + ui.page_heading(title, lead=about, level=2) + draw() + '</main>', title=title)}
                  for name, title, about, draw in views]
     parts = ui.component_parts('views', documents, at='index.html', home={'title': '🛰️', 'about': data.get('coverage') or ''})
-    heading = ui.page_heading('🛰️ 継続監査', eyebrow='myon-bioinformatics', stamp={'label': '🕒', 'value': _when(data.get('built_at'))},
-                           chips=[('🏠', '#home'), *((title.split(' ')[0], f'#{name}') for name, title, _, _ in views)])
-    links = (('📄 レポート', 'report.html'), ('🗃️ フォーマットラボ', 'tools/format-lab/index.html'), ('🗜️ 圧縮', 'compaction.html'),
-             ('📏 ベンチ', 'nano-environment-benchmarks.html'), ('💾 JSON', 'unified-data.json'))
-    body = ('<div class="ui-page">' + heading + '</div>' + parts['html'] + '<footer class="ui-page"><p>' + ' · '.join(f'<a href="{href}">{label}</a>' for label, href in links)
-            + f"</p><small>🔒 外部変更なし · {_e(data.get('coverage'))}</small></footer>"
+    heading = ui.page_heading('🛰️ 継続監査', eyebrow='myon-bioinformatics', stamp={'label': '🕒', 'value': _when(data.get('built_at'))})
+    body = ('<div class="ui-page">' + heading + '</div>' + parts['html'] + '<footer class="ui-page"><p><a href="unified-data.json">💾 JSON</a></p>'
+            + f"<small>🔒 外部変更なし · {_e(data.get('coverage'))}</small></footer>"
             '<script type="module" src="pswb-records.js"></script>' + ui.module_script(parts['js']) + '<script type="module" src="pswb-scroll.js"></script>')
-    return ui.render_document(trusted_html=body, title='継続監査', theme=theme, css=ui.bundled_css() + parts['css']).replace('</title>', '</title>' + head, 1)
+    page = ui.render_document(trusted_html=body, title='継続監査', theme=theme, css=ui.bundled_css() + parts['css']).replace('</title>', '</title>' + head, 1)
+    return site_chrome(ui, page)                # 🧰 the views' names are ☰'s and 🏠's list; the site's other pages are the header's and 🚪's
 
 
 def write_workspace(snapshot, evidence, history, stage, source_root, previous=None, ui=None, head=''):

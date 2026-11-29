@@ -3,6 +3,8 @@ import copy
 import io
 import json
 from pathlib import Path
+import posixpath
+import re
 import tarfile
 import tempfile
 import unittest
@@ -113,13 +115,27 @@ class PublicationTests(unittest.TestCase):
             html=(out/'index.html').read_text()
             self.assertIn('<title>継続監査</title>', html)
             self.assertIn('<section id="overview" data-ui-view', html)
-            self.assertIn('href="nano-environment-benchmarks.html"', html)
+            # 🧰 Every page of the site carries PySaiyanWeBoo's header, side and foot once, and they lead to the same pages from where it is;
+            # no page keeps a list of links of its own.
+            from scripts.unified_operations import SITE_PAGES
+            self.assertEqual([name for _, name in SITE_PAGES], ['index.html', 'report.html', 'tools/format-lab/index.html', 'compaction.html',
+                                                               'nano-environment-benchmarks.html'])
+            for _, name in SITE_PAGES:
+                text = (out / name).read_text(encoding='utf-8')
+                self.assertEqual((text.count('<div class="ui-door-foot">'), text.count(' data-ui-chrome ')), (1, 1), name)
+                for _, other in SITE_PAGES:                                                         # index.html → ./report.html; the lab → ../../report.html
+                    way = posixpath.relpath(other, posixpath.dirname(name) or '.')
+                    self.assertIn(f'href="{way if way.startswith(".") else "./" + way}"', text, (name, other))
+                    self.assertTrue((out / name).parent.joinpath(way).resolve().samefile(out / other), (name, other))
+                here = posixpath.basename(name)                                                     # 🚪 … and shows the page itself as the current one
+                self.assertEqual(re.findall(r'<option value="([^"]*)" selected disabled>', text), [f'./{here}'], name)
+            self.assertNotIn('🗃️ フォーマットラボ</a>', html)                                        # the dashboard's own footer links are gone
             ledger = (out / 'nano-environment-benchmarks.html').read_text()
             source = build.ROOT / 'site/nano-environment-benchmarks.md'
             self.assertEqual((out / source.name).read_bytes(), source.read_bytes())
             self.assertEqual(ledger.count('<table>'), ledger.count('data-ui-scroll="table"'))
             self.assertGreaterEqual(ledger.count('<table>'), 2)
-            self.assertIn('href="index.html"', ledger)
+            self.assertNotIn('<nav aria-label="台帳の操作">', ledger)                                # the ledger's own way back is gone: the header's 🏠
             self.assertIn(f'<body data-ui-theme="{build.THEME}"', ledger)          # 📏 a PSWB document: no style.css
             self.assertNotIn('style.css', ledger)
             self.assertIn('href="nano-environment-benchmarks.md" download', ledger)
@@ -145,8 +161,9 @@ class PublicationTests(unittest.TestCase):
                 self.assertEqual((out/('pswb-' + name)).read_text(), ui.js_source(name))
             self.assertEqual(json.loads((out/'unified-data.json').read_text())['schema'], 'integrated-operations/1')
             self.assertNotIn('Repository Observatory', html)
-            for forbidden in ('data-ui-back', 'aria-label="関連リンク"', 'ポートフォリオ'):
-                self.assertNotIn(forbidden, html)                                         # no guide back-nav on the audit page
+            shown = re.sub(r'<script\b.*?</script>', '', html, flags=re.S)                # (the shared header's script carries every word of its catalogue)
+            for forbidden in ('data-ui-back', 'aria-label="関連リンク"', 'ポートフォリオ', 'href="https://myon-bioinformatics.github.io/"'):
+                self.assertNotIn(forbidden, shown)                                        # no guide back-nav on the audit page
             import zipfile
             with zipfile.ZipFile(out/'pages-source.zip') as archive:
                 self.assertEqual(archive.read('site/ui/compaction.page.json'), (build.ROOT/'site/ui/compaction.page.json').read_bytes())
@@ -165,6 +182,62 @@ class PublicationTests(unittest.TestCase):
             self.assertIn('rel="icon" href="favicon.ico"', html)
             self.assertIn('rel="icon" type="image/png" href="favicon.png"', html)
             self.assertNotIn('href="/favicon', html)
+
+    def test_the_sites_pages_share_one_header_and_door_in_a_phone_browser(self):
+        """🧰 392×800: from any page of the built site the shared 🚪 and the header's emoji lead to the others (from the format lab, two
+        folders down, too), each page shows itself as the current one, and none is wider than the phone. PSWB_GIFS keeps a GIF."""
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            self.skipTest('Playwright is not installed')
+        import functools, http.server, os, threading
+        from scripts.unified_operations import SITE_PAGES
+        pswb = ci._load_pysaiyanweboo()
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / 'dist'
+            with patch.object(build, 'public_repositories', return_value=['Demo']), patch.object(ci, 'audit', return_value=snapshot()):
+                build.build(out)
+            quiet = type('Quiet', (http.server.SimpleHTTPRequestHandler,), {'log_message': lambda *a: None})
+            server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(quiet, directory=str(out)))
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            base = f'http://127.0.0.1:{server.server_address[1]}/'
+            try:
+                with sync_playwright() as playwright:
+                    browser = playwright.chromium.launch()
+                    try:
+                        p = browser.new_page(viewport={'width': 392, 'height': 800})
+                        errors = []
+                        p.on('pageerror', lambda error: errors.append(str(error)))
+                        door, cam = '.ui-door-foot select', None
+                        for label, name in SITE_PAGES:
+                            p.goto(base + name)
+                            p.wait_for_selector('.ui-chrome[data-js]')
+                            cam = cam or pswb.GifCamera(p)
+                            chosen = p.locator(door).evaluate('s => s.options[s.selectedIndex].textContent')
+                            self.assertTrue(chosen.startswith(label), (name, chosen))                     # 🚪 this page, as the current one
+                            self.assertEqual(p.locator(f'{door} option').count(), len(SITE_PAGES), name)
+                            self.assertLessEqual(p.evaluate('document.documentElement.scrollWidth'), 392, name)
+                            cam.hold(500)
+                        p.goto(base + 'tools/format-lab/index.html')                                      # from two folders down …
+                        p.wait_for_selector('.ui-chrome[data-js]')
+                        p.select_option(door, index=4)                                                    # 🚪 → 📏 the ledger
+                        p.wait_for_url('**/nano-environment-benchmarks.html')
+                        p.wait_for_selector('.ui-chrome[data-js]')
+                        cam.hold(600)
+                        p.click('.ui-chrome .ui-world-home')                                              # 🏠 → the dashboard
+                        p.wait_for_url('**/index.html')
+                        p.wait_for_selector('.ui-chrome[data-js]')
+                        cam.hold(600)
+                        self.assertEqual(errors, [])
+                        gif = pswb.encode_gif(cam.shots)
+                        self.assertTrue(gif.startswith(b'GIF89a'))
+                        if os.environ.get('PSWB_GIFS'):
+                            pswb.gif_targets_from(os.environ['PSWB_GIFS'], ['site-chrome-walk'])['site-chrome-walk'].write_bytes(gif)
+                    finally:
+                        browser.close()
+            finally:
+                server.shutdown()
+                server.server_close()
 
     def test_fleet_section_is_published_with_the_snapshot_and_never_blocks_it(self):
         with tempfile.TemporaryDirectory() as tmp:
