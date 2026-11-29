@@ -14,7 +14,8 @@ class PageCountMismatch(ValueError):
 
 
 def sha256(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def render_final(deck, work, slide_count):
