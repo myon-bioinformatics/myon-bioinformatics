@@ -6,7 +6,7 @@
 
 `.github/workflows/pages.yml` は関連ファイルのmain push、毎日06:17 JSTで検証後に `python3 -S scripts/build_audit_pages.py` を実行し、共通Pages workflowから `site/dist` を公開します。スケジュールはGitHub側で遅延する場合があります。初回はリポジトリの Settings → Pages → Source を **GitHub Actions** に設定します。GITHUB_TOKENでのPages初期有効化はGitHub側で許可されないため、管理設定を自動的に変更する処理やPATの追加は行いません。
 
-PRではPython標準unittestとNode 26の組込みテストを実行します。同一リポジトリのPRのみ、公開2リポジトリ（cli_args,xprobe）の実データで読み取り専用のビルドを追加検証します。PRからPages公開は行いません。実行時はUbuntu 24.04標準のPython 3.11以上を使用し、追加のpip/npm依存は不要です。公開jobにのみpages/id-token権限を与え、データ収集に使うGH_TOKENはGITHUB_TOKENを環境変数で渡します。GitHubトークンをブラウザへ送信しません。
+PRではPython標準unittestを実行します（Nodeは使いません）。同一リポジトリのPRのみ、公開2リポジトリ（cli_args,xprobe）の実データで読み取り専用のビルドを追加検証します。PRからPages公開は行いません。実行時はUbuntu 24.04標準のPython 3.11以上を使用し、追加のpip/npm依存は不要です。公開jobにのみpages/id-token権限を与え、データ収集に使うGH_TOKENはGITHUB_TOKENを環境変数で渡します。GitHubトークンをブラウザへ送信しません。
 
 ## データと失敗時の動作
 
@@ -33,6 +33,13 @@ PRではPython標準unittestとNode 26の組込みテストを実行します。
 - 📍 状態と ➡️ 次アクションはブラウザ内の下書き。↓ JSON で持ち出し、↑ JSON で戻す（🔎 優先確認・▶️ 実行手順）。
 - 判定（`summarize`・`open_membership`・`repo_overview`）は Python。テストはブラウザなしで読める（`tests/test_unified_operations.py`）。
 - 📱 `DashboardTests.test_dashboard_in_a_phone_browser`：Playwright があれば 392×800 で全ビューの横はみ出しと絞り込み・↓ JSON を確かめる。`PSWB_GIFS=フォルダ` で GIF を残す。
+
+### 🗃️ フォーマットラボ（`tools/format-lab/`）
+
+![フォーマットラボ：benchmark.json を読み、PNG不足・SHA-256不一致を弾き、全ページ照合（392×800、Chromium）](format-lab-deck.gif)
+
+- 🧩 ページは PySaiyanWeBoo の `formatlab` 部品。`tools/format-lab/build.py` が CLI と 📦 オフライン ZIP を並べて書く。
+- 📱 `PptxBenchmarkTests.test_format_lab_in_a_phone_browser`：公開版と ZIP 版で 🔗 危険なリンクを落とすプレビュー、📦 `pptx_bench.py` の記録と PNG の照合を確かめる。`PSWB_GIFS=フォルダ` で GIF を残す。
 
 ## CI失敗の根拠
 

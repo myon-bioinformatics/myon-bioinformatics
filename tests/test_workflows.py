@@ -1186,3 +1186,25 @@ def test_parent_validates_guide_backlinks_by_calling_the_reusable_workflow():
     assert "myon-bioinformatics.github.io" not in fixture.read_text(encoding="utf-8")
     assert "https://github.com/" not in fixture.read_text(encoding="utf-8")
 
+
+
+def test_readme_sync_is_python_and_writes_the_four_blocks():
+    """🔁 sync-readme.yml runs scripts/sync_readme.py (no Node): the blocks come from the portfolio's JSON, between their markers."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("sync_readme", ROOT / "scripts/sync_readme.py")
+    sync_readme = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(sync_readme)
+    workflow = (ROOT / ".github/workflows/sync-readme.yml").read_text(encoding="utf-8")
+    assert "python3 -S scripts/sync_readme.py" in workflow and "setup-node" not in workflow
+    profile = {"headline": "H", "about": "a\nb", "motto": "m", "skills": [{"category": "C", "items": [{"name": "Py", "level": 90}]}],
+               "career": [{"year": 2026, "title": "T", "desc": "D"}], "currentFocus": ["F"], "links": {"twitter": "https://x.test/me"}}
+    repos = {"repos": [{"name": n, "url": f"https://github.com/o/{n}", "description": ""} for n in ("o", "zz", "a-b", "a_b", "Aoi", "feat")]}
+    registry = {"owner": "o", "services": {"account": {"github": {"url": "https://github.com/o/"}}, "portfolio": {"pages": {"url": "https://o.github.io"}}}}
+    blocks = sync_readme.readme_blocks(profile, [{"name": "feat", "topics": ["t"]}], repos, registry)
+    assert "### [feat](https://github.com/o/feat)\n\nNo description.\n\n`t`" in blocks["PROJECTS"]
+    assert "* [a_b](https://github.com/o/a_b)\n* [a-b](https://github.com/o/a-b)\n* [Aoi](https://github.com/o/Aoi)\n* [zz]" in blocks["PROJECTS"]   # localeCompare's order
+    assert "a  \nb" in blocks["PROFILE"] and "[Twitter](https://x.test/me)" in blocks["PROFILE"] and 'o.github.io</a>' in blocks["FOOTER"]
+    readme = "".join(f"x<!-- {n}:START -->old<!-- {n}:END -->" for n in blocks) + "y"
+    assert sync_readme.sync(readme, blocks).count("old") == 0 and sync_readme.sync(readme, blocks).endswith("<!-- FOOTER:END -->y")
+    with pytest.raises(ValueError):
+        sync_readme.sync("no markers", blocks)
