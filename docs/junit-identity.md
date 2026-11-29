@@ -12,7 +12,7 @@ they deliberately update that pin.
 ```yaml
   failure-identity:
     needs: [test]
-    if: always()
+    if: ${{ !cancelled() }}
     permissions:
       contents: read
       actions: read
@@ -23,6 +23,10 @@ they deliberately update that pin.
       output-artifact: "failure-identity"
       commit-sha: ${{ github.sha }}
 ```
+
+The calling job still collects reports after producer failures, while cancelled
+runs can stop. Keep step-level `if: always()` on raw XML and collected-evidence
+uploads.
 
 `expected-reports` is required: a JSON array of exact paths after artifact
 extraction, including the artifact directory and XML basename. Keep this list in
