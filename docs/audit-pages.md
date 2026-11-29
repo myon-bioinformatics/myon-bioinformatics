@@ -146,7 +146,7 @@ mainがない場合も確認不能。取得失敗はpinのunknownとして残り
 
 不一致は「main先端と違う」だけで、祖先・分岐・互換性違反を意味しない。
 互換性は常にnot_assessed。固定SHAの更新やvendorファイルの置換は行わない。
-`dependencies.html` と生成レポートに表示し、操作画面からリンクする。
+🛰️ 継続監査の 🔗 監査・依存（`index.html#audit`）と生成レポートに表示する。
 従来の優先度、手入力記録、13週の履歴保存はそのまま維持する。
 
 検証:
@@ -220,12 +220,12 @@ main以外の既定ブランチもmainと呼ばない。現行一覧からの消
 手入力の完了だけではGitHub closureを推定しない。マージ後成功は観測対象と
 merge commitが完全一致する場合だけ記録する。CI成功はrequired checksの充足や承認を意味しない。
 
-🛰️ 表示は継続監査の 🔎 優先確認（カードの 🔍）。旧 `evidence.html` は ↪️ 案内だけ。
+🛰️ 表示は継続監査の 🔎 優先確認（カードの 🔍）。
 
 
 ## 重複画面の整理
 
-依存・統合順序は `index.html#dependencies` に統一しました。従来の `dependencies.html` は同じタブへの案内として残し、別の依存表を生成しません。作業状態は調査中・着手中・完了・保留・ブロッカーに統一し、既存の保存値は読込時に移行します。GitHubのopen/closedとは別です。
+依存・統合順序は `index.html#dependencies` に統一し、別の依存表を生成しません。作業状態は調査中・着手中・完了・保留・ブロッカーに統一し、既存の保存値は読込時に移行します。GitHubのopen/closedとは別です。
 
 PSWB #134へ5状態の手順カードとフィルタを還元しました。採用先のvendor pin更新はPSWBのmain統合後に行います。証跡ビューはレビューSHA/run/attempt/job、運用ガイドは実行手順を扱うため、現段階では役割の異なる画面として維持します。監査のPR一覧・依存計算の複製は追加しません。
 
@@ -239,7 +239,7 @@ PSWB #134へ5状態の手順カードとフィルタを還元しました。採�
 
 ## 🗑️ 旧ページの整理
 
-`workspace.html`・`evidence.html`・`operations.html`・`records.html`・`component-ops/` と、その JS・CSS（`workspace.js`・`evidence.js`・`evidence-model.js`・`operations.js`・`records.js`・`hub.js` ほか）は削除しました。🛰️ 継続監査（PySaiyanWeBoo の views・records）が同じ役目を持ちます。ビルドは旧ページ名を ↪️ 案内ページとして書き、対応するビュー（`#queue`・`#audit`・`#ops`・`#records`）へ送ります。📍 状態・➡️ 次アクションはボードごとの下書き（↓↑ JSON）で、旧 `myon-workspace-v2` の記録は移しません。
+`workspace.html`・`evidence.html`・`operations.html`・`records.html`・`component-ops/` と、その JS・CSS（`workspace.js`・`evidence.js`・`evidence-model.js`・`operations.js`・`records.js`・`hub.js` ほか）は削除しました。🛰️ 継続監査（PySaiyanWeBoo の views・records）が同じ役目を持ちます。旧ページ名の ↪️ 案内ページも書きません（`dependencies.html` を含め、各ビューは `index.html#queue`・`#audit`・`#ops`・`#records`）。📍 状態・➡️ 次アクションはボードごとの下書き（↓↑ JSON）で、旧 `myon-workspace-v2` の記録は移しません。
 
 ### 2026-11-13 継続監査の反映
 
@@ -277,9 +277,8 @@ mainへの包含、固定mainのvendor-consumers.jsonと各main lockのsource/de
 
 ## 単一の継続監査入口
 
-`index.html` に 🛰️ 継続監査を配置する。`workspace.html`・`evidence.html`・
-`dependencies.html`・`operations.html`・`records.html`・`component-ops/` はビルドが書く ↪️ 案内ページで、
-対応ビューへ送る（`site/ui` に元のファイルは無い）。
+`write_workspace` が `index.html` に 🛰️ 継続監査を直接書く。旧ページ名（`workspace.html`・`evidence.html`・
+`dependencies.html`・`operations.html`・`records.html`・`component-ops/`）は公開しない。
 
 PSWB #141の利用側6件・親 #262・#141は、監査と同じrepo/PR番号で結合する。
 閉鎖後も統合工程・台帳・main包含・head/merge/mainのActionsを同じPR行と詳細で確認できる。

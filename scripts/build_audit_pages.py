@@ -130,10 +130,9 @@ def pswb_migration(snapshot, fetch):
     return result
 
 
-def favicon_link_tags(href_prefix=""):
+def favicon_link_tags():
     """Relative favicon links. A root-absolute href would hit the portfolio host, not this Pages site."""
-    ico = href_prefix + "favicon.ico"
-    png = href_prefix + "favicon.png"
+    ico, png = "favicon.ico", "favicon.png"
     return (
         f'<link rel="icon" href="{ico}" sizes="16x16 32x32 48x48">'
         f'<link rel="icon" type="image/png" href="{png}">'
@@ -473,24 +472,10 @@ def build(out, *, repos=None, previous=None, previous_history=None, source_root=
         workspace_snapshot = dict(snapshot, ci_failure_evidence=failure_evidence)
         write_workspace(workspace_snapshot, evidence, history, stage, source_root, previous=before,
                                     ui=ci._load_pysaiyanweboo(), head=favicon_link_tags())
-        # Publish the standalone operations guide alongside the audit workspace.
+        # 🗃️ The format lab (PySaiyanWeBoo's formatlab component) with its CLIs and offline ZIP.
         if (source_root / 'tools/format-lab').is_dir():
             subprocess.run([sys.executable, source_root / 'tools/format-lab/build.py',
                             stage / 'tools/format-lab'], check=True)
-        (stage / 'workspace.html').replace(stage / 'index.html')
-        # ↪️ Old page names open the matching view of 🛰️ 継続監査.
-        aliases = {'workspace.html': 'queue', 'evidence.html': 'queue', 'dependencies.html': 'audit', 'operations.html': 'ops',
-                   'records.html': 'records', 'component-ops/index.html': 'ops'}
-        for path, view in aliases.items():
-            up = '../' if '/' in path else ''
-            (stage / path).parent.mkdir(parents=True, exist_ok=True)
-            (stage / path).write_text(
-                '<!doctype html><html lang="ja"><meta charset="utf-8">'
-                '<meta name="viewport" content="width=device-width,initial-scale=1">' + favicon_link_tags(up) +
-                f'<meta http-equiv="refresh" content="0;url={up}index.html#{view}">'
-                f'<title>継続監査</title><a href="{up}index.html#{view}">継続監査を開く</a>'
-                f'<script>location.replace({json.dumps(up + "index.html")}+(location.hash||"#{view}"))</script></html>',
-                encoding='utf-8')
         ui = ci._load_pysaiyanweboo()
         ledger = source_root / 'site/nano-environment-benchmarks.md'
         publish_benchmark_ledger(stage, ledger, ui)

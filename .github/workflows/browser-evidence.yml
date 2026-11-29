@@ -50,7 +50,6 @@ jobs:
           site.mkdir()
           write_workspace({'generated_at': evidence['built_at'], 'records': [{'id': r['id']} for r in evidence['records']]},
                           evidence, {'weeks': []}, site, Path('.'), ui=ui)
-          (site / 'workspace.html').rename(site / 'index.html')
           (site / 'pswb-records.js').write_text(ui.js_source('records.js'), encoding='utf-8')
           PY
       - name: Capture and verify screenshot from this checkout
