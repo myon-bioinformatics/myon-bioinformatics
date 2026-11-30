@@ -12,7 +12,7 @@ earlier measurements; Aoi's 20→12 exported rows are still not installed counts
 | Selected feature | Exact child source | What remains |
 |---|---|---|
 | MCP lab SDK chat client | [`06cdc8e4e14d50de45c8b8122a5ccff6911c3404`](https://github.com/myon-bioinformatics/mcp-toolcall-lab/tree/06cdc8e4e14d50de45c8b8122a5ccff6911c3404) | Original `chat_sim.send_direct` / `send_via_chat`, real MCP 2.3.0 and Pydantic 2.14.1 closure. A separately hosted FastMCP server is still required. |
-| BTK Markdown/HTML mirror checks | [`111f6d78befae28acfb198a45b72e5aa0e59dcde`](https://github.com/myon-bioinformatics/browser-test-kit/tree/111f6d78befae28acfb198a45b72e5aa0e59dcde) | Original fact readers/comparator, **both** markdown-it 15.0.3 and marked 18.1.1, linkedom 0.18.13, existing Playwright **test runner** 1.64.1; no browser engine needed by these cases. |
+| BTK Markdown/HTML mirror checks | [`111f6d78befae28acfb198a45b72e5aa0e59dcde`](https://github.com/myon-bioinformatics/BrowserTestKit/tree/111f6d78befae28acfb198a45b72e5aa0e59dcde) | Original fact readers/comparator, **both** markdown-it 15.0.3 and marked 18.1.1, linkedom 0.18.13, existing Playwright **test runner** 1.64.1; no browser engine needed by these cases. |
 
 MCP's source HEAD was unchanged from the inventory. BTK's relevant source/lock
 was refreshed for this feature only; the historical inventory is not rewritten
