@@ -3,7 +3,7 @@
 This directory is the canonical source for repository-level agent guidance shared across `myon-bioinformatics` projects.
 
 - `AGENTS.md`: common repository guidance for coding agents.
-- `CLAUDE.md`: common Claude-specific behavior and review-only rules.
+- `CLAUDE.md`: imports `AGENTS.md` for Claude Code.
 
 Repository-local copies may add project-specific requirements, but shared rules should be changed here first to avoid drift. If a local rule intentionally conflicts with a shared rule, document the reason next to the local override so the deviation is explicit and reviewable.
 
@@ -63,7 +63,7 @@ is found under the same file name and `name:` in every repository
 | Workflow syntax validation (standalone) | `actionlint.yml` | `Validate GitHub Actions` |
 | Stdlib-only runtime matrix (`python -S`) | `runtime-compatibility.yml` | `Stdlib runtime compatibility` |
 | GitHub Pages build and deploy | `pages.yml` | `Pages` |
-| `@claude` mention handler | `claude.yml` | `Claude` |
+| Optional `@claude` mention handler | `claude.yml` | `Claude` |
 | Published-platform matrix | `platform-matrix.yml` | `Platform matrix` |
 | Shared Python launcher tests | `py-launch-tests.yml` | `py_launch tests` |
 | Open WebUI Docker smoke | `openwebui-docker-smoke.yml` | `OpenWebUI Docker smoke` |
