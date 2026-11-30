@@ -4,7 +4,7 @@ import sys
 import tempfile
 import unittest
 
-from tools.compare_python_results import compare
+from tools.compare_python_results import compare, main
 
 
 class ResultComparisonTests(unittest.TestCase):
@@ -43,6 +43,32 @@ class ResultComparisonTests(unittest.TestCase):
     def test_stdout_mismatch(self):
         with self.assertRaisesRegex(ValueError, "stdout differs"):
             self.run_case('print(Path(os.environ["TMPDIR"]).parent.name)')
+
+    def test_repeatable_candidates_share_one_reference_result(self):
+        work = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        script = work / "probe.py"
+        script.write_text(
+            "import os\nfrom pathlib import Path\n"
+            'role = Path(os.environ["TMPDIR"]).parent.name\n'
+            'Path(__file__).with_name(role).touch(exist_ok=False)\n'
+            'print("same output")\n', encoding="utf-8",
+        )
+        case = '{"script":"-c","args":["print(42)"]}'
+        self.assertEqual(main([case, "--reference", sys.executable, "--candidate", sys.executable,
+                               "--candidate", sys.executable]), 0)
+        result = compare({"script": str(script), "args": []}, sys.executable, sys.executable, 10,
+                         additional_candidates=[sys.executable])
+        self.assertEqual(result["stdout_bytes"], len(b"same output\n"))
+        self.assertEqual({item.name for item in work.iterdir()},
+                         {"probe.py", "reference", "candidate", "candidate-2"})
+
+    def test_second_candidate_mismatch_is_reported(self):
+        case = {"script": "-c", "args": [
+            "import os; from pathlib import Path; "
+            'print(Path(os.environ["TMPDIR"]).parent.name == "candidate-2")',
+        ]}
+        with self.assertRaisesRegex(ValueError, "stdout differs .*candidate-2"):
+            compare(case, sys.executable, sys.executable, 10, additional_candidates=[sys.executable])
 
     def test_trees_compare_paths_and_contents(self):
         setup = 'out = Path(sys.argv[1]); out.mkdir()\nrole = out.parent.name\n'

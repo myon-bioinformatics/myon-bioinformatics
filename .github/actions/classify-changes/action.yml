@@ -21,7 +21,7 @@ outputs:
     description: "true when .github/workflows/** changed."
     value: ${{ steps.classify.outputs.workflow_changed }}
   changed_count:
-    description: "Number of changed files observed."
+    description: "Number of changed paths observed, including both sides of a rename."
     value: ${{ steps.classify.outputs.changed_count }}
   selected_suites:
     description: JSON array of suite names selected for a pull request.
@@ -97,7 +97,12 @@ runs:
         # Preserve arbitrary filenames without leaking across calls in the same job.
         changed_paths=$(mktemp "${RUNNER_TEMP}/changed-paths.XXXXXX")
         trap 'rm -f -- "$changed_paths"' EXIT
-        if git diff --name-only -z "$BASE" "$HEAD" > "$changed_paths"; then
+        diff_options=(--name-only -z --no-renames)
+        if [[ "$EVENT_NAME" == pull_request && -n "$SUITE_PATHS" ]]; then
+          # Use the PR's changes for both the job gates and the suite selection.
+          diff_options+=(--merge-base)
+        fi
+        if git diff "${diff_options[@]}" "$BASE" "$HEAD" -- > "$changed_paths"; then
           mapfile -d '' -t files < "$changed_paths"
         else
           status=$?
@@ -120,6 +125,7 @@ runs:
 
           forced_heavy=false
           for p in "${forced[@]}"; do
+            p=${p%/}
             if [[ "$f" == "$p" || "$f" == "$p"/* ]]; then
               forced_heavy=true
               break
@@ -182,8 +188,6 @@ runs:
           write_full_suite_outputs not_pull_request
         elif [[ "$force_full_suite" == true ]]; then
           write_full_suite_outputs forced_path
-        elif ! git diff --name-only -z --no-renames --merge-base "$BASE" "$HEAD" > "$changed_paths"; then
+        elif ! python3 "$ACTION_PATH/select_suites.py" "$changed_paths" >> "$GITHUB_OUTPUT"; then
           write_full_suite_outputs unreliable_diff
-        else
-          python3 "$ACTION_PATH/select_suites.py" "$changed_paths" >> "$GITHUB_OUTPUT"
         fi

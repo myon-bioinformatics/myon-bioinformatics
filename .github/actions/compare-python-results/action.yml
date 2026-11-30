@@ -1,9 +1,13 @@
 name: Compare Python results
-description: Exercise one repository contract on Python 3.15 and 3.12 and compare its output.
+description: Compare one Python 3.15 result with the same contract on older interpreters.
 inputs:
   case:
     description: JSON with script, args and optional stdin or output_tree.
     required: true
+  candidate-versions:
+    description: Space-separated Python minor versions from 3.9 through 3.14.
+    required: false
+    default: "3.12"
 runs:
   using: composite
   steps:
@@ -15,9 +19,25 @@ runs:
       shell: bash
       env:
         CASE_JSON: ${{ inputs.case }}
+        CANDIDATE_VERSIONS: ${{ inputs.candidate-versions }}
       run: |
-        uv python install 3.15 3.12
+        read -r -a versions <<< "$CANDIDATE_VERSIONS"
+        if [[ "$CANDIDATE_VERSIONS" == *$'\n'* ]] || (( ${#versions[@]} == 0 )); then
+          echo "Expected space-separated candidate versions from 3.9 through 3.14." >&2
+          exit 2
+        fi
+        for version in "${versions[@]}"; do
+          if [[ ! "$version" =~ ^3\.(9|1[0-4])$ ]]; then
+            echo "Unsupported candidate Python version: $version" >&2
+            exit 2
+          fi
+        done
+        uv python install 3.15 "${versions[@]}"
         reference=$(uv python find --managed-python 3.15)
-        candidate=$(uv python find --managed-python 3.12)
+        candidates=()
+        for version in "${versions[@]}"; do
+          executable=$(uv python find --managed-python "$version")
+          candidates+=(--candidate "$executable")
+        done
         "$reference" -B -S "$GITHUB_ACTION_PATH/../../../tools/compare_python_results.py" \
-          "$CASE_JSON" --reference "$reference" --candidate "$candidate"
+          "$CASE_JSON" --reference "$reference" "${candidates[@]}"

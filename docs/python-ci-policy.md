@@ -11,7 +11,7 @@ versions with that backing (for example 3.11+ or 3.12+), next to "built and
 tested on the newest 3.x", "3.12 confirmed by SHA comparison" and
 "recommended: the newest 3.x". `fleet_check.python_floor` therefore accepts a
 runtime matrix that starts above the declared floor, including `"3.x"`.
-The parent's own matrices described below move last; rollout is tracked in #443.
+The rollout is tracked in #443.
 
 Runtime support and development tooling have separate floors. The parent vendor
 utilities retain their Python 3.9 standard-library contract; `gh_workflow.py`
@@ -20,10 +20,11 @@ without installing third-party packages. They exercise offline locked vendor
 materialization, tamper rejection, `fleet_check.check_imports`, and
 workflow-trigger parsing at the applicable floor.
 
-Pytest/development jobs use Python 3.11 or newer. The main regression matrix runs
-3.11–3.15; vendor portability also runs on Windows/macOS 3.15. Removing older
-pytest jobs does not lower or replace any runtime contract. JUnit collection
-names match these development matrices; stdlib smoke results are separate jobs.
+The parent runs its main regression suite on Python 3.15. Vendor portability
+also runs on Windows/macOS 3.15. The Linux parity job compares a representative
+runtime-planner result for 3.11–3.14 against 3.15. The declared runtime floors
+retain their own smoke tests. JUnit collection covers the main regression
+suite and the portability jobs.
 
 Those pytest jobs install the `dev` group from `pyproject.toml` and invoke
 `uv run pytest`. The group lists lower bounds only. The parent's `uv.lock` is committed and
@@ -84,10 +85,12 @@ not change child repositories or the child workflow template.
 
 Keep the expected behavior and boundary assertions in the Python 3.15 suite.
 For each deterministic cross-version contract, run the same input against the
-same checkout on 3.15 and 3.12. The shared `.github/actions/compare-python-results`
-action runs both interpreters concurrently on Linux with separate temporary
-directories. Each command must exit successfully. CI compares standard output
-byte for byte by length and SHA-256. For a file-producing command, give it an
+same checkout on 3.15 and the supported older interpreters. The shared
+`.github/actions/compare-python-results` action runs a case once under Python
+3.15 and once per candidate on Linux, with separate temporary directories. Set
+`candidate-versions` to a space-separated list such as `"3.11 3.12 3.13 3.14"`.
+The default candidate is 3.12. Each command must exit successfully. Every
+candidate is compared with the same reference length and SHA-256. For a file-producing command, give it an
 `{output}` directory and set `output_tree` to true to compare relative filenames
 and contents. Each command must produce evidence. A shared bug can pass this
 comparison, so retain the independent expected-value tests on 3.15.
@@ -100,7 +103,8 @@ comparison exercises its observable contract. For local reproduction from the
 consumer root, pass its workflow's case JSON to the parent tool:
 
 ```sh
-python3.15 /path/to/parent/tools/compare_python_results.py "$CASE_JSON"
+python3.15 /path/to/parent/tools/compare_python_results.py "$CASE_JSON" \
+  --candidate python3.11 --candidate python3.12
 ```
 
 ## Selecting suites for a pull request
@@ -115,12 +119,14 @@ with:
 ```
 
 On a pull request, `selected_suites` is a JSON array to match against fixed
-test commands. Every changed path must match at least one suite. A rename
-checks both paths. A path may select multiple suites, for example when two
-suites cover the same shared library. The caller can omit shared files from
-the map to require a full run when those files change.
+test commands. The selector and other job gates use the paths changed since
+the pull request's merge base. Every changed path must match at least one
+suite. A rename checks both paths. A path may select multiple suites when
+they cover the same shared library. Omit shared configuration and fixtures
+from the map to require a full run when they change.
 
-Run the full suite whenever `run_all` is `true`. That includes pushes, manual
-runs, unmapped paths, and diffs the action cannot reliably inspect.
+Run only selected suites when `run_all` is exactly `false`. Run the full suite
+in all other cases, including pushes, manual runs, invalid maps, unmapped
+paths and diffs the action cannot reliably inspect.
 `suite_selection_reason` explains which branch was taken. The existing
 documentation, product, and workflow outputs remain available to callers.
