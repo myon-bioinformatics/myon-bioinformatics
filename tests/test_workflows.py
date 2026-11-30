@@ -1105,7 +1105,7 @@ def test_pages_guide_inputs_reach_the_shell_through_env_and_the_renderer_is_pinn
                             "ARTIFACT_PATH": "${{ inputs.artifact_path }}",
                             "GUIDE_REPOSITORY": "${{ github.repository }}",
                             "GUIDE_OVERLAY": "${{ github.event_name == 'pull_request' && 'strict' || 'report' }}"}
-    assert 'python -m pysaiyanweboo --page "$GUIDE_PAGE" --site "$site" "${features[@]}"' in guide["run"]   # 📘 guide_site decides the rest
+    assert 'python -m pysaiyanweboo --page "$GUIDE_PAGE" --site "$ARTIFACT_PATH" --guide-dir "$GUIDE_DIR" "${features[@]}"' in guide["run"]   # 📘 guide_site decides the rest
     # 🧪 the guide's 型 over the built guide (page_overlay): a pull request stops where they part, main reports; the pictures and
     # overlay.md stay outside the Pages artifact, in the step summary and an artifact of their own, also when the build stopped.
     assert '--overlay "$GUIDE_OVERLAY" --output-dir "$RUNNER_TEMP/guide-overlay"' in guide["run"] and "--with playwright" in guide["run"]
