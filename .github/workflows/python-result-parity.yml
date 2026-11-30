@@ -17,8 +17,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Compare Python 3.15 and 3.12 results
+      - name: Compare Python 3.15 with older Python results
         uses: ./.github/actions/compare-python-results
         with:
+          candidate-versions: "3.11 3.12 3.13 3.14"
           case: >-
             {"script":"tools/runtime_plan.py","args":["--profiles","runtime-profiles.json","--profile","aoi-numeric-native","--environment","tests/fixtures/runtime_plan/synthetic-debian13-amd64.json"]}

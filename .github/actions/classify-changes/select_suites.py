@@ -15,10 +15,17 @@ def valid_filter(pattern: object) -> bool:
     )
 
 
+def unique_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    mapping = dict(pairs)
+    if len(mapping) != len(pairs):
+        raise ValueError("duplicate suite mapping key")
+    return mapping
+
+
 def select_suites(mapping: str, changed: bytes) -> tuple[list[str], str]:
     try:
-        suites = json.loads(mapping)
-    except ValueError:
+        suites = json.loads(mapping, object_pairs_hook=unique_keys)
+    except (ValueError, RecursionError):
         return [], "invalid_mapping"
     if not isinstance(suites, dict) or not suites or any(
         not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name)

@@ -177,7 +177,8 @@ def classifier_script():
 
 
 def classify(tmp_path, files, *, event='pull_request', forced='', fail=False, missing_base=False,
-            push_forced=False, push_before_sha=None, suite_paths='', fail_suite_diff=False):
+            push_forced=False, push_before_sha=None, suite_paths='', fail_suite_diff=False,
+            fail_selector=False):
     paths = tmp_path / 'paths'
     paths.write_bytes(b''.join(p.encode() + b'\0' for p in files))
     git = tmp_path / 'git'
@@ -198,6 +199,10 @@ def classify(tmp_path, files, *, event='pull_request', forced='', fail=False, mi
         'exit 0\n'
     )
     git.chmod(0o755)
+    if fail_selector:
+        python = tmp_path / 'python3'
+        python.write_text('#!/bin/bash\nexit 1\n')
+        python.chmod(0o755)
     out = tmp_path / 'output'
     before = push_before_sha if push_before_sha is not None else 'a' * 40
     env = dict(os.environ, PATH=str(tmp_path) + ':' + os.environ['PATH'],
@@ -273,6 +278,7 @@ def test_diff_failure_cannot_claim_product_skip(tmp_path):
     (['lib/odd\nname.py'], '{"unit":["lib/"]}', [], 'unreliable_diff'),
     ([], '{"unit":["lib/"]}', [], 'no_paths'),
     (['lib/check.py'], '{"unit":["../lib/"]}', [], 'invalid_mapping'),
+    (['lib/check.py'], '{"unit":["other/"],"unit":["lib/"]}', [], 'invalid_mapping'),
     (['lib/check.py'], 'not JSON', [], 'invalid_mapping'),
 ])
 def test_opt_in_suite_selection(tmp_path, files, mapping, expected, reason):
@@ -289,7 +295,9 @@ def test_opt_in_suite_selection(tmp_path, files, mapping, expected, reason):
     ({'missing_base': True}, 'unreliable_diff'),
     ({'fail': True}, 'unreliable_diff'),
     ({'fail_suite_diff': True}, 'unreliable_diff'),
+    ({'fail_selector': True}, 'unreliable_diff'),
     ({'forced': 'lib'}, 'forced_path'),
+    ({'forced': 'lib/'}, 'forced_path'),
 ])
 def test_suite_selection_runs_full_suite_when_diff_unreliable(tmp_path, options, reason):
     result, values = classify(tmp_path, ['lib/check.py'], suite_paths='{"unit":["lib/"]}', **options)
@@ -299,12 +307,16 @@ def test_suite_selection_runs_full_suite_when_diff_unreliable(tmp_path, options,
     assert values['suite_selection_reason'] == reason
 
 
-def test_suite_selection_counts_both_rename_paths_from_merge_base(repo, tmp_path):
+@pytest.mark.parametrize('mapping,count,selected,reason', [
+    ('{"source":["before/"],"docs":["docs/"]}', '2', ['docs', 'source'], 'matched'),
+    ('', '3', [], 'no_mapping'),
+])
+def test_classification_counts_source_renamed_to_docs(repo, tmp_path, mapping, count, selected, reason):
     write(repo, 'before/check.py')
     base = commit(repo)
     git(repo, 'checkout', '-qb', 'feature')
-    (repo / 'after').mkdir()
-    git(repo, 'mv', 'before/check.py', 'after/check.py')
+    (repo / 'docs').mkdir()
+    git(repo, 'mv', 'before/check.py', 'docs/check.md')
     head = commit(repo)
     git(repo, 'checkout', '-qb', 'updated-base', base)
     write(repo, 'unrelated.txt')
@@ -312,13 +324,17 @@ def test_suite_selection_counts_both_rename_paths_from_merge_base(repo, tmp_path
     out = tmp_path / 'suite-output'
     env = dict(os.environ, GITHUB_OUTPUT=str(out), RUNNER_TEMP=str(tmp_path),
                ACTION_PATH=str(ROOT / '.github/actions/classify-changes'),
-               SUITE_PATHS='{"old":["before/"],"new":["after/"]}', FORCE_HEAVY_PATHS='',
+               SUITE_PATHS=mapping, FORCE_HEAVY_PATHS='',
                EVENT_NAME='pull_request', PR_BASE_SHA=updated_base, PR_HEAD_SHA=head)
     result = subprocess.run(['bash', '-c', classifier_script()], cwd=repo, env=env, capture_output=True)
     assert result.returncode == 0, result.stderr
     values = dict(line.split('=', 1) for line in out.read_text().splitlines())
-    assert json.loads(values['selected_suites']) == ['new', 'old']
-    assert values['run_all'] == 'false'
+    assert values['docs_only'] == 'false'
+    assert values['product_changed'] == 'true'
+    assert values['changed_count'] == count
+    assert json.loads(values['selected_suites']) == selected
+    assert values['run_all'] == str(not selected).lower()
+    assert values['suite_selection_reason'] == reason
 
 
 def test_missing_push_base_fails_open_with_workflow_lint(tmp_path):
@@ -412,9 +428,15 @@ def test_python_39_lane_uses_uv_on_current_runner_without_lowering_pytest_floor(
     assert setup["with"]["activate-environment"] == "true"
     pytest = workflow["jobs"]["pytest"]
     assert pytest["runs-on"] == "ubuntu-latest"
-    assert all(tuple(map(int, version.split("."))) >= (3, 11)
-               for version in pytest["strategy"]["matrix"]["python"])
-    assert "3.15" in pytest["strategy"]["matrix"]["python"]
+    assert pytest["strategy"]["matrix"]["python"] == ["3.15"]
+    check_lock = next(step for step in pytest["steps"] if step.get("run") == "uv lock --check")
+    assert "if" not in check_lock
+    collector = workflow["jobs"]["failure-identity"]
+    assert json.loads(collector["with"]["expected-reports"]) == [
+        "junit-parent-py3.15/junit.xml",
+        "junit-vendor-windows-latest-py3.15/vendor.xml",
+        "junit-vendor-macos-latest-py3.15/vendor.xml",
+    ]
 
 
 def test_node_python_39_lane_uses_uv_on_current_runner_without_changing_modern_matrix():

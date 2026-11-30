@@ -27,7 +27,7 @@ on:
         description: "true when .github/workflows/** changed."
         value: ${{ jobs.changes.outputs.workflow_changed }}
       changed_count:
-        description: "Number of changed files observed."
+        description: "Number of changed paths observed, including both sides of a rename."
         value: ${{ jobs.changes.outputs.changed_count }}
       selected_suites:
         description: JSON array of suite names selected for a pull request.

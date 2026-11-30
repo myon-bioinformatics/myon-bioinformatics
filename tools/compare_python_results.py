@@ -1,4 +1,4 @@
-"""Compare the same offline CLI fixture under two Python interpreters."""
+"""Compare an offline CLI fixture against one Python reference result."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
@@ -64,26 +64,32 @@ def exercise(case, executable, work, timeout):
     return size, digest(stdout), files
 
 
-def compare(case, reference, candidate, timeout):
+def compare(case, reference, candidate, timeout, *, additional_candidates=()):
+    executables = {"reference": reference, "candidate": candidate}
+    executables.update((f"candidate-{number}", exe)
+                       for number, exe in enumerate(additional_candidates, 2))
     with tempfile.TemporaryDirectory(prefix="python-results-") as tmp, ThreadPoolExecutor(2) as pool:
         runs = {
             name: pool.submit(exercise, case, exe, Path(tmp) / name, timeout)
-            for name, exe in (("reference", reference), ("candidate", candidate))
+            for name, exe in executables.items()
         }
-        results = []
-        for name, task in runs.items():
+        def result(name):
             try:
-                results.append(task.result())
+                return runs[name].result()
             except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
-                raise ValueError(f"{name} failed: {exc}") from exc
-        (size, stdout_sha, files), (other_size, other_sha, other_files) = results
-        if (size, stdout_sha) != (other_size, other_sha):
-            raise ValueError(f"stdout differs (reference {size} bytes {stdout_sha}, "
-                             f"candidate {other_size} bytes {other_sha})")
-        for path in sorted(files.keys() | other_files.keys()):
-            if files.get(path) != other_files.get(path):
-                raise ValueError(f"output file {path!r} differs "
-                                 f"(reference {files.get(path, 'missing')}, candidate {other_files.get(path, 'missing')})")
+                raise ValueError(f"{name} failed: {exc} ({executables[name]})") from exc
+
+        size, stdout_sha, files = result("reference")
+        for name in list(runs)[1:]:
+            other_size, other_sha, other_files = result(name)
+            label = f"{name} ({executables[name]})"
+            if (size, stdout_sha) != (other_size, other_sha):
+                raise ValueError(f"stdout differs (reference {size} bytes {stdout_sha}, "
+                                 f"{label} {other_size} bytes {other_sha})")
+            for path in sorted(files.keys() | other_files.keys()):
+                if files.get(path) != other_files.get(path):
+                    raise ValueError(f"output file {path!r} differs "
+                                     f"(reference {files.get(path, 'missing')}, {label} {other_files.get(path, 'missing')})")
         return {"stdout_bytes": size, "stdout_sha256": stdout_sha, "output_files": len(files)}
 
 
@@ -91,7 +97,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("case_json", help="JSON object with script, args and optional stdin/output_tree")
     parser.add_argument("--reference", default="python3.15")
-    parser.add_argument("--candidate", default="python3.12")
+    parser.add_argument("--candidate", action="append", help="older interpreter to compare (repeatable; default: python3.12)")
     parser.add_argument("--timeout", type=int, default=120, help="seconds per command")
     args = parser.parse_args(argv)
     try:
@@ -106,7 +112,8 @@ def main(argv=None):
             raise ValueError("output_tree requires a matching {output} argument")
         if args.timeout <= 0:
             raise ValueError("--timeout must be positive")
-        print(json.dumps(compare(case, args.reference, args.candidate, args.timeout)))
+        candidate, *others = args.candidate or ["python3.12"]
+        print(json.dumps(compare(case, args.reference, candidate, args.timeout, additional_candidates=others)))
     except (OSError, ValueError) as exc:
         parser.exit(1, f"comparison failed: {exc}\n")
     return 0

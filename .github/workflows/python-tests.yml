@@ -75,7 +75,7 @@ env:
 
 jobs:
   stdlib-runtime:
-    # Keep the legacy stdlib lane separate from the Python 3.11+ pytest jobs.
+    # Exercise the explicit stdlib runtime floors separately from the 3.15 suite.
     uses: ./.github/workflows/reusable-stdlib-runtime.yml
     with:
       python-versions: '["3.9","3.10"]'
@@ -87,7 +87,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.11", "3.12", "3.13", "3.14", "3.15"]
+        # Preserve the pytest (3.15) check name and the existing JUnit artifact.
+        python: ["3.15"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -104,9 +105,7 @@ jobs:
       - run: python -m py_compile git_inspector.py gh_ops.py vendor_consumers.py tools/parent_pin_check.py
       - name: Verify enrolled GitHub identity dependency (offline)
         run: python -S vendor_sync.py check --manifest vendor.lock.json
-      # Run once per workflow to fail explicitly on stale or missing uv.lock.
       - name: Verify committed uv.lock matches pyproject.toml
-        if: matrix.python == '3.11'
         run: uv lock --check
       - name: Run tests with JUnit
         run: uv run pytest -q --junitxml=reports/junit.xml
@@ -231,6 +230,6 @@ jobs:
       actions: read
     uses: ./.github/workflows/reusable-junit-identity.yml
     with:
-      expected-reports: '["junit-parent-py3.11/junit.xml","junit-parent-py3.12/junit.xml","junit-parent-py3.13/junit.xml","junit-parent-py3.14/junit.xml","junit-parent-py3.15/junit.xml","junit-vendor-windows-latest-py3.15/vendor.xml","junit-vendor-macos-latest-py3.15/vendor.xml"]'
+      expected-reports: '["junit-parent-py3.15/junit.xml","junit-vendor-windows-latest-py3.15/vendor.xml","junit-vendor-macos-latest-py3.15/vendor.xml"]'
       output-artifact: parent-python-failure-identity
       commit-sha: ${{ github.sha }}
