@@ -120,6 +120,11 @@ def test_web_ui_flow_workspace_lock_is_not_accepted_after_the_move_to_ascii_arti
         'myon-bioinformatics/video_to_image_gui',
     }
     assert sorted((x['repository'], x['source']) for x in result['missing']) == [
+        ('myon-bioinformatics/PySaiyanWeBoo', 'LICENSE'),
+        ('myon-bioinformatics/PySaiyanWeBoo', 'pysaiyanweboo.py'),
+        ('myon-bioinformatics/PySaiyanWeBoo', 'workbench/async-task.js'),
+        ('myon-bioinformatics/PySaiyanWeBoo', 'workbench/studio.js'),
+        ('myon-bioinformatics/PySaiyanWeBoo', 'workbench/style.css'),
         ('myon-bioinformatics/ascii_artist', 'examples/pr-flow.json'),
         ('myon-bioinformatics/myon-bioinformatics', 'fleet_check.py'),
         ('myon-bioinformatics/myon-bioinformatics', 'tools/stdlib_min/pillow_min.py')]
