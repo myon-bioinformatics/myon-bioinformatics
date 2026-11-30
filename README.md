@@ -300,7 +300,7 @@ Experiments in short expressions that keep their meaning for a given reader: whi
 <!-- QUICKSTART:START -->
 ## CLI quick start
 
-Python 3.11+ を基本とし、JavaScript を使う入口は Node 26。Python は uv で管理する。CI は `setup-uv` の `version: latest` を使用し、Python の準備も同じ step にまとめる。基本実行は標準ライブラリ中心で、テスト・ブラウザ・実トークン計測の依存は必要時に追加する。
+Python 3.11+ を基本とし（✅ 3.12 は SHA 照合で確認済み ／ 🧪 実装とテストは最新の 3.x ／ ⭐ 推奨: 最新の 3.x）、JavaScript を使う入口は Node 26。Python は uv で管理する。CI は `setup-uv` の `version: latest` を使用し、Python の準備も同じ step にまとめる。基本実行は標準ライブラリ中心で、テスト・ブラウザ・実トークン計測の依存は必要時に追加する。
 
 | プロジェクト | 役割 | 前提 | 期待出力・失敗時の確認 |
 | --- | --- | --- | --- |
