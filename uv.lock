@@ -152,9 +152,6 @@ version = "0.0.0"
 source = { virtual = "." }
 
 [package.dev-dependencies]
-pytest-only = [
-    { name = "pytest" },
-]
 dev = [
     { name = "coverage" },
     { name = "pip" },
@@ -165,11 +162,13 @@ dev = [
 pages = [
     { name = "pysaiyanweboo" },
 ]
+pytest-only = [
+    { name = "pytest" },
+]
 
 [package.metadata]
 
 [package.metadata.requires-dev]
-pytest-only = [{ name = "pytest", specifier = ">=8" }]
 dev = [
     { name = "coverage", specifier = ">=7" },
     { name = "pip", specifier = ">=23" },
@@ -178,6 +177,7 @@ dev = [
     { name = "pyyaml", specifier = ">=6" },
 ]
 pages = [{ name = "pysaiyanweboo", git = "https://github.com/myon-bioinformatics/PySaiyanWeBoo?rev=main" }]
+pytest-only = [{ name = "pytest", specifier = ">=8" }]
 
 [[package]]
 name = "packaging"
@@ -218,7 +218,7 @@ wheels = [
 [[package]]
 name = "pysaiyanweboo"
 version = "0.1.0"
-source = { git = "https://github.com/myon-bioinformatics/PySaiyanWeBoo?rev=main#a79d34429d4cab96d81d33d7ffa1b4c9b9fd72bc" }
+source = { git = "https://github.com/myon-bioinformatics/PySaiyanWeBoo?rev=main#74df9e07bd394f86369817420c0f3ebd08e1da99" }
 
 [[package]]
 name = "pytest"

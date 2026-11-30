@@ -108,7 +108,6 @@ __all__ = [
     "ini_to_markdown",
     "markdown_to_ini",
     "toml_to_markdown",
-    "toml_reader",
     "markdown_to_toml",
     "dotenv_to_markdown",
     "pixiv_to_markdown",
@@ -147,13 +146,9 @@ __all__ = [
     "UNSUPPORTED",
 ]
 
-import argparse, ast, calendar as calendar_module, configparser, csv, doctest, email as email_module, email.message as email_message, email.policy as email_policy, email.utils as email_utils, graphlib, html as html_module, importlib.metadata as importlib_metadata, inspect, io, json, math, platform, re, statistics, sys, tokenize, unicodedata
+import argparse, ast, calendar as calendar_module, configparser, csv, doctest, email as email_module, email.message as email_message, email.policy as email_policy, email.utils as email_utils, graphlib, html as html_module, importlib.metadata as importlib_metadata, inspect, io, json, math, platform, re, statistics, sys, tokenize, tomllib, unicodedata
 from dataclasses import dataclass; from html.parser import HTMLParser; from pathlib import Path; from typing import Any, Literal; from urllib.parse import urljoin, urlparse
 
-try:
-    import tomllib
-except ModuleNotFoundError:  # Python < 3.11
-    tomllib = None
 
 # ---------------------------------------------------------------------------
 # Capability notes (kept in-module so a vendored single file stays honest)
@@ -301,6 +296,10 @@ _INLINE_LINK_RE = re.compile(
 )
 _INLINE_IMAGE_RE = re.compile(
     r"!\[([^\]]*)\]\(([^)\s]+)(?:\s+\"([^\"]*)\")?\)"
+)
+# Consume the first complete construct before parsing any syntax inside it.
+_INLINE_HTML_TOKEN_RE = re.compile(
+    rf"(?P<code>`[^`]+`)|(?P<image>{_INLINE_IMAGE_RE.pattern})|(?P<link>{_INLINE_LINK_RE.pattern})"
 )
 _LINKED_IMAGE_RE = re.compile(
     r"\[(?:!\[[^\]]*\]\([^)]+\))\]\(([^)\s]+)(?:\s+\"([^\"]*)\")?\)"
@@ -3030,160 +3029,11 @@ def _toml_dumps(value: Any) -> str:
     return "".join(line + "\n" for line in lines)
 
 
-_TOML_NODE_SCRIPT = r"""
-let text = '';
-process.stdin.setEncoding('utf8');
-process.stdin.on('data', (c) => (text += c)).on('end', () => {
-  let toml;
-  try { toml = require('smol-toml'); } catch (e) { process.stderr.write('missing'); process.exit(3); }
-  let value;
-  try { value = toml.parse(text, {integersAsBigInt: true}); } catch (e) { process.stderr.write('invalid:' + e.message); process.exit(4); }
-  // Tag every container as well as every numeric scalar. Literal TOML keys
-  // cannot then impersonate metadata, and integral floats remain floats.
-  function encode(v) {
-    if (typeof v === 'bigint') return ['int', v.toString()];
-    if (typeof v === 'number') {
-      if (!Number.isFinite(v)) throw new Error('non-finite float');
-      return ['float', Object.is(v, -0) ? '-0.0' : v.toString()];
-    }
-    if (v && typeof v === 'object' && typeof v.toISOString === 'function') throw new Error('datetime');
-    if (Array.isArray(v)) return ['array', v.map(encode)];
-    if (v && typeof v === 'object') return ['table', Object.entries(v).map(([k, child]) => [k, encode(child)])];
-    return ['scalar', v];
-  }
-  try {
-    process.stdout.write(JSON.stringify(encode(value)));
-  } catch (e) { process.stderr.write('subset:' + e.message); process.exit(5); }
-});
-"""
-_TOML_READER: list[str | None] = []
-_NJS_LAUNCH: Any = None
-
-
-def _njs_launch_module() -> Any:
-    global _NJS_LAUNCH
-    if _NJS_LAUNCH is None:
-        import importlib.util
-        from pathlib import Path
-
-        path = Path(__file__).resolve().parent / "vendor" / "njs_launch.py"
-        spec = importlib.util.spec_from_file_location("_vendored_njs_launch", path)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        _NJS_LAUNCH = module
-    return _NJS_LAUNCH
-
-
-def _decode_node_process_bytes(data: Any) -> str:
-    if isinstance(data, str):
-        return data
-    if not data:
-        return ""
-    return data.decode("utf-8", errors="replace")
-
-
-def _toml_node_run(
-    target: str,
-    *args: Any,
-    timeout: float = 30,
-    **kwargs: Any,
-) -> Any:
-    """Run vendored ``njs_launch`` for TOML helpers with ``subprocess``-compatible errors."""
-    import subprocess
-
-    njs_launch = _njs_launch_module()
-    run_kwargs = dict(kwargs)
-    node = run_kwargs.pop("node", None)
-    env_var = run_kwargs.pop("env_var", njs_launch.DEFAULT_ENV_VAR)
-    run_kwargs.pop("probe", None)
-    executable = njs_launch.resolve_node(node=node, env_var=env_var)
-    command = njs_launch.node_command(
-        target, *args, node=executable, probe=False, env_var=env_var
-    )
-    try:
-        return njs_launch.run(
-            target,
-            *args,
-            timeout=timeout,
-            node=executable,
-            probe=False,
-            **run_kwargs,
-        )
-    except njs_launch.LaunchError as exc:
-        if exc.code == "ELAUNCHSTDINCLOSED":
-            status = exc.status if exc.status is not None else -1
-            if status != 0:
-                stderr = _decode_node_process_bytes(exc.stderr)
-                raise RuntimeError(f"Node TOML reader failed: {stderr[:200]}") from exc
-        if exc.code == "ELAUNCHFAILURE" and "timed out" in str(exc):
-            raise subprocess.TimeoutExpired(
-                cmd=command,
-                timeout=timeout,
-                output=exc.stdout,
-                stderr=exc.stderr,
-            ) from exc
-        raise
-
-
-def toml_reader() -> str | None:
-    """Which TOML reader ``toml_to_markdown`` uses: ``"tomllib"``, ``"node"`` or None.
-
-    Python 3.11+ uses ``tomllib``. Older interpreters fall back to Node 26+ with
-    the npm ``smol-toml`` package (resolved via ``NODE_PATH`` or the current
-    directory), probed once on first use; None means neither is available.
-    """
-    if tomllib is not None:
-        return "tomllib"
-    if not _TOML_READER:
-        njs_launch = _njs_launch_module()
-        ok = False
-        try:
-            probe = _toml_node_run("-e", "require('smol-toml')", timeout=30, check=False)
-            ok = probe.returncode == 0
-        except njs_launch.NodeNotFoundError:
-            ok = False
-        _TOML_READER.append("node" if ok else None)
-    return _TOML_READER[0]
-
-
-def _toml_node_value(value: Any) -> Any:
-    """Decode the tagged Node transport without interpreting user table keys."""
-    kind, raw = value
-    if kind == "int":
-        return int(raw)
-    if kind == "float":
-        return float(raw)
-    if kind == "table":
-        return {key: _toml_node_value(child) for key, child in raw}
-    if kind == "array":
-        return [_toml_node_value(child) for child in raw]
-    if kind == "scalar":
-        return raw
-    raise ValueError("Unknown Node TOML value type")
-
-
 def _toml_loads(content: str) -> Any:
-    reader = toml_reader()
-    if reader == "tomllib":
-        try:
-            return tomllib.loads(content)
-        except tomllib.TOMLDecodeError as exc:
-            raise ValueError(f"Invalid TOML: {exc}") from exc
-    if reader is None:
-        raise RuntimeError(
-            "toml_to_markdown requires Python 3.11+ (tomllib) or Node 26+ with smol-toml"
-            " (npm i --no-save smol-toml)"
-        )
-    done = _toml_node_run("-e", _TOML_NODE_SCRIPT, input=content, timeout=30, check=False)
-    stderr = done.stderr.decode("utf-8", errors="replace")
-    stdout = done.stdout.decode("utf-8", errors="replace")
-    if done.returncode == 4:
-        raise ValueError(f"Invalid TOML: {stderr.removeprefix('invalid:')[:300]}")
-    if done.returncode == 5:
-        raise ValueError("TOML contains values outside the reversible structured subset")
-    if done.returncode:
-        raise RuntimeError(f"Node TOML reader failed: {stderr[:200]}")
-    return _toml_node_value(json.loads(stdout))
+    try:
+        return tomllib.loads(content)
+    except tomllib.TOMLDecodeError as exc:
+        raise ValueError(f"Invalid TOML: {exc}") from exc
 
 
 def toml_to_markdown(content: str, title: str = "TOML") -> str:
@@ -3191,8 +3041,7 @@ def toml_to_markdown(content: str, title: str = "TOML") -> str:
 
     The reversible subset is the JSON-compatible TOML value space. TOML
     datetime/date/time values and non-finite floats are rejected rather than
-    silently stringified. Reads with ``tomllib`` (3.11+) or, on older Python,
-    Node 26+ + ``smol-toml`` (see :func:`toml_reader`).
+    silently stringified. Reads with the standard ``tomllib``.
     """
     value = _toml_loads(content)
     try:
@@ -5156,19 +5005,15 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
                 footnote_ref_seen.add(ident)
             return stash(_footnote_ref_html(ident, number, with_id=with_id))
 
-        text = _INLINE_IMAGE_RE.sub(
-            lambda m: stash(markdown_image_to_html(m.group(0))),
-            text,
-        )
-        text = _INLINE_LINK_RE.sub(
-            lambda m: stash(markdown_link_to_html(m.group(0))),
-            text,
-        )
-        text = re.sub(
-            r"`([^`]+)`",
-            lambda m: stash(f"<code>{_escape_html_text(m.group(1))}</code>"),
-            text,
-        )
+        def render_token(match: re.Match[str]) -> str:
+            token = match.group()
+            if match.lastgroup == "code":
+                return stash(f"<code>{_escape_html_text(token[1:-1])}</code>")
+            if match.lastgroup == "image":
+                return stash(markdown_image_to_html(token))
+            return stash(markdown_link_to_html(token))
+
+        text = _INLINE_HTML_TOKEN_RE.sub(render_token, text)
         text = _ANGLE_URL_RE.sub(
             lambda m: stash(_angle_autolink_html(m.group(1))),
             text,
