@@ -8,7 +8,7 @@ registry topology, approved workflow digests or permissions are changed.
 | --- | --- | --- |
 | Aoi | `94fd7c8c6ccefd4a2e2227606a6f51ced36862a6` | [CI](https://github.com/myon-bioinformatics/Aoi/actions/runs/41401590978), shared lock, distributions, reports, links and action uses all success |
 | cli_args | `5059570cdc0ceec33995aeca0eb521066db521e7` | [CLI](https://github.com/myon-bioinformatics/cli_args/actions/runs/41390950935), stdlib both success |
-| web-ui | `a29a40ad123985a3dbb44837c68f98fd6ff9e8b2` | [Tooling](https://github.com/myon-bioinformatics/web-ui/actions/runs/41390085207), UI smoke, Gradio DOM and Pages all success |
+| web-ui | `a29a40ad123985a3dbb44837c68f98fd6ff9e8b2` | [Tooling](https://github.com/myon-bioinformatics/PySaiyanWeBoo/actions/runs/41390085207), UI smoke, Gradio DOM and Pages all success |
 | xprobe | `1ffbb7b984075c683690bbe4e9deb06199cdfe94` | [CI](https://github.com/myon-bioinformatics/xprobe/actions/runs/41390914849), stdlib both success |
 
 ## Lock/source review

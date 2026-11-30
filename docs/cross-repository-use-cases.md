@@ -18,7 +18,7 @@ Running DRAgoWing as a module assumes the parent-directory layout described in i
 | [Aoi](https://github.com/myon-bioinformatics/Aoi/blob/main/README.md) | Select child projects' Python sources and survey how dependencies are used | `python -S scripts/survey_third_party.py --match 'blueprobe/*' --list` | Keeps dependency declarations and local names from all roots, and passes the selected sources to the existing survey |
 | [ascii_artist](https://github.com/myon-bioinformatics/ascii_artist/blob/main/README.md) | Draw processing relationships in a terminal or text report | `diagram(...) / render_diagram(...)` | Formats a selected execution plan into a lightweight text diagram |
 | [BlueProbe](https://github.com/myon-bioinformatics/BlueProbe/blob/main/README.md) | Record structure and unextracted parts from fetched HTML | `blueprobe.py / HtmlSource / inspect_queryu_cache` | Takes QueRyu's selected cache as observation input |
-| [browser-test-kit](https://github.com/myon-bioinformatics/browser-test-kit/blob/main/README.md) | Carry page/environment target selection through comparison and summary | `scripts/app_comparison.py / scripts/app_digest.py --list` | Calls Ironmate's selection API and does not decode out-of-scope PNGs |
+| [browser-test-kit](https://github.com/myon-bioinformatics/BrowserTestKit/blob/main/README.md) | Carry page/environment target selection through comparison and summary | `scripts/app_comparison.py / scripts/app_digest.py --list` | Calls Ironmate's selection API and does not decode out-of-scope PNGs |
 | [cli_args](https://github.com/myon-bioinformatics/cli_args/blob/main/README.md) | Share argument validation and dry-runs of planned execution | `python -S examples/run_cli.py --format json --dry-run -- git status --short` | Passes selected targets explicitly to existing commands |
 | [DRAgoWing](https://github.com/myon-bioinformatics/DRAgoWing/blob/main/README.md) | Select saved results by ID, column, and condition and display them | `python -m dragowing --results <DIR> --out <OUT> --id <ID>` | Passes selected results to the existing HTML view and its own Markdown report. An additional web-ui adapter is unverified |
 | [Err-o-RoadRunner](https://github.com/myon-bioinformatics/Err-o-RoadRunner/blob/main/README.md) | Collect stderr, exit codes, and JUnit only on failure | `python3 -S triage.py digest <artifacts.zip> --limit 5` | Passes selected failure evidence together with ghi run/job identifiers |
@@ -61,7 +61,7 @@ For NVD, explicit CPEs and offline basic processing were confirmed; automatic CP
 
 | Implementation | Merge commit on main | Feature CI passed | Default skips |
 | --- | --- | --- | --- |
-| browser-test-kit #110 | [b353700](https://github.com/myon-bioinformatics/browser-test-kit/commit/b35370057de2d21e0306629787ad3d6668847fee) | 23 | 0 |
+| browser-test-kit #110 | [b353700](https://github.com/myon-bioinformatics/BrowserTestKit/commit/b35370057de2d21e0306629787ad3d6668847fee) | 23 | 0 |
 | mcp-toolcall-lab #148 | [8a60c11](https://github.com/myon-bioinformatics/mcp-toolcall-lab/commit/8a60c116237ede6deeeafbf4bea16e5b3f8845ee) | 8 | 0 |
 | markdown #117 | [0c818f1](https://github.com/myon-bioinformatics/markdown/commit/0c818f116659adebaa2d4042d3b356e5f3094f14) | 24 | 2 |
 
