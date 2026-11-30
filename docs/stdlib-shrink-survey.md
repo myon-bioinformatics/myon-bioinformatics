@@ -9,6 +9,15 @@ minimal setup recipes, test preservation and explicitly unmeasured costs.
 Already-stdlib cores are excluded from deeper reduction work, not from tests.
 This snapshot is advisory: no dependency, adopted source pin, CI or Pages change.
 
+For active min backends, use the
+[Aoi CI and archive decision record](https://github.com/myon-bioinformatics/Aoi/pull/300) as a worked example.
+Keep consumer-facing numerical and single-file contracts in routine CI, using only their locked test dependencies.
+Move expensive reference comparisons to relevant changes or manual runs only when the same inputs and acceptance thresholds remain reproducible.
+Prefer an existing stdlib implementation over a stand-in when it meets the real consumer contract.
+Before retiring a dormant artifact, record a pinned source and verify byte-for-byte restoration from the archive;
+successful restoration does not by itself establish that an active consumer can stop using its source.
+
+
 ## Historical survey (2026-10-20)
 
 Everything below, and the JSON's original top-level `queue` and `inventory`, is
