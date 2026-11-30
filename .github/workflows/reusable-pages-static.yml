@@ -215,8 +215,9 @@ jobs:
 
   deploy:
     needs: verify
-    # A push to the caller's default branch, or a scheduled / manual run on it (the build step regenerates the site).
-    if: github.ref_name == github.event.repository.default_branch && (github.event_name == 'push' || inputs.build != '')
+    # A push to the caller's default branch, or a scheduled run on it: a guide follows PySaiyanWeBoo@main and the code it reads
+    # (its 🧩 機能一覧) without a change to its spec; a build step regenerates its site on any run.
+    if: github.ref_name == github.event.repository.default_branch && (github.event_name == 'push' || github.event_name == 'schedule' || inputs.build != '')
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

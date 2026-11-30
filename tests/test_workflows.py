@@ -1064,7 +1064,9 @@ def test_pages_builds_on_pull_requests_only_for_a_guide_page():
     doc, build, deploy = _pages()
     deploys = f"{ON_DEFAULT_BRANCH} && (github.event_name == 'push' || inputs.build != '')"
     assert build["if"] == f"inputs.guide_page != '' || ({deploys})"
-    assert (deploy["if"], deploy["needs"]) == (deploys, "verify")
+    # 🔁 a scheduled run on the default branch deploys too: a guide follows PySaiyanWeBoo@main and its code without a spec change
+    scheduled = f"{ON_DEFAULT_BRANCH} && (github.event_name == 'push' || github.event_name == 'schedule' || inputs.build != '')"
+    assert (deploy["if"], deploy["needs"]) == (scheduled, "verify")
     assert doc["jobs"]["verify"]["needs"] == "build"
 
 
