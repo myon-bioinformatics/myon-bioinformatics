@@ -1,6 +1,6 @@
 """Publish the format lab (PySaiyanWeBoo's ``formatlab`` component) with its CLIs and its offline ZIP into a fresh directory.
 
-The page is PySaiyanWeBoo's: ``formatlab_document`` writes the HTML, the shared stylesheet and the module that binds it, so nothing here
+The page is PySaiyanWeBoo's: ``component_document("formatlab")`` writes the HTML, the shared stylesheet and the module that binds it, so nothing here
 draws or styles it (myon-bioinformatics#419). This folder keeps what runs outside the page: ``inspect_format.py`` (Python and TOML
 static checks), ``pptx_bench.py`` (Markdown → PPTX benchmark), ``verify.py`` (the exported workspace) and the vendored js-yaml the
 page loads for a YAML check."""
@@ -17,7 +17,7 @@ BESIDE = (*CLIS.values(), "vendor/js-yaml/js-yaml.min.js", "vendor/js-yaml/LICEN
 
 def page(*, bundle=True):
     """The format lab's one page; ``bundle`` links the offline ZIP (the ZIP's own copy does not link itself)."""
-    return ui.formatlab_document(files={**CLIS, **({"bundle": "format-lab.zip"} if bundle else {})})
+    return ui.component_document("formatlab", title="🗃️ 形式変換・検証", files={**CLIS, **({"bundle": "format-lab.zip"} if bundle else {})})
 
 
 def publish(destination):
