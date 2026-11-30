@@ -380,6 +380,27 @@
           "repository": "myon-bioinformatics/myon-bioinformatics",
           "source": "fleet_check.py",
           "destination": "vendor/fleet_check.py"
+        },
+        {
+          "repository": "myon-bioinformatics/PySaiyanWeBoo",
+          "source": "pysaiyanweboo.py",
+          "destination": "vendor/pysaiyanweboo.py",
+          "license": "vendor/PySaiyanWeBoo-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/PySaiyanWeBoo",
+          "source": "workbench/studio.js",
+          "destination": "vendor/workbench/studio.js"
+        },
+        {
+          "repository": "myon-bioinformatics/PySaiyanWeBoo",
+          "source": "workbench/style.css",
+          "destination": "vendor/workbench/style.css"
+        },
+        {
+          "repository": "myon-bioinformatics/PySaiyanWeBoo",
+          "source": "workbench/async-task.js",
+          "destination": "vendor/workbench/async-task.js"
         }
       ]
     },
