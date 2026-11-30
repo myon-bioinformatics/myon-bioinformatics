@@ -64,7 +64,7 @@ These five repositories account for 190 successful tests with no skips.
 search_seq additionally passed
 `python -S -m unittest discover -s tests -p test_sequence_discovery.py` (6 tests).
 Ironmate's consumer connection was already integrated in
-[browser-test-kit #110](https://github.com/myon-bioinformatics/browser-test-kit/pull/110):
+[browser-test-kit #110](https://github.com/myon-bioinformatics/BrowserTestKit/pull/110):
 64 focused tests and actual stdlib comparison/digest were verified in the prior
 wave; its remote merge was rechecked here, rather than counted as new test runs.
 

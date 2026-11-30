@@ -126,7 +126,7 @@ child source copies and test-tool packages are not committed.
 
 ## Reuse and the next stage
 
-Read-only comparison with [`web-ui@fe83ddd`](https://github.com/myon-bioinformatics/web-ui/blob/fe83ddd2913d4cff6bc506886247189e314e0d71/uv.lock)
+Read-only comparison with [`web-ui@fe83ddd`](https://github.com/myon-bioinformatics/PySaiyanWeBoo/blob/fe83ddd2913d4cff6bc506886247189e314e0d71/uv.lock)
 found 64→57 rows for its Gradio-group selection, excluding default dev groups
 equally. All 56 Markdown version/wheel-hash records occur there, but platform
 markers differ and web-ui additionally retains an emscripten `httpx2-jsfetch`

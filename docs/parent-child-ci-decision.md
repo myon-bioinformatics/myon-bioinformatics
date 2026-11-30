@@ -13,9 +13,9 @@ they are not a prerequisite for this distribution goal.
 A consumer must not be able to make vendor verification pass by editing both
 its files and the hashes or verification procedure that judge those files.
 
-- [web-ui #29 review](https://github.com/myon-bioinformatics/web-ui/pull/29#pullrequestreview-5361289568)
+- [web-ui #29 review](https://github.com/myon-bioinformatics/PySaiyanWeBoo/pull/29#pullrequestreview-5361289568)
   identified editable file/provenance hashes as circular evidence.
-- [web-ui #50](https://github.com/myon-bioinformatics/web-ui/pull/50) added the
+- [web-ui #50](https://github.com/myon-bioinformatics/PySaiyanWeBoo/pull/50) added the
   missing mandatory upstream browser regression. It is not evidence of a
   deliberately weakened vendor check.
 - [portfolio #39 correction](https://github.com/myon-bioinformatics/myon-bioinformatics.github.io/pull/39#issuecomment-6164021970)
