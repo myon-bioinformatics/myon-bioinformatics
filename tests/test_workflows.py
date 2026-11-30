@@ -1103,8 +1103,18 @@ def test_pages_guide_inputs_reach_the_shell_through_env_and_the_renderer_is_pinn
                             "GUIDE_FEATURES_CONFIG": "${{ inputs.guide_features_config }}",
                             "GUIDE_DIR": "${{ inputs.guide_dir }}",
                             "ARTIFACT_PATH": "${{ inputs.artifact_path }}",
-                            "GUIDE_REPOSITORY": "${{ github.repository }}"}
+                            "GUIDE_REPOSITORY": "${{ github.repository }}",
+                            "GUIDE_OVERLAY": "${{ github.event_name == 'pull_request' && 'strict' || 'report' }}"}
     assert 'python -m pysaiyanweboo --page "$GUIDE_PAGE" --site "$site" "${features[@]}"' in guide["run"]   # 📘 guide_site decides the rest
+    # 🧪 the guide's 型 over the built guide (page_overlay): a pull request stops where they part, main reports; the pictures and
+    # overlay.md stay outside the Pages artifact, in the step summary and an artifact of their own, also when the build stopped.
+    assert '--overlay "$GUIDE_OVERLAY" --output-dir "$RUNNER_TEMP/guide-overlay"' in guide["run"] and "--with playwright" in guide["run"]
+    assert 'PSWB_CHROME="$(command -v google-chrome || command -v chromium || true)"' in guide["run"]
+    at = build["steps"].index(guide)
+    report, pictures = build["steps"][at + 1:at + 3]
+    assert report["if"] == pictures["if"] == "always() && inputs.guide_page != ''"
+    assert report["env"] == {"OVERLAY_DIR": "${{ runner.temp }}/guide-overlay"} and '>> "$GITHUB_STEP_SUMMARY"' in report["run"]
+    assert pictures["uses"].startswith("actions/upload-artifact@") and pictures["with"]["path"] == "${{ runner.temp }}/guide-overlay"
     assert '--repository "$GUIDE_REPOSITORY"' in guide["run"]  # 🏠 the way back comes from the pinned renderer
     assert "grep -qF 'data-ui-back' \"$site/index.html\"" in guide["run"]
     assert re.fullmatch(r"pysaiyanweboo @ git\+https://github\.com/myon-bioinformatics/PySaiyanWeBoo@main", doc["env"]["PSWB"])  # 🔁 follows main
