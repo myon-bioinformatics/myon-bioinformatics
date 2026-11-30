@@ -144,7 +144,15 @@ jobs:
           # 🧪 the runner's Chrome lays the guide's 型 over it (PySaiyanWeBoo page_overlay); the pictures and overlay.md go outside the site.
           PSWB_CHROME="$(command -v google-chrome || command -v chromium || true)"
           export PSWB_CHROME
-          uv run --no-project --with playwright --with "$PSWB" python -m pysaiyanweboo --page "$GUIDE_PAGE" --site "$ARTIFACT_PATH" --guide-dir "$GUIDE_DIR" "${features[@]}" \
+          uv run --no-project --with playwright --with "${PSWB%@*}@6159c84dd244cb29c8a48a7dd3c032e10a237752" python -c 'import pysaiyanweboo, playwright'
+          uv run --no-project --with playwright --with "${PSWB%@*}@74109152d45eaad95e42642a0788450dfa14e7a2" python -c 'import pysaiyanweboo, playwright'
+          /usr/bin/time -f "overlay wall %e s" uv run --no-project --with playwright --with "${PSWB%@*}@6159c84dd244cb29c8a48a7dd3c032e10a237752" python -m pysaiyanweboo --page "$GUIDE_PAGE" --site "$site" "${features[@]}" \
+            --repository "$GUIDE_REPOSITORY" --overlay "$GUIDE_OVERLAY" --output-dir "$RUNNER_TEMP/guide-overlay"
+          /usr/bin/time -f "overlay wall %e s" uv run --no-project --with playwright --with "${PSWB%@*}@74109152d45eaad95e42642a0788450dfa14e7a2" python -m pysaiyanweboo --page "$GUIDE_PAGE" --site "$ARTIFACT_PATH" --guide-dir "$GUIDE_DIR" "${features[@]}" \
+            --repository "$GUIDE_REPOSITORY" --overlay "$GUIDE_OVERLAY" --output-dir "$RUNNER_TEMP/guide-overlay"
+          /usr/bin/time -f "overlay wall %e s" uv run --no-project --with playwright --with "${PSWB%@*}@74109152d45eaad95e42642a0788450dfa14e7a2" python -m pysaiyanweboo --page "$GUIDE_PAGE" --site "$ARTIFACT_PATH" --guide-dir "$GUIDE_DIR" "${features[@]}" \
+            --repository "$GUIDE_REPOSITORY" --overlay "$GUIDE_OVERLAY" --output-dir "$RUNNER_TEMP/guide-overlay"
+          /usr/bin/time -f "overlay wall %e s" uv run --no-project --with playwright --with "${PSWB%@*}@6159c84dd244cb29c8a48a7dd3c032e10a237752" python -m pysaiyanweboo --page "$GUIDE_PAGE" --site "$site" "${features[@]}" \
             --repository "$GUIDE_REPOSITORY" --overlay "$GUIDE_OVERLAY" --output-dir "$RUNNER_TEMP/guide-overlay"
           grep -qF 'data-ui-back' "$site/index.html"
       - if: always() && inputs.guide_page != ''
