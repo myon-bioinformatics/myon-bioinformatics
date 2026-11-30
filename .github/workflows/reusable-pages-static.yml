@@ -13,7 +13,7 @@ on:
         type: string
         default: ""
       guide_page:
-        description: "Optional web-ui-page/1 spec (data only). It is rendered to artifact_path/index.html with the PySaiyanWeBoo pinned here, and pull requests build it without deploying"
+        description: "Optional pswb-page/1 spec (data only). It is rendered to artifact_path/index.html with the PySaiyanWeBoo pinned here, and pull requests build it without deploying"
         required: false
         type: string
         default: ""

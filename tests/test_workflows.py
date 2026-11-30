@@ -1134,7 +1134,7 @@ def test_pages_guide_step_renders_the_spec_and_copies_named_assets(tmp_path):
     (tmp_path / "icon.png").write_bytes(b"icon")
     (tmp_path / "docs/demos").mkdir(parents=True)
     (tmp_path / "docs/demos/D01.gif").write_bytes(b"gif")
-    (tmp_path / "docs/guide.page.json").write_text('{"schema": "web-ui-page/1", "title": "W", "icon": "./icon.png"}', encoding="utf-8")
+    (tmp_path / "docs/guide.page.json").write_text('{"schema": "pswb-page/1", "title": "W", "icon": "./icon.png"}', encoding="utf-8")
     env = {**os.environ, "PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}", "PSWB": "pinned",
            "GUIDE_PAGE": "docs/guide.page.json", "ARTIFACT_PATH": "_site",
            "GUIDE_ASSETS": "icon.png=favicon.png icon.png=assets/brand/icon.png docs/demos=demos",
@@ -1159,7 +1159,7 @@ def test_pages_guide_features_pass_the_given_files_or_none_and_the_renderer_gues
     (tmp_path / "bin").mkdir()
     (tmp_path / "bin/uv").write_text(_RENDERER, encoding="utf-8")
     (tmp_path / "bin/uv").chmod(0o755)
-    (tmp_path / "guide.page.json").write_text('{"schema": "web-ui-page/1", "title": "W"}', encoding="utf-8")
+    (tmp_path / "guide.page.json").write_text('{"schema": "pswb-page/1", "title": "W"}', encoding="utf-8")
     (tmp_path / "err_o_roadrunner.py").write_text('"""Demo."""\n', encoding="utf-8")
     env = {**os.environ, "PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}", "PSWB": "pinned",
            "GUIDE_PAGE": "guide.page.json", "ARTIFACT_PATH": "_site", "GUIDE_ASSETS": "", "GUIDE_BRAND": "",
@@ -1191,7 +1191,7 @@ def test_pages_guide_dir_keeps_the_front_page_and_puts_the_guide_one_folder_down
     (tmp_path / "bin/uv").chmod(0o755)
     (tmp_path / "docs").mkdir()
     (tmp_path / "docs/index.html").write_text("front", encoding="utf-8")
-    (tmp_path / "docs/guide.page.json").write_text('{"schema": "web-ui-page/1", "title": "W", "icon": "./icon.png"}', encoding="utf-8")
+    (tmp_path / "docs/guide.page.json").write_text('{"schema": "pswb-page/1", "title": "W", "icon": "./icon.png"}', encoding="utf-8")
     (tmp_path / "icon.png").write_bytes(b"icon")
     env = {**os.environ, "PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}", "PSWB": "pinned",
            "GUIDE_PAGE": "docs/guide.page.json", "ARTIFACT_PATH": "docs", "GUIDE_ASSETS": "icon.png=icon.png", "GUIDE_BRAND": "",
@@ -1222,7 +1222,7 @@ def test_pages_guide_brand_reads_the_pinned_store_and_leaves_no_index(tmp_path):
         "import sys, pathlib\nargs = sys.argv[2:]\nout = pathlib.Path(args[args.index('--cache') + 1])\n"
         "for item in args[:args.index('--cache')]:\n    name, spec = item.split('=')\n    (out / name).write_text(spec)\n"
         "(out / '.cacherecycle.json').write_text('{}')\n", encoding="utf-8")
-    (tmp_path / "guide.page.json").write_text('{"schema": "web-ui-page/1", "title": "W", "icon": "./icon.png"}', encoding="utf-8")
+    (tmp_path / "guide.page.json").write_text('{"schema": "pswb-page/1", "title": "W", "icon": "./icon.png"}', encoding="utf-8")
     env = {**os.environ, "PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}", "PSWB": "pinned",
            "GUIDE_PAGE": "guide.page.json", "ARTIFACT_PATH": "_site", "GUIDE_ASSETS": "", "GUIDE_BRAND": "Err-o-RoadRunner",
            "GUIDE_REPOSITORY": "example/widget"}
