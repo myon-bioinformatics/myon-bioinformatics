@@ -1,5 +1,5 @@
 {
-  "schema": "web-ui-page/1",
+  "schema": "pswb-page/1",
   "title": "Guide back-link fixture",
   "theme": "auto",
   "description": "Minimal spec used to run the shared guide back-link checkout on a pull request.",
