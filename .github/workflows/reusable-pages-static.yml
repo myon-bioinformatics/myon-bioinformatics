@@ -144,8 +144,8 @@ jobs:
           # 🧪 the runner's Chrome lays the guide's 型 over it (PySaiyanWeBoo page_overlay); the pictures and overlay.md go outside the site.
           PSWB_CHROME="$(command -v google-chrome || command -v chromium || true)"
           export PSWB_CHROME
-          uv run --no-project --with playwright --with "$PSWB" python -m pysaiyanweboo --page "$GUIDE_PAGE" --site "$ARTIFACT_PATH" --guide-dir "$GUIDE_DIR" "${features[@]}" \
-            --repository "$GUIDE_REPOSITORY" --overlay "$GUIDE_OVERLAY" --output-dir "$RUNNER_TEMP/guide-overlay"
+          uv run --no-project --with playwright --with "$PSWB" python -m pysaiyanweboo --page "$GUIDE_PAGE" --site "$ARTIFACT_PATH" "${features[@]}" \
+            --repository "$GUIDE_REPOSITORY" --overlay "$GUIDE_OVERLAY" --output-dir "$RUNNER_TEMP/guide-overlay" --guide-dir "$GUIDE_DIR"
           grep -qF 'data-ui-back' "$site/index.html"
       - if: always() && inputs.guide_page != ''
         name: Report the guide overlay
