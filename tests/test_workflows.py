@@ -1105,10 +1105,10 @@ def test_pages_guide_inputs_reach_the_shell_through_env_and_the_renderer_is_pinn
                             "ARTIFACT_PATH": "${{ inputs.artifact_path }}",
                             "GUIDE_REPOSITORY": "${{ github.repository }}",
                             "GUIDE_OVERLAY": "${{ github.event_name == 'pull_request' && 'strict' || 'report' }}"}
-    assert 'python -m pysaiyanweboo --page "$GUIDE_PAGE" --site "$ARTIFACT_PATH" --guide-dir "$GUIDE_DIR" "${features[@]}"' in guide["run"]   # 📘 guide_site decides the rest
+    assert 'python -m pysaiyanweboo --page "$GUIDE_PAGE" --site "$ARTIFACT_PATH" "${features[@]}"' in guide["run"]   # 📘 guide_site decides the rest
     # 🧪 the guide's 型 over the built guide (page_overlay): a pull request stops where they part, main reports; the pictures and
     # overlay.md stay outside the Pages artifact, in the step summary and an artifact of their own, also when the build stopped.
-    assert '--overlay "$GUIDE_OVERLAY" --output-dir "$RUNNER_TEMP/guide-overlay"' in guide["run"] and "--with playwright" in guide["run"]
+    assert '--overlay "$GUIDE_OVERLAY" --output-dir "$RUNNER_TEMP/guide-overlay" --guide-dir "$GUIDE_DIR"' in guide["run"] and "--with playwright" in guide["run"]
     assert 'PSWB_CHROME="$(command -v google-chrome || command -v chromium || true)"' in guide["run"]
     at = build["steps"].index(guide)
     report, pictures = build["steps"][at + 1:at + 3]
@@ -1130,8 +1130,19 @@ def test_a_pull_request_pages_build_cannot_cancel_a_default_branch_deploy():
 
 
 # 📘 Stands in for PySaiyanWeBoo's guide_site (--page FILE --site DIR): it writes DIR/index.html holding the arguments it was given.
-_RENDERER = ("#!/bin/sh\nall=\"$*\"\nwhile [ $# -gt 0 ]; do [ \"$1\" = --site ] && site=\"$2\"; shift; done\n"
-             "mkdir -p \"$site\"\nprintf '<main class=\"ui-page\"><nav data-ui-back>%s</nav></main>' \"$all\" > \"$site/index.html\"\n")
+_RENDERER = """#!/bin/sh
+all="$*"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --site) site="$2"; shift ;;
+    --guide-dir) dir="$2"; shift ;;
+  esac
+  shift
+done
+site="$site${dir:+/$dir}"
+mkdir -p "$site"
+printf '<main class="ui-page"><nav data-ui-back>%s</nav></main>' "$all" > "$site/index.html"
+"""
 
 
 def test_pages_guide_step_renders_the_spec_and_copies_named_assets(tmp_path):
@@ -1209,7 +1220,8 @@ def test_pages_guide_dir_keeps_the_front_page_and_puts_the_guide_one_folder_down
     subprocess.run(["bash", "-e", "-o", "pipefail", "-c", guide["run"]], cwd=tmp_path, env=env, check=True)
     assert (tmp_path / "docs/index.html").read_text(encoding="utf-8") == "front"
     page = (tmp_path / "docs/guide/index.html").read_text(encoding="utf-8")
-    assert "--page docs/guide.page.json --site docs/guide --features - --repository example/widget" in page
+    assert "--page docs/guide.page.json --site docs --features - --repository example/widget" in page
+    assert "--guide-dir guide" in page
     assert (tmp_path / "docs/guide/icon.png").read_bytes() == b"icon"
     for bad in ("../out", "/tmp/out"):
         assert subprocess.run(["bash", "-e", "-o", "pipefail", "-c", guide["run"]], cwd=tmp_path, env={**env, "GUIDE_DIR": bad},
