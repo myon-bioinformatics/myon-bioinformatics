@@ -33,7 +33,7 @@ on:
         type: string
         default: ""
       guide_features:
-        description: "Optional Python files whose every CLI command and public name fill the guide's 📚 機能全一覧 tab (space-separated, see PySaiyanWeBoo add_features). Empty: <repository name>.py (lower case, - as _), else <initials>.py (search_seq_including_spaces → ssis.py), when it exists; - turns it off"
+        description: "Optional Python files whose every CLI command and public name fill the guide's 📚 機能全一覧 tab (space-separated, see PySaiyanWeBoo add_features). Empty: <repository name>.py (lower case, - as _), else <initials>.py (SciSeqInfSuites → ssis.py), when it exists; - turns it off"
         required: false
         type: string
         default: ""
