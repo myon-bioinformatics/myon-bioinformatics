@@ -88,6 +88,14 @@ BTK_NODE26_PROFILES = {
     BTK_NODE26_FEATURE: (BTK_NODE26_COMMIT, BTK_NODE26_SOURCE_BLOBS, BTK_NODE26_SELECTED, BTK_NODE26_EXPECTED_PATHS),
     BTK_NODE26_MARKED_FEATURE: (BTK_NODE26_MARKED_COMMIT, BTK_NODE26_MARKED_SOURCE_BLOBS, BTK_NODE26_MARKED_SELECTED, BTK_NODE26_MARKED_EXPECTED_PATHS),
     BTK_NODE26_PARSERS_FEATURE: (BTK_NODE26_PARSERS_COMMIT, BTK_NODE26_PARSERS_SOURCE_BLOBS, BTK_NODE26_PARSERS_SELECTED, BTK_NODE26_PARSERS_EXPECTED_PATHS),
+    # BrowserTestKit #241: only marked changes; the reviewed 30-path closure is unchanged.
+    "browser-test-kit-document-mirrors-node26-marked183": (
+        "56e858461c3888f0ff2756bdfad35882a30fb7e5",
+        {"package.json": "e3b27cfdae16492589840a31361f80fa2f65b037",
+         "package-lock.json": "1f1431931704e4f7f970f793dcc9fd7ebc234ad7"},
+        {**BTK_NODE26_PARSERS_SELECTED, "marked": "^18.3.0"},
+        BTK_NODE26_PARSERS_EXPECTED_PATHS,
+    ),
 }
 
 MARKDOWN_FEATURE = "markdown-toml"
@@ -109,19 +117,24 @@ def git_blob(data: bytes) -> str:
     return hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()
 
 
+def _read_source_file(source: Path, name: str) -> bytes:
+    """Read one bounded regular input, with the same guards for all selectors."""
+    path = source.absolute() / name
+    if any(p.is_symlink() for p in (path, *path.parents)):
+        raise ValueError(f"symlink input is unsupported: {name}")
+    if not path.is_file() or path.stat().st_size > MAX_INPUT_BYTES:
+        raise ValueError(f"expected bounded regular source file: {name}")
+    data = path.read_bytes()
+    if len(data) > MAX_INPUT_BYTES:
+        raise ValueError(f"source grew beyond the size limit: {name}")
+    return data
+
+
 def read_snapshot(source: Path, *, blobs=None) -> dict[str, bytes]:
     """Read once, rejecting symlinks and files from a different snapshot."""
-    source = source.absolute()
     result = {}
     for name, expected in (SOURCE_BLOBS if blobs is None else blobs).items():
-        path = source / name
-        if any(p.is_symlink() for p in (path, *path.parents)):
-            raise ValueError(f"symlink input is unsupported: {name}")
-        if not path.is_file() or path.stat().st_size > MAX_INPUT_BYTES:
-            raise ValueError(f"expected bounded regular source file: {name}")
-        data = path.read_bytes()
-        if len(data) > MAX_INPUT_BYTES:
-            raise ValueError(f"source grew beyond the size limit: {name}")
+        data = _read_source_file(source, name)
         actual = git_blob(data)
         if actual != expected:
             raise ValueError(f"source Git blob mismatch: {name}; expected {expected}, got {actual}. "
@@ -129,6 +142,27 @@ def read_snapshot(source: Path, *, blobs=None) -> dict[str, bytes]:
                              "do not disable this guard.")
         result[name] = data
     return result
+
+
+def select_btk_node26_profile(source: Path) -> str:
+    """Select exactly one reviewed input pair, never authorize new input hashes.
+
+    Keep the returned feature for preparation and all subsequent checks. Each
+    prepare/read_snapshot call still verifies its fixed blobs; do not reselect
+    after npm runs or use independently matched manifest/lock allowlists.
+    """
+    actual = {name: git_blob(_read_source_file(source, name))
+              for name in ("package.json", "package-lock.json")}
+    matches = [feature for feature, (_, blobs, _, _) in BTK_NODE26_PROFILES.items()
+               if actual == blobs]
+    if not matches:
+        details = ", ".join(f"{name}={blob}" for name, blob in actual.items())
+        raise ValueError(f"unreviewed BTK Node 26 package input pair: {details}. "
+                         "Review both inputs, add a parent profile and update the fixed "
+                         "parent/helper pins; do not disable this guard.")
+    if len(matches) != 1:
+        raise ValueError("ambiguous reviewed BTK Node 26 package input pair")
+    return matches[0]
 
 
 def validate_original(manifest: dict, lock: dict, *, feature="ironmate-pptx") -> None:

@@ -70,13 +70,47 @@ requires `--dependencies-only`; only `package.json` and `package-lock.json` are 
 | `node26` | `8de4a8c145a1361c477c67e87f0e74a1c45faa50` | marked 18.1.1, linkedom 0.18.13 (root engine `>=26`) |
 | `node26-marked` | `d119b57b14bd8032dd220dfda0ee613106131260` | marked 18.1.2, linkedom 0.18.13 |
 | `node26-parsers` | `45a3da49ce522519817dc2a207d849c51e0328d1` | marked 18.1.2, linkedom 0.18.14; cssom 0.5.0 becomes @acemir/cssom 0.9.32, linkedom's optional canvas peer metadata kept without installing canvas |
+| `node26-marked183` | `56e858461c3888f0ff2756bdfad35882a30fb7e5` ([BTK #241](https://github.com/myon-bioinformatics/BrowserTestKit/pull/241)) | marked 18.3.0, linkedom 0.18.14; the same 30 paths, only the marked record changes |
 
-The second commit merges both dependency PRs into Node 26 main. ExcelJS stays in the full
-lock and its separate smoke lane, not in this browser subset. Consumers select the profile
-deliberately (`BTK_NODE26_FEATURE`, `BTK_NODE26_SOURCE_BLOBS`, `BTK_NODE26_SELECTED`,
-`BTK_NODE26_EXPECTED_PATHS`) after pinning a reviewed parent revision and checking the
-helper SHA-256. Preparation is an offline npm lock-only projection, never an install, and
+ExcelJS stays in the full lock and its separate smoke lane, not in this browser subset.
+Consumers pin a reviewed
+parent revision and check the helper SHA-256 before choosing a registered profile:
+
+```python
+feature = nano.select_btk_node26_profile(checkout)
+source_commit, source_blobs, selected, expected_paths = nano.BTK_NODE26_PROFILES[feature]
+prepared = nano.prepare(checkout, output_dir, feature=feature, dependencies_only=True)
+```
+
+The selector matches **both input Git blobs to the same registered row**. Unknown input
+pairs, mixed old/new inputs and duplicate registrations fail before npm or output creation.
+It does not infer permission from a semver range, accept caller-supplied hashes, or resolve
+a new dependency tree. Keep this feature and its blobs for receipt, projection and
+post-install checks; never reselect after npm runs. `prepare()` rechecks the selected blobs
+before and after projection, so even a change to another registered pair fails. This checks
+package bytes, not the live checkout's HEAD; receipt `checkout_head_verified` remains false.
+Historical named selectors and measured recipes keep their existing exact inputs.
+
+Preparation is an offline npm lock-only projection, never an install, and
 its receipt reports no installed count or bytes; consumers install with scripts disabled,
 verify the installed paths and versions, and run their live checkout's tests. This is
 compatibility evidence, not a benchmark.
+
+### Reviewing the next dependency update
+
+1. Review the proposed `package.json` and `package-lock.json` together at an exact child
+   commit. Check the full lock diff, retained path closure and complete retained records,
+   including integrity, resolved URLs and optional-peer metadata. An update to an excluded
+   dependency still needs review because the original lock is an exact input.
+2. Add one named row to `BTK_NODE26_PROFILES` with that commit, the two Git blob hashes,
+   the selected direct dependencies and reviewed paths. Add the exact input bytes as a test
+   fixture and include it in the existing profile tests. Do not overwrite a historical row.
+3. Run the existing offline tests (`test_nano_node.py`, `test_nano_btk.py` and
+   `test_workflows.py::DependencyOnlyTests`). Verify unknown pairs, input replacement during preparation
+   and modified projected records still fail, then check the official npm offline projection.
+4. After merging the parent change, update the child's `NANO_PARENT_REV` and
+   `NANO_HELPER_SHA256` to the merged helper bytes. The generic selection and verification
+   code stays unchanged; there is no need to replace four version-specific constant names.
+5. Run the existing child checks. A new profile does not permit changing the fixed 30-path
+   install check, enabling install scripts, skipping live tests, or adding a scheduled job.
 
