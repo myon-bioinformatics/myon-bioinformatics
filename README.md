@@ -373,7 +373,7 @@ sibling repositories. It is both the profile README and the parent tooling repo.
 | Fleet discovery, dependency graph, update plan, cross-repository tests | [vendor_fleet_plan.py](vendor_fleet_plan.py) `targets` / `graph` / `impact` / `plan` / `test` / `report` / `query`, [guide](docs/vendor-automation.md#fleet-entry-point-discover-graph-plan-test-report) | Keep locks, heads and tests where they are; the parent reads them and plans in order; `query` asks the published `fleet.jsonld` |
 | 変更の影響先・判断の根拠・再テスト対象 | [fleet_records.py](fleet_records.py) via `vendor_fleet_plan.py impact` / `report` / `query why\|reverify`, [spec](docs/fleet-records.md) | Tests, generators, browser receipts, failure corpus, ledgers, provenance pins and PR dependencies linked with their record, basis and time; differences are reported, never judged as outdated |
 | GitHub workflow operations | [gh_workflow.py](gh_workflow.py), [guide](docs/gh-workflow.md) | Keep explicit write preconditions and repository-specific orchestration |
-| Shared static Pages guides | [reusable-pages-static.yml](.github/workflows/reusable-pages-static.yml) with the pinned PySaiyanWeBoo page builder | Build the guide from `docs/guide.page.json`; the workflow fills the 🧩 機能一覧 and 📚 機能全一覧 tabs from the code (`guide_features`), serves brand icons from CaChereCyCle without local copies (`guide_brand`), and executes 🔬 検証ガイド (runbook) steps marked `"run": true` in CI (`--run-steps`), showing the real output, and 🧪 lays the guide's 型 over the built guide (`--overlay`: a pull request stops where they part, `main` reports; pictures in the `guide-overlay` artifact); 🔁 a scheduled run on `main` deploys too, so a guide follows PySaiyanWeBoo and its code without a spec change |
+| Shared static Pages guides | [reusable-pages-static.yml](.github/workflows/reusable-pages-static.yml) with PySaiyanWeBoo and BrowserTestKit following `main` | Build the guide from `docs/guide.page.json`; the workflow fills the 🧩 機能一覧 and 📚 機能全一覧 tabs from the code (`guide_features`), serves brand icons from CaChereCyCle without local copies (`guide_brand`), and executes 🔬 検証ガイド (runbook) steps marked `"run": true` in CI (`--run-steps`), showing the real output, and 🧪 lays the guide's 型 over the built guide (`--overlay`: a pull request stops where they part, `main` reports; pictures in the `guide-overlay` artifact); 🔁 a scheduled run on `main` deploys too, so a guide follows PySaiyanWeBoo and its code without a spec change |
 | JUnit failure identity | [reusable collector](.github/workflows/reusable-junit-identity.yml), [contract](docs/junit-identity.md) | Produce raw XML, preserve the test exit code, and configure exact expected report paths |
 | Browser screenshot evidence | [browser_evidence.py](browser_evidence.py), [contract](docs/browser-evidence.md) | Capture screenshots with the consumer's engine runner; supply run and checkout identity |
 | Third-party browser JS (`js-adopt`) | [js_adopt.py](js_adopt.py), [guide](docs/js-adopt.md) | Keep `js.lock.json` (raw GitHub URL or exact npm release, sha256, SRI, license) and check it in CI; verify the page in each engine |
@@ -382,6 +382,14 @@ sibling repositories. It is both the profile README and the parent tooling repo.
 | Child contract checks (lock bytes, parent pins, workflow jobs, benchmark `-O` guards, Node parity) | [fleet_check.py](fleet_check.py), [guide](docs/vendor-automation.md#shared-child-contract-checks-fleet_checkpy) | Vendor `vendor/fleet_check.py` and call it from one `tests/test_fleet.py`; keep only the child's own pins, cases and messages |
 | Concise test runner (`pytest-brief`) | [pytest_brief.py](pytest_brief.py), [contract](docs/pytest-brief.md) | Resolve missing dependencies and run pytest with filtered summary output |
 | TypeScript compiler policy | [policy](docs/typescript-native-policy.md) | Policy only; pin a compatible stable release and validate each consumer at the same head |
+
+The guide overlay uses BrowserTestKit's HTTP server with `artifact_path` as its
+publication root (`--overlay-root`), preserving a nested `guide_dir` and relative
+image, CSS and JavaScript URLs. It runs after `guide_assets` / `guide_brand` are
+copied and `guide_site` finishes. Files generated or changed by the later optional
+`build` command are outside that overlay check; it does not certify the final
+artifact after arbitrary build commands. Overlay reports and pictures remain in
+`$RUNNER_TEMP/guide-overlay`, outside the Pages artifact, including on strict failures.
 
 The [Python runtime/setup policy](docs/python-ci-policy.md) separates stdlib runtime
 compatibility from development tooling and records the governed template boundary.
