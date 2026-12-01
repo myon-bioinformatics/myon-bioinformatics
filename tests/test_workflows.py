@@ -1064,7 +1064,9 @@ def test_pages_builds_on_pull_requests_only_for_a_guide_page():
     doc, build, deploy = _pages()
     deploys = f"{ON_DEFAULT_BRANCH} && (github.event_name == 'push' || inputs.build != '')"
     assert build["if"] == f"inputs.guide_page != '' || ({deploys})"
-    assert (deploy["if"], deploy["needs"]) == (deploys, "verify")
+    # 🔁 a scheduled run on the default branch deploys too: a guide follows PySaiyanWeBoo@main and its code without a spec change
+    scheduled = f"{ON_DEFAULT_BRANCH} && (github.event_name == 'push' || github.event_name == 'schedule' || inputs.build != '')"
+    assert (deploy["if"], deploy["needs"]) == (scheduled, "verify")
     assert doc["jobs"]["verify"]["needs"] == "build"
 
 
@@ -1103,8 +1105,20 @@ def test_pages_guide_inputs_reach_the_shell_through_env_and_the_renderer_is_pinn
                             "GUIDE_FEATURES_CONFIG": "${{ inputs.guide_features_config }}",
                             "GUIDE_DIR": "${{ inputs.guide_dir }}",
                             "ARTIFACT_PATH": "${{ inputs.artifact_path }}",
-                            "GUIDE_REPOSITORY": "${{ github.repository }}"}
+                            "GUIDE_REPOSITORY": "${{ github.repository }}",
+                            "GUIDE_OVERLAY": "${{ github.event_name == 'pull_request' && 'strict' || 'report' }}"}
     assert 'python -m pysaiyanweboo --page "$GUIDE_PAGE" --site "$site" "${features[@]}"' in guide["run"]   # 📘 guide_site decides the rest
+    # 🧪 the guide's 型 over the built guide (page_overlay): a pull request stops where they part, main reports; the pictures and
+    # overlay.md stay outside the Pages artifact, in the step summary and an artifact of their own, also when the build stopped.
+    assert '--overlay "$GUIDE_OVERLAY" --output-dir "$RUNNER_TEMP/guide-overlay"' in guide["run"] and "--with playwright" in guide["run"]
+    assert '--overlay-root "$ARTIFACT_PATH"' in guide["run"] and '--with "$BTK"' in guide["run"]
+    assert doc["env"]["BTK"] == "browser-test-kit-tools @ git+https://github.com/myon-bioinformatics/BrowserTestKit@main"
+    assert 'PSWB_CHROME="$(command -v google-chrome || command -v chromium || true)"' in guide["run"]
+    at = build["steps"].index(guide)
+    report, pictures = build["steps"][at + 1:at + 3]
+    assert report["if"] == pictures["if"] == "always() && inputs.guide_page != ''"
+    assert report["env"] == {"OVERLAY_DIR": "${{ runner.temp }}/guide-overlay"} and '>> "$GITHUB_STEP_SUMMARY"' in report["run"]
+    assert pictures["uses"].startswith("actions/upload-artifact@") and pictures["with"]["path"] == "${{ runner.temp }}/guide-overlay"
     assert '--repository "$GUIDE_REPOSITORY"' in guide["run"]  # 🏠 the way back comes from the pinned renderer
     assert "grep -qF 'data-ui-back' \"$site/index.html\"" in guide["run"]
     assert re.fullmatch(r"pysaiyanweboo @ git\+https://github\.com/myon-bioinformatics/PySaiyanWeBoo@main", doc["env"]["PSWB"])  # 🔁 follows main
@@ -1122,6 +1136,53 @@ def test_a_pull_request_pages_build_cannot_cancel_a_default_branch_deploy():
 # 📘 Stands in for PySaiyanWeBoo's guide_site (--page FILE --site DIR): it writes DIR/index.html holding the arguments it was given.
 _RENDERER = ("#!/bin/sh\nall=\"$*\"\nwhile [ $# -gt 0 ]; do [ \"$1\" = --site ] && site=\"$2\"; shift; done\n"
              "mkdir -p \"$site\"\nprintf '<main class=\"ui-page\"><nav data-ui-back>%s</nav></main>' \"$all\" > \"$site/index.html\"\n")
+
+
+@pytest.mark.parametrize("guide_dir", ["", "guide"])
+@pytest.mark.parametrize("mode, expected_exit", [("strict", 1), ("report", 0)])
+def test_pages_overlay_receives_the_publication_root_and_preserves_strict_failure(tmp_path, guide_dir, mode, expected_exit):
+    """Run the shell boundary: assets precede rendering; nested roots, modes and failure evidence survive it."""
+    doc, build, _ = _pages()
+    guide = next(s for s in build["steps"] if s.get("name") == "Build the guide")
+    root = tmp_path / "published site"
+    (root / "shared").mkdir(parents=True)
+    (root / "shared/theme.css").write_text("body { color: green; }", encoding="utf-8")
+    (tmp_path / "asset.svg").write_text("<svg/>", encoding="utf-8")
+    (tmp_path / "guide.page.json").write_text('{"schema": "pswb-page/1", "title": "W"}', encoding="utf-8")
+    (tmp_path / "bin").mkdir()
+    renderer = tmp_path / "bin/uv"
+    renderer.write_text(
+        f"#!{sys.executable}\n"
+        "import json, pathlib, sys\n"
+        "args = sys.argv[1:]\n"
+        "def arg(name): return args[args.index(name) + 1]\n"
+        "root = pathlib.Path(arg('--overlay-root')).resolve()\n"
+        "site = pathlib.Path(arg('--site')).resolve()\n"
+        "site.relative_to(root)\n"
+        "assert (root / 'shared/theme.css').read_text() == 'body { color: green; }'\n"
+        "assert (site / 'asset.svg').read_text() == '<svg/>'\n"
+        "(site / 'index.html').write_text('<nav data-ui-back>guide</nav>')\n"
+        "out = pathlib.Path(arg('--output-dir'))\n"
+        "out.mkdir(parents=True, exist_ok=True)\n"
+        "(out / 'overlay.md').write_text('asset failure from renderer')\n"
+        "(out / 'invocation.json').write_text(json.dumps({'args': args, 'root': str(root), 'site': str(site)}))\n"
+        "raise SystemExit(1 if arg('--overlay') == 'strict' else 0)\n", encoding="utf-8")
+    renderer.chmod(0o755)
+    runner_temp = tmp_path / "runner temp"
+    env = {**os.environ, **doc["env"], "PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}",
+           "GUIDE_PAGE": "guide.page.json", "ARTIFACT_PATH": str(root), "GUIDE_ASSETS": "asset.svg=asset.svg",
+           "GUIDE_BRAND": "", "GUIDE_FEATURES": "-", "GUIDE_FEATURES_CONFIG": "", "GUIDE_DIR": guide_dir,
+           "GUIDE_REPOSITORY": "example/widget", "GUIDE_OVERLAY": mode, "RUNNER_TEMP": str(runner_temp)}
+    result = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", guide["run"]], cwd=tmp_path,
+                            env=env, capture_output=True, text=True)
+    assert result.returncode == expected_exit, result.stderr
+    out = runner_temp / "guide-overlay"
+    invocation = json.loads((out / "invocation.json").read_text(encoding="utf-8"))
+    assert invocation["root"] == str(root) and invocation["site"] == str(root / guide_dir)
+    assert invocation["args"][invocation["args"].index("--overlay") + 1] == mode
+    assert doc["env"]["BTK"] in invocation["args"]
+    assert (out / "overlay.md").read_text(encoding="utf-8") == "asset failure from renderer"
+    assert not list(root.rglob("overlay*"))
 
 
 def test_pages_guide_step_renders_the_spec_and_copies_named_assets(tmp_path):

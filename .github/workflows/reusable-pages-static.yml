@@ -60,6 +60,8 @@ env:
   # ♻️ The CaChereCyCle commit whose store (icons and favicons, Base64 in JSONL) guide_brand reads.
   CACHERECYCLE: "3eb4a41f420a556331853129bb97655cfd8b1b88"
   PSWB: "pysaiyanweboo @ git+https://github.com/myon-bioinformatics/PySaiyanWeBoo@main"
+  # BrowserTestKit serves the same publication tree for the guide overlay.
+  BTK: "browser-test-kit-tools @ git+https://github.com/myon-bioinformatics/BrowserTestKit@main"
 
 jobs:
   build:
@@ -99,6 +101,8 @@ jobs:
           GUIDE_DIR: ${{ inputs.guide_dir }}
           ARTIFACT_PATH: ${{ inputs.artifact_path }}
           GUIDE_REPOSITORY: ${{ github.repository }}
+          # 🧪 The guide's 型 over the built guide: a pull request stops where they part, main only reports.
+          GUIDE_OVERLAY: ${{ github.event_name == 'pull_request' && 'strict' || 'report' }}
         run: |
           # 📘 guide_dir keeps a Pages' own front page: the guide and everything next to it go one folder down.
           case "$GUIDE_DIR" in
@@ -139,9 +143,25 @@ jobs:
           for module in "${modules[@]}"; do
             features+=(--features "$module")
           done
-          uv run --no-project --with "$PSWB" python -m pysaiyanweboo --page "$GUIDE_PAGE" --site "$site" "${features[@]}" \
-            --repository "$GUIDE_REPOSITORY"
+          # 🧪 BrowserTestKit serves the publication root, including a guide's ../ assets; evidence stays outside the site.
+          PSWB_CHROME="$(command -v google-chrome || command -v chromium || true)"
+          export PSWB_CHROME
+          uv run --no-project --with playwright --with "$BTK" --with "$PSWB" python -m pysaiyanweboo --page "$GUIDE_PAGE" --site "$site" "${features[@]}" \
+            --repository "$GUIDE_REPOSITORY" --overlay-root "$ARTIFACT_PATH" \
+            --overlay "$GUIDE_OVERLAY" --output-dir "$RUNNER_TEMP/guide-overlay"
           grep -qF 'data-ui-back' "$site/index.html"
+      - if: always() && inputs.guide_page != ''
+        name: Report the guide overlay
+        env:
+          OVERLAY_DIR: ${{ runner.temp }}/guide-overlay
+        run: |
+          if [ -f "$OVERLAY_DIR/overlay.md" ]; then cat "$OVERLAY_DIR/overlay.md" >> "$GITHUB_STEP_SUMMARY"; fi
+      - if: always() && inputs.guide_page != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: guide-overlay-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/guide-overlay
+          if-no-files-found: ignore
       - if: inputs.build != ''
         name: Build
         env:
@@ -198,8 +218,9 @@ jobs:
 
   deploy:
     needs: verify
-    # A push to the caller's default branch, or a scheduled / manual run on it (the build step regenerates the site).
-    if: github.ref_name == github.event.repository.default_branch && (github.event_name == 'push' || inputs.build != '')
+    # A push to the caller's default branch, or a scheduled run on it: a guide follows PySaiyanWeBoo@main and the code it reads
+    # (its 🧩 機能一覧) without a change to its spec; a build step regenerates its site on any run.
+    if: github.ref_name == github.event.repository.default_branch && (github.event_name == 'push' || github.event_name == 'schedule' || inputs.build != '')
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
