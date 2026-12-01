@@ -59,7 +59,7 @@ def checkout(tmp_path, monkeypatch):
     cccc_sha = commit(cccc)
     env = {
         "PAGES_INPUTS_JSON": json.dumps({"guide_page": "guide.json", "guide_assets": "assets=assets",
-                                         "guide_features": "app.py", "guide_brand": "Fixture", "guide_dir": "",
+                                         "guide_features": "-", "guide_brand": "Fixture", "guide_dir": "",
                                          "guide_features_config": "", "artifact_path": "_site", "build": ""}),
         "PAGES_WORKFLOW_SHA": tool_sha, "PAGES_WORKFLOW_REPOSITORY": "myon-bioinformatics/myon-bioinformatics",
         "GITHUB_REPOSITORY": "myon-bioinformatics/Fixture", "GITHUB_RUN_ID": "123", "GITHUB_RUN_ATTEMPT": "1",
@@ -109,14 +109,19 @@ def make_archive(path, files=None, special=None):
 
 
 @pytest.fixture
-def bundle(checkout, tmp_path):
+def bundle(checkout, tmp_path, request):
+    if getattr(request, "param", None) == "runbook":
+        root = checkout[0]
+        cache.write_json(root / "guide.json", {"steps": [{"run": True}]})
+        git(root, "add", "guide.json")
+        git(root, "-c", "user.name=test", "-c", "user.email=test@example.org", "commit", "-qm", "runbook")
     root, tools, _ = checkout
     measured = cache.plan(root, tools)
     plan = tmp_path / "plan.json"
     cache.write_json(plan, measured)
     overlay = tmp_path / "overlay"
     overlay.mkdir()
-    (overlay / "overlay.md").write_text("## 🧪 型 × 実物: Fixture\n\n✅ 重なる\n")
+    (overlay / "overlay.md").write_text("## 🧪 型 × 最終公開物: Fixture\n\n✅ 重なる\n")
     for width in (360, 1280):
         (overlay / f"overlay-{width}.png").write_bytes(png(width, 800))
     cache.record(plan, overlay, root)
@@ -125,7 +130,9 @@ def bundle(checkout, tmp_path):
     cache.write_json(report, {"schema": "pages-artifact-inspection/1", "status": "success", "error_count": 0,
                              "errors": [], "head_sha": measured["manifest"]["source"]["head"],
                              "artifact_sha256": cache.digest(archive), "run_id": "123", "artifact_name": "github-pages-1",
-                             "files": 3, "html": 1, "bytes": 300})
+                             "runtime_matches_plan": True, "pswb_commit": measured["manifest"]["dependencies"]["PSWB"]["sha"],
+                             "browser_status": "success", "guide_overlay": {"status": "success", "guide": "index.html",
+                             "findings": [], "finding_count": 0}, "files": 3, "html": 1, "bytes": 300})
     destination = tmp_path / "cache"
     assert cache.save(archive, report, overlay, destination)["saved"]
     return {"root": root, "tools": tools, "plan": plan, "overlay": overlay,
@@ -202,7 +209,7 @@ def test_each_executed_parent_component_changes_key(checkout, monkeypatch, name)
     assert cache.plan(root, tools)["key"] != before["key"]
 
 
-@pytest.mark.parametrize("field,value", [("guide_dir", "guide"), ("guide_features", "-"),
+@pytest.mark.parametrize("field,value", [("guide_dir", "guide"), ("guide_features", "app.py"),
                                          ("guide_assets", "assets=other"), ("guide_brand", "Different")])
 def test_workflow_inputs_invalidate_key(checkout, monkeypatch, field, value):
     root, tools, _ = checkout
@@ -218,7 +225,7 @@ def test_runtime_change_invalidates_key(checkout):
     assert cache.plan(root, tools)["key"] != before["key"]
 
 
-@pytest.mark.parametrize("case", ["opt_out", "build", "runbook", "remote_image", "remote_icon", "raw_html", "dirty", "untracked", "symlink", "submodule"])
+@pytest.mark.parametrize("case", ["opt_out", "build", "remote_image", "remote_icon", "raw_html", "dirty", "untracked", "symlink", "submodule"])
 def test_incomplete_or_dynamic_input_never_produces_skip_key(checkout, monkeypatch, tmp_path, case):
     root, tools, _ = checkout
     if case == "opt_out":
@@ -325,7 +332,7 @@ def test_inadequate_evidence_is_not_saved(bundle, case):
     elif case == "empty_metrics":
         report.pop("html")
     elif case == "unmeasured":
-        (b["overlay"] / "overlay.md").write_text("## 🧪 型 × 実物: Fixture\n\n- ⚠️ 重ねられない\n")
+        (b["overlay"] / "overlay.md").write_text("## 🧪 型 × 最終公開物: Fixture\n\n- ⚠️ 重ねられない\n")
     elif case == "png_missing":
         (b["overlay"] / "overlay-1280.png").unlink()
     elif case == "png_dimensions":
@@ -335,7 +342,7 @@ def test_inadequate_evidence_is_not_saved(bundle, case):
     elif case == "png_empty_pixels":
         (b["overlay"] / "overlay-1280.png").write_bytes(png(1280, 800, pixels=b""))
     elif case == "findings":
-        (b["overlay"] / "overlay.md").write_text("## 🧪 型 × 実物: Fixture\n\n✅ 重なる\n- collision\n")
+        (b["overlay"] / "overlay.md").write_text("## 🧪 型 × 最終公開物: Fixture\n\n✅ 重なる\n- collision\n")
     else:
         measured = cache.read_json(b["overlay"] / "cache-plan.json")
         measured.pop("generation_seconds")
@@ -596,3 +603,25 @@ def test_output_reasons_cannot_inject_actions_outputs(tmp_path, monkeypatch):
     monkeypatch.setenv("GITHUB_OUTPUT", str(path))
     cache.outputs({"hit": False, "reason": "bad\nhit=true\rkey=forged"})
     assert path.read_text().splitlines() == ["hit=false", "reason=bad hit=true key=forged"]
+
+@pytest.mark.parametrize("bundle", ["runbook"], indirect=True)
+def test_runbook_executes_even_with_proof_and_only_equal_final_files_reuse_browser(bundle, capsys):
+    b = bundle
+    restored = cache.restore(b["plan"], b["cache"], b["root"], b["tmp"] / "reused")
+    assert restored["hit"] is False and not (b["root"] / "_site").exists()
+    argv = ["compare", "--archive", str(b["archive"]), "--inventory-sha", restored["inventory_sha"]]
+    for expected in (True, False):
+        cache.main(argv)
+        assert json.loads(capsys.readouterr().out)["match"] is expected
+        make_archive(b["archive"], {"index.html": b"current command output changed"})
+
+
+@pytest.mark.parametrize("change", [{"runtime_matches_plan": False}, {"browser_status": "failure"},
+                                    {"guide_overlay": {}}, {"pswb_commit": "0" * 40}])
+def test_report_mode_deployment_is_insufficient_browser_evidence(bundle, change):
+    b = bundle
+    report = cache.read_json(b["inspection"])
+    report.update(change)
+    cache.write_json(b["inspection"], report)
+    with pytest.raises(ValueError, match="browser inspection"):
+        cache.save(b["archive"], b["inspection"], b["overlay"], b["tmp"] / "invalid")

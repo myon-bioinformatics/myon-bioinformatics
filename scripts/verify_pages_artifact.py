@@ -1,12 +1,16 @@
-"""Inspect the uploaded GitHub Pages tar archive without extracting it (stdlib only)."""
+"""Inspect the uploaded Pages tar; optionally overlay its final guide with PSWB/BrowserTestKit."""
 import argparse
 from dataclasses import dataclass, field
 import hashlib
 import html.parser
+import sys
+import time
 import json
 import os
 import posixpath
+import shutil
 import tarfile
+import tempfile
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urlsplit
 
@@ -150,8 +154,69 @@ def repository_target(url):
     return None
 
 
-def verify(archive, report=None, *, repository=None, strict_navigation=False):
-    """Check files and local URL targets in the precise uploaded tarball."""
+def inspect_guide_overlay(archive, files, *, guide_dir, repository, output_dir, blocked=False):
+    """Overlay the existing uploaded guide, never regenerate it or execute its runbook.
+
+    ``files`` is the inventory already accepted by the static inspection. Copy only
+    those regular files into a fresh root, without applying tar metadata or links.
+    PSWB owns the model and browser checks; its BrowserTestKit server keeps relative
+    image, CSS and JavaScript URLs rooted at the complete publication tree.
+    """
+    output = Path(output_dir).resolve()
+    output.mkdir(parents=True, exist_ok=True)
+    result = {'guide': (PurePosixPath(guide_dir) / 'index.html').as_posix(),
+              'status': 'skipped' if blocked else 'success', 'findings': [], 'finding_count': 0}
+    if blocked:
+        result['reason'] = 'Static artifact inspection failed; browser inspection was not run.'
+    else:
+        try:
+            path = PurePosixPath(guide_dir)
+            if path.is_absolute() or '..' in path.parts or '\\' in guide_dir:
+                raise ValueError('guide_dir must be a folder inside the artifact')
+            with tempfile.TemporaryDirectory(prefix='pages-overlay-') as tmp:
+                root = Path(tmp)
+                copied = set()
+                with tarfile.open(archive, 'r:*') as bundle:
+                    for member in bundle:
+                        name = member.name.removeprefix('./')
+                        if member.isdir():
+                            continue
+                        if not member.isfile() or name not in files:
+                            raise ValueError(f'archive member was not verified: {name}')
+                        target = root / name
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        # Exclusive creation also rejects duplicate members and file/directory collisions.
+                        with bundle.extractfile(member) as source, target.open('xb') as destination:
+                            shutil.copyfileobj(source, destination)
+                        copied.add(name)
+                if copied != files:
+                    raise ValueError('artifact inventory changed after inspection')
+                site = root / path
+                spec = json.loads((site / 'guide.page.json').read_text(encoding='utf-8'))
+                # Optional dependencies stay out of all existing stdlib-only callers.
+                from pysaiyanweboo import guide_model, page_overlay
+                result['findings'] = page_overlay(guide_model(spec, repository), site / 'index.html',
+                                                  site_root=root, pictures=output)
+                if result['findings']:
+                    result['status'] = 'failure'
+        except Exception as exc:
+            result['status'] = 'error'
+            detail = str(exc).splitlines()[0] if str(exc) else ''
+            result['findings'] = [f'⚠️ 重ねられない: {type(exc).__name__}: {detail}']
+    result['finding_count'] = len(result['findings'])
+    body = (f"⚠️ {result['reason']}\n" if blocked else
+            ''.join(f'- {finding}\n' for finding in result['findings']) or '✅ 重なる\n')
+    (output / 'overlay.md').write_text(f"## 🧪 型 × 最終公開物: {result['guide']}\n\n{body}", encoding='utf-8')
+    return result
+
+
+def verify(archive, report=None, *, repository=None, strict_navigation=False,
+           overlay=None, guide_dir='', output_dir=None):
+    """Check the uploaded tar once; optional browser inspection uses those final bytes."""
+    if overlay not in (None, 'strict', 'report'):
+        raise ValueError('overlay must be strict or report')
+    if overlay and output_dir is None:
+        raise ValueError('overlay needs output_dir outside the Pages artifact')
     def digest():
         try:
             with open(archive, 'rb') as stream:
@@ -160,15 +225,18 @@ def verify(archive, report=None, *, repository=None, strict_navigation=False):
             return None
 
     before = digest() if report is not None else None
+    bind_digest = report is not None
+    report = report if report is not None else {}
+    report['browser_status'] = '未検証'
     index = index_archive(archive)
     files, documents, gifs = index.files, index.documents, index.gifs
     errors = index.inventory_errors + index.html_errors
-    if not files and errors and errors[0].startswith(('empty Pages artifact', 'invalid Pages artifact:')):
-        return errors
-    if not files:
-        errors.append('no files in Pages artifact')
-    if not any(name.lower().endswith(HTML_SUFFIXES) for name in files):
-        errors.append('no HTML documents in Pages artifact')
+    unreadable = not files and errors and errors[0].startswith(('empty Pages artifact', 'invalid Pages artifact:'))
+    if not unreadable:
+        if not files:
+            errors.append('no files in Pages artifact')
+        if not any(name.lower().endswith(HTML_SUFFIXES) for name in files):
+            errors.append('no HTML documents in Pages artifact')
     navigation_duplicates = []
     for name, parser in sorted(documents.items()):
         if parser.back_nav and repository:
@@ -209,38 +277,73 @@ def verify(archive, report=None, *, repository=None, strict_navigation=False):
     for name, data in gifs.items():
         if len(data) < 13 or data[:6] not in (b'GIF87a', b'GIF89a') or not int.from_bytes(data[6:8], 'little') or not int.from_bytes(data[8:10], 'little'):
             errors.append(f'{name}: invalid GIF header')
-    if report is not None:
-        # Bind the successful inspection to the exact bytes that can be cached.
-        # A concurrent replacement must not turn a report about one tar into a receipt for another.
-        after = digest()
-        report['artifact_sha256'] = after
-        if before is None or before != after:
-            errors.append('Pages artifact changed during inspection')
-        report['navigation_duplicates'] = navigation_duplicates
-        report['navigation_duplicate_count'] = len(navigation_duplicates)
-        report.update(files=len(files), bytes=index.total_bytes, html=len(documents), gifs=len(gifs),
-                      css=sum(n.endswith('.css') for n in files), js=sum(n.endswith(('.js', '.mjs')) for n in files))
     print(f'Pages artifact inspection: {len(files)} files, {len(documents)} HTML, {len(gifs)} GIF; {len(errors)} error(s)')
+    report['navigation_duplicates'] = navigation_duplicates
+    report['navigation_duplicate_count'] = len(navigation_duplicates)
+    report.update(files=len(files), bytes=index.total_bytes, html=len(documents), gifs=len(gifs),
+                  css=sum(n.endswith('.css') for n in files), js=sum(n.endswith(('.js', '.mjs')) for n in files))
+    if overlay:
+        started = time.monotonic()
+        checked = inspect_guide_overlay(archive, files, guide_dir=guide_dir, repository=repository,
+                                        output_dir=output_dir, blocked=bool(errors))
+        report['guide_overlay'] = {'mode': overlay, **checked}
+        report['overlay_seconds'] = round(time.monotonic() - started, 6)
+        if checked['status'] in ('success', 'failure'):
+            report['browser_status'] = checked['status']
+        if overlay == 'strict':
+            errors.extend(f'guide overlay: {finding}' for finding in checked['findings'])
+    if bind_digest:
+        report['artifact_sha256'] = digest()
+        if before is None or before != report['artifact_sha256']:
+            errors.append('Pages artifact changed during inspection')
     return errors
 
 
-if __name__ == '__main__':
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('archive', help='path to the uploaded Pages tar archive')
     parser.add_argument('--report', type=Path)
     parser.add_argument('--repository', default=os.environ.get('GITHUB_REPOSITORY'))
     parser.add_argument('--strict-navigation', action='store_true')
-    args = parser.parse_args()
+    parser.add_argument('--overlay', choices=('strict', 'report'), help='inspect the final guide with PSWB/BrowserTestKit')
+    parser.add_argument('--guide-dir', default='', help='guide subdirectory within the uploaded artifact')
+    parser.add_argument('--output-dir', type=Path, help='overlay evidence directory, outside the Pages artifact')
+    args = parser.parse_args(argv)
+    if args.overlay and args.output_dir is None:
+        parser.error('--overlay needs --output-dir')
     report = {}
-    failures = verify(args.archive, report, repository=args.repository, strict_navigation=args.strict_navigation)
+    failures = verify(args.archive, report, repository=args.repository, strict_navigation=args.strict_navigation,
+                      overlay=args.overlay, guide_dir=args.guide_dir, output_dir=args.output_dir)
     for finding in report.get('navigation_duplicates', []):
         print(f"::warning::{finding['file']}: duplicate repository navigation target ({finding['count']})")
+    if args.overlay and os.environ.get("GUIDE_RECORDED_PLAN"):
+        from pages_guide_cache import recorded_plan, generation_runtime
+        import subprocess
+        try:
+            measured = recorded_plan(Path(os.environ["GUIDE_RECORDED_PLAN"]))
+            measured["execution"]["python"] = sys.executable
+            generation_runtime(measured)
+            runtime = measured["manifest"]["runtime"]
+            report["runtime_matches_plan"] = (
+                all(os.environ.get(k) == v for k, v in runtime["image"].items())
+                and subprocess.check_output(["uv", "--version"], text=True).strip() == runtime["uv"])
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+            report["runtime_matches_plan"] = False
+    if os.environ.get('REUSED_RUN') and not args.overlay:
+        report.update(browser_status='reused', browser_source_run=os.environ['REUSED_RUN'])
     if args.report:
         report.update(schema='pages-artifact-inspection/1', errors=failures[:100], error_count=len(failures),
                       status='failure' if failures else 'success', head_sha=os.environ.get('PAGES_HEAD_SHA'),
                       run_id=os.environ.get('GITHUB_RUN_ID'), artifact_name=os.environ.get('PAGES_ARTIFACT_NAME'),
-                      browser_status='未検証')
+                      pswb_commit=os.environ.get('PSWB_COMMIT'))
         args.report.write_text(json.dumps(report, ensure_ascii=False), encoding='utf-8')
+    if args.overlay == 'report':
+        for finding in report.get('guide_overlay', {}).get('findings', [])[:100]:
+            print(f'::warning::guide overlay: {finding}')
     for failure in failures[:100]:
         print(f'::error::{failure}')
-    raise SystemExit(bool(failures))
+    return int(bool(failures))
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

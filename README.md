@@ -383,13 +383,45 @@ sibling repositories. It is both the profile README and the parent tooling repo.
 | Concise test runner (`pytest-brief`) | [pytest_brief.py](pytest_brief.py), [contract](docs/pytest-brief.md) | Resolve missing dependencies and run pytest with filtered summary output |
 | TypeScript compiler policy | [policy](docs/typescript-native-policy.md) | Policy only; pin a compatible stable release and validate each consumer at the same head |
 
-The guide overlay uses BrowserTestKit's HTTP server with `artifact_path` as its
-publication root (`--overlay-root`), preserving a nested `guide_dir` and relative
-image, CSS and JavaScript URLs. It runs after `guide_assets` / `guide_brand` are
-copied and `guide_site` finishes. Files generated or changed by the later optional
-`build` command are outside that overlay check; it does not certify the final
-artifact after arbitrary build commands. Overlay reports and pictures remain in
-`$RUNNER_TEMP/guide-overlay`, outside the Pages artifact, including on strict failures.
+The guide is generated once, then the caller's optional `build` runs. The existing
+`verify` job downloads the uploaded Pages tar and runs
+[`scripts/verify_pages_artifact.py`](scripts/verify_pages_artifact.py). Its static
+file/link checks cover the whole artifact. When `guide_page` is set, the same
+inspection also overlays the **final guide**: after static checks pass, it copies
+the verified regular files into a temporary root, reads the guide's published
+`guide.page.json`, and calls PSWB's `guide_model` / `page_overlay`. BrowserTestKit's
+existing HTTP server serves that complete publication tree, preserving a nested
+`guide_dir` and relative image, CSS and JavaScript URLs. Additional-build edits are
+therefore visible, including a corrupt image whose filename still passes the
+static link check. The verifier never regenerates HTML or reruns guide commands.
+
+The build records its installed PSWB Git commit; verification uses that exact
+revision, including on downstream-only retries. PSWB must publish its **effective**
+guide spec, including generated features, tabs and runbook results even without an
+icon; apply the PSWB `guide_site` spec-persistence fix before this workflow change.
+Browser findings fail a PR (`strict`) and are retained as warnings on main and
+scheduled runs (`report`); static failures still fail either mode and skip the
+browser. `pages-inspection.json` separates the gate status from `browser_status`
+and `guide_overlay` findings, so a report-only finding or an unexecuted browser
+check is not reported as a browser success. The browser scope is the guide and its
+loaded assets; additional HTML pages receive the existing static checks.
+
+Overlay reports and pictures remain in `$RUNNER_TEMP/guide-overlay`, outside the
+Pages artifact, including on strict failures. Their artifact name identifies the
+original build artifact and the verification attempt. The existing browser check
+is moved from generation to verification: one call at the existing 360×800 and
+1280×800 viewports, no new jobs or schedules. Builds without a guide keep the
+stdlib-only `python3 -S` path and install no browser dependencies. Browserless
+regressions run in the existing suite; the real corrupt-image regression is
+opt-in, avoiding additional browser work in periodic CI:
+
+```sh
+PAGES_OVERLAY_BROWSER=1 PSWB_CHROME=/path/to/chrome \
+  uv run --no-project --with pytest --with playwright \
+  --with 'pysaiyanweboo @ git+https://github.com/myon-bioinformatics/PySaiyanWeBoo@main' \
+  --with 'browser-test-kit-tools @ git+https://github.com/myon-bioinformatics/BrowserTestKit@main' \
+  python -m pytest tests/test_pages_artifact.py -k detects_image_corrupted -q
+```
 
 Weekly guide runs can reuse a fully verified generated artifact when the caller,
 resolved dependencies, runtime and generation policy are unchanged. The common

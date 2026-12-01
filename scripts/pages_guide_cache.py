@@ -23,8 +23,8 @@ from urllib.parse import urlsplit
 import zlib
 
 
-SCHEMA = "pages-guide-cache/1"
-PREFIX = "pages-guide-v1-"
+SCHEMA = "pages-guide-cache/2"
+PREFIX = "pages-guide-v2-"
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 TOOL_FILES = (".github/workflows/reusable-pages-static.yml", "scripts/pages_guide_cache.py",
               "scripts/verify_pages_artifact.py")
@@ -127,19 +127,20 @@ def remote(value):
 
 
 def check_spec(value):
+    dynamic = False
     if isinstance(value, dict):
-        if value.get("run") is True:
-            raise ValueError("run:true requires fresh execution")
+        dynamic = value.get("run") is True
         for key, child in value.items():
             if key in ("src", "srcset", "icon", "favicon", "poster") and isinstance(child, str):
                 if any(remote(part.split()[0]) for part in child.split(",") if part.strip()):
                     raise ValueError("external guide resources are not measured")
             if key in ("html", "raw_html") and isinstance(child, str) and "<" in child:
                 raise ValueError("raw guide HTML requires fresh validation")
-            check_spec(child)
+            dynamic |= check_spec(child)
     elif isinstance(value, list):
         for child in value:
-            check_spec(child)
+            dynamic |= check_spec(child)
+    return dynamic
 
 
 def source_inputs(root, inputs, snapshot):
@@ -246,7 +247,7 @@ def plan(root, tools):
     if inputs.get("build"):
         raise ValueError("custom build requires fresh execution")
     spec = read_json(inside(root, inputs["guide_page"]))
-    check_spec(spec)
+    dynamic = check_spec(spec)
     snapshot = source_snapshot(root, ignored=ignored_paths(root, tools, inputs))
     source_inputs(root, inputs, snapshot)
     tool_sha = os.environ["PAGES_WORKFLOW_SHA"]
@@ -274,7 +275,17 @@ def plan(root, tools):
         raise ValueError("verifier inputs changed during planning")
     if dependencies["CCCC"].get("source") is not None and source_snapshot(root / ".cacherecycle") != dependencies["CCCC"]["source"]:
         raise ValueError("CCCC inputs changed during planning")
-    manifest = {"schema": SCHEMA, "inputs": inputs, "source": snapshot,
+    features = inputs.get("guide_features", "")
+    if not dynamic and not features and not inputs.get("guide_features_config"):
+        # Let the installed generator choose its implicit module; do not execute that module here.
+        auto = run([executable, "-P", "-c", "import sys; from pysaiyanweboo import feature_modules; "
+                    "print(int(bool(feature_modules(sys.argv[1]))))",
+                    os.environ["GITHUB_REPOSITORY"].rsplit("/", 1)[-1]], cwd=root)
+        if auto not in ("0", "1"):
+            raise ValueError("implicit feature sources could not be resolved")
+        dynamic = auto == "1"
+    dynamic |= bool(inputs.get("guide_features_config") or features and features != "-")
+    manifest = {"schema": SCHEMA, "requires_generation": dynamic, "inputs": inputs, "source": snapshot,
                 "repository": os.environ["GITHUB_REPOSITORY"], "tools": code,
                 "workflow_repository": os.environ["PAGES_WORKFLOW_REPOSITORY"],
                 "dependencies": dependencies, "runtime": runtime}
@@ -371,7 +382,7 @@ def overlay_evidence(folder):
     files = directory_hashes(folder)
     report = regular(folder / "overlay.md").read_text(encoding="utf-8")
     lines = [line.strip() for line in report.splitlines() if line.strip()]
-    if len(lines) != 2 or not lines[0].startswith("## 🧪 型 × 実物:") or lines[1] != "✅ 重なる":
+    if len(lines) != 2 or not lines[0].startswith("## 🧪 型 × 最終公開物:") or lines[1] != "✅ 重なる":
         raise ValueError("overlay is failed, incomplete or unmeasured")
     for width in (360, 1280):
         raw = regular(folder / f"overlay-{width}.png").read_bytes()
@@ -407,6 +418,13 @@ def overlay_evidence(folder):
 
 
 def inspection_evidence(report, archive, measured):
+    overlay = report.get("guide_overlay") or {}
+    guide_dir = measured["manifest"]["inputs"].get("guide_dir", "")
+    if (report.get("browser_status") != "success" or report.get("runtime_matches_plan") is not True
+            or overlay.get("status") != "success" or overlay.get("finding_count") != 0
+            or overlay.get("findings") != [] or overlay.get("guide") != (PurePosixPath(guide_dir) / "index.html").as_posix()
+            or report.get("pswb_commit") != measured["manifest"]["dependencies"]["PSWB"]["sha"]):
+        raise ValueError("missing successful browser inspection of this final guide and runtime")
     if report.get("schema") != "pages-artifact-inspection/1" or report.get("status") != "success" or type(report.get("error_count")) is not int or report["error_count"] != 0 or report.get("errors") != []:
         raise ValueError("uploaded artifact inspection did not succeed")
     if any(type(report.get(key)) is not int or report[key] <= 0 for key in ("files", "html", "bytes")):
@@ -456,7 +474,6 @@ def record(plan_path, overlay, root):
     measured = valid_plan(read_json(plan_path))
     current_inputs(root, measured)
     generation_runtime(measured)
-    overlay_evidence(overlay)
     started = int(os.environ["GUIDE_BUILD_STARTED_NS"])
     seconds = (time.time_ns() - started) / 1e9
     if not 0 <= seconds <= 3600:
@@ -464,7 +481,7 @@ def record(plan_path, overlay, root):
     measured["generation_seconds"] = round(seconds, 6)
     write_json(overlay / "cache-plan.json", measured)
     return {"recorded": True, "key": measured["key"], "generation_seconds": seconds,
-            "reason": "unchanged inputs and successful overlay recorded"}
+            "reason": "generation inputs confirmed"}
 
 
 def save(archive, inspection, overlay, cache):
@@ -489,7 +506,7 @@ def save(archive, inspection, overlay, cache):
                 raise ValueError("linked cache destination")
             shutil.rmtree(cache)
         shutil.move(staged, cache)
-    return {"saved": True, "key": measured["key"], "reason": "complete verified artifact and evidence"}
+    return {"saved": True, "key": measured["key"], "inventory_sha": hashlib.sha256(canonical(inventory)).hexdigest(), "reason": "complete verified artifact and evidence"}
 
 
 def restore(plan_path, cache, root, overlay):
@@ -516,6 +533,11 @@ def restore(plan_path, cache, root, overlay):
     inputs = measured["manifest"]["inputs"]
     current_inputs(root, measured)
     source_inputs(root, inputs, measured["manifest"]["source"])
+    proof = {"inventory_sha": hashlib.sha256(canonical(inventory)).hexdigest(),
+             "previous_run_id": report["run_id"], "previous_generation_seconds": old["generation_seconds"],
+             "pswb_commit": measured["manifest"]["dependencies"]["PSWB"]["sha"]}
+    if measured["manifest"]["requires_generation"]:
+        return {**proof, "hit": False, "reason": "execute runbook or feature discovery before comparing final files"}
     target = inside(root, inputs["artifact_path"])
     if (target.exists() and not target.is_dir()) or overlay.is_symlink() or (overlay.exists() and not overlay.is_dir()):
         raise ValueError("restore destinations must be ordinary directories")
@@ -560,8 +582,7 @@ def restore(plan_path, cache, root, overlay):
         if overlay.exists():
             shutil.rmtree(overlay)
         shutil.move(staged_overlay, overlay)
-    return {"hit": True, "reason": "exact verified artifact reused; browser was not rerun",
-            "previous_run_id": report["run_id"], "previous_generation_seconds": old.get("generation_seconds", ""),
+    return {**proof, "hit": True, "reason": "exact verified artifact reused; browser was not rerun",
             "previous_workflow_sha": old.get("provenance", {}).get("workflow_sha", "")}
 
 
@@ -581,9 +602,12 @@ def main(argv=None):
     p.add_argument("--workspace", type=Path, required=True)
     p.add_argument("--tool-root", type=Path, required=True)
     p.add_argument("--output", type=Path, required=True)
+    p = commands.add_parser("compare")
+    p.add_argument("--archive", type=Path, required=True)
+    p.add_argument("--inventory-sha", required=True)
     for name in ("restore", "record", "save"):
         p = commands.add_parser(name)
-        p.add_argument("--overlay", type=Path, required=True)
+        p.add_argument("--overlay", "--generation-dir", dest="overlay", type=Path, required=True)
         if name != "save":
             p.add_argument("--plan", type=Path, required=True)
             p.add_argument("--workspace", type=Path, default=Path.cwd())
@@ -594,10 +618,13 @@ def main(argv=None):
             p.add_argument("--inspection", type=Path, required=True)
     args = parser.parse_args(argv)
     started = time.monotonic()
-    fallback = {"plan": {"eligible": False, "key": ""}, "restore": {"hit": False},
+    fallback = {"compare": {"match": False}, "plan": {"eligible": False, "key": ""}, "restore": {"hit": False},
                 "record": {"recorded": False}, "save": {"saved": False}}[args.command]
     try:
-        if args.command == "plan":
+        if args.command == "compare":
+            actual = hashlib.sha256(canonical(archive_inventory(args.archive))).hexdigest()
+            result = {"match": actual == args.inventory_sha, "inventory_sha": actual}
+        elif args.command == "plan":
             result = plan(args.workspace.resolve(), args.tool_root.resolve())
             write_json(args.output, result)
             if os.environ.get("GITHUB_ENV"):
@@ -605,7 +632,8 @@ def main(argv=None):
                     for name in ("PSWB", "BTK"):
                         stream.write(f"{name}={result['manifest']['dependencies'][name]['requirement']}\n")
                     stream.write(f"GUIDE_PYTHON={result['execution']['python']}\n")
-            result = {key: result[key] for key in ("eligible", "key", "reason")}
+            result = {"btk": result["manifest"]["dependencies"]["BTK"]["requirement"],
+                      **{key: result[key] for key in ("eligible", "key", "reason")}}
         elif args.command == "record":
             (args.overlay / "cache-plan.json").unlink(missing_ok=True)
             result = record(args.plan, args.overlay, args.workspace.resolve())
