@@ -249,7 +249,11 @@ NANO_BTK_NODE26_PARSER_UPDATES_SPEC.loader.exec_module(nano_nano_btk_node26_pars
 
 class ParserProfileTests(unittest.TestCase):
     def profiles(self):
-        for label, feature in [('marked', nano_nano_btk_node26_parser_updates.BTK_NODE26_MARKED_FEATURE), ('parsers', nano_nano_btk_node26_parser_updates.BTK_NODE26_PARSERS_FEATURE)]:
+        for label, feature in [
+            ('marked', nano_nano_btk_node26_parser_updates.BTK_NODE26_MARKED_FEATURE),
+            ('parsers', nano_nano_btk_node26_parser_updates.BTK_NODE26_PARSERS_FEATURE),
+            ('marked-18-3', nano_nano_btk_node26_parser_updates.BTK_NODE26_MARKED_18_3_FEATURE),
+        ]:
             source = ROOT / 'tests/fixtures' / ('btk-node26-' + label)
             manifest = json.loads((source / 'package.json').read_bytes())
             lock = json.loads((source / 'package-lock.json').read_bytes())
@@ -272,12 +276,14 @@ class ParserProfileTests(unittest.TestCase):
                 nano_nano_btk_node26_parser_updates.validate_original(manifest, lock, feature=feature)
                 self.assertEqual(len(paths), 30)
                 self.assertEqual(manifest['engines'], {'node': '>=26'})
-                self.assertEqual(lock['packages']['node_modules/marked']['version'], '18.1.2')
-                self.assertEqual(lock['packages']['node_modules/linkedom']['version'], '0.18.14' if label == 'parsers' else '0.18.13')
+                self.assertEqual(lock['packages']['node_modules/marked']['version'],
+                                 '18.3.0' if label == 'marked-18-3' else '18.1.2')
+                self.assertEqual(lock['packages']['node_modules/linkedom']['version'],
+                                 '0.18.13' if label == 'marked' else '0.18.14')
                 self.assertEqual(lock['packages']['node_modules/exceljs']['version'], '4.4.0')
                 self.assertNotIn('node_modules/exceljs', paths)
                 self.assertNotIn('node_modules/canvas', paths)
-                self.assertEqual('node_modules/@acemir/cssom' in paths, label == 'parsers')
+                self.assertEqual('node_modules/@acemir/cssom' in paths, label != 'marked')
                 self.assertEqual('node_modules/cssom' in paths, label == 'marked')
                 projected = self.projected(lock, selected, paths)
                 nano_nano_btk_node26_parser_updates.validate_projection(lock, projected, feature=feature)
@@ -299,10 +305,11 @@ class ParserProfileTests(unittest.TestCase):
 
     def test_projection_rejects_mutated_retained_records(self):
         for label, feature, source, manifest, lock, commit, blobs, selected, paths in self.profiles():
-            for mode in ('version', 'integrity', 'peer', 'engine', 'extra', 'missing'):
+            for mode in ('version', 'integrity', 'resolved', 'peer', 'engine', 'extra', 'missing'):
                 projected = self.projected(lock, selected, paths)
                 if mode == 'version': projected['packages']['node_modules/marked']['version'] = '18.1.1'
                 if mode == 'integrity': projected['packages']['node_modules/marked']['integrity'] = 'sha512-wrong'
+                if mode == 'resolved': projected['packages']['node_modules/marked']['resolved'] += '?changed'
                 if mode == 'peer': projected['packages']['node_modules/linkedom']['peerDependenciesMeta']['canvas']['optional'] = False
                 if mode == 'engine': projected['packages']['']['engines'] = {'node': '>=24'}
                 if mode == 'extra': projected['packages']['node_modules/canvas'] = {}
@@ -346,6 +353,100 @@ class ParserProfileTests(unittest.TestCase):
                 self.assertIsNone(receipt['installed_package_count'])
                 self.assertFalse(receipt['application_source_staged'])
                 self.assertFalse((output / 'browser-test-kit/node_modules').exists())
+
+
+class ReviewedProfileSelectionTests(unittest.TestCase):
+    def setUp(self):
+        self.nano = nano_nano_btk_node26_parser_updates
+        self.fixture = ROOT / 'tests/fixtures/btk-node26-marked-18-3'
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.source = self.root / 'source'
+        self.source.mkdir()
+        for name in ('package.json', 'package-lock.json'):
+            (self.source / name).write_bytes((self.fixture / name).read_bytes())
+
+    def test_selects_new_and_historical_profiles_by_exact_input_pair(self):
+        fixtures = [
+            ('btk-node26', self.nano.BTK_NODE26_FEATURE),
+            ('btk-node26-marked', self.nano.BTK_NODE26_MARKED_FEATURE),
+            ('btk-node26-parsers', self.nano.BTK_NODE26_PARSERS_FEATURE),
+            ('btk-node26-marked-18-3', self.nano.BTK_NODE26_MARKED_18_3_FEATURE),
+        ]
+        for folder, feature in fixtures:
+            with self.subTest(fixture=folder):
+                self.assertEqual(self.nano.select_btk_node26_profile(ROOT / 'tests/fixtures' / folder), feature)
+
+    def test_selection_ignores_live_application_and_checkout_npm_config(self):
+        (self.source / 'test.js').write_text('throw new Error("live source")')
+        (self.source / '.npmrc').write_text('registry=https://invalid.example')
+        self.assertEqual(self.nano.select_btk_node26_profile(self.source),
+                         self.nano.BTK_NODE26_MARKED_18_3_FEATURE)
+
+    def test_each_input_is_byte_checked_and_unregistered_pair_is_rejected(self):
+        for name in ('package.json', 'package-lock.json'):
+            path = self.source / name
+            original = path.read_bytes()
+            for replacement in (original + b' ', (ROOT / 'tests/fixtures/btk-node26-parsers' / name).read_bytes()):
+                with self.subTest(file=name, mixed=replacement != original + b' '), patch.object(self.nano.subprocess, 'run') as run:
+                    path.write_bytes(replacement)
+                    with self.assertRaisesRegex(ValueError, 'no reviewed Node 26 BTK profile') as raised:
+                        self.nano.select_btk_node26_profile(self.source)
+                    for input_name in ('package.json', 'package-lock.json'):
+                        self.assertIn(input_name, str(raised.exception))
+                        self.assertIn(self.nano.git_blob((self.source / input_name).read_bytes()),
+                                      str(raised.exception))
+                    self.assertIn('parent commit/helper SHA-256', str(raised.exception))
+                    run.assert_not_called()
+                path.write_bytes(original)
+
+    def test_missing_oversized_or_symlink_inputs_are_rejected_before_selection(self):
+        for name in ('package.json', 'package-lock.json'):
+            path = self.source / name
+            original = path.read_bytes()
+            for mode in ('missing', 'oversized', 'symlink'):
+                with self.subTest(file=name, mode=mode), patch.object(self.nano.subprocess, 'run') as run:
+                    path.unlink()
+                    if mode == 'oversized':
+                        path.write_bytes(b' ' * (self.nano.MAX_INPUT_BYTES + 1))
+                    elif mode == 'symlink':
+                        path.symlink_to(self.fixture / name)
+                    with self.assertRaises(ValueError):
+                        self.nano.select_btk_node26_profile(self.source)
+                    run.assert_not_called()
+                    if path.exists() or path.is_symlink():
+                        path.unlink()
+                    path.write_bytes(original)
+
+    def test_ambiguous_registration_fails_instead_of_using_dictionary_order(self):
+        duplicate = self.nano.BTK_NODE26_PROFILES[self.nano.BTK_NODE26_MARKED_18_3_FEATURE]
+        with patch.dict(self.nano.BTK_NODE26_PROFILES, {'duplicate-profile': duplicate}):
+            with self.assertRaisesRegex(ValueError, 'ambiguous reviewed Node 26 BTK profiles'):
+                self.nano.select_btk_node26_profile(self.source)
+
+    def test_selected_profile_does_not_authorize_later_changed_inputs(self):
+        feature = self.nano.select_btk_node26_profile(self.source)
+        for name in ('package.json', 'package-lock.json'):
+            path = self.source / name
+            original = path.read_bytes()
+            path.write_bytes(original + b' ')
+            output = self.root / 'prepared'
+            with self.subTest(file=name), patch.object(self.nano.subprocess, 'run') as run:
+                with self.assertRaisesRegex(ValueError, 'blob mismatch'):
+                    self.nano.prepare(self.source, output, feature=feature, dependencies_only=True)
+                run.assert_not_called()
+                self.assertFalse(output.exists())
+            path.write_bytes(original)
+
+    def test_old_parser_profile_still_rejects_marked_18_3_inputs_before_npm(self):
+        output = self.root / 'prepared'
+        with patch.object(self.nano.subprocess, 'run') as run:
+            with self.assertRaisesRegex(ValueError, 'blob mismatch'):
+                self.nano.prepare(self.source, output, feature=self.nano.BTK_NODE26_PARSERS_FEATURE,
+                                  dependencies_only=True)
+            run.assert_not_called()
+        self.assertFalse(output.exists())
 
 
 if __name__ == "__main__":
