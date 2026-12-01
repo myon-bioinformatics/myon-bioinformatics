@@ -106,6 +106,8 @@ def test_pages_artifact_rejects_bad_archive(tmp_path):
 
 
 def test_inspection_receipt_binds_success_to_uploaded_tar_bytes(tmp_path):
+    import subprocess  # Used by this receipt test independently of the overlay fixtures.
+
     path = archive(tmp_path, {'index.html': b'<img src="icon.png">', 'icon.png': b'first image'})
     report = tmp_path / 'inspection.json'
     command = [sys.executable, '-S', str(ROOT / 'scripts/verify_pages_artifact.py'), str(path), '--report', str(report)]
