@@ -1635,3 +1635,95 @@ def test_schedule_requires_receipt_and_final_inventory_before_browser_reuse():
     assert deploy['needs'] == 'verify'
     assert deploy['steps'][-1]['with']['key'] == 'guide-published-v2-${{ github.run_id }}-${{ github.run_attempt }}'
     assert deploy['steps'][-1]['if'] == "needs.verify.outputs.published_bundle != ''"
+
+
+@pytest.mark.parametrize('event,reused,download,inventory,expected', [
+    ('schedule', 'false', 'success', 'same-site', True),
+    ('schedule', 'false', 'failure', 'same-site', False),
+    ('schedule', 'false', 'skipped', 'same-site', False),
+    ('schedule', 'true', 'skipped', 'same-site', True),
+    ('schedule', 'true', 'success', '', False),
+    ('push', 'true', 'success', 'same-site', False),
+    ('pull_request', 'true', 'success', 'same-site', False),
+    ('workflow_dispatch', 'true', 'success', 'same-site', False),
+])
+def test_browser_reuse_requires_download_outcome_for_fresh_generation(event, reused, download, inventory, expected):
+    """An uploaded artifact name survives a failed download; it is not fresh evidence."""
+    doc, _, _ = _pages()
+    gate = {s.get('id', s.get('name')): s for s in doc['jobs']['verify']['steps']}
+    assert gate['generation_plan']['continue-on-error'] is True
+    context = {
+        'github.event_name': event,
+        'needs.build.outputs.guide_reused': reused,
+        'needs.build.outputs.inventory_sha': inventory,
+        'needs.build.outputs.guide_plan_name': 'github-pages-1',
+        'steps.generation_plan.outcome': download,
+        # continue-on-error reports a successful conclusion even after a failed download.
+        'steps.generation_plan.conclusion': 'success' if download == 'failure' else download,
+    }
+    expression = gate['compare']['if']
+    for name, value in context.items():
+        expression = expression.replace(name, repr(value))
+    expression = expression.replace('&&', ' and ').replace('||', ' or ')
+    assert eval(expression, {'__builtins__': {}}, {}) is expected
+
+
+@pytest.mark.parametrize('case', [
+    'valid_retry', 'static_without_plan', 'missing', 'broken_json', 'wrong_plan_key',
+    'wrong_input_key', 'missing_timing', 'wrong_run', 'wrong_build_attempt', 'changed_files',
+])
+def test_final_comparison_requires_valid_fresh_generation_evidence(tmp_path, case):
+    """Execute the actual workflow shell and helper with an identical final tar."""
+    import io
+    import tarfile
+    from scripts import pages_guide_cache as cache
+
+    doc, _, _ = _pages()
+    compare = next(s for s in doc['jobs']['verify']['steps'] if s.get('id') == 'compare')
+    assert compare['env']['PAGES_ARTIFACT_NAME'] == '${{ needs.build.outputs.artifact_name }}'
+    assert compare['env']['INPUT_KEY'] == '${{ needs.build.outputs.guide_cache_key }}'
+    assert compare['env']['GUIDE_REUSED'] == '${{ needs.build.outputs.guide_reused }}'
+    assert '${{' not in compare['run']
+    write(tmp_path, '.pages-verifier/scripts/pages_guide_cache.py',
+          (ROOT / 'scripts/pages_guide_cache.py').read_text(encoding='utf-8'))
+    archive = tmp_path / '.downloaded-pages/artifact.tar'
+    archive.parent.mkdir()
+    data = b'<html><body><main>Measured fixture</main></body></html>'
+    with tarfile.open(archive, 'w') as tar:
+        member = tarfile.TarInfo('index.html')
+        member.size = len(data)
+        member.mode = 0o644
+        tar.addfile(member, io.BytesIO(data))
+    inventory = hashlib.sha256(cache.canonical(cache.archive_inventory(archive))).hexdigest()
+    manifest = {'schema': cache.SCHEMA, 'requires_generation': True,
+                'source': {'head': 'a' * 40}, 'inputs': {'artifact_path': '_site'}}
+    key = cache.PREFIX + hashlib.sha256(cache.canonical(manifest)).hexdigest()
+    measured = {'schema': cache.SCHEMA, 'eligible': True, 'key': key, 'manifest': manifest,
+                'generation_seconds': 0.5, 'provenance': {'run_id': '123', 'run_attempt': '1'}}
+    if case == 'wrong_plan_key':
+        measured['key'] = cache.PREFIX + 'f' * 64
+    elif case == 'missing_timing':
+        measured.pop('generation_seconds')
+    elif case == 'wrong_run':
+        measured['provenance']['run_id'] = '122'
+    runner_temp = tmp_path / 'runner-temp'
+    runner_temp.mkdir()
+    if case not in ('missing', 'static_without_plan'):
+        write(runner_temp, 'guide-generation/cache-plan.json',
+              '{broken' if case == 'broken_json' else json.dumps(measured))
+    output = tmp_path / 'actions-output'
+    env = {**os.environ, 'RUNNER_TEMP': str(runner_temp), 'GITHUB_OUTPUT': str(output),
+           'GITHUB_RUN_ID': '123', 'GITHUB_RUN_ATTEMPT': '2',
+           'PAGES_ARTIFACT_NAME': 'github-pages-2' if case == 'wrong_build_attempt' else 'github-pages-1',
+           'INVENTORY_SHA': '0' * 64 if case == 'changed_files' else inventory,
+           'INPUT_KEY': cache.PREFIX + 'f' * 64 if case == 'wrong_input_key' else key,
+           'GUIDE_REUSED': 'true' if case == 'static_without_plan' else 'false'}
+    result = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', compare['run']], cwd=tmp_path,
+                            env=env, capture_output=True, text=True, timeout=20)
+    assert result.returncode == 0, result.stderr
+    expected = case in ('valid_retry', 'static_without_plan')
+    assert json.loads(result.stdout)['match'] is expected
+    assert f'match={str(expected).lower()}' in output.read_text().splitlines()
+    # Missing evidence leaves the normal browser verification enabled, without failing the job.
+    setup = next(s for s in doc['jobs']['verify']['steps'] if s.get('uses', '').startswith('astral-sh/setup-uv@'))
+    assert setup['if'] == "inputs.guide_page != '' && steps.compare.outputs.match != 'true'"

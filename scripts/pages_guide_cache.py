@@ -32,13 +32,23 @@ TOOL_FILES = (".github/workflows/reusable-pages-static.yml", "scripts/pages_guid
               "scripts/verify_pages_artifact.py")
 PNG = b"\x89PNG\r\n\x1a\n"
 MAX_BYTES = 512 * 1024 * 1024
+PASSIVE_ASSET_SUFFIXES = frozenset((".png", ".gif", ".jpg", ".jpeg", ".webp", ".avif", ".ico"))
 _RUNTIME = '''import importlib.metadata as m, json, platform, sys
+# Hosted jobs can run on different cloud kernels with the same runner image.
+# Bind the user-space OS/ABI, not the host kernel's release or provider suffix.
+release = platform.freedesktop_os_release() if sys.platform.startswith("linux") else {}
+identity = {"system": platform.system(), "machine": platform.machine(),
+            "libc": list(platform.libc_ver()),
+            "os_release": {key: release[key] for key in ("ID", "VERSION_ID")} if release else {}}
+if not identity["system"] or not identity["machine"] or (sys.platform.startswith("linux") and (
+        not all(identity["libc"]) or not identity["os_release"] or not all(identity["os_release"].values()))):
+    raise ValueError("user-space platform identity is incomplete")
 rows = []
 for d in m.distributions():
     direct = d.read_text("direct_url.json")
     rows.append({"name": d.metadata["Name"].lower().replace("_", "-"),
                  "version": d.version, "direct_url": json.loads(direct) if direct else None})
-print(json.dumps({"python": sys.version, "platform": platform.platform(), "executable": sys.executable,
+print(json.dumps({"python": sys.version, "platform": identity, "executable": sys.executable,
                   "packages": sorted(rows, key=lambda r: (r["name"], r["version"]))}, sort_keys=True))
 '''
 
@@ -158,10 +168,19 @@ def source_inputs(root, inputs, snapshot):
             raise ValueError("invalid guide asset mapping")
         relative(target)
         source = inside(root, name)
-        paths = source.rglob("*") if source.is_dir() else [source]
+        directory = source.is_dir()
+        paths = source.rglob("*") if directory else [source]
         for path in paths:
             if path.is_symlink() or (not path.is_dir() and path.relative_to(root).as_posix() not in files):
                 raise ValueError("guide assets include untracked or linked inputs")
+            if not path.is_dir():
+                destination = (PurePosixPath(target) / path.relative_to(source).as_posix()
+                               if directory else PurePosixPath(target))
+                # Arbitrary HTML, JS, CSS and SVG can resolve external state dynamically.
+                # Reuse only passive raster inputs; PSWB owns the generated HTML and scripts.
+                if (path.suffix.lower() not in PASSIVE_ASSET_SUFFIXES
+                        or destination.suffix.lower() not in PASSIVE_ASSET_SUFFIXES):
+                    raise ValueError("non-raster guide assets require fresh generation and validation")
         if not source.exists():
             raise ValueError("missing guide asset")
     artifact = relative(inputs["artifact_path"])
@@ -320,6 +339,9 @@ class Resources(html.parser.HTMLParser):
                 raise ValueError("published external link resources require fresh validation")
         if tag == "base" and values.get("href") and remote(values["href"]):
             raise ValueError("external base URL changes resource identity")
+        keys = ("data",) if tag == "object" else ("href", "xlink:href") if tag in ("image", "use") else ()
+        if any(values.get(key) and remote(values[key]) for key in keys):
+            raise ValueError("published external object or SVG resources require fresh validation")
         if values.get("srcdoc"):
             Resources().feed(values["srcdoc"])
 
@@ -655,6 +677,8 @@ def main(argv=None):
     p = commands.add_parser("compare")
     p.add_argument("--archive", type=Path, required=True)
     p.add_argument("--inventory-sha", required=True)
+    p.add_argument("--plan", type=Path)
+    p.add_argument("--input-key")
     for name in ("restore", "record", "save"):
         p = commands.add_parser(name)
         p.add_argument("--overlay", "--generation-dir", dest="overlay", type=Path, required=True)
@@ -678,6 +702,15 @@ def main(argv=None):
         elif args.command == "published":
             result = {"bundle": published_bundle(args.receipt, args.input_key)}
         elif args.command == "compare":
+            if args.plan is not None or args.input_key is not None:
+                if args.plan is None or not args.input_key:
+                    raise ValueError("fresh generation comparison requires its plan and input key")
+                measured = recorded_plan(args.plan)
+                provenance = measured["provenance"]
+                if (measured["key"] != args.input_key
+                        or provenance["run_id"] != os.environ["GITHUB_RUN_ID"]
+                        or "github-pages-" + provenance["run_attempt"] != os.environ["PAGES_ARTIFACT_NAME"]):
+                    raise ValueError("generation evidence does not identify this build and its inputs")
             actual = hashlib.sha256(canonical(archive_inventory(args.archive))).hexdigest()
             result = {"match": actual == args.inventory_sha, "inventory_sha": actual}
         elif args.command == "plan":

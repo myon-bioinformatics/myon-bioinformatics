@@ -2,10 +2,12 @@
 import copy
 import base64
 import hashlib
+import importlib.metadata
 import io
 import json
 import os
 from pathlib import Path
+import platform
 import struct
 import subprocess
 import sys
@@ -17,6 +19,11 @@ import zipfile
 import pytest
 
 from scripts import pages_guide_cache as cache
+
+
+def runtime_platform():
+    return {"system": "Linux", "machine": "x86_64", "libc": ["glibc", "2.43"],
+            "os_release": {"ID": "ubuntu", "VERSION_ID": "26.04"}}
 
 
 def git(root, *args):
@@ -41,7 +48,7 @@ def checkout(tmp_path, monkeypatch):
     (root / "app.py").write_text("from helper import text\n")
     (root / "helper.py").write_text("text = 'measured import'\n")
     (root / "assets").mkdir()
-    (root / "assets/style.css").write_text("body { color: black; }\n")
+    (root / "assets/icon.png").write_bytes(png(8, 8))
     commit(root)
     tools = root / ".pages-verifier"
     tools.mkdir()
@@ -72,7 +79,7 @@ def checkout(tmp_path, monkeypatch):
         monkeypatch.setenv(key, value)
     monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
     monkeypatch.delenv("GITHUB_ENV", raising=False)
-    runtime = {"python": "3.15.0", "uv": "uv 0.10.0", "chrome": "Chrome 145.0", "platform": "Linux",
+    runtime = {"python": "3.15.0", "uv": "uv 0.10.0", "chrome": "Chrome 145.0", "platform": runtime_platform(),
                "executable": sys.executable,
                "packages": [{"name": "playwright", "version": "1.60.0", "direct_url": None}],
                "image": {"ImageOS": "ubuntu26", "ImageVersion": "20261130", "RUNNER_ARCH": "X64"}}
@@ -168,23 +175,66 @@ def test_each_dependency_commit_changes_key(checkout, monkeypatch, dependency):
 def test_source_and_assets_have_complete_change_identity(checkout, change):
     root, tools, _ = checkout
     before = cache.plan(root, tools)
-    asset = root / "assets/style.css"
+    asset = root / "assets/icon.png"
     if change == "helper":
         (root / "helper.py").write_text("text = 'changed import'\n")
     elif change == "asset_edit":
-        asset.write_text("body {color:red}\n")
+        asset.write_bytes(png(16, 8))
     elif change == "asset_add":
-        (root / "assets/new.css").write_text("new")
+        (root / "assets/new.png").write_bytes(png(8, 16))
     elif change == "asset_delete":
         asset.unlink()
     elif change == "asset_rename":
-        asset.rename(asset.with_name("renamed.css"))
+        asset.rename(asset.with_name("renamed.png"))
     else:
         (root / "app.py").chmod(0o755)
     # Avoid committing the deliberately nested verifier checkout as a gitlink.
     git(root, "add", "assets", "app.py", "helper.py")
     git(root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", change)
     assert cache.plan(root, tools)["key"] != before["key"]
+
+
+@pytest.mark.parametrize("suffix", [".png", ".gif", ".jpg", ".jpeg", ".webp", ".avif", ".ico", ".PNG"])
+def test_raster_assets_remain_eligible_in_nested_directories(checkout, suffix):
+    root, tools, _ = checkout
+    path = root / ("assets/nested/picture" + suffix)
+    path.parent.mkdir()
+    path.write_bytes(b"tracked raster fixture")
+    git(root, "add", "assets")
+    git(root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "raster asset")
+    assert cache.plan(root, tools)["eligible"] is True
+
+
+@pytest.mark.parametrize("name,mapping,body", [
+    ("assets/nested/app.js", "assets=assets", b'const url = "https://example.org/live.json"; fetch(url);'),
+    ("assets/object.html", "assets/object.html=object.html", b'<object data="https://example.org/live.svg"></object>'),
+    ("assets/image.svg", "assets=assets", b'<svg><image href="https://example.org/live.svg"/></svg>'),
+    ("assets/style.css", "assets=assets", br'@import "\68ttps://example.org/live.css";'),
+    ("assets/data.json", "assets=data", b'{"url":"https://example.org/live.json"}'),
+    ("assets/readme.txt", "assets=assets", b"unsupported asset kind"),
+    ("assets/app.js", "assets/app.js=icon.png", b'const image = new Image(); image.src = remoteURL;'),
+    ("assets/icon.png", "assets/icon.png=app.js", b"renamed source must not bypass the destination check"),
+])
+def test_non_raster_assets_fall_back_before_resolving_or_installing(checkout, monkeypatch, tmp_path, capsys,
+                                                                  name, mapping, body):
+    root, tools, _ = checkout
+    path = root / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(body)
+    git(root, "add", "assets")
+    git(root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "custom asset")
+    change_inputs(monkeypatch, guide_assets=mapping)
+    def forbidden(*args, **kwargs):
+        pytest.fail("non-raster input must fall back before dependency resolution or installation")
+    monkeypatch.setattr(cache, "resolve_requirement", forbidden)
+    monkeypatch.setattr(cache, "measure_runtime", forbidden)
+    output = tmp_path / "plan.json"
+    assert cache.main(["plan", "--workspace", str(root), "--tool-root", str(tools), "--output", str(output)]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["eligible"] is False and result["key"] == ""
+    assert "non-raster guide assets require fresh generation and validation" in result["reason"]
+    assert cache.read_json(output)["eligible"] is False
+    assert path.read_bytes() == body and not (root / "_site").exists()
 
 
 def test_irrelevant_parent_commit_does_not_invalidate_same_code(checkout, monkeypatch):
@@ -215,10 +265,18 @@ def test_workflow_inputs_invalidate_key(checkout, monkeypatch, field, value):
     assert cache.plan(root, tools)["key"] != before["key"]
 
 
-def test_runtime_change_invalidates_key(checkout):
+@pytest.mark.parametrize("field,value", [
+    ("chrome", "Chrome 146.0"), ("python", "3.15.1"), ("uv", "uv 0.11.0"),
+    ("platform", {**runtime_platform(), "machine": "aarch64"}),
+    ("platform", {**runtime_platform(), "libc": ["glibc", "2.44"]}),
+    ("platform", {**runtime_platform(), "os_release": {"ID": "ubuntu", "VERSION_ID": "26.10"}}),
+    ("packages", [{"name": "playwright", "version": "1.61.0", "direct_url": None}]),
+    ("image", {"ImageOS": "ubuntu26", "ImageVersion": "20261201", "RUNNER_ARCH": "X64"}),
+])
+def test_runtime_change_invalidates_key(checkout, field, value):
     root, tools, runtime = checkout
     before = cache.plan(root, tools)
-    runtime["chrome"] = "Chrome 146.0"
+    runtime[field] = value
     assert cache.plan(root, tools)["key"] != before["key"]
 
 
@@ -242,8 +300,8 @@ def test_incomplete_or_dynamic_input_never_produces_skip_key(checkout, monkeypat
     elif case == "untracked":
         (root / "unmeasured.py").write_text("not measured")
     elif case == "symlink":
-        (root / "assets/style.css").unlink()
-        (root / "assets/style.css").symlink_to(root / "helper.py")
+        (root / "assets/icon.png").unlink()
+        (root / "assets/icon.png").symlink_to(root / "helper.py")
     else:
         git(root, "update-index", "--add", "--cacheinfo", "160000," + git(root, "rev-parse", "HEAD") + ",nested")
     out = tmp_path / "unusable-plan.json"
@@ -355,6 +413,9 @@ def test_inadequate_evidence_is_not_saved(bundle, case):
                                      ("index.html", b'<script src="//example.org/live.js"></script>'),
                                      ("index.html", b'<link rel="stylesheet" href="https://example.org/live.css">'),
                                      ("index.html", b'<iframe src="https://example.org/"></iframe>'),
+                                     ("index.html", b'<object data="https://example.org/live.svg"></object>'),
+                                     ("index.html", b'<svg><image href="https://example.org/live.svg"/></svg>'),
+                                     ("index.html", b'<svg><use xlink:href="//example.org/live.svg#icon"/></svg>'),
                                      ("index.html", b'<base href="https://example.org/"><img src="local.png">'),
                                      ("style.css", b"@import 'https://example.org/live.css';"),
                                      ("style.css", b"@IMPORT /* comment */ 'https://example.org/live.css';"),
@@ -471,7 +532,7 @@ def test_runtime_checks_installed_git_commits_and_all_distribution_metadata(monk
         return "/measured/python"
     def output(argv, **kwargs):
         if argv[:2] == ["/measured/python", "-c"]:
-            return json.dumps({"python": "3.15.0", "packages": packages, "platform": "Linux", "executable": "/measured/python"})
+            return json.dumps({"python": "3.15.0", "packages": packages, "platform": runtime_platform(), "executable": "/measured/python"})
         return "version 1.0"
     monkeypatch.setattr(cache, "prepare_runtime", prepare)
     monkeypatch.setattr(cache, "run", output)
@@ -483,6 +544,65 @@ def test_runtime_checks_installed_git_commits_and_all_distribution_metadata(monk
     else:
         assert cache.measure_runtime(deps)["packages"] == packages
     assert prepared == [["playwright", deps["BTK"]["requirement"], deps["PSWB"]["requirement"]]]
+
+
+def probe_runtime(monkeypatch, capsys, *, identity, cloud):
+    """Execute the real measurement with only the host's OS-query APIs substituted."""
+    kernel = "7.0.0-1020-azure" if cloud == "azure" else "7.0.0-1008-aws"
+    with monkeypatch.context() as patch:
+        patch.setattr(sys, "platform", "linux")
+        patch.setattr(platform, "uname", lambda: platform.uname_result(
+            identity["system"], f"runner-{cloud}", kernel, f"#1 SMP {cloud}", identity["machine"]))
+        patch.setattr(platform, "_platform_cache", {})
+        patch.setattr(platform, "libc_ver", lambda: tuple(identity["libc"]))
+        patch.setattr(platform, "freedesktop_os_release", lambda: identity["os_release"])
+        patch.setattr(importlib.metadata, "distributions", lambda: [])
+        exec(cache._RUNTIME, {})
+    return json.loads(capsys.readouterr().out)
+
+
+@pytest.mark.parametrize("field,value", [
+    (None, None), ("system", "FreeBSD"), ("machine", "aarch64"),
+    ("libc", ["musl", "2.43"]), ("libc", ["glibc", "2.44"]),
+    ("os_release", {"ID": "debian", "VERSION_ID": "26.04"}),
+    ("os_release", {"ID": "ubuntu", "VERSION_ID": "26.10"}),
+])
+def test_runtime_reuses_same_user_space_across_cloud_kernels_but_rejects_os_abi_changes(
+        monkeypatch, capsys, field, value):
+    original = runtime_platform()
+    first = probe_runtime(monkeypatch, capsys, identity=original, cloud="azure")
+    changed = copy.deepcopy(original)
+    if field is not None:
+        changed[field] = value
+    second = probe_runtime(monkeypatch, capsys, identity=changed, cloud="aws")
+    # The old platform.platform() string differs for every Azure/AWS job pair.
+    # A matching runner image must still match its actual OS, architecture and libc.
+    measured = {"execution": {"python": sys.executable},
+                "manifest": {"runtime": {**first, "chrome": "Chrome 145.0"}}}
+    monkeypatch.setattr(cache, "run", lambda argv, **kw:
+                        "Chrome 145.0" if argv[-1] == "--version" else json.dumps(second))
+    monkeypatch.setenv("PSWB_CHROME", "/browser/google-chrome")
+    if field is None:
+        assert first == second
+        cache.generation_runtime(measured)
+    else:
+        assert first["platform"] != second["platform"]
+        with pytest.raises(ValueError, match=r"measured Python environment \(platform\)"):
+            cache.generation_runtime(measured)
+
+
+@pytest.mark.parametrize("field,value", [
+    ("system", ""), ("machine", ""), ("libc", ["", "2.43"]), ("libc", ["glibc", ""]),
+    ("os_release", {}), ("os_release", {"ID": "ubuntu"}),
+    ("os_release", {"ID": "", "VERSION_ID": "26.04"}),
+    ("os_release", {"ID": "ubuntu", "VERSION_ID": ""}),
+])
+def test_incomplete_user_space_identity_does_not_emit_reusable_runtime(monkeypatch, capsys, field, value):
+    identity = runtime_platform()
+    identity[field] = value
+    with pytest.raises((ValueError, KeyError)):
+        probe_runtime(monkeypatch, capsys, identity=identity, cloud="azure")
+    assert capsys.readouterr().out == ""
 
 
 def test_prepared_runtime_survives_uv_exit_and_uses_only_local_cached_input(tmp_path, monkeypatch):
@@ -558,7 +678,7 @@ def test_measured_python_path_is_execution_only_not_key_identity(checkout):
 
 @pytest.mark.parametrize("changed", [False, True])
 def test_generation_rechecks_the_measured_runtime_without_resolving_again(monkeypatch, changed):
-    runtime = {"python": "3.15.0", "platform": "Linux", "chrome": "Chrome 145.0",
+    runtime = {"python": "3.15.0", "platform": runtime_platform(), "chrome": "Chrome 145.0",
                "packages": [{"name": "playwright", "version": "1.60.0"}]}
     measured = {"execution": {"python": "/venv/bin/python"}, "manifest": {"runtime": runtime}}
     current = {**copy.deepcopy(runtime), "executable": "/venv/bin/python"}
@@ -580,7 +700,7 @@ def test_generation_rechecks_the_measured_runtime_without_resolving_again(monkey
 
 @pytest.mark.parametrize("case", ["changed", "missing"])
 def test_generation_rejects_changed_or_unavailable_measured_browser(monkeypatch, case):
-    runtime = {"python": "3.15.0", "platform": "Linux", "packages": [], "chrome": "Chrome 145.0"}
+    runtime = {"python": "3.15.0", "platform": runtime_platform(), "packages": [], "chrome": "Chrome 145.0"}
     measured = {"execution": {"python": "/venv/bin/python"}, "manifest": {"runtime": runtime}}
     current = {**runtime, "executable": "/venv/bin/python"}
     def output(argv, **kwargs):
