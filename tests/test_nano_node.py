@@ -158,6 +158,19 @@ class Node26ParserProfileTests(unittest.TestCase):
         self.assertEqual(linked[2], {**historical[2], "linkedom": "^0.18.15"})
         self.assertEqual(upgraded[2], {**linked[2], "@playwright/test": ">=1.65.1"})
 
+    def test_minimatch_snapshot_selects_exact_pair_without_widening(self):
+        feature = nano.BTK_NODE26_MINIMATCH_11_0_10_FEATURE
+        _, blobs, roots, paths = nano.BTK_NODE26_PROFILES[feature]
+        _, old, old_roots, old_paths = nano.BTK_NODE26_PROFILES[nano.BTK_NODE26_PLAYWRIGHT_1_65_FEATURE]
+        self.assertEqual(blobs["package.json"], old["package.json"])
+        self.assertNotEqual(blobs["package-lock.json"], old["package-lock.json"])
+        self.assertEqual((roots, paths), (old_roots, old_paths))
+        self.assertEqual(len(paths), 30)
+        self.assertTrue(paths.isdisjoint({"node_modules/minimatch", "node_modules/@isaacs/nonrecursive-glob-match"}))
+        with patch.object(nano, "_read_source_file", side_effect=lambda source, name: name), \
+             patch.object(nano, "git_blob", side_effect=blobs.__getitem__):
+            self.assertEqual(nano.select_btk_node26_profile(Path("not-read")), feature)
+
     def test_mixed_known_manifest_and_lock_are_rejected(self):
         linked = nano.BTK_NODE26_PROFILES[nano.BTK_NODE26_LINKEDOM_18_15_FEATURE][1]
         browser = nano.BTK_NODE26_PROFILES[nano.BTK_NODE26_PLAYWRIGHT_1_65_FEATURE][1]
