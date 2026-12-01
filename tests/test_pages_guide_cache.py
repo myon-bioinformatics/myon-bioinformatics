@@ -1,0 +1,544 @@
+"""Behavioral regression coverage for conservative guide artifact reuse."""
+import copy
+import io
+import json
+import os
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tarfile
+import time
+import zlib
+
+import pytest
+
+from scripts import pages_guide_cache as cache
+
+
+def git(root, *args):
+    return subprocess.run(["git", *args], cwd=root, check=True, capture_output=True,
+                          text=True).stdout.strip()
+
+
+def commit(root, message="fixture"):
+    git(root, "add", "-A")
+    git(root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+        "commit", "--allow-empty", "-qm", message)
+    return git(root, "rev-parse", "HEAD")
+
+
+@pytest.fixture
+def checkout(tmp_path, monkeypatch):
+    root = tmp_path / "project"
+    root.mkdir()
+    git(root, "init", "-q")
+    (root / ".gitignore").write_text("_site/\n__pycache__/\n")
+    cache.write_json(root / "guide.json", {"schema": "pswb-page/1", "title": "Fixture", "blocks": []})
+    (root / "app.py").write_text("from helper import text\n")
+    (root / "helper.py").write_text("text = 'measured import'\n")
+    (root / "assets").mkdir()
+    (root / "assets/style.css").write_text("body { color: black; }\n")
+    commit(root)
+    tools = root / ".pages-verifier"
+    tools.mkdir()
+    git(tools, "init", "-q")
+    for name in cache.TOOL_FILES:
+        path = tools / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(name + "\n")
+    tool_sha = commit(tools)
+    cccc = root / ".cacherecycle"
+    cccc.mkdir()
+    git(cccc, "init", "-q")
+    (cccc / "cacherecycle.py").write_text("# fixture transformer\n")
+    (cccc / "store.jsonl").write_text("{}\n")
+    cccc_sha = commit(cccc)
+    env = {
+        "PAGES_INPUTS_JSON": json.dumps({"guide_page": "guide.json", "guide_assets": "assets=assets",
+                                         "guide_features": "app.py", "guide_brand": "Fixture", "guide_dir": "",
+                                         "guide_features_config": "", "artifact_path": "_site", "build": ""}),
+        "PAGES_WORKFLOW_SHA": tool_sha, "PAGES_WORKFLOW_REPOSITORY": "myon-bioinformatics/myon-bioinformatics",
+        "GITHUB_REPOSITORY": "myon-bioinformatics/Fixture", "GITHUB_RUN_ID": "123", "GITHUB_RUN_ATTEMPT": "1",
+        "PSWB": "pysaiyanweboo @ git+https://github.com/myon-bioinformatics/PySaiyanWeBoo@" + "a" * 40,
+        "BTK": "browser-test-kit-tools @ git+https://github.com/myon-bioinformatics/BrowserTestKit@" + "b" * 40,
+        "CACHERECYCLE": cccc_sha,
+        "GUIDE_BUILD_STARTED_NS": str(time.time_ns()),
+    }
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
+    monkeypatch.delenv("GITHUB_ENV", raising=False)
+    runtime = {"python": "3.15.0", "uv": "uv 0.10.0", "chrome": "Chrome 145.0", "platform": "Linux",
+               "executable": sys.executable,
+               "packages": [{"name": "playwright", "version": "1.60.0", "direct_url": None}],
+               "image": {"ImageOS": "ubuntu26", "ImageVersion": "20261130", "RUNNER_ARCH": "X64"}}
+    monkeypatch.setattr(cache, "measure_runtime", lambda deps: copy.deepcopy(runtime))
+    monkeypatch.setattr(cache, "generation_runtime", lambda measured: None)
+    return root, tools, runtime
+
+
+def change_inputs(monkeypatch, **changes):
+    inputs = json.loads(os.environ["PAGES_INPUTS_JSON"])
+    inputs.update(changes)
+    monkeypatch.setenv("PAGES_INPUTS_JSON", json.dumps(inputs))
+
+
+def png(width, height, *, pixels=None):
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    return (cache.PNG + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(b"\0" * ((width * 4 + 1) * height) if pixels is None else pixels)) + chunk(b"IEND", b""))
+
+
+def make_archive(path, files=None, special=None):
+    files = files or {"./index.html": b'<a href="https://example.org/">Reference</a><img src="assets/icon.png">',
+                      "./assets/icon.png": b"fixture bytes", "./guide.page.json": b"{}"}
+    with tarfile.open(path, "w") as archive:
+        for name, data in files.items():
+            member = tarfile.TarInfo(name)
+            member.size = len(data)
+            member.mode = 0o644
+            archive.addfile(member, io.BytesIO(data))
+        if special is not None:
+            archive.addfile(special)
+    return path
+
+
+@pytest.fixture
+def bundle(checkout, tmp_path):
+    root, tools, _ = checkout
+    measured = cache.plan(root, tools)
+    plan = tmp_path / "plan.json"
+    cache.write_json(plan, measured)
+    overlay = tmp_path / "overlay"
+    overlay.mkdir()
+    (overlay / "overlay.md").write_text("## 🧪 型 × 実物: Fixture\n\n✅ 重なる\n")
+    for width in (360, 1280):
+        (overlay / f"overlay-{width}.png").write_bytes(png(width, 800))
+    cache.record(plan, overlay, root)
+    archive = make_archive(tmp_path / "artifact.tar")
+    report = tmp_path / "inspection.json"
+    cache.write_json(report, {"schema": "pages-artifact-inspection/1", "status": "success", "error_count": 0,
+                             "errors": [], "head_sha": measured["manifest"]["source"]["head"],
+                             "artifact_sha256": cache.digest(archive), "run_id": "123", "artifact_name": "github-pages-1",
+                             "files": 3, "html": 1, "bytes": 300})
+    destination = tmp_path / "cache"
+    assert cache.save(archive, report, overlay, destination)["saved"]
+    return {"root": root, "tools": tools, "plan": plan, "overlay": overlay,
+            "archive": archive, "inspection": report, "cache": destination, "tmp": tmp_path}
+
+
+def test_identical_inputs_reuse_exact_artifact_without_claiming_fresh_browser(bundle):
+    b = bundle
+    target = b["root"] / "_site"
+    target.mkdir()
+    (target / "stale.txt").write_text("must be replaced")
+    restored_overlay = b["tmp"] / "restored-overlay"
+    result = cache.restore(b["plan"], b["cache"], b["root"], restored_overlay)
+    assert result["hit"] and result["previous_run_id"] == "123"
+    assert "browser was not rerun" in result["reason"]
+    assert not (target / "stale.txt").exists()
+    assert (target / "index.html").read_bytes().startswith(b"<a")
+    assert cache.directory_hashes(restored_overlay) == cache.directory_hashes(b["overlay"])
+
+
+@pytest.mark.parametrize("dependency", ["PSWB", "BTK", "CACHERECYCLE"])
+def test_each_dependency_commit_changes_key(checkout, monkeypatch, dependency):
+    root, tools, _ = checkout
+    before = cache.plan(root, tools)
+    value = os.environ[dependency]
+    if dependency == "CACHERECYCLE":
+        cccc = root / ".cacherecycle"
+        (cccc / "store.jsonl").write_text('{"changed":true}\n')
+        monkeypatch.setenv(dependency, commit(cccc))
+    else:
+        monkeypatch.setenv(dependency, value[:-40] + "d" * 40)
+    assert cache.plan(root, tools)["key"] != before["key"]
+
+
+@pytest.mark.parametrize("change", ["helper", "asset_edit", "asset_add", "asset_delete", "asset_rename", "mode"])
+def test_source_and_assets_have_complete_change_identity(checkout, change):
+    root, tools, _ = checkout
+    before = cache.plan(root, tools)
+    asset = root / "assets/style.css"
+    if change == "helper":
+        (root / "helper.py").write_text("text = 'changed import'\n")
+    elif change == "asset_edit":
+        asset.write_text("body {color:red}\n")
+    elif change == "asset_add":
+        (root / "assets/new.css").write_text("new")
+    elif change == "asset_delete":
+        asset.unlink()
+    elif change == "asset_rename":
+        asset.rename(asset.with_name("renamed.css"))
+    else:
+        (root / "app.py").chmod(0o755)
+    # Avoid committing the deliberately nested verifier checkout as a gitlink.
+    git(root, "add", "assets", "app.py", "helper.py")
+    git(root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", change)
+    assert cache.plan(root, tools)["key"] != before["key"]
+
+
+def test_irrelevant_parent_commit_does_not_invalidate_same_code(checkout, monkeypatch):
+    root, tools, _ = checkout
+    before = cache.plan(root, tools)
+    (tools / "child-heads.json").write_text("{}")
+    monkeypatch.setenv("PAGES_WORKFLOW_SHA", commit(tools, "registry only"))
+    after = cache.plan(root, tools)
+    assert before["key"] == after["key"]
+    assert before["provenance"]["workflow_sha"] != after["provenance"]["workflow_sha"]
+
+
+@pytest.mark.parametrize("name", cache.TOOL_FILES)
+def test_each_executed_parent_component_changes_key(checkout, monkeypatch, name):
+    root, tools, _ = checkout
+    before = cache.plan(root, tools)
+    (tools / name).write_text("changed implementation\n")
+    monkeypatch.setenv("PAGES_WORKFLOW_SHA", commit(tools))
+    assert cache.plan(root, tools)["key"] != before["key"]
+
+
+@pytest.mark.parametrize("field,value", [("guide_dir", "guide"), ("guide_features", "-"),
+                                         ("guide_assets", "assets=other"), ("guide_brand", "Different")])
+def test_workflow_inputs_invalidate_key(checkout, monkeypatch, field, value):
+    root, tools, _ = checkout
+    before = cache.plan(root, tools)
+    change_inputs(monkeypatch, **{field: value})
+    assert cache.plan(root, tools)["key"] != before["key"]
+
+
+def test_runtime_change_invalidates_key(checkout):
+    root, tools, runtime = checkout
+    before = cache.plan(root, tools)
+    runtime["chrome"] = "Chrome 146.0"
+    assert cache.plan(root, tools)["key"] != before["key"]
+
+
+@pytest.mark.parametrize("case", ["opt_out", "build", "runbook", "remote_image", "remote_icon", "raw_html", "dirty", "untracked", "symlink", "submodule"])
+def test_incomplete_or_dynamic_input_never_produces_skip_key(checkout, monkeypatch, tmp_path, case):
+    root, tools, _ = checkout
+    if case == "opt_out":
+        change_inputs(monkeypatch, guide_cache=False)
+    elif case == "build":
+        change_inputs(monkeypatch, build="python generate.py")
+    elif case in ("runbook", "remote_image", "remote_icon", "raw_html"):
+        spec = cache.read_json(root / "guide.json")
+        additions = {"runbook": {"blocks": [{"type": "runbook", "run": True}]},
+                     "remote_image": {"blocks": [{"type": "image", "src": "https://example.org/live.png"}]},
+                     "remote_icon": {"icon": "//example.org/icon.png"},
+                     "raw_html": {"blocks": [{"html": "<script>custom()</script>"}]}}
+        spec.update(additions[case])
+        cache.write_json(root / "guide.json", spec)
+    elif case == "dirty":
+        (root / "helper.py").write_text("changed")
+    elif case == "untracked":
+        (root / "unmeasured.py").write_text("not measured")
+    elif case == "symlink":
+        (root / "assets/style.css").unlink()
+        (root / "assets/style.css").symlink_to(root / "helper.py")
+    else:
+        git(root, "update-index", "--add", "--cacheinfo", "160000," + git(root, "rev-parse", "HEAD") + ",nested")
+    out = tmp_path / "unusable-plan.json"
+    assert cache.main(["plan", "--workspace", str(root), "--tool-root", str(tools), "--output", str(out)]) == 0
+    result = cache.read_json(out)
+    assert result["eligible"] is False and result["key"] == ""
+
+
+@pytest.mark.parametrize("path", [".", "../elsewhere", "/tmp/site", ".git", ".github", ".pages-verifier", ".cacherecycle", "assets"])
+def test_output_path_cannot_destroy_source_or_metadata(checkout, monkeypatch, path):
+    root, tools, _ = checkout
+    change_inputs(monkeypatch, artifact_path=path)
+    with pytest.raises(ValueError):
+        cache.plan(root, tools)
+    assert (root / "helper.py").is_file() and (root / ".git").is_dir()
+
+
+def test_resolution_failure_and_toctou_return_normal_build(checkout, monkeypatch, tmp_path):
+    root, tools, _ = checkout
+    monkeypatch.setattr(cache, "measure_runtime", lambda deps: (_ for _ in ()).throw(ValueError("unresolved dependency")))
+    out = tmp_path / "plan.json"
+    assert cache.main(["plan", "--workspace", str(root), "--tool-root", str(tools), "--output", str(out)]) == 0
+    assert cache.read_json(out)["eligible"] is False
+    def changed(deps):
+        (root / "helper.py").write_text("changed while resolving")
+        return {"python": "3.15", "executable": sys.executable}
+    monkeypatch.setattr(cache, "measure_runtime", changed)
+    assert cache.main(["plan", "--workspace", str(root), "--tool-root", str(tools), "--output", str(out)]) == 0
+    assert cache.read_json(out)["key"] == ""
+
+
+@pytest.mark.parametrize("case", ["receipt_missing", "receipt_bad_json", "receipt_array", "receipt_null", "receipt_old_schema", "wrong_key", "tar_corrupt",
+                                  "inspection_missing", "inspection_wrong_hash", "overlay_missing", "overlay_extra", "png_corrupt"])
+def test_broken_cache_never_restores_partial_files(bundle, case):
+    b = bundle
+    c = b["cache"]
+    if case == "receipt_missing":
+        (c / "receipt.json").unlink()
+    elif case == "receipt_bad_json":
+        (c / "receipt.json").write_text("{")
+    elif case in ("receipt_array", "receipt_null"):
+        (c / "receipt.json").write_text("[]" if case == "receipt_array" else "null")
+    elif case in ("receipt_old_schema", "wrong_key"):
+        receipt = cache.read_json(c / "receipt.json")
+        receipt["schema" if case == "receipt_old_schema" else "key"] = "old"
+        cache.write_json(c / "receipt.json", receipt)
+    elif case == "tar_corrupt":
+        (c / "artifact.tar").write_bytes(b"not a tar")
+    elif case == "inspection_missing":
+        (c / "inspection.json").unlink()
+    elif case == "inspection_wrong_hash":
+        (c / "inspection.json").write_text("{}")
+    elif case == "overlay_missing":
+        (c / "overlay/overlay.md").unlink()
+    elif case == "overlay_extra":
+        (c / "overlay/unverified.txt").write_text("unexpected")
+    else:
+        (c / "overlay/overlay-360.png").write_bytes(b"bad")
+    target = b["root"] / "_site"
+    target.mkdir()
+    (target / "keep.txt").write_text("existing output")
+    destination = b["tmp"] / "not-restored"
+    assert cache.main(["restore", "--plan", str(b["plan"]), "--cache", str(c), "--workspace", str(b["root"]), "--overlay", str(destination)]) == 0
+    assert (target / "keep.txt").read_text() == "existing output"
+    assert list(target.iterdir()) == [target / "keep.txt"]
+    assert not destination.exists()
+
+
+@pytest.mark.parametrize("case", ["failure", "missing_hash", "wrong_head", "wrong_run", "wrong_attempt", "unmeasured", "empty_metrics", "png_missing", "png_dimensions", "png_truncated", "png_empty_pixels", "findings", "no_timing"])
+def test_inadequate_evidence_is_not_saved(bundle, case):
+    b = bundle
+    report = cache.read_json(b["inspection"])
+    if case == "failure":
+        report.update(status="failure", error_count=1, errors=["bad"])
+    elif case == "missing_hash":
+        report.pop("artifact_sha256")
+    elif case == "wrong_head":
+        report["head_sha"] = "0" * 40
+    elif case == "wrong_run":
+        report["run_id"] = "124"
+    elif case == "wrong_attempt":
+        report["artifact_name"] = "github-pages-2"
+    elif case == "empty_metrics":
+        report.pop("html")
+    elif case == "unmeasured":
+        (b["overlay"] / "overlay.md").write_text("## 🧪 型 × 実物: Fixture\n\n- ⚠️ 重ねられない\n")
+    elif case == "png_missing":
+        (b["overlay"] / "overlay-1280.png").unlink()
+    elif case == "png_dimensions":
+        (b["overlay"] / "overlay-1280.png").write_bytes(png(1280, 792))
+    elif case == "png_truncated":
+        (b["overlay"] / "overlay-1280.png").write_bytes(png(1280, 800)[:33])
+    elif case == "png_empty_pixels":
+        (b["overlay"] / "overlay-1280.png").write_bytes(png(1280, 800, pixels=b""))
+    elif case == "findings":
+        (b["overlay"] / "overlay.md").write_text("## 🧪 型 × 実物: Fixture\n\n✅ 重なる\n- collision\n")
+    else:
+        measured = cache.read_json(b["overlay"] / "cache-plan.json")
+        measured.pop("generation_seconds")
+        cache.write_json(b["overlay"] / "cache-plan.json", measured)
+    cache.write_json(b["inspection"], report)
+    destination = b["tmp"] / "never-saved"
+    assert cache.main(["save", "--archive", str(b["archive"]), "--inspection", str(b["inspection"]),
+                       "--overlay", str(b["overlay"]), "--cache", str(destination)]) == 0
+    assert not destination.exists()
+
+
+@pytest.mark.parametrize("name,body", [("index.html", b'<img src="https://example.org/live.png">'),
+                                     ("index.html", b'<script src="//example.org/live.js"></script>'),
+                                     ("index.html", b'<link rel="stylesheet" href="https://example.org/live.css">'),
+                                     ("index.html", b'<iframe src="https://example.org/"></iframe>'),
+                                     ("index.html", b'<base href="https://example.org/"><img src="local.png">'),
+                                     ("style.css", b"@import 'https://example.org/live.css';"),
+                                     ("style.css", b"@IMPORT /* comment */ 'https://example.org/live.css';"),
+                                     ("style.css", b"a{background:URL(https://example.org/live.png)}"),
+                                     ("app.js", b"import 'https://example.org/live.js';"),
+                                     ("app.js", b"fetch('https://example.org/live.json')")])
+def test_external_published_subresources_cannot_be_reused(tmp_path, name, body):
+    archive = make_archive(tmp_path / "external.tar", {"index.html": b"<p>Guide</p>", name: body})
+    with pytest.raises(ValueError, match="external"):
+        cache.archive_inventory(archive)
+
+
+@pytest.mark.parametrize("kind", ["escape", "absolute", "symlink", "hardlink", "fifo", "duplicate", "file_parent"])
+def test_unsafe_tar_is_rejected_even_with_a_matching_receipt_hash(tmp_path, kind):
+    files, special = {"index.html": b"guide"}, None
+    if kind == "escape":
+        files["../outside.txt"] = b"no"
+    elif kind == "absolute":
+        files["/outside.txt"] = b"no"
+    elif kind in ("symlink", "hardlink", "fifo"):
+        special = tarfile.TarInfo("bad")
+        special.type = {"symlink": tarfile.SYMTYPE, "hardlink": tarfile.LNKTYPE, "fifo": tarfile.FIFOTYPE}[kind]
+        special.linkname = "../../outside"
+    elif kind == "duplicate":
+        files["./index.html"] = b"another"
+    else:
+        files.update({"parent": b"file", "parent/child": b"no"})
+    archive = make_archive(tmp_path / "unsafe.tar", files, special)
+    with pytest.raises(ValueError):
+        cache.archive_inventory(archive)
+
+
+def test_changed_source_after_plan_and_after_generation_cannot_reuse(bundle):
+    b = bundle
+    (b["root"] / "helper.py").write_text("changed after generation")
+    with pytest.raises(ValueError, match="dirty"):
+        cache.restore(b["plan"], b["cache"], b["root"], b["tmp"] / "never")
+    assert cache.main(["record", "--plan", str(b["plan"]), "--overlay", str(b["overlay"]), "--workspace", str(b["root"])]) == 0
+    assert not (b["overlay"] / "cache-plan.json").exists()
+
+
+def test_plan_resolves_main_once_and_emits_the_exact_requirement(monkeypatch):
+    calls = []
+    def remote_run(argv, **kwargs):
+        calls.append(argv)
+        return "d" * 40 + "\trefs/heads/main"
+    monkeypatch.setattr(cache, "run", remote_run)
+    result = cache.resolve_requirement("PSWB", "pysaiyanweboo @ git+https://github.com/myon-bioinformatics/PySaiyanWeBoo@main")
+    assert len(calls) == 1 and result["requirement"].endswith("@" + "d" * 40)
+
+
+@pytest.mark.parametrize("name", ["cacherecycle.py", "store.jsonl"])
+def test_cccc_actual_checkout_must_match_measured_pin(checkout, name):
+    root, tools, _ = checkout
+    (root / ".cacherecycle" / name).write_text("uncommitted change")
+    with pytest.raises(ValueError, match="dirty"):
+        cache.plan(root, tools)
+
+
+def test_cached_old_success_can_be_reused_by_a_new_run(bundle, monkeypatch):
+    b = bundle
+    monkeypatch.setenv("GITHUB_RUN_ID", "124")
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "2")
+    current = cache.plan(b["root"], b["tools"])
+    assert current["key"] == cache.read_json(b["plan"])["key"]
+    cache.write_json(b["plan"], current)
+    result = cache.restore(b["plan"], b["cache"], b["root"], b["tmp"] / "new-overlay")
+    assert result["hit"] is True and result["previous_run_id"] == "123"
+
+
+def test_archive_changed_during_restore_never_escapes_staging(bundle, monkeypatch):
+    b = bundle
+    target = b["root"] / "_site"
+    target.mkdir()
+    (target / "keep.txt").write_text("existing output")
+    original = cache.archive_inventory
+    def changed(path):
+        inventory = original(path)
+        make_archive(path, {"index.html": b"changed", "../outside.txt": b"must never write"})
+        return inventory
+    monkeypatch.setattr(cache, "archive_inventory", changed)
+    with pytest.raises(ValueError, match="changed"):
+        cache.restore(b["plan"], b["cache"], b["root"], b["tmp"] / "never-overlay")
+    assert (target / "keep.txt").read_text() == "existing output"
+    assert not (b["root"] / "outside.txt").exists()
+    assert not (b["tmp"] / "never-overlay").exists()
+
+
+def test_invalid_overlay_destination_is_rejected_before_site_replacement(bundle):
+    b = bundle
+    target = b["root"] / "_site"
+    target.mkdir()
+    (target / "keep.txt").write_text("current output")
+    destination = b["tmp"] / "file-not-directory"
+    destination.write_text("user file")
+    with pytest.raises(ValueError, match="ordinary directories"):
+        cache.restore(b["plan"], b["cache"], b["root"], destination)
+    assert (target / "keep.txt").read_text() == "current output"
+    assert destination.read_text() == "user file"
+    assert not (target / "index.html").exists()
+
+
+@pytest.mark.parametrize("wrong", [False, True])
+def test_runtime_checks_installed_git_commits_and_all_distribution_metadata(monkeypatch, wrong):
+    deps = {name: cache.resolve_requirement(name, package + " @ git+https://github.com/myon-bioinformatics/" + repo + "@" + letter * 40)
+            for name, package, repo, letter in [("PSWB", "pysaiyanweboo", "PySaiyanWeBoo", "a"),
+                                                ("BTK", "browser-test-kit-tools", "BrowserTestKit", "b")]}
+    packages = [{"name": "playwright", "version": "1.60.0", "direct_url": None}]
+    packages += [{"name": dep["package"], "version": "1.0", "direct_url": {"url": dep["url"],
+                  "vcs_info": {"commit_id": "d" * 40 if wrong else dep["sha"]}}} for dep in deps.values()]
+    def output(argv, **kwargs):
+        if argv[:2] == ["uv", "run"]:
+            return json.dumps({"python": "3.15.0", "packages": packages, "platform": "Linux"})
+        return "version 1.0"
+    monkeypatch.setattr(cache, "run", output)
+    for key in ("ImageOS", "ImageVersion", "RUNNER_ARCH", "PSWB_CHROME"):
+        monkeypatch.setenv(key, "fixture")
+    if wrong:
+        with pytest.raises(ValueError, match="installed dependency differs"):
+            cache.measure_runtime(deps)
+    else:
+        assert cache.measure_runtime(deps)["packages"] == packages
+
+
+@pytest.mark.parametrize("name", ["receipt.json", "inspection.json"])
+def test_wrong_json_document_type_is_a_cache_miss(bundle, name):
+    b = bundle
+    path = b["cache"] / name
+    path.write_text("[]")
+    if name == "inspection.json":
+        receipt = cache.read_json(b["cache"] / "receipt.json")
+        receipt["inspection_sha256"] = cache.digest(path)
+        cache.write_json(b["cache"] / "receipt.json", receipt)
+    assert cache.main(["restore", "--plan", str(b["plan"]), "--cache", str(b["cache"]),
+                       "--workspace", str(b["root"]), "--overlay", str(b["tmp"] / "never")]) == 0
+    assert not (b["root"] / "_site").exists()
+
+
+def test_measured_python_path_is_execution_only_not_key_identity(checkout):
+    root, tools, runtime = checkout
+    before = cache.plan(root, tools)
+    alias = tools / "python-alias"
+    alias.symlink_to(sys.executable)
+    runtime["executable"] = str(alias)
+    after = cache.plan(root, tools)
+    assert before["key"] == after["key"]
+    assert after["execution"]["python"] == str(alias)
+    assert "executable" not in after["manifest"]["runtime"]
+
+
+@pytest.mark.parametrize("changed", [False, True])
+def test_generation_rechecks_the_measured_runtime_without_resolving_again(monkeypatch, changed):
+    runtime = {"python": "3.15.0", "platform": "Linux", "chrome": "Chrome 145.0",
+               "packages": [{"name": "playwright", "version": "1.60.0"}]}
+    measured = {"execution": {"python": "/venv/bin/python"}, "manifest": {"runtime": runtime}}
+    current = {**copy.deepcopy(runtime), "executable": "/venv/bin/python"}
+    if changed:
+        current["packages"][0]["version"] = "1.61.0"
+    calls = []
+    def output(argv, **kwargs):
+        calls.append(argv)
+        return "Chrome 145.0" if argv[-1] == "--version" else json.dumps(current)
+    monkeypatch.setattr(cache, "run", output)
+    monkeypatch.setenv("PSWB_CHROME", "/browser/google-chrome")
+    if changed:
+        with pytest.raises(ValueError, match="measured Python environment"):
+            cache.generation_runtime(measured)
+    else:
+        cache.generation_runtime(measured)
+    assert calls[0][0] == "/venv/bin/python"
+
+
+@pytest.mark.parametrize("case", ["changed", "missing"])
+def test_generation_rejects_changed_or_unavailable_measured_browser(monkeypatch, case):
+    runtime = {"python": "3.15.0", "platform": "Linux", "packages": [], "chrome": "Chrome 145.0"}
+    measured = {"execution": {"python": "/venv/bin/python"}, "manifest": {"runtime": runtime}}
+    current = {**runtime, "executable": "/venv/bin/python"}
+    def output(argv, **kwargs):
+        return "Chrome 146.0" if argv[-1] == "--version" else json.dumps(current)
+    monkeypatch.setattr(cache, "run", output)
+    monkeypatch.setattr(cache.shutil, "which", lambda name: None)
+    if case == "changed":
+        monkeypatch.setenv("PSWB_CHROME", "/browser/changed-chrome")
+    else:
+        monkeypatch.delenv("PSWB_CHROME", raising=False)
+    with pytest.raises(ValueError, match="measured Chrome environment"):
+        cache.generation_runtime(measured)
+
+
+def test_output_reasons_cannot_inject_actions_outputs(tmp_path, monkeypatch):
+    path = tmp_path / "outputs"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(path))
+    cache.outputs({"hit": False, "reason": "bad\nhit=true\rkey=forged"})
+    assert path.read_text().splitlines() == ["hit=false", "reason=bad hit=true key=forged"]

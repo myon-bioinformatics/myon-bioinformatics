@@ -1,6 +1,7 @@
 """Inspect the uploaded GitHub Pages tar archive without extracting it (stdlib only)."""
 import argparse
 from dataclasses import dataclass, field
+import hashlib
 import html.parser
 import json
 import os
@@ -151,6 +152,14 @@ def repository_target(url):
 
 def verify(archive, report=None, *, repository=None, strict_navigation=False):
     """Check files and local URL targets in the precise uploaded tarball."""
+    def digest():
+        try:
+            with open(archive, 'rb') as stream:
+                return hashlib.file_digest(stream, 'sha256').hexdigest()
+        except OSError:
+            return None
+
+    before = digest() if report is not None else None
     index = index_archive(archive)
     files, documents, gifs = index.files, index.documents, index.gifs
     errors = index.inventory_errors + index.html_errors
@@ -200,12 +209,18 @@ def verify(archive, report=None, *, repository=None, strict_navigation=False):
     for name, data in gifs.items():
         if len(data) < 13 or data[:6] not in (b'GIF87a', b'GIF89a') or not int.from_bytes(data[6:8], 'little') or not int.from_bytes(data[8:10], 'little'):
             errors.append(f'{name}: invalid GIF header')
-    print(f'Pages artifact inspection: {len(files)} files, {len(documents)} HTML, {len(gifs)} GIF; {len(errors)} error(s)')
     if report is not None:
+        # Bind the successful inspection to the exact bytes that can be cached.
+        # A concurrent replacement must not turn a report about one tar into a receipt for another.
+        after = digest()
+        report['artifact_sha256'] = after
+        if before is None or before != after:
+            errors.append('Pages artifact changed during inspection')
         report['navigation_duplicates'] = navigation_duplicates
         report['navigation_duplicate_count'] = len(navigation_duplicates)
         report.update(files=len(files), bytes=index.total_bytes, html=len(documents), gifs=len(gifs),
                       css=sum(n.endswith('.css') for n in files), js=sum(n.endswith(('.js', '.mjs')) for n in files))
+    print(f'Pages artifact inspection: {len(files)} files, {len(documents)} HTML, {len(gifs)} GIF; {len(errors)} error(s)')
     return errors
 
 

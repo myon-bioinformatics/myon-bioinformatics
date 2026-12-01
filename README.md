@@ -391,6 +391,13 @@ copied and `guide_site` finishes. Files generated or changed by the later option
 artifact after arbitrary build commands. Overlay reports and pictures remain in
 `$RUNNER_TEMP/guide-overlay`, outside the Pages artifact, including on strict failures.
 
+Weekly guide runs can reuse a fully verified generated artifact when the caller,
+resolved dependencies, runtime and generation policy are unchanged. The common
+workflow uses the existing uv and Actions caches; every restored output is still
+uploaded, inspected and deployed through the normal gate. Dynamic runbook/build
+inputs and incomplete evidence keep fresh generation. See the
+[guide-cache contract and measured limits](docs/pages-guide-cache.md).
+
 The [Python runtime/setup policy](docs/python-ci-policy.md) separates stdlib runtime
 compatibility from development tooling and records the governed template boundary.
 

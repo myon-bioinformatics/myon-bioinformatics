@@ -7,6 +7,7 @@ on:
       - ci_status.py
       - scripts/build_audit_pages.py
       - scripts/verify_pages_artifact.py
+      - scripts/pages_guide_cache.py
       - scripts/unified_operations.py
       - assets/brand/favicon.ico
       - assets/brand/favicon.png
@@ -26,6 +27,7 @@ on:
       - ci_status.py
       - scripts/build_audit_pages.py
       - scripts/verify_pages_artifact.py
+      - scripts/pages_guide_cache.py
       - scripts/unified_operations.py
       - assets/brand/favicon.ico
       - assets/brand/favicon.png
@@ -36,6 +38,8 @@ on:
       - site/**
       - tests/test_audit_pages.py
       - tests/test_workflows.py
+      - tests/test_pages_guide_cache.py
+      - tests/test_pages_artifact.py
       - tests/fixtures/guide-backlinks/**
       - pyproject.toml
       - uv.lock
