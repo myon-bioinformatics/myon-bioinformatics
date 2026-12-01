@@ -126,7 +126,7 @@ def bundle(checkout, tmp_path, request, monkeypatch):
     report = tmp_path / "inspection.json"
     cache.write_json(report, {"schema": "pages-artifact-inspection/1", "status": "success", "error_count": 0,
                              "errors": [], "head_sha": measured["manifest"]["source"]["head"],
-                             "artifact_sha256": cache.digest(archive), "run_id": "123", "artifact_name": "github-pages-1",
+                             "artifact_sha256": cache.digest(archive), "verification_attempt": "2", "run_id": "123", "artifact_name": "github-pages-1",
                              "runtime_matches_plan": True, "pswb_commit": measured["manifest"]["dependencies"]["PSWB"]["sha"],
                              "browser_status": "success", "guide_overlay": {"status": "success", "guide": "index.html",
                              "findings": [], "finding_count": 0}, "files": 3, "html": 1, "bytes": 300})
@@ -633,3 +633,46 @@ def test_committed_dated_runbook_rejects_output_cache_before_hashing_or_installi
     monkeypatch.setattr(cache, "measure_runtime", lambda deps: pytest.fail("unexpected install"))
     with pytest.raises(ValueError, match="UTC date"):
         cache.plan(root, tools)
+
+
+@pytest.mark.parametrize("case", ["success", "absent", "older_sha", "inactive", "other_repo", "failed_job", "no_attempt"])
+def test_lookup_selects_only_the_current_successful_pages_deployment(case):
+    repo, head = "example/widgets", "b" * 40
+    def fetch(repository, path):
+        assert repository == repo
+        if path.startswith("deployments?"):
+            return [] if case == "absent" else [{"id": 7, "sha": "a" * 40 if case == "older_sha" else head,
+                                                 "environment": "github-pages"}]
+        if path.startswith("deployments/7/statuses?"):
+            site = "other/widgets" if case == "other_repo" else repo
+            return [{"state": "inactive" if case == "inactive" else "success",
+                     "log_url": f"https://github.com/{site}/actions/runs/15/job/24"}]
+        assert path == "actions/jobs/24"
+        return {"id": 24, "run_id": 15, "run_attempt": None if case == "no_attempt" else 2,
+                "conclusion": "failure" if case == "failed_job" else "success", "head_sha": head}
+    assert cache.latest_publication(repo, head, fetch) == ("guide-published-v2-15-2" if case == "success" else "")
+
+
+def test_reverted_inputs_cannot_revive_a_bundle_from_before_last_publication(tmp_path):
+    path = tmp_path / "publication"
+    current = cache.PREFIX + "a" * 64
+    latest = cache.PREFIX + "b" * 64
+    path.write_text(latest + "-site-" + "f" * 64 + "-15-2\n")
+    assert cache.published_bundle(path, latest) == path.read_text().strip()
+    with pytest.raises(ValueError, match="latest publication"):
+        cache.published_bundle(path, current)
+    path.unlink()
+    with pytest.raises(FileNotFoundError):
+        cache.published_bundle(path, current)
+
+def test_publication_selects_exact_inventory_and_verifier_retry(bundle):
+    b = bundle
+    key = cache.read_json(b["plan"])["key"]
+    inventory = cache.archive_inventory(b["archive"])
+    digest = hashlib.sha256(cache.canonical(inventory)).hexdigest()
+    args = (b["plan"], b["cache"], b["root"], b["tmp"] / "published-overlay")
+    for wrong in (f"{key}-site-{digest}-123-1", f"{key}-site-{'0' * 64}-123-2"):
+        with pytest.raises(ValueError, match="last deployment receipt"):
+            cache.restore(*args, bundle_key=wrong)
+        assert not (b["root"] / "_site").exists()
+    assert cache.restore(*args, bundle_key=f"{key}-site-{digest}-123-2")["hit"]

@@ -336,7 +336,7 @@ def main(argv=None):
         report.update(schema='pages-artifact-inspection/1', errors=failures[:100], error_count=len(failures),
                       status='failure' if failures else 'success', head_sha=os.environ.get('PAGES_HEAD_SHA'),
                       run_id=os.environ.get('GITHUB_RUN_ID'), artifact_name=os.environ.get('PAGES_ARTIFACT_NAME'),
-                      pswb_commit=os.environ.get('PSWB_COMMIT'))
+                      pswb_commit=os.environ.get('PSWB_COMMIT'), verification_attempt=os.environ.get('GITHUB_RUN_ATTEMPT'))
         args.report.write_text(json.dumps(report, ensure_ascii=False), encoding='utf-8')
     if args.overlay == 'report':
         for finding in report.get('guide_overlay', {}).get('findings', [])[:100]:

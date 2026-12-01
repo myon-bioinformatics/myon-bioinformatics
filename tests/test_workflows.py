@@ -1086,7 +1086,7 @@ def test_pages_artifact_must_pass_uploaded_tar_inspection_before_deployment():
     assert "name=github-pages-%s" in name["run"]
     assert upload["with"]["name"] == build["outputs"]["artifact_name"] == "${{ steps.artifact.outputs.name }}"
     assert download["with"]["name"] == gate["outputs"]["artifact_name"] == "${{ needs.build.outputs.artifact_name }}"
-    assert deploy["steps"][-1]["with"]["artifact_name"] == "${{ needs.verify.outputs.artifact_name }}"
+    assert next(s for s in deploy["steps"] if s.get("id") == "deployment")["with"]["artifact_name"] == "${{ needs.verify.outputs.artifact_name }}"
     # The report has its own retry identity. The download and deploy still use the build output asserted above.
     report = next(step for step in gate["steps"] if step.get("name") == "Upload Pages inspection report")
     assert report["with"]["name"] == "pages-inspection-${{ needs.build.outputs.artifact_name }}-${{ github.run_attempt }}"
@@ -1618,15 +1618,20 @@ def test_schedule_requires_receipt_and_final_inventory_before_browser_reuse():
     doc, build, deploy = _pages()
     steps = {s.get('id', s.get('name')): s for s in build['steps']}
     gate = {s.get('id', s.get('name')): s for s in doc['jobs']['verify']['steps']}
-    assert "github.event_name == 'schedule'" in steps['guide_cache']['if']
+    assert "github.event_name == 'schedule'" in steps['previous']['if']
     assert "steps.guide_restore.outputs.hit != 'true'" in steps['guide']['if']
-    assert steps['guide_cache']['with']['restore-keys'] == '${{ steps.guide_plan.outputs.key }}-site-'
+    assert steps['guide_cache']['with']['key'] == '${{ steps.published.outputs.bundle }}'
+    assert 'restore-keys' not in steps['guide_cache']['with']
+    assert steps['published']['if'] == "steps.publication.outputs.cache-hit == 'true'"
+    assert steps['publication']['with']['key'] == '${{ steps.previous.outputs.publication }}'
     assert 'needs.build.outputs.inventory_sha' in gate['compare']['if']
     assert "github.event_name == 'schedule'" in gate['compare']['if']
     assert "steps.compare.outputs.match == 'true'" in gate['Verify uploaded Pages artifact']['env']['REUSED_RUN']
     save = gate['Save verified guide using existing Actions cache']
-    assert "steps.guide_save.outputs.saved == 'true'" in save['if']
-    assert "steps.guide_save.outputs.key == needs.build.outputs.guide_cache_key" in save['if']
+    assert "steps.guide_save.outputs.saved == 'true'" in gate['bundle']['if']
+    assert "steps.guide_save.outputs.key == needs.build.outputs.guide_cache_key" in gate['bundle']['if']
     assert "github.event_name == 'pull_request'" not in save['if']
-    assert 'steps.guide_save.outputs.inventory_sha' in save['with']['key']
+    assert 'steps.guide_save.outputs.inventory_sha' in gate['bundle']['env']['SITE_SHA']
     assert deploy['needs'] == 'verify'
+    assert deploy['steps'][-1]['with']['key'] == 'guide-published-v2-${{ github.run_id }}-${{ github.run_attempt }}'
+    assert deploy['steps'][-1]['if'] == "needs.verify.outputs.published_bundle != ''"

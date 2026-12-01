@@ -80,6 +80,7 @@ jobs:
       guide_reused: ${{ steps.guide_restore.outputs.hit }}
       guide_plan_name: ${{ steps.generation_plan.outputs.artifact-id && steps.artifact.outputs.name || '' }}
       inventory_sha: ${{ steps.guide_restore.outputs.inventory_sha }}
+      prior_bundle: ${{ steps.published.outputs.bundle }}
       previous_run: ${{ steps.guide_restore.outputs.previous_run_id }}
       pswb_commit: ${{ steps.guide.outputs.pswb_commit || steps.guide_restore.outputs.pswb_commit }}
       btk: ${{ steps.guide_plan.outputs.btk }}
@@ -128,22 +129,43 @@ jobs:
         run: >-
           python3 -S .pages-verifier/scripts/pages_guide_cache.py plan
           --workspace . --tool-root .pages-verifier --output "$RUNNER_TEMP/guide-plan.json"
+      - name: Identify the last successful Pages deployment
+        id: previous
+        if: github.event_name == 'schedule' && steps.guide_plan.outputs.key != ''
+        run: python3 -S .pages-verifier/scripts/pages_guide_cache.py previous
+      - name: Restore the receipt for that deployment attempt
+        id: publication
+        if: steps.previous.outputs.publication != ''
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/guide-publication
+          key: ${{ steps.previous.outputs.publication }}
+      - name: Select the exact bundle from the last deployment
+        id: published
+        if: steps.publication.outputs.cache-hit == 'true'
+        env:
+          INPUT_KEY: ${{ steps.guide_plan.outputs.key }}
+        run: >-
+          python3 -S .pages-verifier/scripts/pages_guide_cache.py published
+          --receipt "$RUNNER_TEMP/guide-publication" --input-key "$INPUT_KEY"
       - name: Restore matching verified guide
         id: guide_cache
-        if: github.event_name == 'schedule' && steps.guide_plan.outputs.key != ''
+        if: steps.published.outputs.bundle != ''
         continue-on-error: true
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/guide-cache
-          key: ${{ steps.guide_plan.outputs.key }}-site-
-          restore-keys: ${{ steps.guide_plan.outputs.key }}-site-
+          key: ${{ steps.published.outputs.bundle }}
       - name: Check guide cache bytes and evidence
         id: guide_restore
-        if: github.event_name == 'schedule' && steps.guide_cache.outputs.cache-hit != ''
+        if: github.event_name == 'schedule' && steps.guide_cache.outputs.cache-hit == 'true'
+        env:
+          BUNDLE_KEY: ${{ steps.published.outputs.bundle }}
         run: >-
           python3 -S .pages-verifier/scripts/pages_guide_cache.py restore
           --plan "$RUNNER_TEMP/guide-plan.json" --cache "$RUNNER_TEMP/guide-cache"
-          --workspace . --overlay "$RUNNER_TEMP/guide-overlay"
+          --workspace . --overlay "$RUNNER_TEMP/guide-overlay" --bundle-key "$BUNDLE_KEY"
       - if: inputs.guide_page != '' && steps.guide_restore.outputs.hit != 'true'
         name: Build the guide
         id: guide
@@ -259,6 +281,7 @@ jobs:
     needs: build
     outputs:
       artifact_name: ${{ needs.build.outputs.artifact_name }}
+      published_bundle: ${{ steps.compare.outputs.match == 'true' && needs.build.outputs.prior_bundle || steps.bundle.outputs.key }}
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
@@ -362,13 +385,20 @@ jobs:
               --archive .downloaded-pages/artifact.tar --inspection pages-inspection.json \
               --overlay "$RUNNER_TEMP/guide-overlay" --cache "$RUNNER_TEMP/guide-cache"
           fi
+      - name: Name the verified bundle
+        id: bundle
+        if: steps.guide_save.outputs.saved == 'true' && steps.guide_save.outputs.key == needs.build.outputs.guide_cache_key
+        env:
+          INPUT_KEY: ${{ needs.build.outputs.guide_cache_key }}
+          SITE_SHA: ${{ steps.guide_save.outputs.inventory_sha }}
+        run: echo "key=$INPUT_KEY-site-$SITE_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
       - name: Save verified guide using existing Actions cache
-        if: steps.guide_save.outputs.saved == 'true' && steps.guide_save.outputs.key == needs.build.outputs.guide_cache_key && github.ref_name == github.event.repository.default_branch && (github.event_name == 'push' || github.event_name == 'schedule')
+        if: steps.bundle.outputs.key != '' && github.ref_name == github.event.repository.default_branch && (github.event_name == 'push' || github.event_name == 'schedule')
         continue-on-error: true
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/guide-cache
-          key: ${{ needs.build.outputs.guide_cache_key }}-site-${{ steps.guide_save.outputs.inventory_sha }}
+          key: ${{ steps.bundle.outputs.key }}
       - name: Checkout caller source for parent PR cache measurement
         if: inputs.guide_page != '' && github.event_name == 'pull_request' && github.repository == job.workflow_repository && needs.build.outputs.guide_cache_key != '' && steps.guide_save.outputs.saved == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -501,3 +531,15 @@ jobs:
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
         with:
           artifact_name: ${{ needs.verify.outputs.artifact_name }}
+      - name: Record which bundle this successful deployment published
+        if: needs.verify.outputs.published_bundle != ''
+        env:
+          BUNDLE: ${{ needs.verify.outputs.published_bundle }}
+        run: printf '%s\n' "$BUNDLE" > "$RUNNER_TEMP/guide-publication"
+      - name: Save the publication receipt
+        if: needs.verify.outputs.published_bundle != ''
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/guide-publication
+          key: guide-published-v2-${{ github.run_id }}-${{ github.run_attempt }}

@@ -7,6 +7,7 @@ uploaded-artifact verifier. This module has no third-party runtime dependencies.
 import argparse
 import hashlib
 import html.parser
+import http.client
 import json
 import math
 import os
@@ -20,6 +21,7 @@ import tarfile
 import tempfile
 import time
 from urllib.parse import urlsplit
+from urllib.request import Request, urlopen
 import zlib
 
 
@@ -509,7 +511,7 @@ def save(archive, inspection, overlay, cache):
     return {"saved": True, "key": measured["key"], "inventory_sha": hashlib.sha256(canonical(inventory)).hexdigest(), "reason": "complete verified artifact and evidence"}
 
 
-def restore(plan_path, cache, root, overlay):
+def restore(plan_path, cache, root, overlay, bundle_key=None):
     measured = valid_plan(read_json(plan_path))
     expected = {"artifact.tar", "inspection.json", "receipt.json", "overlay"}
     if cache.is_symlink() or {path.name for path in cache.iterdir()} != expected:
@@ -536,6 +538,11 @@ def restore(plan_path, cache, root, overlay):
     proof = {"inventory_sha": hashlib.sha256(canonical(inventory)).hexdigest(),
              "previous_run_id": report["run_id"], "previous_generation_seconds": old["generation_seconds"],
              "pswb_commit": measured["manifest"]["dependencies"]["PSWB"]["sha"]}
+    if bundle_key is not None:
+        attempt = report.get("verification_attempt", "")
+        expected = f"{measured['key']}-site-{proof['inventory_sha']}-{report['run_id']}-{attempt}"
+        if bundle_key != expected:
+            raise ValueError("cached inventory or verifying attempt differs from the last deployment receipt")
     if measured["manifest"]["requires_generation"]:
         return {**proof, "hit": False, "reason": "execute feature discovery before comparing final files"}
     target = inside(root, inputs["artifact_path"])
@@ -586,6 +593,45 @@ def restore(plan_path, cache, root, overlay):
             "previous_workflow_sha": old.get("provenance", {}).get("workflow_sha", "")}
 
 
+def public_deployment_request(repository, path):
+    url = f"https://api.github.com/repos/{repository}/{path}"
+    request = Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": "weekly-pages-guide"})
+    with urlopen(request, timeout=5) as response:
+        return json.load(response)
+
+
+def latest_publication(repository, head, fetch=public_deployment_request):
+    """Select only the current successful Pages deployment. A rollback must not revive an older key."""
+    deployments = fetch(repository, "deployments?environment=github-pages&per_page=1")
+    if not deployments:
+        return ""
+    deployed = deployments[0]
+    if (deployed["environment"] != "github-pages" or deployed["sha"] != head
+            or type(deployed["id"]) is not int):
+        return ""
+    statuses = fetch(repository, f"deployments/{deployed['id']}/statuses?per_page=1")
+    if not statuses or statuses[0]["state"] != "success":
+        return ""
+    match = re.fullmatch(re.escape(f"https://github.com/{repository}/actions/runs/") +
+                         r"([1-9][0-9]*)/job/([1-9][0-9]*)", statuses[0].get("log_url", ""))
+    if not match:
+        return ""
+    run_id, job_id = map(int, match.groups())
+    job = fetch(repository, f"actions/jobs/{job_id}")
+    attempt = job.get("run_attempt")
+    if (job["id"] != job_id or job["run_id"] != run_id or job["head_sha"] != head
+            or job["conclusion"] != "success" or type(attempt) is not int or attempt < 1):
+        return ""
+    return f"guide-published-v2-{run_id}-{attempt}"
+
+
+def published_bundle(path, input_key):
+    value = regular(path).read_text(encoding="ascii").strip()
+    if not re.fullmatch(re.escape(input_key) + r"-site-[0-9a-f]{64}-[1-9][0-9]*-[1-9][0-9]*", value):
+        raise ValueError("latest publication does not attest to these inputs")
+    return value
+
+
 def outputs(values):
     if os.environ.get("GITHUB_OUTPUT"):
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as stream:
@@ -602,12 +648,18 @@ def main(argv=None):
     p.add_argument("--workspace", type=Path, required=True)
     p.add_argument("--tool-root", type=Path, required=True)
     p.add_argument("--output", type=Path, required=True)
+    commands.add_parser("previous")
+    p = commands.add_parser("published")
+    p.add_argument("--receipt", type=Path, required=True)
+    p.add_argument("--input-key", required=True)
     p = commands.add_parser("compare")
     p.add_argument("--archive", type=Path, required=True)
     p.add_argument("--inventory-sha", required=True)
     for name in ("restore", "record", "save"):
         p = commands.add_parser(name)
         p.add_argument("--overlay", "--generation-dir", dest="overlay", type=Path, required=True)
+        if name == "restore":
+            p.add_argument("--bundle-key")
         if name != "save":
             p.add_argument("--plan", type=Path, required=True)
             p.add_argument("--workspace", type=Path, default=Path.cwd())
@@ -618,10 +670,14 @@ def main(argv=None):
             p.add_argument("--inspection", type=Path, required=True)
     args = parser.parse_args(argv)
     started = time.monotonic()
-    fallback = {"compare": {"match": False}, "plan": {"eligible": False, "key": ""}, "restore": {"hit": False},
+    fallback = {"previous": {"publication": ""}, "published": {"bundle": ""}, "compare": {"match": False}, "plan": {"eligible": False, "key": ""}, "restore": {"hit": False},
                 "record": {"recorded": False}, "save": {"saved": False}}[args.command]
     try:
-        if args.command == "compare":
+        if args.command == "previous":
+            result = {"publication": latest_publication(os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_SHA"])}
+        elif args.command == "published":
+            result = {"bundle": published_bundle(args.receipt, args.input_key)}
+        elif args.command == "compare":
             actual = hashlib.sha256(canonical(archive_inventory(args.archive))).hexdigest()
             result = {"match": actual == args.inventory_sha, "inventory_sha": actual}
         elif args.command == "plan":
@@ -640,8 +696,8 @@ def main(argv=None):
         elif args.command == "save":
             result = save(args.archive, args.inspection, args.overlay, args.cache)
         else:
-            result = restore(args.plan, args.cache, args.workspace.resolve(), args.overlay)
-    except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError, subprocess.SubprocessError, tarfile.TarError) as exc:
+            result = restore(args.plan, args.cache, args.workspace.resolve(), args.overlay, args.bundle_key)
+    except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError, http.client.HTTPException, subprocess.SubprocessError, tarfile.TarError) as exc:
         # Cache failure never substitutes for the normal generation/validation path.
         result = {**fallback, "reason": f"{type(exc).__name__}: {str(exc).splitlines()[0] if str(exc) else 'unavailable evidence'}"}
         if args.command == "plan":
