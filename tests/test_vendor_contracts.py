@@ -188,8 +188,10 @@ POST_BASELINE_ENROLLMENTS = {
     **{f"myon-bioinformatics/{name}": {"vendor/fleet_check.py"} for name in (
         "yourself", "nvd_nist_known_vulns", "ascii_artist", "cli_args", "gh_identity")},
     # + PythDRagoras for the alignment metrics (search_seq #83), registered at the 11/23 refresh.
-    "myon-bioinformatics/search_seq_including_spaces": {"vendor/fleet_check.py", "vendor/myon-bioinformatics-LICENSE",
-                                                        "vendor/pythdragoras.py", "vendor/pythdragoras-LICENSE"},
+    "myon-bioinformatics/SciSeqInfSuites": {"vendor/fleet_check.py", "vendor/myon-bioinformatics-LICENSE",
+                                                        "vendor/pythdragoras.py", "vendor/pythdragoras-LICENSE",
+                                                        # cli_args vendored with the run_cli adoption (SciSeqInfSuites #113).
+                                                        "vendor/cli_args.py"},
     # check_scripts (parent #328): PySaiyanWeBoo and Ironmate (above) lock it after the parent registers it;
     # Aoi locks it first and the parent registers and re-observes it together.
     **{f"myon-bioinformatics/{name}": {"vendor/fleet_check.py"} for name in ("PySaiyanWeBoo", "Aoi")},
@@ -346,6 +348,8 @@ def test_post_baseline_enrollments_are_registered():
 def test_observed_lock_topology_and_immutable_revision(name):
     if name == "myon-bioinformatics/flutter_navigation_basic":
         pytest.skip("archived 2026-11-18; dropped from live child-heads and vendor tracking")
+    if name == "myon-bioinformatics/search_seq_including_spaces":
+        pytest.skip("renamed to SciSeqInfSuites 2026-12-01; the new name is checked via the refreshed observation")
     heads = vendor_sync.validate_child_heads(pre_refresh_heads())
     # Ironmate #237 has the same lock as #235, including pillow_min from
     # tools/stdlib_min/. Keep the historical #223 contract for transition tests.
@@ -400,7 +404,9 @@ def test_observation_does_not_enroll_new_repositories():
     registry = vendor_consumers.validate(json.loads((ROOT / "vendor-consumers.json").read_text()))
     locked = {row["repository"] for row in registry["consumers"] if row["state"] == "locked"}
     # flutter_navigation_basic was archived 2026-11-18 and dropped from live tracking.
-    baseline = set(FIXTURES) - {"myon-bioinformatics/flutter_navigation_basic"}
+    baseline = set(FIXTURES) - {"myon-bioinformatics/flutter_navigation_basic",
+        # renamed to SciSeqInfSuites 2026-12-01; the new name is re-observed under refreshed fixtures.
+        "myon-bioinformatics/search_seq_including_spaces"}
     later = set(REOBSERVED.get("refreshed", {})) | set(REOBSERVED.get("adopted", {})) | set(LATEST_FIXTURES)
     assert baseline <= locked
     # New locked consumers (SakAnalytics, PythDRagoras, BlueProbe,
@@ -1243,6 +1249,8 @@ def test_mcp_prior_pswb_transition_keeps_same_frozen_lock():
 
 @pytest.mark.parametrize("name", LATEST_REFRESH)
 def test_refreshed_observation_matches_merged_lock(name):
+    if name == "myon-bioinformatics/search_seq_including_spaces":
+        pytest.skip("renamed to SciSeqInfSuites 2026-12-01; superseded by the refreshed observation under the new name")
     registry = json.loads((ROOT / "vendor-consumers.json").read_text())
     heads = sync.validate_child_heads(json.loads((ROOT / "child-heads.json").read_text()))
     snapshot = LATEST_REFRESH[name]
@@ -1334,6 +1342,7 @@ def test_only_exact_historical_observation_uses_old_contract(name):
 PAIRS = [
     ('myon-bioinformatics/web-ui', ('myon-bioinformatics/PySaiyanWeBoo', 1382466695)),
     ('myon-bioinformatics/browser-test-kit', ('myon-bioinformatics/BrowserTestKit', 1384313653)),
+    ('myon-bioinformatics/search_seq_including_spaces', ('myon-bioinformatics/SciSeqInfSuites', 537015703)),
 ]
 DATA = b'approved source\n'
 

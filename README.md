@@ -82,7 +82,7 @@ I design and build practical CLI and browser tools: mostly single-file, standard
 - Question-driven baseball data analysis (Aoi and its subprojects)
 - Cross-browser and Flutter Web verification with Playwright and CI evidence (BrowserTestKit, flutter_navigation_basic)
 - LLM / MCP tool-call experiments (mcp-toolcall-lab) and document conversion (Ironmate)
-- DNA / protein sequence search and analysis (search_seq_including_spaces)
+- DNA / protein sequence search and analysis (SciSeqInfSuites)
 
 ## 📫 Contact
 
@@ -110,7 +110,7 @@ A diagram summarizing the flow of activity and the value it aims for. "This site
 
 > **Selection source:** [projects.json](https://github.com/myon-bioinformatics/myon-bioinformatics.github.io/blob/main/projects.json) · **Repository facts:** [api/repos.json](https://myon-bioinformatics.github.io/api/repos.json)
 
-### [search_seq_including_spaces](https://github.com/myon-bioinformatics/search_seq_including_spaces)
+### [SciSeqInfSuites](https://github.com/myon-bioinformatics/SciSeqInfSuites)
 
 Standard-library Python CLI for DNA and protein sequences: finds patterns whose front and back are fixed while the spacer in between varies, and writes CSV/JSONL. Also reads FASTA/FASTQ/GenBank, compares and translates sequences, gives RNA-fold and protein hints, and fetches from NCBI/PDB. CI-tested on Python 3.10–3.14.
 

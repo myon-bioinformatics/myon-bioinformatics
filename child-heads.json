@@ -157,13 +157,16 @@
       "repository_id": 806334345,
       "sha": "08c3bc40ef60741a308e051457c1054238ee3543"
     },
-    "myon-bioinformatics/search_seq_including_spaces": {
+    "myon-bioinformatics/SciSeqInfSuites": {
       "optional": {
+        "previous_names": [
+          "myon-bioinformatics/search_seq_including_spaces"
+        ],
         "repository_created_at": "2022-09-15T12:26:43Z"
       },
-      "pull_number": 87,
+      "pull_number": 125,
       "repository_id": 537015703,
-      "sha": "850815d5bda6fa53d7fc5696034e6f109042b202"
+      "sha": "97f30792774cd0502701b54e08e88035bc49526e"
     },
     "myon-bioinformatics/xprobe": {
       "optional": {

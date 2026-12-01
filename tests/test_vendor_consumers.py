@@ -231,7 +231,7 @@ def test_checked_in_registry_and_parent_lock():
         "myon-bioinformatics/gh_identity",
         "myon-bioinformatics/xprobe",
         "myon-bioinformatics/myon-bioinformatics.github.io",
-        "myon-bioinformatics/search_seq_including_spaces",
+        "myon-bioinformatics/SciSeqInfSuites",
         "myon-bioinformatics/SakAnalytics",
         "myon-bioinformatics/PythDRagoras",
         "myon-bioinformatics/BlueProbe",
@@ -245,7 +245,7 @@ def test_checked_in_registry_and_parent_lock():
     assert {
         entry["repository"] for entry in by_repo["myon-bioinformatics/xprobe"]["entries"]
     } == {"myon-bioinformatics/myon-bioinformatics", "myon-bioinformatics/cli_args"}
-    adopted = by_repo["myon-bioinformatics/search_seq_including_spaces"]
+    adopted = by_repo["myon-bioinformatics/SciSeqInfSuites"]
     assert adopted["state"] == "locked"
     assert adopted["lock"] == "vendor.lock.json"
 
