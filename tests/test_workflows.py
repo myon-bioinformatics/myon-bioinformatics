@@ -1105,20 +1105,35 @@ def test_pages_guide_inputs_reach_the_shell_through_env_and_the_renderer_is_pinn
                             "GUIDE_FEATURES_CONFIG": "${{ inputs.guide_features_config }}",
                             "GUIDE_DIR": "${{ inputs.guide_dir }}",
                             "ARTIFACT_PATH": "${{ inputs.artifact_path }}",
-                            "GUIDE_REPOSITORY": "${{ github.repository }}",
-                            "GUIDE_OVERLAY": "${{ github.event_name == 'pull_request' && 'strict' || 'report' }}"}
-    assert 'python -m pysaiyanweboo --page "$GUIDE_PAGE" --site "$site" "${features[@]}"' in guide["run"]   # 📘 guide_site decides the rest
-    # 🧪 the guide's 型 over the built guide (page_overlay): a pull request stops where they part, main reports; the pictures and
-    # overlay.md stay outside the Pages artifact, in the step summary and an artifact of their own, also when the build stopped.
-    assert '--overlay "$GUIDE_OVERLAY" --output-dir "$RUNNER_TEMP/guide-overlay"' in guide["run"] and "--with playwright" in guide["run"]
-    assert '--overlay-root "$ARTIFACT_PATH"' in guide["run"] and '--with "$BTK"' in guide["run"]
+                            "GUIDE_REPOSITORY": "${{ github.repository }}"}
+    assert 'python -P -c' in guide["run"] and 'from pysaiyanweboo import main' in guide["run"]
+    assert '--page "$GUIDE_PAGE" --site "$site" "${features[@]}"' in guide["run"]   # 📘 guide_site decides the rest
+    assert guide["run"].count("uv run ") == 1
+    # Rendering happens once; the existing verify job compares the final uploaded artifact after optional builds.
+    assert "--overlay" not in guide["run"] and "playwright" not in guide["run"] and "$BTK" not in guide["run"]
+    assert guide["id"] == "guide" and build["outputs"]["pswb_commit"] == "${{ steps.guide.outputs.pswb_commit }}"
+    assert 'read_text("direct_url.json")' in guide["run"]
     assert doc["env"]["BTK"] == "browser-test-kit-tools @ git+https://github.com/myon-bioinformatics/BrowserTestKit@main"
-    assert 'PSWB_CHROME="$(command -v google-chrome || command -v chromium || true)"' in guide["run"]
-    at = build["steps"].index(guide)
-    report, pictures = build["steps"][at + 1:at + 3]
+    gate = doc["jobs"]["verify"]
+    verify = next(s for s in gate["steps"] if s.get("name") == "Verify uploaded Pages artifact")
+    assert verify["env"]["PSWB_COMMIT"] == "${{ needs.build.outputs.pswb_commit }}"
+    assert verify["env"]["GUIDE_OVERLAY"] == "${{ github.event_name == 'pull_request' && 'strict' || 'report' }}"
+    assert verify["env"]["GUIDE_DIR"] == "${{ inputs.guide_dir }}"
+    assert '--overlay "$GUIDE_OVERLAY" --output-dir "$RUNNER_TEMP/guide-overlay"' in verify["run"]
+    assert 'PySaiyanWeBoo@$PSWB_COMMIT' in verify["run"] and 'PySaiyanWeBoo@main' not in verify["run"]
+    assert 'PSWB_CHROME="$(command -v google-chrome || command -v chromium || true)"' in verify["run"]
+    setup = next(s for s in gate["steps"] if "setup-uv@" in s.get("uses", ""))
+    assert setup["if"] == "inputs.guide_page != ''" and setup["with"]["enable-cache"] is False
+    at = gate["steps"].index(verify)
+    report, pictures = gate["steps"][at + 1:at + 3]
     assert report["if"] == pictures["if"] == "always() && inputs.guide_page != ''"
     assert report["env"] == {"OVERLAY_DIR": "${{ runner.temp }}/guide-overlay"} and '>> "$GITHUB_STEP_SUMMARY"' in report["run"]
     assert pictures["uses"].startswith("actions/upload-artifact@") and pictures["with"]["path"] == "${{ runner.temp }}/guide-overlay"
+    assert pictures["with"]["name"] == "guide-overlay-${{ needs.build.outputs.artifact_name }}-${{ github.run_attempt }}"
+    assert not any("overlay" in yaml.safe_dump(s) for s in build["steps"])
+    extra = next(s for s in build["steps"] if s.get("name") == "Build")
+    upload = next(s for s in build["steps"] if s.get("name") == "Upload Pages artifact")
+    assert build["steps"].index(guide) < build["steps"].index(extra) < build["steps"].index(upload)
     assert '--repository "$GUIDE_REPOSITORY"' in guide["run"]  # 🏠 the way back comes from the pinned renderer
     assert "grep -qF 'data-ui-back' \"$site/index.html\"" in guide["run"]
     assert re.fullmatch(r"pysaiyanweboo @ git\+https://github\.com/myon-bioinformatics/PySaiyanWeBoo@main", doc["env"]["PSWB"])  # 🔁 follows main
@@ -1133,56 +1148,169 @@ def test_a_pull_request_pages_build_cannot_cancel_a_default_branch_deploy():
     assert doc["concurrency"]["group"] == "pages-${{ github.repository }}-${{ github.ref }}"
 
 
-# 📘 Stands in for PySaiyanWeBoo's guide_site (--page FILE --site DIR): it writes DIR/index.html holding the arguments it was given.
-_RENDERER = ("#!/bin/sh\nall=\"$*\"\nwhile [ $# -gt 0 ]; do [ \"$1\" = --site ] && site=\"$2\"; shift; done\n"
-             "mkdir -p \"$site\"\nprintf '<main class=\"ui-page\"><nav data-ui-back>%s</nav></main>' \"$all\" > \"$site/index.html\"\n")
-
-
-@pytest.mark.parametrize("guide_dir", ["", "guide"])
-@pytest.mark.parametrize("mode, expected_exit", [("strict", 1), ("report", 0)])
-def test_pages_overlay_receives_the_publication_root_and_preserves_strict_failure(tmp_path, guide_dir, mode, expected_exit):
-    """Run the shell boundary: assets precede rendering; nested roots, modes and failure evidence survive it."""
-    doc, build, _ = _pages()
+@pytest.mark.parametrize("change", [None, "missing", "origin", "vcs", "short", "ref"])
+def test_pages_guide_records_only_the_installed_git_renderer_revision(tmp_path, change):
+    """PEP 610 comes from the rendering environment; mutable refs and unrelated packages cannot identify the model."""
+    _, build, _ = _pages()
     guide = next(s for s in build["steps"] if s.get("name") == "Build the guide")
-    root = tmp_path / "published site"
-    (root / "shared").mkdir(parents=True)
-    (root / "shared/theme.css").write_text("body { color: green; }", encoding="utf-8")
-    (tmp_path / "asset.svg").write_text("<svg/>", encoding="utf-8")
-    (tmp_path / "guide.page.json").write_text('{"schema": "pswb-page/1", "title": "W"}', encoding="utf-8")
+    code = re.search(r"python -P -c '([\s\S]+?)' --page", guide["run"])[1]
+    source = {"url": "https://github.com/myon-bioinformatics/PySaiyanWeBoo",
+              "vcs_info": {"vcs": "git", "commit_id": "b" * 40, "requested_revision": "main"}}
+    if change == "origin": source["url"] += "-other"
+    if change == "vcs": source["vcs_info"]["vcs"] = "svn"
+    if change == "short": source["vcs_info"]["commit_id"] = "b" * 7
+    if change == "ref": source["vcs_info"]["commit_id"] = "main"
+    dist = Mock()
+    dist.read_text.return_value = None if change == "missing" else json.dumps(source)
+    renderer = Mock(main=Mock(return_value=0))
+    output = tmp_path / "github-output"
+    args = ["--page", "guide.page.json", "--site", "."]
+    with (patch("importlib.metadata.distribution", return_value=dist) as distribution,
+          patch.dict(sys.modules, {"pysaiyanweboo": renderer}),
+          patch.object(sys, "argv", ["-c", *args]),
+          patch.dict(os.environ, {"GITHUB_OUTPUT": str(output)})):
+        if change:
+            with pytest.raises(SystemExit, match="exact Git source revision"):
+                exec(code, {})
+            assert not output.exists()
+            renderer.main.assert_not_called()
+        else:
+            with pytest.raises(SystemExit) as stopped:
+                exec(code, {})
+            assert stopped.value.code == 0
+            assert output.read_text() == "pswb_commit=" + "b" * 40 + "\n"
+            renderer.main.assert_called_once_with(args)
+        distribution.assert_called_once_with("pysaiyanweboo")
+        dist.read_text.assert_called_once_with("direct_url.json")
+
+
+@pytest.mark.parametrize("exit_code", [0, 7])
+def test_pages_guide_uses_the_installed_renderer_without_checkout_shadowing(tmp_path, exit_code):
+    """PSWB's own checkout must not replace the installed main whose Git metadata identifies the guide."""
+    _, build, _ = _pages()
+    guide = next(s for s in build["steps"] if s.get("name") == "Build the guide")
+    command = re.search(r"python ([^\n]*?)-c '([\s\S]+?)' --page", guide["run"])
+    installed, checkout = tmp_path / "installed", tmp_path / "checkout"
+    installed.mkdir()
+    checkout.mkdir()
+    (checkout / "pysaiyanweboo.py").write_text('raise RuntimeError("checkout shadow executed")\n')
+    (installed / "pysaiyanweboo.py").write_text(
+        "import json, pathlib, sys\n"
+        "def main(args):\n"
+        "    with pathlib.Path('calls.jsonl').open('a') as calls:\n"
+        "        calls.write(json.dumps({'args': args, 'file': __file__, 'safe_path': sys.flags.safe_path}) + '\\n')\n"
+        f"    return {exit_code}\n", encoding="utf-8")
+    metadata = installed / "PySaiyanWeBoo-0.1.0.dist-info"
+    metadata.mkdir()
+    (metadata / "METADATA").write_text("Metadata-Version: 2.1\nName: PySaiyanWeBoo\nVersion: 0.1.0\n")
+    (metadata / "direct_url.json").write_text(json.dumps({
+        "url": "https://github.com/myon-bioinformatics/PySaiyanWeBoo",
+        "vcs_info": {"vcs": "git", "commit_id": "c" * 40, "requested_revision": "main"}}))
+    output = tmp_path / "github-output"
+    args = ["--page", "docs/guide.page.json", "--site", ".", "--features", "-", "--repository", "owner/PSWB"]
+    result = subprocess.run([sys.executable, *command[1].split(), "-c", command[2], *args], cwd=checkout,
+                            env={**os.environ, "PYTHONPATH": str(installed), "GITHUB_OUTPUT": str(output)},
+                            capture_output=True, text=True)
+    assert result.returncode == exit_code, result.stderr
+    calls = [json.loads(line) for line in (checkout / "calls.jsonl").read_text().splitlines()]
+    assert calls == [{"args": args, "file": str(installed / "pysaiyanweboo.py"), "safe_path": True}]
+    if exit_code:
+        assert not output.exists()
+    else:
+        assert output.read_text() == "pswb_commit=" + "c" * 40 + "\n"
+
+
+# 📘 Stands in for PySaiyanWeBoo's guide_site (--page FILE --site DIR): it writes DIR/index.html holding the arguments it was given.
+_RENDERER = ("#!/bin/sh\nall=\"$*\"\n"
+             "while [ $# -gt 0 ]; do [ \"$1\" = --site ] && site=\"$2\"; shift; done\n"
+             "mkdir -p \"$site\"\nprintf '<main class=\"ui-page\"><nav data-ui-back>%s</nav></main>' \"$all\" > \"$site/index.html\"\n"
+             "printf 'pswb_commit=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\n' >> \"$GITHUB_OUTPUT\"\n")
+
+
+@pytest.mark.parametrize("guide_dir", ["", "nested/guide folder"])
+@pytest.mark.parametrize("mode, expected_exit", [("strict", 1), ("report", 0)])
+def test_pages_overlay_checks_the_downloaded_artifact_once_and_preserves_failure(tmp_path, guide_dir, mode, expected_exit):
+    """The shell passes only the final tar, pinned renderer and guide path; strict keeps evidence before exiting."""
+    doc, _, _ = _pages()
+    gate = doc["jobs"]["verify"]
+    verify = next(s for s in gate["steps"] if s.get("name") == "Verify uploaded Pages artifact")
+    (tmp_path / ".downloaded-pages").mkdir()
+    (tmp_path / ".downloaded-pages/artifact.tar").write_bytes(b"post-build artifact")
     (tmp_path / "bin").mkdir()
-    renderer = tmp_path / "bin/uv"
-    renderer.write_text(
+    runner = tmp_path / "bin/uv"
+    runner.write_text(
         f"#!{sys.executable}\n"
         "import json, pathlib, sys\n"
         "args = sys.argv[1:]\n"
         "def arg(name): return args[args.index(name) + 1]\n"
-        "root = pathlib.Path(arg('--overlay-root')).resolve()\n"
-        "site = pathlib.Path(arg('--site')).resolve()\n"
-        "site.relative_to(root)\n"
-        "assert (root / 'shared/theme.css').read_text() == 'body { color: green; }'\n"
-        "assert (site / 'asset.svg').read_text() == '<svg/>'\n"
-        "(site / 'index.html').write_text('<nav data-ui-back>guide</nav>')\n"
+        "assert '--site' not in args and '--page' not in args\n"
+        "assert args[args.index('python') + 1] == '.pages-verifier/scripts/verify_pages_artifact.py'\n"
+        "archive = pathlib.Path(args[args.index('python') + 2])\n"
+        "assert archive.read_bytes() == b'post-build artifact'\n"
         "out = pathlib.Path(arg('--output-dir'))\n"
         "out.mkdir(parents=True, exist_ok=True)\n"
-        "(out / 'overlay.md').write_text('asset failure from renderer')\n"
-        "(out / 'invocation.json').write_text(json.dumps({'args': args, 'root': str(root), 'site': str(site)}))\n"
+        "(out / 'overlay.md').write_text('asset failure from final artifact')\n"
+        "with (out / 'calls.jsonl').open('a') as calls: calls.write(json.dumps(args) + '\\n')\n"
         "raise SystemExit(1 if arg('--overlay') == 'strict' else 0)\n", encoding="utf-8")
-    renderer.chmod(0o755)
+    runner.chmod(0o755)
     runner_temp = tmp_path / "runner temp"
     env = {**os.environ, **doc["env"], "PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}",
-           "GUIDE_PAGE": "guide.page.json", "ARTIFACT_PATH": str(root), "GUIDE_ASSETS": "asset.svg=asset.svg",
-           "GUIDE_BRAND": "", "GUIDE_FEATURES": "-", "GUIDE_FEATURES_CONFIG": "", "GUIDE_DIR": guide_dir,
-           "GUIDE_REPOSITORY": "example/widget", "GUIDE_OVERLAY": mode, "RUNNER_TEMP": str(runner_temp)}
-    result = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", guide["run"]], cwd=tmp_path,
+           "GUIDE_PAGE": "guide.page.json", "GUIDE_DIR": guide_dir, "PSWB_COMMIT": "a" * 40,
+           "GUIDE_OVERLAY": mode, "RUNNER_TEMP": str(runner_temp)}
+    result = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", verify["run"]], cwd=tmp_path,
                             env=env, capture_output=True, text=True)
     assert result.returncode == expected_exit, result.stderr
     out = runner_temp / "guide-overlay"
-    invocation = json.loads((out / "invocation.json").read_text(encoding="utf-8"))
-    assert invocation["root"] == str(root) and invocation["site"] == str(root / guide_dir)
-    assert invocation["args"][invocation["args"].index("--overlay") + 1] == mode
-    assert doc["env"]["BTK"] in invocation["args"]
-    assert (out / "overlay.md").read_text(encoding="utf-8") == "asset failure from renderer"
-    assert not list(root.rglob("overlay*"))
+    calls = [json.loads(line) for line in (out / "calls.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert len(calls) == 1
+    args = calls[0]
+    assert args[args.index("--guide-dir") + 1] == guide_dir
+    assert args[args.index("--overlay") + 1] == mode and doc["env"]["BTK"] in args
+    assert "pysaiyanweboo @ git+https://github.com/myon-bioinformatics/PySaiyanWeBoo@" + "a" * 40 in args
+    assert (tmp_path / ".downloaded-pages/artifact.tar").read_bytes() == b"post-build artifact"
+    report = next(s for s in gate["steps"] if s.get("name") == "Report the guide overlay")
+    summary = tmp_path / "summary.md"
+    subprocess.run(["bash", "-e", "-o", "pipefail", "-c", report["run"]], cwd=tmp_path,
+                   env={**env, "OVERLAY_DIR": str(out), "GITHUB_STEP_SUMMARY": str(summary)}, check=True)
+    assert summary.read_text(encoding="utf-8") == "asset failure from final artifact"
+
+
+@pytest.mark.parametrize("code", [0, 1])
+def test_pages_without_a_guide_keep_the_single_stdlib_gate(tmp_path, code):
+    doc, _, _ = _pages()
+    verify = next(s for s in doc["jobs"]["verify"]["steps"] if s.get("name") == "Verify uploaded Pages artifact")
+    (tmp_path / ".pages-verifier/scripts").mkdir(parents=True)
+    (tmp_path / ".pages-verifier/scripts/verify_pages_artifact.py").write_text(
+        "import json, pathlib, sys\n"
+        "assert sys.flags.no_site\n"
+        "pathlib.Path('calls.json').write_text(json.dumps(sys.argv[1:]))\n"
+        f"raise SystemExit({code})\n", encoding="utf-8")
+    (tmp_path / "bin").mkdir()
+    uv = tmp_path / "bin/uv"
+    uv.write_text("#!/bin/sh\ntouch unexpected-browser-setup\nexit 93\n", encoding="utf-8")
+    uv.chmod(0o755)
+    result = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", verify["run"]], cwd=tmp_path,
+                            env={**os.environ, "PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}",
+                                 "GUIDE_PAGE": "", "PSWB_COMMIT": "not-needed"}, capture_output=True, text=True)
+    assert result.returncode == code, result.stderr
+    assert json.loads((tmp_path / "calls.json").read_text()) == [
+        ".downloaded-pages/artifact.tar", "--report", "pages-inspection.json"]
+    assert not (tmp_path / "unexpected-browser-setup").exists()
+
+
+@pytest.mark.parametrize("commit", ["", "main", "a" * 39, "a" * 40 + "\nother=value"])
+def test_pages_overlay_refuses_a_missing_or_malformed_build_revision(tmp_path, commit):
+    doc, _, _ = _pages()
+    verify = next(s for s in doc["jobs"]["verify"]["steps"] if s.get("name") == "Verify uploaded Pages artifact")
+    (tmp_path / "bin").mkdir()
+    uv = tmp_path / "bin/uv"
+    uv.write_text("#!/bin/sh\ntouch unexpected-browser-setup\nexit 93\n", encoding="utf-8")
+    uv.chmod(0o755)
+    result = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", verify["run"]], cwd=tmp_path,
+                            env={**os.environ, "PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}",
+                                 "GUIDE_PAGE": "page.json", "PSWB_COMMIT": commit}, capture_output=True, text=True)
+    assert result.returncode == 1 and "Missing or invalid PSWB renderer revision" in result.stderr
+    assert not (tmp_path / "unexpected-browser-setup").exists()
 
 
 def test_pages_guide_step_renders_the_spec_and_copies_named_assets(tmp_path):
@@ -1197,13 +1325,15 @@ def test_pages_guide_step_renders_the_spec_and_copies_named_assets(tmp_path):
     (tmp_path / "docs/demos/D01.gif").write_bytes(b"gif")
     (tmp_path / "docs/guide.page.json").write_text('{"schema": "pswb-page/1", "title": "W", "icon": "./icon.png"}', encoding="utf-8")
     env = {**os.environ, "PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}", "PSWB": "pinned",
+           "GITHUB_OUTPUT": str(tmp_path / "github-output"),
            "GUIDE_PAGE": "docs/guide.page.json", "ARTIFACT_PATH": "_site",
            "GUIDE_ASSETS": "icon.png=favicon.png icon.png=assets/brand/icon.png docs/demos=demos",
            "GUIDE_REPOSITORY": "example/widget"}
     subprocess.run(["bash", "-e", "-o", "pipefail", "-c", guide["run"]], cwd=tmp_path, env=env, check=True)
     html = (tmp_path / "_site/index.html").read_text(encoding="utf-8")
     # 📘 the renderer gets the spec and the site; it writes the guide, its spec and (with an icon) the home-screen files there
-    assert "--with pinned python -m pysaiyanweboo --page docs/guide.page.json --site _site --repository example/widget" in html
+    assert "--with pinned python -P -c" in html
+    assert "--page docs/guide.page.json --site _site --repository example/widget" in html
     assert (tmp_path / "_site/favicon.png").read_bytes() == b"icon"
     assert (tmp_path / "_site/assets/brand/icon.png").read_bytes() == b"icon"  # A nested NAME gets its folder.
     assert (tmp_path / "_site/demos/D01.gif").read_bytes() == b"gif"  # A folder SOURCE is copied whole.
@@ -1223,6 +1353,7 @@ def test_pages_guide_features_pass_the_given_files_or_none_and_the_renderer_gues
     (tmp_path / "guide.page.json").write_text('{"schema": "pswb-page/1", "title": "W"}', encoding="utf-8")
     (tmp_path / "err_o_roadrunner.py").write_text('"""Demo."""\n', encoding="utf-8")
     env = {**os.environ, "PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}", "PSWB": "pinned",
+           "GITHUB_OUTPUT": str(tmp_path / "github-output"),
            "GUIDE_PAGE": "guide.page.json", "ARTIFACT_PATH": "_site", "GUIDE_ASSETS": "", "GUIDE_BRAND": "",
            "GUIDE_REPOSITORY": "example/Err-o-RoadRunner"}
 
@@ -1255,6 +1386,7 @@ def test_pages_guide_dir_keeps_the_front_page_and_puts_the_guide_one_folder_down
     (tmp_path / "docs/guide.page.json").write_text('{"schema": "pswb-page/1", "title": "W", "icon": "./icon.png"}', encoding="utf-8")
     (tmp_path / "icon.png").write_bytes(b"icon")
     env = {**os.environ, "PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}", "PSWB": "pinned",
+           "GITHUB_OUTPUT": str(tmp_path / "github-output"),
            "GUIDE_PAGE": "docs/guide.page.json", "ARTIFACT_PATH": "docs", "GUIDE_ASSETS": "icon.png=icon.png", "GUIDE_BRAND": "",
            "GUIDE_FEATURES": "-", "GUIDE_DIR": "guide", "GUIDE_REPOSITORY": "example/widget"}
     subprocess.run(["bash", "-e", "-o", "pipefail", "-c", guide["run"]], cwd=tmp_path, env=env, check=True)
@@ -1285,6 +1417,7 @@ def test_pages_guide_brand_reads_the_pinned_store_and_leaves_no_index(tmp_path):
         "(out / '.cacherecycle.json').write_text('{}')\n", encoding="utf-8")
     (tmp_path / "guide.page.json").write_text('{"schema": "pswb-page/1", "title": "W", "icon": "./icon.png"}', encoding="utf-8")
     env = {**os.environ, "PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}", "PSWB": "pinned",
+           "GITHUB_OUTPUT": str(tmp_path / "github-output"),
            "GUIDE_PAGE": "guide.page.json", "ARTIFACT_PATH": "_site", "GUIDE_ASSETS": "", "GUIDE_BRAND": "Err-o-RoadRunner",
            "GUIDE_REPOSITORY": "example/widget"}
     subprocess.run(["bash", "-e", "-o", "pipefail", "-c", guide["run"]], cwd=tmp_path, env=env, check=True)

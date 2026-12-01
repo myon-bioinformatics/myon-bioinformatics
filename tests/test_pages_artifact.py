@@ -2,11 +2,14 @@
 import importlib.util
 import io
 import json
+import os
 import subprocess
 import sys
 import tarfile
 from html import escape
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -257,3 +260,171 @@ def test_repository_navigation_ignores_distinct_links_and_pages_without_nav(tmp_
     report = {}
     assert validator.verify(path, report, repository='Owner/Repo', strict_navigation=True) == []
     assert report['navigation_duplicates'] == []
+
+
+@pytest.mark.parametrize('guide_dir', ['', 'guide with spaces'])
+@pytest.mark.parametrize('mode, expected_exit', [('strict', 1), ('report', 0)])
+def test_final_overlay_reads_post_build_assets_once_without_rebuilding(tmp_path, monkeypatch, guide_dir, mode, expected_exit):
+    """The uploaded asset still exists but contains a later build's broken bytes.
+
+    The browserless suite tests the orchestration boundary; PSWB's asset detection
+    is exercised by the opt-in browser regression below, not by every scheduled run.
+    """
+    root = tmp_path / 'published site'
+    site = root / guide_dir
+    site.mkdir(parents=True)
+    (root / 'shared').mkdir()
+    image = root / 'shared/probe.png'
+    image.write_bytes(b'initial image')
+    relative = '../shared/' if guide_dir else 'shared/'
+    final_html = f'<img src="{relative}probe.png"><link href="{relative}theme.css"><p>after extra build</p>'
+    (site / 'index.html').write_text(final_html, encoding='utf-8')
+    spec = {'schema': 'pswb-page/1', 'title': 'Effective build spec', 'blocks': []}
+    (site / 'guide.page.json').write_text(json.dumps(spec), encoding='utf-8')
+    (root / 'shared/theme.css').write_text('body { color: green; }', encoding='utf-8')
+    # The optional build edits an existing asset, then upload snapshots the final tree.
+    image.write_bytes(b'broken by additional build')
+    (root / 'repository-diagnostics.html').write_text('<p>additional output</p>', encoding='utf-8')
+    path = tmp_path / 'artifact.tar'
+    with tarfile.open(path, 'w') as bundle:
+        bundle.add(root, arcname='.')
+    original = path.read_bytes()
+    assert validator.verify(path) == []  # Existence/links cannot diagnose corrupt PNG contents.
+    output = tmp_path / 'runner temp' / 'overlay'
+    roots = []
+
+    def overlay(model, actual, *, site_root, pictures):
+        roots.append(site_root)
+        assert model == 'model from the effective spec'
+        assert actual == site_root / guide_dir / 'index.html'
+        assert actual.read_text(encoding='utf-8') == final_html
+        assert (site_root / 'shared/probe.png').read_bytes() == b'broken by additional build'
+        assert (site_root / 'shared/theme.css').read_text() == 'body { color: green; }'
+        assert (site_root / 'repository-diagnostics.html').is_file()
+        assert not pictures.is_relative_to(site_root)
+        (pictures / 'overlay-360.png').write_bytes(b'backend evidence')
+        return ['資産 画像を読み込めない /shared/probe.png']
+
+    backend = SimpleNamespace(guide_model=Mock(return_value='model from the effective spec'), page_overlay=Mock(side_effect=overlay))
+    monkeypatch.setitem(sys.modules, 'pysaiyanweboo', backend)
+    result_path = tmp_path / 'inspection.json'
+    assert validator.main([str(path), '--report', str(result_path), '--repository', 'example/widget',
+                           '--overlay', mode, '--guide-dir', guide_dir, '--output-dir', str(output)]) == expected_exit
+    backend.guide_model.assert_called_once_with(spec, 'example/widget')
+    backend.page_overlay.assert_called_once()
+    report = json.loads(result_path.read_text(encoding='utf-8'))
+    assert report['browser_status'] == report['guide_overlay']['status'] == 'failure'
+    assert report['guide_overlay']['mode'] == mode and report['guide_overlay']['finding_count'] == 1
+    assert report['error_count'] == expected_exit
+    assert report['status'] == ('failure' if expected_exit else 'success')
+    assert 'probe.png' in (output / 'overlay.md').read_text(encoding='utf-8')
+    assert (output / 'overlay-360.png').is_file()
+    assert path.read_bytes() == original and (site / 'index.html').read_text() == final_html
+    assert not roots[0].exists() and not list(root.rglob('overlay*'))
+
+
+@pytest.mark.parametrize('mode', ['strict', 'report'])
+@pytest.mark.parametrize('bad', ['missing', 'traversal', 'symlink', 'duplicate'])
+def test_static_artifact_failure_blocks_extraction_and_browser_even_in_report_mode(tmp_path, monkeypatch, mode, bad):
+    files = {'index.html': b'<img src="missing.png">'} if bad == 'missing' else {'index.html': b'<p>guide</p>'}
+    if bad == 'traversal':
+        files['../escape.png'] = b'outside'
+    path = archive(tmp_path, files)
+    if bad in ('symlink', 'duplicate'):
+        with tarfile.open(path, 'w') as bundle:
+            entry = tarfile.TarInfo('index.html')
+            if bad == 'symlink':
+                entry.type, entry.linkname = tarfile.SYMTYPE, '/etc/passwd'
+                bundle.addfile(entry)
+            else:
+                entry.size = 4
+                bundle.addfile(entry, io.BytesIO(b'text'))
+                bundle.addfile(entry, io.BytesIO(b'text'))
+    backend = Mock()
+    monkeypatch.setitem(sys.modules, 'pysaiyanweboo', backend)
+    report = {}
+    out = tmp_path / 'evidence'
+    errors = validator.verify(path, report, overlay=mode, output_dir=out)
+    assert errors and report['browser_status'] == '未検証'
+    assert report['guide_overlay']['status'] == 'skipped'
+    backend.guide_model.assert_not_called()
+    backend.page_overlay.assert_not_called()
+    assert 'not run' in (out / 'overlay.md').read_text()
+    assert not (tmp_path / 'escape.png').exists()
+
+
+@pytest.mark.parametrize('mode, expected_exit', [('strict', 1), ('report', 0)])
+@pytest.mark.parametrize('failure', ['missing spec', 'invalid spec', 'browser unavailable', 'guide escape'])
+def test_final_overlay_preserves_incomplete_check_as_evidence(tmp_path, monkeypatch, mode, expected_exit, failure):
+    files = {'index.html': b'<p>guide</p>'}
+    if failure != 'missing spec':
+        files['guide.page.json'] = b'invalid json' if failure == 'invalid spec' else b'{}'
+    path = archive(tmp_path, files)
+    backend = SimpleNamespace(guide_model=Mock(return_value='model'), page_overlay=Mock(side_effect=RuntimeError('Chromium unavailable')))
+    monkeypatch.setitem(sys.modules, 'pysaiyanweboo', backend)
+    out, report_file = tmp_path / 'evidence', tmp_path / 'inspection.json'
+    assert validator.main([str(path), '--overlay', mode, '--output-dir', str(out), '--report', str(report_file),
+                           '--guide-dir', '../outside' if failure == 'guide escape' else '']) == expected_exit
+    report = json.loads(report_file.read_text(encoding='utf-8'))
+    assert report['guide_overlay']['status'] == 'error'
+    assert report['guide_overlay']['finding_count'] == 1 and report['browser_status'] == '未検証'
+    assert '重ねられない' in (out / 'overlay.md').read_text(encoding='utf-8')
+    assert backend.page_overlay.call_count == (failure == 'browser unavailable')
+
+
+def test_no_guide_remains_stdlib_only_without_browser_dependencies(tmp_path):
+    path = archive(tmp_path, {'index.html': b'<p>no guide</p>'})
+    report_file = tmp_path / 'inspection.json'
+    result = run_cli(ROOT / 'scripts/verify_pages_artifact.py', str(path), '--report', str(report_file), python_options=('-S',))
+    assert result.returncode == 0, result.stderr
+    report = json.loads(report_file.read_text(encoding='utf-8'))
+    assert report['browser_status'] == '未検証' and 'guide_overlay' not in report
+
+
+@pytest.mark.skipif(os.environ.get('PAGES_OVERLAY_BROWSER') != '1', reason='opt-in final-artifact browser regression; no added scheduled browser work')
+def test_final_artifact_overlay_detects_image_corrupted_by_extra_build_in_browser(tmp_path, monkeypatch):
+    """Use real PSWB and BrowserTestKit once locally/explicitly, without a new CI lane."""
+    import struct
+    import pysaiyanweboo as ui
+
+    root, source = tmp_path / 'published site', tmp_path / 'source.json'
+    site = root / 'guide with spaces'
+    (root / 'shared').mkdir(parents=True)
+    image = root / 'shared/probe.png'
+    image.write_bytes(ui.studio_png_encode(16, 16, b'\x00\x80\x40\xff' * (16 * 16)))
+    source.write_text(json.dumps({'schema': 'pswb-page/1', 'title': 'Final artifact guide', 'blocks': [
+        {'type': 'image', 'src': '../shared/probe.png', 'alt': 'Published image'},
+    ]}), encoding='utf-8')
+    ui.guide_site(source, site, repository='example/widget', features=['-'], root=tmp_path)
+    html = (site / 'index.html').read_bytes()
+
+    def no_rebuild(*args, **kwargs):
+        pytest.fail('final verification must not rebuild the guide or rerun commands')
+
+    monkeypatch.setattr(ui, 'guide_site', no_rebuild)
+    monkeypatch.setattr(ui, 'run_steps', no_rebuild)
+    path = tmp_path / 'artifact.tar'
+    results = []
+    for case, broken, mode, expected in [('control', False, 'strict', 0), ('strict', True, 'strict', 1), ('report', True, 'report', 0)]:
+        if broken:
+            # The same filename remains present; only browser decoding can see this failure.
+            subprocess.run([sys.executable, '-c', 'from pathlib import Path; import sys; Path(sys.argv[1]).write_bytes(b"not an image")', str(image)], check=True)
+        with tarfile.open(path, 'w') as bundle:
+            bundle.add(root, arcname='.')
+        original = path.read_bytes()
+        assert validator.verify(path) == []
+        out = tmp_path / case
+        report_file = tmp_path / f'{case}.json'
+        assert validator.main([str(path), '--report', str(report_file), '--repository', 'example/widget',
+                               '--guide-dir', site.name, '--overlay', mode, '--output-dir', str(out)]) == expected
+        report = json.loads(report_file.read_text(encoding='utf-8'))
+        results.append(report)
+        assert report['browser_status'] == ('failure' if broken else 'success')
+        if broken:
+            assert any('画像を読み込めない' in f and 'probe.png' in f for f in report['guide_overlay']['findings'])
+        for width in (360, 1280):
+            png = (out / f'overlay-{width}.png').read_bytes()
+            assert png.startswith(b'\x89PNG')
+            assert struct.unpack('>II', png[16:24]) == (width, 800)
+        assert path.read_bytes() == original and (site / 'index.html').read_bytes() == html
+    assert results[0]['guide_overlay']['finding_count'] == 0

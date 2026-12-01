@@ -71,6 +71,7 @@ jobs:
     timeout-minutes: 45
     outputs:
       artifact_name: ${{ steps.artifact.outputs.name }}
+      pswb_commit: ${{ steps.guide.outputs.pswb_commit }}
     permissions:
       contents: read
     steps:
@@ -92,6 +93,7 @@ jobs:
           persist-credentials: false
       - if: inputs.guide_page != ''
         name: Build the guide
+        id: guide
         env:
           GUIDE_PAGE: ${{ inputs.guide_page }}
           GUIDE_ASSETS: ${{ inputs.guide_assets }}
@@ -101,8 +103,6 @@ jobs:
           GUIDE_DIR: ${{ inputs.guide_dir }}
           ARTIFACT_PATH: ${{ inputs.artifact_path }}
           GUIDE_REPOSITORY: ${{ github.repository }}
-          # 🧪 The guide's 型 over the built guide: a pull request stops where they part, main only reports.
-          GUIDE_OVERLAY: ${{ github.event_name == 'pull_request' && 'strict' || 'report' }}
         run: |
           # 📘 guide_dir keeps a Pages' own front page: the guide and everything next to it go one folder down.
           case "$GUIDE_DIR" in
@@ -143,25 +143,25 @@ jobs:
           for module in "${modules[@]}"; do
             features+=(--features "$module")
           done
-          # 🧪 BrowserTestKit serves the publication root, including a guide's ../ assets; evidence stays outside the site.
-          PSWB_CHROME="$(command -v google-chrome || command -v chromium || true)"
-          export PSWB_CHROME
-          uv run --no-project --with playwright --with "$BTK" --with "$PSWB" python -m pysaiyanweboo --page "$GUIDE_PAGE" --site "$site" "${features[@]}" \
-            --repository "$GUIDE_REPOSITORY" --overlay-root "$ARTIFACT_PATH" \
-            --overlay "$GUIDE_OVERLAY" --output-dir "$RUNNER_TEMP/guide-overlay"
+          # Use the installed renderer even in PSWB's own checkout (-P excludes the working directory).
+          # Capture its revision in the same interpreter, so verification and retries use exactly this PSWB.
+          uv run --no-project --with "$PSWB" python -P -c '
+          import json, os, re, sys
+          from importlib.metadata import distribution
+          source = json.loads(distribution("pysaiyanweboo").read_text("direct_url.json") or "{}")
+          vcs = source.get("vcs_info", {})
+          commit = vcs.get("commit_id", "")
+          if (source.get("url", "").removesuffix(".git") != "https://github.com/myon-bioinformatics/PySaiyanWeBoo"
+              or vcs.get("vcs") != "git" or not re.fullmatch(r"[0-9a-f]{40}", commit)):
+              raise SystemExit("PSWB renderer must have an exact Git source revision")
+          from pysaiyanweboo import main
+          code = main(sys.argv[1:])
+          if not code:
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                  print("pswb_commit=" + commit, file=output)
+          raise SystemExit(code)
+          ' --page "$GUIDE_PAGE" --site "$site" "${features[@]}" --repository "$GUIDE_REPOSITORY"
           grep -qF 'data-ui-back' "$site/index.html"
-      - if: always() && inputs.guide_page != ''
-        name: Report the guide overlay
-        env:
-          OVERLAY_DIR: ${{ runner.temp }}/guide-overlay
-        run: |
-          if [ -f "$OVERLAY_DIR/overlay.md" ]; then cat "$OVERLAY_DIR/overlay.md" >> "$GITHUB_STEP_SUMMARY"; fi
-      - if: always() && inputs.guide_page != ''
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: guide-overlay-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/guide-overlay
-          if-no-files-found: ignore
       - if: inputs.build != ''
         name: Build
         env:
@@ -203,11 +203,49 @@ jobs:
         with:
           name: ${{ needs.build.outputs.artifact_name }}
           path: .downloaded-pages
+      - if: inputs.guide_page != ''
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "latest"
+          python-version: "3.15"
+          enable-cache: false
       - name: Verify uploaded Pages artifact
         env:
           PAGES_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           PAGES_ARTIFACT_NAME: ${{ needs.build.outputs.artifact_name }}
-        run: python3 -S .pages-verifier/scripts/verify_pages_artifact.py .downloaded-pages/artifact.tar --report pages-inspection.json
+          GUIDE_PAGE: ${{ inputs.guide_page }}
+          GUIDE_DIR: ${{ inputs.guide_dir }}
+          GUIDE_OVERLAY: ${{ github.event_name == 'pull_request' && 'strict' || 'report' }}
+          PSWB_COMMIT: ${{ needs.build.outputs.pswb_commit }}
+        run: |
+          if [ -n "$GUIDE_PAGE" ]; then
+            if [[ ! "$PSWB_COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::Missing or invalid PSWB renderer revision from build" >&2
+              exit 1
+            fi
+            # Only the downloaded final artifact is served; guide_site is never rerun here.
+            PSWB_CHROME="$(command -v google-chrome || command -v chromium || true)"
+            export PSWB_CHROME
+            uv run --no-project --with playwright --with "$BTK" \
+              --with "pysaiyanweboo @ git+https://github.com/myon-bioinformatics/PySaiyanWeBoo@$PSWB_COMMIT" \
+              python .pages-verifier/scripts/verify_pages_artifact.py .downloaded-pages/artifact.tar \
+              --report pages-inspection.json --guide-dir "$GUIDE_DIR" \
+              --overlay "$GUIDE_OVERLAY" --output-dir "$RUNNER_TEMP/guide-overlay"
+          else
+            python3 -S .pages-verifier/scripts/verify_pages_artifact.py .downloaded-pages/artifact.tar --report pages-inspection.json
+          fi
+      - if: always() && inputs.guide_page != ''
+        name: Report the guide overlay
+        env:
+          OVERLAY_DIR: ${{ runner.temp }}/guide-overlay
+        run: |
+          if [ -f "$OVERLAY_DIR/overlay.md" ]; then cat "$OVERLAY_DIR/overlay.md" >> "$GITHUB_STEP_SUMMARY"; fi
+      - if: always() && inputs.guide_page != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: guide-overlay-${{ needs.build.outputs.artifact_name }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/guide-overlay
+          if-no-files-found: ignore
       - name: Upload Pages inspection report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
