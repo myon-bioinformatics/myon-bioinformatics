@@ -147,5 +147,27 @@ if MODE == "installed": pathlib.Path("node_modules").mkdir()
         self.assertTrue((result / "receipt.json").is_file())
 
 
+class Node26ParserProfileTests(unittest.TestCase):
+    def test_reviewed_parser_and_browser_updates_retain_exact_thirty_paths(self):
+        linked = nano.BTK_NODE26_PROFILES[nano.BTK_NODE26_LINKEDOM_18_15_FEATURE]
+        upgraded = nano.BTK_NODE26_PROFILES[nano.BTK_NODE26_PLAYWRIGHT_1_65_FEATURE]
+        historical = nano.BTK_NODE26_PROFILES[nano.BTK_NODE26_MARKED_18_3_FEATURE]
+        self.assertEqual(linked[3], (historical[3] - {"node_modules/@acemir/cssom"}) | {"node_modules/cssomnom"})
+        self.assertEqual(upgraded[3], linked[3])
+        self.assertEqual({len(profile[3]) for profile in (historical, linked, upgraded)}, {30})
+        self.assertEqual(linked[2], {**historical[2], "linkedom": "^0.18.15"})
+        self.assertEqual(upgraded[2], {**linked[2], "@playwright/test": ">=1.65.1"})
+
+    def test_mixed_known_manifest_and_lock_are_rejected(self):
+        linked = nano.BTK_NODE26_PROFILES[nano.BTK_NODE26_LINKEDOM_18_15_FEATURE][1]
+        browser = nano.BTK_NODE26_PROFILES[nano.BTK_NODE26_PLAYWRIGHT_1_65_FEATURE][1]
+        with patch.object(nano, "_read_source_file", side_effect=lambda source, name: name), \
+             patch.object(nano, "git_blob", side_effect=lambda name: (
+                 linked[name] if name == "package.json" else browser[name]
+             )):
+            with self.assertRaisesRegex(ValueError, "no reviewed Node 26 BTK profile"):
+                nano.select_btk_node26_profile(Path("not-read"))
+
+
 if __name__ == "__main__":
     unittest.main()
