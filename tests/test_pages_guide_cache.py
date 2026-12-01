@@ -109,12 +109,9 @@ def make_archive(path, files=None, special=None):
 
 
 @pytest.fixture
-def bundle(checkout, tmp_path, request):
-    if getattr(request, "param", None) == "runbook":
-        root = checkout[0]
-        cache.write_json(root / "guide.json", {"steps": [{"run": True}]})
-        git(root, "add", "guide.json")
-        git(root, "-c", "user.name=test", "-c", "user.email=test@example.org", "commit", "-qm", "runbook")
+def bundle(checkout, tmp_path, request, monkeypatch):
+    if getattr(request, "param", None) == "features":
+        change_inputs(monkeypatch, guide_features="app.py")
     root, tools, _ = checkout
     measured = cache.plan(root, tools)
     plan = tmp_path / "plan.json"
@@ -604,8 +601,8 @@ def test_output_reasons_cannot_inject_actions_outputs(tmp_path, monkeypatch):
     cache.outputs({"hit": False, "reason": "bad\nhit=true\rkey=forged"})
     assert path.read_text().splitlines() == ["hit=false", "reason=bad hit=true key=forged"]
 
-@pytest.mark.parametrize("bundle", ["runbook"], indirect=True)
-def test_runbook_executes_even_with_proof_and_only_equal_final_files_reuse_browser(bundle, capsys):
+@pytest.mark.parametrize("bundle", ["features"], indirect=True)
+def test_feature_discovery_executes_even_with_proof_and_only_equal_final_files_reuse_browser(bundle, capsys):
     b = bundle
     restored = cache.restore(b["plan"], b["cache"], b["root"], b["tmp"] / "reused")
     assert restored["hit"] is False and not (b["root"] / "_site").exists()
@@ -625,3 +622,14 @@ def test_report_mode_deployment_is_insufficient_browser_evidence(bundle, change)
     cache.write_json(b["inspection"], report)
     with pytest.raises(ValueError, match="browser inspection"):
         cache.save(b["archive"], b["inspection"], b["overlay"], b["tmp"] / "invalid")
+
+def test_committed_dated_runbook_rejects_output_cache_before_hashing_or_installing(checkout, monkeypatch):
+    root, tools, _ = checkout
+    cache.write_json(root / "guide.json", {"blocks": [{"type": "runbook", "books": [
+        {"runbook": {"steps": [{"run": True, "command": "python app.py"}]}}]}]})
+    git(root, "add", "guide.json")
+    git(root, "-c", "user.name=test", "-c", "user.email=test@example.org", "commit", "-qm", "dated output")
+    monkeypatch.setattr(cache, "source_snapshot", lambda *a, **k: pytest.fail("unexpected inventory"))
+    monkeypatch.setattr(cache, "measure_runtime", lambda deps: pytest.fail("unexpected install"))
+    with pytest.raises(ValueError, match="UTC date"):
+        cache.plan(root, tools)

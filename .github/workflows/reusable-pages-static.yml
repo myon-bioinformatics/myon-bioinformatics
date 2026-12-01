@@ -439,6 +439,14 @@ jobs:
               if result.get('hit') is not True or str(result.get('previous_run_id')) != os.environ['GITHUB_RUN_ID']:
                   raise ValueError('verified fixture restore was not measured: ' + str(result.get('reason', 'missing result')))
               measurement['times_seconds']['restore'] = seconds(result['restore_seconds'])
+              started = time.monotonic()
+              compared = subprocess.run([sys.executable, '-S', str(tools / 'scripts/pages_guide_cache.py'),
+                  'compare', '--archive', str(Path('.downloaded-pages/artifact.tar').resolve()),
+                  '--inventory-sha', result['inventory_sha']], env=child_env, check=True,
+                  capture_output=True, text=True, timeout=120)
+              measurement['times_seconds']['compare_process'] = time.monotonic() - started
+              if json.loads(compared.stdout).get('match') is not True:
+                  raise ValueError('previous browser receipt does not cover the final upload')
               measurement['status'] = 'success'
           except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
               measurement['reason'] = str(error)

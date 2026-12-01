@@ -1534,6 +1534,9 @@ def test_parent_pr_cache_measurement_fails_on_missing_evidence_and_records_real_
         "TOOL_FILES = ('.github/workflows/reusable-pages-static.yml', 'scripts/pages_guide_cache.py', 'scripts/verify_pages_artifact.py')\n"
         "def read_json(path): return json.loads(Path(path).read_text())\n"
         "if __name__ == '__main__':\n"
+        "    if sys.argv[1] == 'compare':\n"
+        "        assert sys.argv[-1] == 'inventory-hash'\n"
+        "        print(json.dumps({'match': True})); sys.exit(0)\n"
         "    assert sys.argv[1] == 'restore'\n"
         "    assert 'GITHUB_OUTPUT' not in os.environ and 'GITHUB_ENV' not in os.environ\n"
         "    root = Path(sys.argv[sys.argv.index('--workspace') + 1])\n"
@@ -1543,7 +1546,7 @@ def test_parent_pr_cache_measurement_fails_on_missing_evidence_and_records_real_
         "    if hit:\n"
         "        (root / '_site').mkdir(parents=True)\n"
         "        (root / '_site/index.html').write_text('restored fixture')\n"
-        "    print(json.dumps({'hit': hit, 'previous_run_id': os.environ['GITHUB_RUN_ID'], 'restore_seconds': 0.25, 'reason': 'fixture receipt outcome'}))\n",
+        "    print(json.dumps({'hit': hit, 'inventory_sha': 'inventory-hash', 'previous_run_id': os.environ['GITHUB_RUN_ID'], 'restore_seconds': 0.25, 'reason': 'fixture receipt outcome'}))\n",
         encoding='utf-8')
     write(tools, '.github/workflows/reusable-pages-static.yml')
     write(tools, 'scripts/verify_pages_artifact.py', '# verifier fixture\n')

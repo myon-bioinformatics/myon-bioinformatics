@@ -127,20 +127,19 @@ def remote(value):
 
 
 def check_spec(value):
-    dynamic = False
     if isinstance(value, dict):
-        dynamic = value.get("run") is True
+        if value.get("run") is True:
+            raise ValueError("run:true publishes the current UTC date; use dependency cache only")
         for key, child in value.items():
             if key in ("src", "srcset", "icon", "favicon", "poster") and isinstance(child, str):
                 if any(remote(part.split()[0]) for part in child.split(",") if part.strip()):
                     raise ValueError("external guide resources are not measured")
             if key in ("html", "raw_html") and isinstance(child, str) and "<" in child:
                 raise ValueError("raw guide HTML requires fresh validation")
-            dynamic |= check_spec(child)
+            check_spec(child)
     elif isinstance(value, list):
         for child in value:
-            dynamic |= check_spec(child)
-    return dynamic
+            check_spec(child)
 
 
 def source_inputs(root, inputs, snapshot):
@@ -247,7 +246,7 @@ def plan(root, tools):
     if inputs.get("build"):
         raise ValueError("custom build requires fresh execution")
     spec = read_json(inside(root, inputs["guide_page"]))
-    dynamic = check_spec(spec)
+    check_spec(spec)
     snapshot = source_snapshot(root, ignored=ignored_paths(root, tools, inputs))
     source_inputs(root, inputs, snapshot)
     tool_sha = os.environ["PAGES_WORKFLOW_SHA"]
@@ -276,7 +275,8 @@ def plan(root, tools):
     if dependencies["CCCC"].get("source") is not None and source_snapshot(root / ".cacherecycle") != dependencies["CCCC"]["source"]:
         raise ValueError("CCCC inputs changed during planning")
     features = inputs.get("guide_features", "")
-    if not dynamic and not features and not inputs.get("guide_features_config"):
+    dynamic = bool(inputs.get("guide_features_config") or features and features != "-")
+    if not features and not inputs.get("guide_features_config"):
         # Let the installed generator choose its implicit module; do not execute that module here.
         auto = run([executable, "-P", "-c", "import sys; from pysaiyanweboo import feature_modules; "
                     "print(int(bool(feature_modules(sys.argv[1]))))",
@@ -284,7 +284,6 @@ def plan(root, tools):
         if auto not in ("0", "1"):
             raise ValueError("implicit feature sources could not be resolved")
         dynamic = auto == "1"
-    dynamic |= bool(inputs.get("guide_features_config") or features and features != "-")
     manifest = {"schema": SCHEMA, "requires_generation": dynamic, "inputs": inputs, "source": snapshot,
                 "repository": os.environ["GITHUB_REPOSITORY"], "tools": code,
                 "workflow_repository": os.environ["PAGES_WORKFLOW_REPOSITORY"],
@@ -538,7 +537,7 @@ def restore(plan_path, cache, root, overlay):
              "previous_run_id": report["run_id"], "previous_generation_seconds": old["generation_seconds"],
              "pswb_commit": measured["manifest"]["dependencies"]["PSWB"]["sha"]}
     if measured["manifest"]["requires_generation"]:
-        return {**proof, "hit": False, "reason": "execute runbook or feature discovery before comparing final files"}
+        return {**proof, "hit": False, "reason": "execute feature discovery before comparing final files"}
     target = inside(root, inputs["artifact_path"])
     if (target.exists() and not target.is_dir()) or overlay.is_symlink() or (overlay.exists() and not overlay.is_dir()):
         raise ValueError("restore destinations must be ordinary directories")
