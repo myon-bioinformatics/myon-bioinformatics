@@ -423,6 +423,13 @@ PAGES_OVERLAY_BROWSER=1 PSWB_CHROME=/path/to/chrome \
   python -m pytest tests/test_pages_artifact.py -k detects_image_corrupted -q
 ```
 
+Weekly guide runs can reuse a fully verified generated artifact when the caller,
+resolved dependencies, runtime and generation policy are unchanged. The common
+workflow uses the existing uv and Actions caches; every restored output is still
+uploaded, inspected and deployed through the normal gate. Dynamic runbook/build
+inputs and incomplete evidence keep fresh generation. See the
+[guide-cache contract and measured limits](docs/pages-guide-cache.md).
+
 The [Python runtime/setup policy](docs/python-ci-policy.md) separates stdlib runtime
 compatibility from development tooling and records the governed template boundary.
 

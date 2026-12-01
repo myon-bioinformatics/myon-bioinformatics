@@ -1,7 +1,10 @@
 """Inspect the uploaded Pages tar; optionally overlay its final guide with PSWB/BrowserTestKit."""
 import argparse
 from dataclasses import dataclass, field
+import hashlib
 import html.parser
+import sys
+import time
 import json
 import os
 import posixpath
@@ -214,6 +217,15 @@ def verify(archive, report=None, *, repository=None, strict_navigation=False,
         raise ValueError('overlay must be strict or report')
     if overlay and output_dir is None:
         raise ValueError('overlay needs output_dir outside the Pages artifact')
+    def digest():
+        try:
+            with open(archive, 'rb') as stream:
+                return hashlib.file_digest(stream, 'sha256').hexdigest()
+        except OSError:
+            return None
+
+    before = digest() if report is not None else None
+    bind_digest = report is not None
     report = report if report is not None else {}
     report['browser_status'] = '未検証'
     index = index_archive(archive)
@@ -271,13 +283,19 @@ def verify(archive, report=None, *, repository=None, strict_navigation=False,
     report.update(files=len(files), bytes=index.total_bytes, html=len(documents), gifs=len(gifs),
                   css=sum(n.endswith('.css') for n in files), js=sum(n.endswith(('.js', '.mjs')) for n in files))
     if overlay:
+        started = time.monotonic()
         checked = inspect_guide_overlay(archive, files, guide_dir=guide_dir, repository=repository,
                                         output_dir=output_dir, blocked=bool(errors))
         report['guide_overlay'] = {'mode': overlay, **checked}
+        report['overlay_seconds'] = round(time.monotonic() - started, 6)
         if checked['status'] in ('success', 'failure'):
             report['browser_status'] = checked['status']
         if overlay == 'strict':
             errors.extend(f'guide overlay: {finding}' for finding in checked['findings'])
+    if bind_digest:
+        report['artifact_sha256'] = digest()
+        if before is None or before != report['artifact_sha256']:
+            errors.append('Pages artifact changed during inspection')
     return errors
 
 
@@ -298,11 +316,27 @@ def main(argv=None):
                       overlay=args.overlay, guide_dir=args.guide_dir, output_dir=args.output_dir)
     for finding in report.get('navigation_duplicates', []):
         print(f"::warning::{finding['file']}: duplicate repository navigation target ({finding['count']})")
+    if args.overlay and os.environ.get("GUIDE_RECORDED_PLAN"):
+        from pages_guide_cache import recorded_plan, generation_runtime
+        import subprocess
+        try:
+            measured = recorded_plan(Path(os.environ["GUIDE_RECORDED_PLAN"]))
+            measured["execution"]["python"] = sys.executable
+            generation_runtime(measured)
+            runtime = measured["manifest"]["runtime"]
+            report["runtime_matches_plan"] = (
+                all(os.environ.get(k) == v for k, v in runtime["image"].items())
+                and subprocess.check_output(["uv", "--version"], text=True).strip() == runtime["uv"])
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+            report["runtime_matches_plan"] = False
+            print(f"Guide cache runtime unavailable: {exc}")
+    if os.environ.get('REUSED_RUN') and not args.overlay:
+        report.update(browser_status='reused', browser_source_run=os.environ['REUSED_RUN'])
     if args.report:
         report.update(schema='pages-artifact-inspection/1', errors=failures[:100], error_count=len(failures),
                       status='failure' if failures else 'success', head_sha=os.environ.get('PAGES_HEAD_SHA'),
                       run_id=os.environ.get('GITHUB_RUN_ID'), artifact_name=os.environ.get('PAGES_ARTIFACT_NAME'),
-                      pswb_commit=os.environ.get('PSWB_COMMIT'))
+                      pswb_commit=os.environ.get('PSWB_COMMIT'), verification_attempt=os.environ.get('GITHUB_RUN_ATTEMPT'))
         args.report.write_text(json.dumps(report, ensure_ascii=False), encoding='utf-8')
     if args.overlay == 'report':
         for finding in report.get('guide_overlay', {}).get('findings', [])[:100]:

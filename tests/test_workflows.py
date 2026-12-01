@@ -1086,7 +1086,7 @@ def test_pages_artifact_must_pass_uploaded_tar_inspection_before_deployment():
     assert "name=github-pages-%s" in name["run"]
     assert upload["with"]["name"] == build["outputs"]["artifact_name"] == "${{ steps.artifact.outputs.name }}"
     assert download["with"]["name"] == gate["outputs"]["artifact_name"] == "${{ needs.build.outputs.artifact_name }}"
-    assert deploy["steps"][-1]["with"]["artifact_name"] == "${{ needs.verify.outputs.artifact_name }}"
+    assert next(s for s in deploy["steps"] if s.get("id") == "deployment")["with"]["artifact_name"] == "${{ needs.verify.outputs.artifact_name }}"
     # The report has its own retry identity. The download and deploy still use the build output asserted above.
     report = next(step for step in gate["steps"] if step.get("name") == "Upload Pages inspection report")
     assert report["with"]["name"] == "pages-inspection-${{ needs.build.outputs.artifact_name }}-${{ github.run_attempt }}"
@@ -1099,19 +1099,19 @@ def test_pages_artifact_must_pass_uploaded_tar_inspection_before_deployment():
 def test_pages_guide_inputs_reach_the_shell_through_env_and_the_renderer_is_pinned_once():
     doc, build, _ = _pages()
     guide = next(s for s in build["steps"] if s.get("name") == "Build the guide")
-    assert guide["if"] == "inputs.guide_page != ''" and "${{" not in guide["run"]
+    assert guide["if"] == "inputs.guide_page != '' && steps.guide_restore.outputs.hit != 'true'" and "${{" not in guide["run"]
     assert guide["env"] == {"GUIDE_PAGE": "${{ inputs.guide_page }}", "GUIDE_ASSETS": "${{ inputs.guide_assets }}",
                             "GUIDE_BRAND": "${{ inputs.guide_brand }}", "GUIDE_FEATURES": "${{ inputs.guide_features }}",
                             "GUIDE_FEATURES_CONFIG": "${{ inputs.guide_features_config }}",
                             "GUIDE_DIR": "${{ inputs.guide_dir }}",
                             "ARTIFACT_PATH": "${{ inputs.artifact_path }}",
                             "GUIDE_REPOSITORY": "${{ github.repository }}"}
-    assert 'python -P -c' in guide["run"] and 'from pysaiyanweboo import main' in guide["run"]
+    assert '"${renderer[@]}" -P -c' in guide["run"] and 'from pysaiyanweboo import main' in guide["run"]
     assert '--page "$GUIDE_PAGE" --site "$site" "${features[@]}"' in guide["run"]   # 📘 guide_site decides the rest
     assert guide["run"].count("uv run ") == 1
     # Rendering happens once; the existing verify job compares the final uploaded artifact after optional builds.
     assert "--overlay" not in guide["run"] and "playwright" not in guide["run"] and "$BTK" not in guide["run"]
-    assert guide["id"] == "guide" and build["outputs"]["pswb_commit"] == "${{ steps.guide.outputs.pswb_commit }}"
+    assert guide["id"] == "guide" and build["outputs"]["pswb_commit"] == "${{ steps.guide.outputs.pswb_commit || steps.guide_restore.outputs.pswb_commit }}"
     assert 'read_text("direct_url.json")' in guide["run"]
     assert doc["env"]["BTK"] == "browser-test-kit-tools @ git+https://github.com/myon-bioinformatics/BrowserTestKit@main"
     gate = doc["jobs"]["verify"]
@@ -1123,14 +1123,14 @@ def test_pages_guide_inputs_reach_the_shell_through_env_and_the_renderer_is_pinn
     assert 'PySaiyanWeBoo@$PSWB_COMMIT' in verify["run"] and 'PySaiyanWeBoo@main' not in verify["run"]
     assert 'PSWB_CHROME="$(command -v google-chrome || command -v chromium || true)"' in verify["run"]
     setup = next(s for s in gate["steps"] if "setup-uv@" in s.get("uses", ""))
-    assert setup["if"] == "inputs.guide_page != ''" and setup["with"]["enable-cache"] is False
+    assert setup["if"] == "inputs.guide_page != '' && steps.compare.outputs.match != 'true'" and setup["with"]["enable-cache"] is True
     at = gate["steps"].index(verify)
     report, pictures = gate["steps"][at + 1:at + 3]
     assert report["if"] == pictures["if"] == "always() && inputs.guide_page != ''"
     assert report["env"] == {"OVERLAY_DIR": "${{ runner.temp }}/guide-overlay"} and '>> "$GITHUB_STEP_SUMMARY"' in report["run"]
     assert pictures["uses"].startswith("actions/upload-artifact@") and pictures["with"]["path"] == "${{ runner.temp }}/guide-overlay"
     assert pictures["with"]["name"] == "guide-overlay-${{ needs.build.outputs.artifact_name }}-${{ github.run_attempt }}"
-    assert not any("overlay" in yaml.safe_dump(s) for s in build["steps"])
+    assert not any("--overlay-root" in s.get("run", "") for s in build["steps"])
     extra = next(s for s in build["steps"] if s.get("name") == "Build")
     upload = next(s for s in build["steps"] if s.get("name") == "Upload Pages artifact")
     assert build["steps"].index(guide) < build["steps"].index(extra) < build["steps"].index(upload)
@@ -1153,7 +1153,7 @@ def test_pages_guide_records_only_the_installed_git_renderer_revision(tmp_path, 
     """PEP 610 comes from the rendering environment; mutable refs and unrelated packages cannot identify the model."""
     _, build, _ = _pages()
     guide = next(s for s in build["steps"] if s.get("name") == "Build the guide")
-    code = re.search(r"python -P -c '([\s\S]+?)' --page", guide["run"])[1]
+    code = re.search(r"-P -c '([\s\S]+?)' --page", guide["run"])[1]
     source = {"url": "https://github.com/myon-bioinformatics/PySaiyanWeBoo",
               "vcs_info": {"vcs": "git", "commit_id": "b" * 40, "requested_revision": "main"}}
     if change == "origin": source["url"] += "-other"
@@ -1189,7 +1189,7 @@ def test_pages_guide_uses_the_installed_renderer_without_checkout_shadowing(tmp_
     """PSWB's own checkout must not replace the installed main whose Git metadata identifies the guide."""
     _, build, _ = _pages()
     guide = next(s for s in build["steps"] if s.get("name") == "Build the guide")
-    command = re.search(r"python ([^\n]*?)-c '([\s\S]+?)' --page", guide["run"])
+    command = re.search(r'"\$\{renderer\[@\]\}" ([^\n]*?)-c \'([\s\S]+?)\' --page', guide["run"])
     installed, checkout = tmp_path / "installed", tmp_path / "checkout"
     installed.mkdir()
     checkout.mkdir()
@@ -1436,11 +1436,15 @@ def test_pages_guide_brand_reads_the_pinned_store_and_leaves_no_index(tmp_path):
     assert not (site / ".cacherecycle.json").exists()
 
 
-def test_pages_guide_needs_no_second_checkout():
-    """The renderer pinned in PSWB draws the way back, so the guide job checks out nothing from the parent."""
+def test_pages_parent_checkout_is_only_for_the_cache_helper():
+    """PSWB still owns generation/navigation; the exact parent checkout supplies cache policy only."""
     _, build, _ = _pages()
-    assert not any("workflow_sha" in yaml.safe_dump(s) or s.get("with", {}).get("path") == ".reusable-pages-static"
-                   for s in build["steps"])
+    parents = [s for s in build['steps'] if s.get('with', {}).get('repository') == '${{ job.workflow_repository }}']
+    assert len(parents) == 1
+    assert parents[0]['with']['ref'] == '${{ job.workflow_sha }}'
+    assert parents[0]['with']['persist-credentials'] is False
+    guide = next(s for s in build['steps'] if s.get('name') == 'Build the guide')
+    assert 'add_back_nav' not in guide['run'] and '.reusable-pages-static' not in guide['run']
 
 
 def test_parent_audit_dashboard_does_not_render_a_guide_page():
@@ -1492,3 +1496,279 @@ def test_readme_sync_is_python_and_writes_the_four_blocks():
     assert sync_readme.sync(readme, blocks).count("old") == 0 and sync_readme.sync(readme, blocks).endswith("<!-- FOOTER:END -->y")
     with pytest.raises(ValueError):
         sync_readme.sync("no markers", blocks)
+
+PARENT_GUIDE_PR = ("inputs.guide_cache && inputs.build == '' && "
+                   "inputs.guide_page == 'tests/fixtures/guide-backlinks/guide.page.json' && "
+                   "github.event_name == 'pull_request' && github.repository == job.workflow_repository")
+
+
+@pytest.mark.parametrize('changes,plan_expected,measurement_expected', [
+    ({}, True, True),
+    ({'inputs.guide_cache': False}, False, False),
+    ({'inputs.build': 'python custom_build.py'}, False, False),
+    ({'inputs.guide_page': 'docs/guide.page.json'}, False, False),
+    ({'github.repository': 'example/child'}, False, False),
+    ({'github.event_name': 'workflow_dispatch', 'github.ref_name': 'main'}, False, False),
+    ({'github.event_name': 'schedule', 'github.ref_name': 'main'}, True, False),
+    ({'github.event_name': 'push', 'github.ref_name': 'main',
+      'inputs.guide_page': 'docs/guide.page.json'}, True, False),
+    ({'github.event_name': 'schedule', 'github.ref_name': 'main',
+      'github.repository': 'example/child', 'inputs.guide_page': 'docs/guide.page.json'}, True, False),
+    ({'github.event_name': 'schedule'}, False, False),
+])
+def test_parent_cache_benchmark_is_limited_to_its_enabled_pr_fixture(changes, plan_expected, measurement_expected):
+    """Opt-out and ordinary guides must not fail because the benchmark has no plan."""
+    doc, build, _ = _pages()
+    context = {'inputs.guide_cache': True, 'inputs.build': '',
+               'inputs.guide_page': 'tests/fixtures/guide-backlinks/guide.page.json',
+               'github.event_name': 'pull_request', 'github.repository': 'example/parent',
+               'job.workflow_repository': 'example/parent', 'github.ref_name': 'feature',
+               'github.event.repository.default_branch': 'main',
+               'needs.build.outputs.guide_cache_key': 'measured-inputs',
+               'steps.guide_save.outputs.saved': 'true', **changes}
+
+    def applies(step):
+        expression = step['if'].replace('always()', 'True')
+        for name, value in context.items():
+            expression = expression.replace(name, repr(value))
+        expression = expression.replace('&&', ' and ').replace('||', ' or ')
+        return eval(expression, {'__builtins__': {}}, {})
+
+    plan_steps = ('Checkout guide cache helper at reusable workflow SHA', 'Resolve guide inputs and runtime')
+    for name in plan_steps:
+        assert applies(next(s for s in build['steps'] if s.get('name') == name)) is plan_expected, name
+    measurement_steps = ('Checkout caller source for parent PR cache measurement',
+                         'Measure verified guide restore on the parent PR',
+                         'Upload parent PR guide cache measurement')
+    for name in measurement_steps:
+        step = next(s for s in doc['jobs']['verify']['steps'] if s.get('name') == name)
+        assert applies(step) is measurement_expected, name
+
+def test_parent_pr_cache_measurement_restores_an_isolated_checkout_without_another_browser():
+    doc, build, _ = _pages()
+    gate = doc['jobs']['verify']['steps']
+    checkout = next(s for s in gate if s.get('name') == 'Checkout caller source for parent PR cache measurement')
+    assert checkout['if'] == PARENT_GUIDE_PR + " && needs.build.outputs.guide_cache_key != '' && steps.guide_save.outputs.saved == 'true'"
+    assert checkout['with'] == {'ref': '${{ github.event.pull_request.head.sha }}', 'path': '.guide-cache-fixture',
+                                'persist-credentials': False}
+    measure = next(s for s in gate if s.get('name') == 'Measure verified guide restore on the parent PR')
+    # Missing plan/save evidence must execute the measurement check and fail, not skip green.
+    assert measure['if'] == PARENT_GUIDE_PR
+    assert 'continue-on-error' not in measure and '${{' not in measure['run']
+    assert 'cache.TOOL_FILES' in measure['run'] and "'--workspace', str(fixture)" in measure['run']
+    assert 'pysaiyanweboo' not in measure['run'] and 'playwright' not in measure['run']
+    assert build['outputs']['guide_plan_seconds'] == '${{ steps.guide_plan.outputs.plan_seconds }}'
+    assert build['outputs']['guide_plan_reason'] == '${{ steps.guide_plan.outputs.reason }}'
+    artifact = next(s for s in gate if s.get('name') == 'Upload parent PR guide cache measurement')
+    assert artifact['if'] == 'always() && ' + PARENT_GUIDE_PR
+    assert artifact['with']['path'] == 'guide-cache-measurement.json'
+    assert artifact['with']['name'] == 'guide-cache-measurement-${{ github.run_attempt }}'
+    assert gate.index(measure) > next(i for i, s in enumerate(gate) if s.get('id') == 'guide_save')
+
+
+@pytest.mark.parametrize('failure', ['', 'plan', 'save', 'restore'])
+def test_parent_pr_cache_measurement_fails_on_missing_evidence_and_records_real_outcomes(tmp_path, failure):
+    """Exercise the workflow shell boundary; the cache helper itself has separate behavioral tests."""
+    doc, _, _ = _pages()
+    measure = next(s for s in doc['jobs']['verify']['steps'] if s.get('name') == 'Measure verified guide restore on the parent PR')
+    tools = tmp_path / '.pages-verifier'
+    helper = tools / 'scripts/pages_guide_cache.py'
+    helper.parent.mkdir(parents=True)
+    helper.write_text(
+        "import json, os, sys\nfrom pathlib import Path\n"
+        "TOOL_FILES = ('.github/workflows/reusable-pages-static.yml', 'scripts/pages_guide_cache.py', 'scripts/verify_pages_artifact.py')\n"
+        "def read_json(path): return json.loads(Path(path).read_text())\n"
+        "if __name__ == '__main__':\n"
+        "    if sys.argv[1] == 'compare':\n"
+        "        assert sys.argv[-1] == 'inventory-hash'\n"
+        "        print(json.dumps({'match': True})); sys.exit(0)\n"
+        "    assert sys.argv[1] == 'restore'\n"
+        "    assert 'GITHUB_OUTPUT' not in os.environ and 'GITHUB_ENV' not in os.environ\n"
+        "    root = Path(sys.argv[sys.argv.index('--workspace') + 1])\n"
+        "    assert root.name == '.guide-cache-fixture'\n"
+        "    assert all((root / '.pages-verifier' / name).is_file() for name in TOOL_FILES)\n"
+        "    hit = os.environ['RESTORE_HIT'] == 'true'\n"
+        "    if hit:\n"
+        "        (root / '_site').mkdir(parents=True)\n"
+        "        (root / '_site/index.html').write_text('restored fixture')\n"
+        "    print(json.dumps({'hit': hit, 'inventory_sha': 'inventory-hash', 'previous_run_id': os.environ['GITHUB_RUN_ID'], 'restore_seconds': 0.25, 'reason': 'fixture receipt outcome'}))\n",
+        encoding='utf-8')
+    write(tools, '.github/workflows/reusable-pages-static.yml')
+    write(tools, 'scripts/verify_pages_artifact.py', '# verifier fixture\n')
+    write(tmp_path, 'pages-inspection.json', json.dumps({'overlay_seconds': 8.5}))
+    write(tmp_path, 'runner-temp/guide-generation/cache-plan.json', json.dumps({
+        'key': 'measured-key', 'provenance': {'run_id': '123', 'run_attempt': '1', 'workflow_sha': 'a' * 40},
+        'manifest': {'source': {'head': 'b' * 40}}, 'generation_seconds': 10.5}))
+    write(tmp_path, '_site/index.html', 'original output must stay untouched')
+    fixture = tmp_path / '.guide-cache-fixture'
+    fixture.mkdir()
+    runner_temp = tmp_path / 'runner-temp'
+    runner_temp.mkdir(exist_ok=True)
+    actions_output, actions_env = tmp_path / 'actions-output', tmp_path / 'actions-env'
+    actions_output.write_text('production=true\n')
+    actions_env.write_text('KEEP=original\n')
+    summary = tmp_path / 'summary'
+    env = {**os.environ, 'GITHUB_RUN_ID': '123', 'GITHUB_RUN_ATTEMPT': '2',
+           'GITHUB_OUTPUT': str(actions_output), 'GITHUB_ENV': str(actions_env), 'GITHUB_STEP_SUMMARY': str(summary),
+           'RUNNER_TEMP': str(runner_temp), 'GUIDE_CACHE_KEY': '' if failure == 'plan' else 'measured-key',
+           'GUIDE_CACHE_SAVED': 'false' if failure == 'save' else 'true', 'SAVED_CACHE_KEY': 'measured-key',
+           'PLAN_SECONDS': '2.0', 'SAVE_SECONDS': '0.5', 'PLAN_REASON': 'plan unavailable', 'SAVE_REASON': 'save unavailable',
+           'RESTORE_HIT': 'false' if failure == 'restore' else 'true'}
+    result = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', measure['run']], cwd=tmp_path,
+                            env=env, capture_output=True, text=True, timeout=20)
+    assert (result.returncode == 0) is (failure == ''), result.stderr
+    report = json.loads((tmp_path / 'guide-cache-measurement.json').read_text())
+    assert report['mode'] == 'pr-local-roundtrip' and report['same_run'] is True
+    assert report['status'] == ('unmeasured' if failure else 'success')
+    assert json.loads(result.stdout) == report
+    assert actions_output.read_text() == 'production=true\n' and actions_env.read_text() == 'KEEP=original\n'
+    assert (tmp_path / '_site/index.html').read_text() == 'original output must stay untouched'
+    assert 'not a cache hit between two workflow runs' in summary.read_text()
+    if not failure:
+        assert (fixture / '_site/index.html').read_text() == 'restored fixture'
+        assert report['generation_attempt'] == '1' and report['measurement_attempt'] == '2'
+        assert report['times_seconds']['plan'] == 2.0
+        assert report['times_seconds']['generation'] == 10.5
+        assert report['times_seconds']['save'] == 0.5 and report['times_seconds']['restore'] == 0.25
+    else:
+        assert 'reason' in report and not (fixture / '_site').exists()
+
+
+def test_pages_reuses_existing_uv_and_actions_cache_without_new_browser_installs():
+    doc, build, _ = _pages()
+    setup = next(s for s in build['steps'] if s.get('uses', '').startswith('astral-sh/setup-uv@'))
+    assert setup['with']['enable-cache'] is True and setup['with']['prune-cache'] is True
+    assert setup['with']['version'] == 'latest' and setup['with']['python-version'] == '3.15'
+    assert setup['with']['save-cache'] == ("${{ github.ref_name == github.event.repository.default_branch "
+                                         "&& (github.event_name == 'push' || github.event_name == 'schedule') }}")
+    chromium = yaml.safe_load((ROOT / '.github/actions/setup-chromium/action.yml').read_text())
+    existing = {s['uses'] for s in chromium['runs']['steps'] if s.get('uses', '').startswith('actions/cache/')}
+    added = {s['uses'] for job in doc['jobs'].values() for s in job.get('steps', [])
+             if s.get('uses', '').startswith('actions/cache/')}
+    assert added == existing
+    assert not any('playwright install' in s.get('run', '') for s in build['steps'])
+
+
+def test_pages_restores_existing_uv_cache_before_nested_checkout_changes_its_key():
+    """setup-uv hashes dependency files recursively, including otherwise identical helper checkouts."""
+    _, build, _ = _pages()
+    steps = build['steps']
+    setup = next(i for i, step in enumerate(steps) if step.get('uses', '').startswith('astral-sh/setup-uv@'))
+    for i, step in enumerate(steps):
+        if step.get('uses', '').startswith('actions/checkout@') and step.get('with', {}).get('path'):
+            assert setup < i, 'nested dependencies must not invalidate the existing uv cache identity'
+
+
+def test_schedule_requires_receipt_and_final_inventory_before_browser_reuse():
+    doc, build, deploy = _pages()
+    steps = {s.get('id', s.get('name')): s for s in build['steps']}
+    gate = {s.get('id', s.get('name')): s for s in doc['jobs']['verify']['steps']}
+    assert "github.event_name == 'schedule'" in steps['previous']['if']
+    assert "steps.guide_restore.outputs.hit != 'true'" in steps['guide']['if']
+    assert steps['guide_cache']['with']['key'] == '${{ steps.published.outputs.bundle }}'
+    assert 'restore-keys' not in steps['guide_cache']['with']
+    assert steps['published']['if'] == "steps.publication.outputs.cache-hit == 'true'"
+    assert steps['publication']['with']['key'] == '${{ steps.previous.outputs.publication }}'
+    assert 'needs.build.outputs.inventory_sha' in gate['compare']['if']
+    assert "github.event_name == 'schedule'" in gate['compare']['if']
+    assert "steps.compare.outputs.match == 'true'" in gate['Verify uploaded Pages artifact']['env']['REUSED_RUN']
+    save = gate['Save verified guide using existing Actions cache']
+    assert "steps.guide_save.outputs.saved == 'true'" in gate['bundle']['if']
+    assert "steps.guide_save.outputs.key == needs.build.outputs.guide_cache_key" in gate['bundle']['if']
+    assert "github.event_name == 'pull_request'" not in save['if']
+    assert 'steps.guide_save.outputs.inventory_sha' in gate['bundle']['env']['SITE_SHA']
+    assert deploy['needs'] == 'verify'
+    assert deploy['steps'][-1]['with']['key'] == 'guide-published-v2-${{ github.run_id }}-${{ github.run_attempt }}'
+    assert deploy['steps'][-1]['if'] == "needs.verify.outputs.published_bundle != ''"
+
+
+@pytest.mark.parametrize('event,reused,download,inventory,expected', [
+    ('schedule', 'false', 'success', 'same-site', True),
+    ('schedule', 'false', 'failure', 'same-site', False),
+    ('schedule', 'false', 'skipped', 'same-site', False),
+    ('schedule', 'true', 'skipped', 'same-site', True),
+    ('schedule', 'true', 'success', '', False),
+    ('push', 'true', 'success', 'same-site', False),
+    ('pull_request', 'true', 'success', 'same-site', False),
+    ('workflow_dispatch', 'true', 'success', 'same-site', False),
+])
+def test_browser_reuse_requires_download_outcome_for_fresh_generation(event, reused, download, inventory, expected):
+    """An uploaded artifact name survives a failed download; it is not fresh evidence."""
+    doc, _, _ = _pages()
+    gate = {s.get('id', s.get('name')): s for s in doc['jobs']['verify']['steps']}
+    assert gate['generation_plan']['continue-on-error'] is True
+    context = {
+        'github.event_name': event,
+        'needs.build.outputs.guide_reused': reused,
+        'needs.build.outputs.inventory_sha': inventory,
+        'needs.build.outputs.guide_plan_name': 'github-pages-1',
+        'steps.generation_plan.outcome': download,
+        # continue-on-error reports a successful conclusion even after a failed download.
+        'steps.generation_plan.conclusion': 'success' if download == 'failure' else download,
+    }
+    expression = gate['compare']['if']
+    for name, value in context.items():
+        expression = expression.replace(name, repr(value))
+    expression = expression.replace('&&', ' and ').replace('||', ' or ')
+    assert eval(expression, {'__builtins__': {}}, {}) is expected
+
+
+@pytest.mark.parametrize('case', [
+    'valid_retry', 'static_without_plan', 'missing', 'broken_json', 'wrong_plan_key',
+    'wrong_input_key', 'missing_timing', 'wrong_run', 'wrong_build_attempt', 'changed_files',
+])
+def test_final_comparison_requires_valid_fresh_generation_evidence(tmp_path, case):
+    """Execute the actual workflow shell and helper with an identical final tar."""
+    import io
+    import tarfile
+    from scripts import pages_guide_cache as cache
+
+    doc, _, _ = _pages()
+    compare = next(s for s in doc['jobs']['verify']['steps'] if s.get('id') == 'compare')
+    assert compare['env']['PAGES_ARTIFACT_NAME'] == '${{ needs.build.outputs.artifact_name }}'
+    assert compare['env']['INPUT_KEY'] == '${{ needs.build.outputs.guide_cache_key }}'
+    assert compare['env']['GUIDE_REUSED'] == '${{ needs.build.outputs.guide_reused }}'
+    assert '${{' not in compare['run']
+    write(tmp_path, '.pages-verifier/scripts/pages_guide_cache.py',
+          (ROOT / 'scripts/pages_guide_cache.py').read_text(encoding='utf-8'))
+    archive = tmp_path / '.downloaded-pages/artifact.tar'
+    archive.parent.mkdir()
+    data = b'<html><body><main>Measured fixture</main></body></html>'
+    with tarfile.open(archive, 'w') as tar:
+        member = tarfile.TarInfo('index.html')
+        member.size = len(data)
+        member.mode = 0o644
+        tar.addfile(member, io.BytesIO(data))
+    inventory = hashlib.sha256(cache.canonical(cache.archive_inventory(archive))).hexdigest()
+    manifest = {'schema': cache.SCHEMA, 'requires_generation': True,
+                'source': {'head': 'a' * 40}, 'inputs': {'artifact_path': '_site'}}
+    key = cache.PREFIX + hashlib.sha256(cache.canonical(manifest)).hexdigest()
+    measured = {'schema': cache.SCHEMA, 'eligible': True, 'key': key, 'manifest': manifest,
+                'generation_seconds': 0.5, 'provenance': {'run_id': '123', 'run_attempt': '1'}}
+    if case == 'wrong_plan_key':
+        measured['key'] = cache.PREFIX + 'f' * 64
+    elif case == 'missing_timing':
+        measured.pop('generation_seconds')
+    elif case == 'wrong_run':
+        measured['provenance']['run_id'] = '122'
+    runner_temp = tmp_path / 'runner-temp'
+    runner_temp.mkdir()
+    if case not in ('missing', 'static_without_plan'):
+        write(runner_temp, 'guide-generation/cache-plan.json',
+              '{broken' if case == 'broken_json' else json.dumps(measured))
+    output = tmp_path / 'actions-output'
+    env = {**os.environ, 'RUNNER_TEMP': str(runner_temp), 'GITHUB_OUTPUT': str(output),
+           'GITHUB_RUN_ID': '123', 'GITHUB_RUN_ATTEMPT': '2',
+           'PAGES_ARTIFACT_NAME': 'github-pages-2' if case == 'wrong_build_attempt' else 'github-pages-1',
+           'INVENTORY_SHA': '0' * 64 if case == 'changed_files' else inventory,
+           'INPUT_KEY': cache.PREFIX + 'f' * 64 if case == 'wrong_input_key' else key,
+           'GUIDE_REUSED': 'true' if case == 'static_without_plan' else 'false'}
+    result = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', compare['run']], cwd=tmp_path,
+                            env=env, capture_output=True, text=True, timeout=20)
+    assert result.returncode == 0, result.stderr
+    expected = case in ('valid_retry', 'static_without_plan')
+    assert json.loads(result.stdout)['match'] is expected
+    assert f'match={str(expected).lower()}' in output.read_text().splitlines()
+    # Missing evidence leaves the normal browser verification enabled, without failing the job.
+    setup = next(s for s in doc['jobs']['verify']['steps'] if s.get('uses', '').startswith('astral-sh/setup-uv@'))
+    assert setup['if'] == "inputs.guide_page != '' && steps.compare.outputs.match != 'true'"

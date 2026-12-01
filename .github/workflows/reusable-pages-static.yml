@@ -42,6 +42,11 @@ on:
         required: false
         type: string
         default: ""
+      guide_cache:
+        description: "Reuse verified guide output on unchanged scheduled runs; disable when feature discovery reads external state"
+        required: false
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -71,7 +76,16 @@ jobs:
     timeout-minutes: 45
     outputs:
       artifact_name: ${{ steps.artifact.outputs.name }}
-      pswb_commit: ${{ steps.guide.outputs.pswb_commit }}
+      guide_cache_key: ${{ steps.guide_plan.outputs.key }}
+      guide_reused: ${{ steps.guide_restore.outputs.hit }}
+      guide_plan_name: ${{ steps.generation_plan.outputs.artifact-id && steps.artifact.outputs.name || '' }}
+      inventory_sha: ${{ steps.guide_restore.outputs.inventory_sha }}
+      prior_bundle: ${{ steps.published.outputs.bundle }}
+      previous_run: ${{ steps.guide_restore.outputs.previous_run_id }}
+      pswb_commit: ${{ steps.guide.outputs.pswb_commit || steps.guide_restore.outputs.pswb_commit }}
+      btk: ${{ steps.guide_plan.outputs.btk }}
+      guide_plan_seconds: ${{ steps.guide_plan.outputs.plan_seconds }}
+      guide_plan_reason: ${{ steps.guide_plan.outputs.reason }}
     permissions:
       contents: read
     steps:
@@ -83,7 +97,21 @@ jobs:
         with:
           version: "latest"
           python-version: "3.15"
-          enable-cache: false
+          # Reuse the existing dependency cache even when guide output cannot be reused.
+          enable-cache: true
+          save-cache: ${{ github.ref_name == github.event.repository.default_branch && (github.event_name == 'push' || github.event_name == 'schedule') }}
+          prune-cache: true
+      - name: Checkout guide cache helper at reusable workflow SHA
+        # Restore uv before extra checkouts can change its dependency-file cache key.
+        # The defining repository's PR fixture measures a real local round trip;
+        # every PR still generates afresh and cannot publish an output cache.
+        if: inputs.guide_cache && inputs.build == '' && inputs.guide_page != '' && ((github.ref_name == github.event.repository.default_branch && (github.event_name == 'push' || github.event_name == 'schedule')) || (github.event_name == 'pull_request' && github.repository == job.workflow_repository && inputs.guide_page == 'tests/fixtures/guide-backlinks/guide.page.json'))
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .pages-verifier
+          persist-credentials: false
       - if: inputs.guide_brand != '' && github.repository != 'myon-bioinformatics/CaChereCyCle'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -91,7 +119,54 @@ jobs:
           ref: ${{ env.CACHERECYCLE }}
           path: .cacherecycle
           persist-credentials: false
-      - if: inputs.guide_page != ''
+      - name: Resolve guide inputs and runtime
+        id: guide_plan
+        if: inputs.guide_cache && inputs.build == '' && inputs.guide_page != '' && ((github.ref_name == github.event.repository.default_branch && (github.event_name == 'push' || github.event_name == 'schedule')) || (github.event_name == 'pull_request' && github.repository == job.workflow_repository && inputs.guide_page == 'tests/fixtures/guide-backlinks/guide.page.json'))
+        env:
+          PAGES_INPUTS_JSON: ${{ toJSON(inputs) }}
+          PAGES_WORKFLOW_SHA: ${{ job.workflow_sha }}
+          PAGES_WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+        run: >-
+          python3 -S .pages-verifier/scripts/pages_guide_cache.py plan
+          --workspace . --tool-root .pages-verifier --output "$RUNNER_TEMP/guide-plan.json"
+      - name: Identify the last successful Pages deployment
+        id: previous
+        if: github.event_name == 'schedule' && steps.guide_plan.outputs.key != ''
+        run: python3 -S .pages-verifier/scripts/pages_guide_cache.py previous
+      - name: Restore the receipt for that deployment attempt
+        id: publication
+        if: steps.previous.outputs.publication != ''
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/guide-publication
+          key: ${{ steps.previous.outputs.publication }}
+      - name: Select the exact bundle from the last deployment
+        id: published
+        if: steps.publication.outputs.cache-hit == 'true'
+        env:
+          INPUT_KEY: ${{ steps.guide_plan.outputs.key }}
+        run: >-
+          python3 -S .pages-verifier/scripts/pages_guide_cache.py published
+          --receipt "$RUNNER_TEMP/guide-publication" --input-key "$INPUT_KEY"
+      - name: Restore matching verified guide
+        id: guide_cache
+        if: steps.published.outputs.bundle != ''
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/guide-cache
+          key: ${{ steps.published.outputs.bundle }}
+      - name: Check guide cache bytes and evidence
+        id: guide_restore
+        if: github.event_name == 'schedule' && steps.guide_cache.outputs.cache-hit == 'true'
+        env:
+          BUNDLE_KEY: ${{ steps.published.outputs.bundle }}
+        run: >-
+          python3 -S .pages-verifier/scripts/pages_guide_cache.py restore
+          --plan "$RUNNER_TEMP/guide-plan.json" --cache "$RUNNER_TEMP/guide-cache"
+          --workspace . --overlay "$RUNNER_TEMP/guide-overlay" --bundle-key "$BUNDLE_KEY"
+      - if: inputs.guide_page != '' && steps.guide_restore.outputs.hit != 'true'
         name: Build the guide
         id: guide
         env:
@@ -104,6 +179,8 @@ jobs:
           ARTIFACT_PATH: ${{ inputs.artifact_path }}
           GUIDE_REPOSITORY: ${{ github.repository }}
         run: |
+          GUIDE_BUILD_STARTED_NS=$(date +%s%N)
+          export GUIDE_BUILD_STARTED_NS
           # 📘 guide_dir keeps a Pages' own front page: the guide and everything next to it go one folder down.
           case "$GUIDE_DIR" in
             /* | *..*) echo "::error::guide_dir is a folder inside artifact_path" >&2; exit 1 ;;
@@ -145,7 +222,13 @@ jobs:
           done
           # Use the installed renderer even in PSWB's own checkout (-P excludes the working directory).
           # Capture its revision in the same interpreter, so verification and retries use exactly this PSWB.
-          uv run --no-project --with "$PSWB" python -P -c '
+          renderer=(uv run --no-project --with "$PSWB" python)
+          if [ -n "${GUIDE_PYTHON:-}" ]; then
+            renderer=("$GUIDE_PYTHON")
+            guide_bin=$(dirname "$GUIDE_PYTHON")
+            export PATH="$guide_bin:$PATH"
+          fi
+          "${renderer[@]}" -P -c '
           import json, os, re, sys
           from importlib.metadata import distribution
           source = json.loads(distribution("pysaiyanweboo").read_text("direct_url.json") or "{}")
@@ -162,6 +245,10 @@ jobs:
           raise SystemExit(code)
           ' --page "$GUIDE_PAGE" --site "$site" "${features[@]}" --repository "$GUIDE_REPOSITORY"
           grep -qF 'data-ui-back' "$site/index.html"
+          if [ -n "${GUIDE_PYTHON:-}" ]; then
+            python3 -S .pages-verifier/scripts/pages_guide_cache.py record \
+              --plan "$RUNNER_TEMP/guide-plan.json" --generation-dir "$RUNNER_TEMP/guide-generation"
+          fi
       - if: inputs.build != ''
         name: Build
         env:
@@ -174,6 +261,15 @@ jobs:
         env:
           RUN_ATTEMPT: ${{ github.run_attempt }}
         run: printf 'name=github-pages-%s\n' "$RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - name: Pass the measured generation inputs to the final verifier
+        id: generation_plan
+        if: steps.guide.outputs.recorded == 'true'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: guide-plan-${{ steps.artifact.outputs.name }}
+          path: ${{ runner.temp }}/guide-generation/cache-plan.json
+          retention-days: 1
       # Upload on guide-page PRs as well, so the gate checks the actual artifact.
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
@@ -185,6 +281,7 @@ jobs:
     needs: build
     outputs:
       artifact_name: ${{ needs.build.outputs.artifact_name }}
+      published_bundle: ${{ steps.compare.outputs.match == 'true' && needs.build.outputs.prior_bundle || steps.bundle.outputs.key }}
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
@@ -203,12 +300,39 @@ jobs:
         with:
           name: ${{ needs.build.outputs.artifact_name }}
           path: .downloaded-pages
-      - if: inputs.guide_page != ''
+      - name: Download recorded generation inputs
+        id: generation_plan
+        if: needs.build.outputs.guide_plan_name != ''
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: guide-plan-${{ needs.build.outputs.guide_plan_name }}
+          path: ${{ runner.temp }}/guide-generation
+      - name: Compare final files with the previously inspected upload
+        id: compare
+        if: github.event_name == 'schedule' && needs.build.outputs.inventory_sha != '' && (needs.build.outputs.guide_reused == 'true' || steps.generation_plan.outcome == 'success')
+        env:
+          INVENTORY_SHA: ${{ needs.build.outputs.inventory_sha }}
+          GUIDE_REUSED: ${{ needs.build.outputs.guide_reused }}
+          INPUT_KEY: ${{ needs.build.outputs.guide_cache_key }}
+          PAGES_ARTIFACT_NAME: ${{ needs.build.outputs.artifact_name }}
+        run: |
+          generation=()
+          if [ "$GUIDE_REUSED" != 'true' ]; then
+            # A job output naming an artifact does not prove its download succeeded.
+            # Missing or invalid fresh-generation evidence leaves the browser check enabled.
+            generation=(--plan "$RUNNER_TEMP/guide-generation/cache-plan.json" --input-key "$INPUT_KEY")
+          fi
+          python3 -S .pages-verifier/scripts/pages_guide_cache.py compare \
+            --archive .downloaded-pages/artifact.tar --inventory-sha "$INVENTORY_SHA" "${generation[@]}"
+      - if: inputs.guide_page != '' && steps.compare.outputs.match != 'true'
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: "latest"
           python-version: "3.15"
-          enable-cache: false
+          enable-cache: true
+          save-cache: ${{ github.ref_name == github.event.repository.default_branch && (github.event_name == 'push' || github.event_name == 'schedule') }}
+          prune-cache: true
       - name: Verify uploaded Pages artifact
         env:
           PAGES_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -216,9 +340,12 @@ jobs:
           GUIDE_PAGE: ${{ inputs.guide_page }}
           GUIDE_DIR: ${{ inputs.guide_dir }}
           GUIDE_OVERLAY: ${{ github.event_name == 'pull_request' && 'strict' || 'report' }}
+          GUIDE_RECORDED_PLAN: ${{ needs.build.outputs.guide_plan_name && format('{0}/guide-generation/cache-plan.json', runner.temp) || '' }}
+          REUSED_RUN: ${{ steps.compare.outputs.match == 'true' && needs.build.outputs.previous_run || '' }}
+          BTK: ${{ needs.build.outputs.btk || env.BTK }}
           PSWB_COMMIT: ${{ needs.build.outputs.pswb_commit }}
         run: |
-          if [ -n "$GUIDE_PAGE" ]; then
+          if [ -n "$GUIDE_PAGE" ] && [ -z "${REUSED_RUN:-}" ]; then
             if [[ ! "$PSWB_COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
               echo "::error::Missing or invalid PSWB renderer revision from build" >&2
               exit 1
@@ -226,12 +353,24 @@ jobs:
             # Only the downloaded final artifact is served; guide_site is never rerun here.
             PSWB_CHROME="$(command -v google-chrome || command -v chromium || true)"
             export PSWB_CHROME
-            uv run --no-project --with playwright --with "$BTK" \
-              --with "pysaiyanweboo @ git+https://github.com/myon-bioinformatics/PySaiyanWeBoo@$PSWB_COMMIT" \
-              python .pages-verifier/scripts/verify_pages_artifact.py .downloaded-pages/artifact.tar \
+            pinned_pswb="pysaiyanweboo @ git+https://github.com/myon-bioinformatics/PySaiyanWeBoo@$PSWB_COMMIT"
+            verifier=(uv run --no-project --with playwright --with "$BTK" --with "$pinned_pswb" python)
+            if [ -f "${GUIDE_RECORDED_PLAN:-}" ]; then
+              # A uv overlay can include packages from the base interpreter. Use the
+              # same isolated environment construction as the measured generation.
+              if runtime=$(cd .pages-verifier/scripts && python3 -B -S -c \
+                'import sys; from pages_guide_cache import prepare_runtime; print(prepare_runtime(sys.argv[1:]))' \
+                playwright "$BTK" "$pinned_pswb"); then
+                verifier=("$runtime")
+              fi
+            fi
+            "${verifier[@]}" .pages-verifier/scripts/verify_pages_artifact.py .downloaded-pages/artifact.tar \
               --report pages-inspection.json --guide-dir "$GUIDE_DIR" \
               --overlay "$GUIDE_OVERLAY" --output-dir "$RUNNER_TEMP/guide-overlay"
           else
+            if [ -n "${REUSED_RUN:-}" ]; then
+              echo "Final file hashes and modes match browser evidence from run $REUSED_RUN. Static inspection runs on this upload." >> "$GITHUB_STEP_SUMMARY"
+            fi
             python3 -S .pages-verifier/scripts/verify_pages_artifact.py .downloaded-pages/artifact.tar --report pages-inspection.json
           fi
       - if: always() && inputs.guide_page != ''
@@ -246,6 +385,134 @@ jobs:
           name: guide-overlay-${{ needs.build.outputs.artifact_name }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/guide-overlay
           if-no-files-found: ignore
+      - name: Bind guide cache to inspected artifact
+        id: guide_save
+        if: needs.build.outputs.guide_plan_name != '' && steps.compare.outputs.match != 'true'
+        run: |
+          if [ -f "$RUNNER_TEMP/guide-generation/cache-plan.json" ]; then
+            cp "$RUNNER_TEMP/guide-generation/cache-plan.json" "$RUNNER_TEMP/guide-overlay/"
+            python3 -S .pages-verifier/scripts/pages_guide_cache.py save \
+              --archive .downloaded-pages/artifact.tar --inspection pages-inspection.json \
+              --overlay "$RUNNER_TEMP/guide-overlay" --cache "$RUNNER_TEMP/guide-cache"
+          fi
+      - name: Name the verified bundle
+        id: bundle
+        if: steps.guide_save.outputs.saved == 'true' && steps.guide_save.outputs.key == needs.build.outputs.guide_cache_key
+        env:
+          INPUT_KEY: ${{ needs.build.outputs.guide_cache_key }}
+          SITE_SHA: ${{ steps.guide_save.outputs.inventory_sha }}
+        run: echo "key=$INPUT_KEY-site-$SITE_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - name: Save verified guide using existing Actions cache
+        if: steps.bundle.outputs.key != '' && github.ref_name == github.event.repository.default_branch && (github.event_name == 'push' || github.event_name == 'schedule')
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/guide-cache
+          key: ${{ steps.bundle.outputs.key }}
+      - name: Checkout caller source for parent PR cache measurement
+        if: inputs.guide_cache && inputs.build == '' && inputs.guide_page == 'tests/fixtures/guide-backlinks/guide.page.json' && github.event_name == 'pull_request' && github.repository == job.workflow_repository && needs.build.outputs.guide_cache_key != '' && steps.guide_save.outputs.saved == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: .guide-cache-fixture
+          persist-credentials: false
+      - name: Measure verified guide restore on the parent PR
+        if: inputs.guide_cache && inputs.build == '' && inputs.guide_page == 'tests/fixtures/guide-backlinks/guide.page.json' && github.event_name == 'pull_request' && github.repository == job.workflow_repository
+        env:
+          GUIDE_CACHE_KEY: ${{ needs.build.outputs.guide_cache_key }}
+          GUIDE_CACHE_SAVED: ${{ steps.guide_save.outputs.saved }}
+          SAVED_CACHE_KEY: ${{ steps.guide_save.outputs.key }}
+          PLAN_SECONDS: ${{ needs.build.outputs.guide_plan_seconds }}
+          PLAN_REASON: ${{ needs.build.outputs.guide_plan_reason }}
+          SAVE_SECONDS: ${{ steps.guide_save.outputs.save_seconds }}
+          SAVE_REASON: ${{ steps.guide_save.outputs.reason }}
+        run: |
+          python3 -B -S - <<'PY'
+          import json, math, os, shutil, subprocess, sys, time
+          from pathlib import Path
+
+          tools = Path('.pages-verifier').resolve()
+          fixture = Path('.guide-cache-fixture').resolve()
+          sys.path.insert(0, str(tools / 'scripts'))
+          import pages_guide_cache as cache
+
+          measurement = {'schema': 'pages-guide-cache-measurement/1', 'mode': 'pr-local-roundtrip',
+                         'same_run': True, 'status': 'unmeasured', 'run_id': os.environ['GITHUB_RUN_ID'],
+                         'measurement_attempt': os.environ['GITHUB_RUN_ATTEMPT'], 'times_seconds': {},
+                         'scope': 'Local restore of this PR build after uploaded-tar verification; no second browser run or Actions output-cache transfer.'}
+          def seconds(value):
+              value = float(value)
+              if not math.isfinite(value) or value < 0:
+                  raise ValueError('missing or invalid phase timing')
+              return value
+
+          try:
+              key = os.environ['GUIDE_CACHE_KEY']
+              if not key:
+                  raise ValueError('guide plan unavailable: ' + os.environ['PLAN_REASON'])
+              if os.environ['GUIDE_CACHE_SAVED'] != 'true' or os.environ['SAVED_CACHE_KEY'] != key:
+                  raise ValueError('verified local bundle unavailable: ' + os.environ['SAVE_REASON'])
+              plan_path = Path(os.environ['RUNNER_TEMP']) / 'guide-generation/cache-plan.json'
+              measured = cache.read_json(plan_path)
+              if measured['key'] != key or measured['provenance']['run_id'] != os.environ['GITHUB_RUN_ID']:
+                  raise ValueError('measurement must use this build and run')
+              measurement.update(key=key, source_sha=measured['manifest']['source']['head'],
+                                 workflow_sha=measured['provenance']['workflow_sha'],
+                                 generation_attempt=measured['provenance']['run_attempt'])
+              measurement['times_seconds'].update(plan=seconds(os.environ['PLAN_SECONDS']),
+                  generation=seconds(measured['generation_seconds']), save=seconds(os.environ['SAVE_SECONDS']))
+              measurement['times_seconds']['final_overlay'] = seconds(cache.read_json('pages-inspection.json')['overlay_seconds'])
+              for name in cache.TOOL_FILES:
+                  destination = fixture / '.pages-verifier' / name
+                  destination.parent.mkdir(parents=True, exist_ok=True)
+                  shutil.copyfile(tools / name, destination)
+              # Keep the measurement's outputs separate from production step outputs.
+              child_env = {key: value for key, value in os.environ.items() if key not in ('GITHUB_OUTPUT', 'GITHUB_ENV')}
+              started = time.monotonic()
+              restored = subprocess.run([sys.executable, '-S', str(tools / 'scripts/pages_guide_cache.py'), 'restore',
+                  '--plan', str(plan_path), '--cache', str(Path(os.environ['RUNNER_TEMP']) / 'guide-cache'),
+                  '--workspace', str(fixture), '--overlay', str(Path(os.environ['RUNNER_TEMP']) / 'guide-cache-restored-overlay')],
+                  env=child_env, check=True, capture_output=True, text=True, timeout=120)
+              measurement['times_seconds']['restore_process'] = time.monotonic() - started
+              result = json.loads(restored.stdout)
+              measurement['restore'] = result
+              if result.get('hit') is not True or str(result.get('previous_run_id')) != os.environ['GITHUB_RUN_ID']:
+                  raise ValueError('verified fixture restore was not measured: ' + str(result.get('reason', 'missing result')))
+              measurement['times_seconds']['restore'] = seconds(result['restore_seconds'])
+              started = time.monotonic()
+              compared = subprocess.run([sys.executable, '-S', str(tools / 'scripts/pages_guide_cache.py'),
+                  'compare', '--archive', str(Path('.downloaded-pages/artifact.tar').resolve()),
+                  '--inventory-sha', result['inventory_sha']], env=child_env, check=True,
+                  capture_output=True, text=True, timeout=120)
+              measurement['times_seconds']['compare_process'] = time.monotonic() - started
+              if json.loads(compared.stdout).get('match') is not True:
+                  raise ValueError('previous browser receipt does not cover the final upload')
+              measurement['status'] = 'success'
+          except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+              measurement['reason'] = str(error)
+          Path('guide-cache-measurement.json').write_text(json.dumps(measurement, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+          print(json.dumps(measurement, ensure_ascii=False, sort_keys=True))
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as summary:
+              summary.write('\n## Parent PR guide cache measurement\n\n')
+              summary.write('Mode: `pr-local-roundtrip`; generation and restore belong to this run.\n\n')
+              summary.write('| Measured phase | Seconds |\n| --- | ---: |\n')
+              for phase, elapsed in measurement['times_seconds'].items():
+                  summary.write(f'| {phase} | {elapsed:.6f} |\n')
+              summary.write('\nGeneration time excludes the final browser inspection. One fresh browser validation; restore checks its existing bytes and evidence. '
+                            'Checkout, Actions cache transfer and total job time are outside these phase values. '
+                            'This is not a cache hit between two workflow runs.\n')
+              if measurement['status'] != 'success':
+                  summary.write('\nMeasurement failed: ' + measurement.get('reason', 'incomplete evidence').replace('\n', ' ') + '\n')
+          if measurement['status'] != 'success':
+              raise SystemExit('parent PR guide cache measurement is incomplete')
+          PY
+      - name: Upload parent PR guide cache measurement
+        if: always() && inputs.guide_cache && inputs.build == '' && inputs.guide_page == 'tests/fixtures/guide-backlinks/guide.page.json' && github.event_name == 'pull_request' && github.repository == job.workflow_repository
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: guide-cache-measurement-${{ github.run_attempt }}
+          path: guide-cache-measurement.json
+          if-no-files-found: warn
       - name: Upload Pages inspection report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -274,3 +541,15 @@ jobs:
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
         with:
           artifact_name: ${{ needs.verify.outputs.artifact_name }}
+      - name: Record which bundle this successful deployment published
+        if: needs.verify.outputs.published_bundle != ''
+        env:
+          BUNDLE: ${{ needs.verify.outputs.published_bundle }}
+        run: printf '%s\n' "$BUNDLE" > "$RUNNER_TEMP/guide-publication"
+      - name: Save the publication receipt
+        if: needs.verify.outputs.published_bundle != ''
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/guide-publication
+          key: guide-published-v2-${{ github.run_id }}-${{ github.run_attempt }}

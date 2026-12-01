@@ -1,5 +1,6 @@
 """Artifact gate regression tests using synthetic tar archives."""
 import importlib.util
+import hashlib
 import io
 import json
 import os
@@ -101,6 +102,35 @@ def test_pages_artifact_rejects_bad_archive(tmp_path):
     path = tmp_path / 'artifact.tar'
     path.write_bytes(b'not a tar')
     assert any('invalid Pages artifact' in error for error in validator.verify(path))
+
+
+def test_inspection_receipt_binds_success_to_uploaded_tar_bytes(tmp_path):
+    import subprocess  # Used by this receipt test independently of the overlay fixtures.
+
+    path = archive(tmp_path, {'index.html': b'<img src="icon.png">', 'icon.png': b'first image'})
+    report = tmp_path / 'inspection.json'
+    command = [sys.executable, '-S', str(ROOT / 'scripts/verify_pages_artifact.py'), str(path), '--report', str(report)]
+    subprocess.run(command, check=True, capture_output=True, text=True)
+    first = json.loads(report.read_text())
+    assert first['status'] == 'success' and first['error_count'] == 0
+    assert first['artifact_sha256'] == hashlib.sha256(path.read_bytes()).hexdigest()
+    archive(tmp_path, {'index.html': b'<img src="icon.png">', 'icon.png': b'changed image'})
+    subprocess.run(command, check=True, capture_output=True, text=True)
+    second = json.loads(report.read_text())
+    assert second['artifact_sha256'] != first['artifact_sha256']
+
+
+def test_artifact_replacement_during_inspection_cannot_seed_a_success(tmp_path, monkeypatch):
+    path = archive(tmp_path, {'index.html': b'original'})
+    original = validator.index_archive
+
+    def replace_after_read(candidate):
+        result = original(candidate)
+        archive(tmp_path, {'index.html': b'replaced after inspection'})
+        return result
+
+    monkeypatch.setattr(validator, 'index_archive', replace_after_read)
+    assert 'Pages artifact changed during inspection' in validator.verify(path, {})
 
 
 def site_manifest(tmp_path, *sites):
