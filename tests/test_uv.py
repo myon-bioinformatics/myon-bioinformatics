@@ -34,7 +34,7 @@ run_cli = load_vendored("myon_bioinformatics_cli_args", "vendor/cli_args.py").ru
 
 WORKFLOW = ROOT / ".github" / "workflows" / "uv-git-sources.yml"
 SETUP_NODE = "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0"
-SETUP_UV = "astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3"
+SETUP_UV = "astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0"
 INSTALLABLE = """
 [build-system]
 requires = ["setuptools>=64"]
