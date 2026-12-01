@@ -87,16 +87,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - name: Checkout guide cache helper at reusable workflow SHA
-        # The defining repository's PR fixture measures a real local round trip;
-        # every PR still generates afresh and cannot publish an output cache.
-        if: inputs.guide_page != '' && ((github.ref_name == github.event.repository.default_branch && (github.event_name == 'push' || github.event_name == 'schedule')) || (github.event_name == 'pull_request' && github.repository == job.workflow_repository))
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ${{ job.workflow_repository }}
-          ref: ${{ job.workflow_sha }}
-          path: .pages-verifier
-          persist-credentials: false
       - if: inputs.guide_page != '' || inputs.build != ''
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
@@ -106,6 +96,17 @@ jobs:
           enable-cache: true
           save-cache: ${{ github.ref_name == github.event.repository.default_branch && (github.event_name == 'push' || github.event_name == 'schedule') }}
           prune-cache: true
+      - name: Checkout guide cache helper at reusable workflow SHA
+        # Restore uv before extra checkouts can change its dependency-file cache key.
+        # The defining repository's PR fixture measures a real local round trip;
+        # every PR still generates afresh and cannot publish an output cache.
+        if: inputs.guide_page != '' && ((github.ref_name == github.event.repository.default_branch && (github.event_name == 'push' || github.event_name == 'schedule')) || (github.event_name == 'pull_request' && github.repository == job.workflow_repository))
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .pages-verifier
+          persist-credentials: false
       - if: inputs.guide_brand != '' && github.repository != 'myon-bioinformatics/CaChereCyCle'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -16,6 +16,9 @@ converter, cache service, permission, schedule, or browser installation.
 - `setup-uv` now restores its existing dependency cache; successful default-branch
   push and schedule runs may save it. PRs restore it without saving. The existing
   `latest` uv and Python `3.15` choices remain, with `prune-cache: true`.
+  Restore happens before the helper and CCCC checkouts, so their nested dependency
+  files do not change the caller's existing cache key. The pinned action retains
+  this same key for its post-job save.
 - Output bundles use the same pinned `actions/cache/restore` and
   `actions/cache/save` already used by `.github/actions/setup-chromium`.
 - CCCC `sync`, PSWB `guide_site` / `page_overlay`, BrowserTestKit's publication
@@ -44,6 +47,14 @@ itself a cache-key input. An unrelated `child-heads.json` update therefore does
 not invalidate unchanged helper and policy code. Caller HEAD is deliberately
 conservative: even a caller change that proves irrelevant to this guide causes
 a fresh build.
+
+The measured generation environment is an explicit job-local venv under
+`RUNNER_TEMP`, populated from the existing uv cache. Planning, generation and
+candidate recording use that same interpreter; its location is execution data,
+not a cache-key input. `uv run --with` may delete its temporary environment when
+the command exits, so a temporary interpreter path cannot be retained for a later
+workflow step. Failure to prepare or recheck the environment still falls back to
+fresh generation and validation.
 
 ## Evidence and job order
 
@@ -190,8 +201,9 @@ independent build-attempt naming; and preservation of upload, verification and
 deployment gates. `actionlint` must also pass using the existing repository's
 documented version and ignores for GitHub's current job context and runner label.
 
-Validation of this patch: **241 passed and 11 subtests passed** on each of Python
-3.15.2 and Python 3.12.14. This includes 97 cache-specific regression cases.
+Validation of this patch: **244 passed and 11 subtests passed** on each of Python
+3.15.2 and Python 3.12.14. This includes 99 cache-specific regression cases and
+the actual offline uv environment-lifetime regression.
 `actionlint` 1.7.12 and `git diff --check` also pass. Python 3.12 reported one
 environment/plugin deprecation warning from `anyio`'s pytest
 integration; there were no test failures. These local results do not claim a

@@ -1,5 +1,7 @@
 """Behavioral regression coverage for conservative guide artifact reuse."""
 import copy
+import base64
+import hashlib
 import io
 import json
 import os
@@ -10,6 +12,7 @@ import sys
 import tarfile
 import time
 import zlib
+import zipfile
 
 import pytest
 
@@ -458,10 +461,15 @@ def test_runtime_checks_installed_git_commits_and_all_distribution_metadata(monk
     packages = [{"name": "playwright", "version": "1.60.0", "direct_url": None}]
     packages += [{"name": dep["package"], "version": "1.0", "direct_url": {"url": dep["url"],
                   "vcs_info": {"commit_id": "d" * 40 if wrong else dep["sha"]}}} for dep in deps.values()]
+    prepared = []
+    def prepare(requirements):
+        prepared.append(requirements)
+        return "/measured/python"
     def output(argv, **kwargs):
-        if argv[:2] == ["uv", "run"]:
-            return json.dumps({"python": "3.15.0", "packages": packages, "platform": "Linux"})
+        if argv[:2] == ["/measured/python", "-c"]:
+            return json.dumps({"python": "3.15.0", "packages": packages, "platform": "Linux", "executable": "/measured/python"})
         return "version 1.0"
+    monkeypatch.setattr(cache, "prepare_runtime", prepare)
     monkeypatch.setattr(cache, "run", output)
     for key in ("ImageOS", "ImageVersion", "RUNNER_ARCH", "PSWB_CHROME"):
         monkeypatch.setenv(key, "fixture")
@@ -470,6 +478,52 @@ def test_runtime_checks_installed_git_commits_and_all_distribution_metadata(monk
             cache.measure_runtime(deps)
     else:
         assert cache.measure_runtime(deps)["packages"] == packages
+    assert prepared == [["playwright", deps["BTK"]["requirement"], deps["PSWB"]["requirement"]]]
+
+
+def test_prepared_runtime_survives_uv_exit_and_uses_only_local_cached_input(tmp_path, monkeypatch):
+    """The actual uv subprocess exits before two later processes import the installed wheel."""
+    if cache.shutil.which("uv") is None:
+        pytest.skip("uv is needed for the runtime-lifetime integration test")
+    runner = tmp_path / "runner"
+    runner.mkdir()
+    for name, value in {"RUNNER_TEMP": str(runner), "UV_CACHE_DIR": str(tmp_path / "uv-cache"),
+                        "UV_OFFLINE": "1", "UV_NO_CONFIG": "1", "UV_PYTHON": sys.executable}.items():
+        monkeypatch.setenv(name, value)
+    dist_info = "guide_runtime_probe-1.0.dist-info"
+    files = {"guide_runtime_probe.py": b"VALUE = 'available after uv exited'\n",
+             f"{dist_info}/METADATA": b"Metadata-Version: 2.1\nName: guide-runtime-probe\nVersion: 1.0\n",
+             f"{dist_info}/WHEEL": b"Wheel-Version: 1.0\nGenerator: test\nRoot-Is-Purelib: true\nTag: py3-none-any\n"}
+    records = [f"{name},sha256={base64.urlsafe_b64encode(hashlib.sha256(data).digest()).decode().rstrip('=')},{len(data)}"
+               for name, data in files.items()]
+    files[f"{dist_info}/RECORD"] = ("\n".join([*records, f"{dist_info}/RECORD,,"]) + "\n").encode()
+    wheel = tmp_path / "guide_runtime_probe-1.0-py3-none-any.whl"
+    with zipfile.ZipFile(wheel, "w") as bundle:
+        for name, data in files.items():
+            bundle.writestr(name, data)
+    executable = cache.prepare_runtime([str(wheel)])
+    assert Path(executable).is_file() and Path(executable).is_relative_to(runner)
+    probe = "import guide_runtime_probe,sys,json;print(json.dumps([sys.executable,guide_runtime_probe.VALUE]))"
+    for _ in range(2):
+        assert json.loads(cache.run([executable, "-c", probe])) == [executable, "available after uv exited"]
+    assert (tmp_path / "uv-cache").is_dir()
+    assert not (tmp_path / ".venv").exists()
+
+
+def test_failed_runtime_install_does_not_leave_partial_environment(tmp_path, monkeypatch):
+    runner = tmp_path / "runner"
+    runner.mkdir()
+    sentinel = runner / "unrelated.txt"
+    sentinel.write_text("keep")
+    monkeypatch.setenv("RUNNER_TEMP", str(runner))
+    def fail_install(argv, **kwargs):
+        if argv[:3] == ["uv", "pip", "install"]:
+            raise subprocess.CalledProcessError(1, argv)
+        return ""
+    monkeypatch.setattr(cache, "run", fail_install)
+    with pytest.raises(subprocess.CalledProcessError):
+        cache.prepare_runtime(["dependency-that-failed"])
+    assert list(runner.iterdir()) == [sentinel]
 
 
 @pytest.mark.parametrize("name", ["receipt.json", "inspection.json"])

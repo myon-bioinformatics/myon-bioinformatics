@@ -190,10 +190,27 @@ def resolve_requirement(name, requirement):
             "requirement": f"{package} @ git+{url}@{commit}"}
 
 
+def prepare_runtime(requirements):
+    # `uv run --with` owns a temporary environment that can disappear when uv exits.
+    # Keep only this job's venv in runner temp; uv still reuses its existing Git/wheel cache.
+    folder = Path(tempfile.mkdtemp(prefix="pages-guide-python-", dir=os.environ.get("RUNNER_TEMP")))
+    try:
+        run(["uv", "venv", "--no-project", str(folder)], timeout=300)
+        executable = folder / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+        run(["uv", "pip", "install", "--python", str(executable), *requirements], timeout=300)
+        if not executable.is_file():
+            raise ValueError("prepared Python executable is unavailable")
+        return str(executable)
+    except BaseException:
+        shutil.rmtree(folder)
+        raise
+
+
 def measure_runtime(dependencies):
-    runtime = json.loads(run(["uv", "run", "--no-project", "--with", "playwright", "--with",
-                             dependencies["BTK"]["requirement"], "--with", dependencies["PSWB"]["requirement"],
-                             "python", "-c", _RUNTIME], timeout=300))
+    executable = prepare_runtime(["playwright", dependencies["BTK"]["requirement"], dependencies["PSWB"]["requirement"]])
+    runtime = json.loads(run([executable, "-c", _RUNTIME]))
+    if not isinstance(runtime, dict) or runtime.get("executable") != executable:
+        raise ValueError("runtime measurement did not use the prepared environment")
     if not isinstance(runtime, dict) or not isinstance(runtime.get("packages"), list) or not runtime["packages"] or any(
             not isinstance(row, dict) or not row.get("name") or not row.get("version") for row in runtime["packages"]):
         raise ValueError("installed package inventory is incomplete")

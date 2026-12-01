@@ -1282,6 +1282,16 @@ def test_pages_reuses_existing_uv_and_actions_cache_without_new_browser_installs
     assert not any('playwright install' in s.get('run', '') for s in build['steps'])
 
 
+def test_pages_restores_existing_uv_cache_before_nested_checkout_changes_its_key():
+    """setup-uv hashes dependency files recursively, including otherwise identical helper checkouts."""
+    _, build, _ = _pages()
+    steps = build['steps']
+    setup = next(i for i, step in enumerate(steps) if step.get('uses', '').startswith('astral-sh/setup-uv@'))
+    for i, step in enumerate(steps):
+        if step.get('uses', '').startswith('actions/checkout@') and step.get('with', {}).get('path'):
+            assert setup < i, 'nested dependencies must not invalidate the existing uv cache identity'
+
+
 # 📘 Stands in for PySaiyanWeBoo's guide_site (--page FILE --site DIR): it writes DIR/index.html holding the arguments it was given.
 _RENDERER = ("#!/bin/sh\nall=\"$*\"\nwhile [ $# -gt 0 ]; do [ \"$1\" = --site ] && site=\"$2\"; shift; done\n"
              "mkdir -p \"$site\"\nprintf '<main class=\"ui-page\"><nav data-ui-back>%s</nav></main>' \"$all\" > \"$site/index.html\"\n")
