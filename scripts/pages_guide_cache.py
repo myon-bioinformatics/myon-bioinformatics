@@ -462,9 +462,10 @@ def generation_runtime(measured):
     executable = measured["execution"]["python"]
     current = json.loads(run([executable, "-c", _RUNTIME]))
     expected = measured["manifest"]["runtime"]
-    if not isinstance(current, dict) or current.get("executable") != executable or any(
-            current.get(key) != expected[key] for key in ("python", "platform", "packages")):
-        raise ValueError("generation changed the measured Python environment")
+    for key in ("executable", "python", "platform", "packages"):
+        wanted = executable if key == "executable" else expected[key]
+        if not isinstance(current, dict) or current.get(key) != wanted:
+            raise ValueError(f"generation changed the measured Python environment ({key})")
     chrome = os.environ.get("PSWB_CHROME") or shutil.which("google-chrome") or shutil.which("chromium")
     if not chrome or run([chrome, "--version"]) != expected["chrome"]:
         raise ValueError("generation changed the measured Chrome environment")

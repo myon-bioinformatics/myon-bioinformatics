@@ -1609,3 +1609,21 @@ def test_pages_restores_existing_uv_cache_before_nested_checkout_changes_its_key
     for i, step in enumerate(steps):
         if step.get('uses', '').startswith('actions/checkout@') and step.get('with', {}).get('path'):
             assert setup < i, 'nested dependencies must not invalidate the existing uv cache identity'
+
+
+def test_schedule_requires_receipt_and_final_inventory_before_browser_reuse():
+    doc, build, deploy = _pages()
+    steps = {s.get('id', s.get('name')): s for s in build['steps']}
+    gate = {s.get('id', s.get('name')): s for s in doc['jobs']['verify']['steps']}
+    assert "github.event_name == 'schedule'" in steps['guide_cache']['if']
+    assert "steps.guide_restore.outputs.hit != 'true'" in steps['guide']['if']
+    assert steps['guide_cache']['with']['restore-keys'] == '${{ steps.guide_plan.outputs.key }}-site-'
+    assert 'needs.build.outputs.inventory_sha' in gate['compare']['if']
+    assert "github.event_name == 'schedule'" in gate['compare']['if']
+    assert "steps.compare.outputs.match == 'true'" in gate['Verify uploaded Pages artifact']['env']['REUSED_RUN']
+    save = gate['Save verified guide using existing Actions cache']
+    assert "steps.guide_save.outputs.saved == 'true'" in save['if']
+    assert "steps.guide_save.outputs.key == needs.build.outputs.guide_cache_key" in save['if']
+    assert "github.event_name == 'pull_request'" not in save['if']
+    assert 'steps.guide_save.outputs.inventory_sha' in save['with']['key']
+    assert deploy['needs'] == 'verify'

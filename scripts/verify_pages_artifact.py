@@ -327,8 +327,9 @@ def main(argv=None):
             report["runtime_matches_plan"] = (
                 all(os.environ.get(k) == v for k, v in runtime["image"].items())
                 and subprocess.check_output(["uv", "--version"], text=True).strip() == runtime["uv"])
-        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
             report["runtime_matches_plan"] = False
+            print(f"Guide cache runtime unavailable: {exc}")
     if os.environ.get('REUSED_RUN') and not args.overlay:
         report.update(browser_status='reused', browser_source_run=os.environ['REUSED_RUN'])
     if args.report:

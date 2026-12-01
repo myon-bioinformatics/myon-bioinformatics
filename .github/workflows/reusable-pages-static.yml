@@ -203,7 +203,8 @@ jobs:
           renderer=(uv run --no-project --with "$PSWB" python)
           if [ -n "${GUIDE_PYTHON:-}" ]; then
             renderer=("$GUIDE_PYTHON")
-            export PATH="$(dirname "$GUIDE_PYTHON"):$PATH"
+            guide_bin=$(dirname "$GUIDE_PYTHON")
+            export PATH="$guide_bin:$PATH"
           fi
           "${renderer[@]}" -P -c '
           import json, os, re, sys
@@ -319,9 +320,18 @@ jobs:
             # Only the downloaded final artifact is served; guide_site is never rerun here.
             PSWB_CHROME="$(command -v google-chrome || command -v chromium || true)"
             export PSWB_CHROME
-            uv run --no-project --with playwright --with "$BTK" \
-              --with "pysaiyanweboo @ git+https://github.com/myon-bioinformatics/PySaiyanWeBoo@$PSWB_COMMIT" \
-              python .pages-verifier/scripts/verify_pages_artifact.py .downloaded-pages/artifact.tar \
+            pinned_pswb="pysaiyanweboo @ git+https://github.com/myon-bioinformatics/PySaiyanWeBoo@$PSWB_COMMIT"
+            verifier=(uv run --no-project --with playwright --with "$BTK" --with "$pinned_pswb" python)
+            if [ -f "${GUIDE_RECORDED_PLAN:-}" ]; then
+              # A uv overlay can include packages from the base interpreter. Use the
+              # same isolated environment construction as the measured generation.
+              if runtime=$(cd .pages-verifier/scripts && python3 -B -S -c \
+                'import sys; from pages_guide_cache import prepare_runtime; print(prepare_runtime(sys.argv[1:]))' \
+                playwright "$BTK" "$pinned_pswb"); then
+                verifier=("$runtime")
+              fi
+            fi
+            "${verifier[@]}" .pages-verifier/scripts/verify_pages_artifact.py .downloaded-pages/artifact.tar \
               --report pages-inspection.json --guide-dir "$GUIDE_DIR" \
               --overlay "$GUIDE_OVERLAY" --output-dir "$RUNNER_TEMP/guide-overlay"
           else
