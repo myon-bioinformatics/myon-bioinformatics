@@ -10,7 +10,8 @@ the existing Ironmate/BTK full-snapshot behavior remains unchanged.
 **Upgrade tradeoff:** any package manifest/lock change, including a Dependabot
 update to an unused package, fails the exact-input check until the parent
 selector pins are reviewed and updated and the child pins that merged parent.
-The error reports expected and actual Git blobs. This does not forbid upgrades
+An explicit profile reports expected and actual Git blobs; automatic selection
+reports both actual blobs when no reviewed pair matches. This does not forbid upgrades
 or change other open PRs; it requires coordinated review rather than silently
 running an old lock. Do not disable the guard to make a dependency PR green.
 
@@ -70,11 +71,11 @@ requires `--dependencies-only`; only `package.json` and `package-lock.json` are 
 | `node26` | `8de4a8c145a1361c477c67e87f0e74a1c45faa50` | marked 18.1.1, linkedom 0.18.13 (root engine `>=26`) |
 | `node26-marked` | `d119b57b14bd8032dd220dfda0ee613106131260` | marked 18.1.2, linkedom 0.18.13 |
 | `node26-parsers` | `45a3da49ce522519817dc2a207d849c51e0328d1` | marked 18.1.2, linkedom 0.18.14; cssom 0.5.0 becomes @acemir/cssom 0.9.32, linkedom's optional canvas peer metadata kept without installing canvas |
-| `node26-marked183` | `56e858461c3888f0ff2756bdfad35882a30fb7e5` ([BTK #241](https://github.com/myon-bioinformatics/BrowserTestKit/pull/241)) | marked 18.3.0, linkedom 0.18.14; the same 30 paths, only the marked record changes |
+| `node26-marked-18-3` | `56e858461c3888f0ff2756bdfad35882a30fb7e5` | marked 18.3.0, linkedom 0.18.14; same 30 paths as `node26-parsers` |
 
 ExcelJS stays in the full lock and its separate smoke lane, not in this browser subset.
-Consumers pin a reviewed
-parent revision and check the helper SHA-256 before choosing a registered profile:
+After pinning a reviewed parent revision and checking the helper SHA-256, consumers
+select an approved profile by the **exact pair** of package input Git blobs:
 
 ```python
 feature = nano.select_btk_node26_profile(checkout)
@@ -82,14 +83,14 @@ source_commit, source_blobs, selected, expected_paths = nano.BTK_NODE26_PROFILES
 prepared = nano.prepare(checkout, output_dir, feature=feature, dependencies_only=True)
 ```
 
-The selector matches **both input Git blobs to the same registered row**. Unknown input
-pairs, mixed old/new inputs and duplicate registrations fail before npm or output creation.
-It does not infer permission from a semver range, accept caller-supplied hashes, or resolve
-a new dependency tree. Keep this feature and its blobs for receipt, projection and
-post-install checks; never reselect after npm runs. `prepare()` rechecks the selected blobs
-before and after projection, so even a change to another registered pair fails. This checks
-package bytes, not the live checkout's HEAD; receipt `checkout_head_verified` remains false.
-Historical named selectors and measured recipes keep their existing exact inputs.
+The selector reads only bounded, non-symlink `package.json` and `package-lock.json`.
+Both hashes must match one registered profile; unknown or ambiguous pairs fail before
+npm. It does not accept a compatible semver range, mix profiles, derive trusted hashes
+from the checkout, or fall back to full installation. `prepare()` independently checks
+the selected input blobs before npm and again after projection. The receipt records
+the actual selected feature and its source commit, without claiming to verify checkout
+HEAD. This also lets the unchanged main branch use its previous approved profile while
+a reviewed dependency PR uses the new one.
 
 Preparation is an offline npm lock-only projection, never an install, and
 its receipt reports no installed count or bytes; consumers install with scripts disabled,
@@ -98,19 +99,26 @@ compatibility evidence, not a benchmark.
 
 ### Reviewing the next dependency update
 
-1. Review the proposed `package.json` and `package-lock.json` together at an exact child
-   commit. Check the full lock diff, retained path closure and complete retained records,
-   including integrity, resolved URLs and optional-peer metadata. An update to an excluded
-   dependency still needs review because the original lock is an exact input.
-2. Add one named row to `BTK_NODE26_PROFILES` with that commit, the two Git blob hashes,
-   the selected direct dependencies and reviewed paths. Add the exact input bytes as a test
-   fixture and include it in the existing profile tests. Do not overwrite a historical row.
-3. Run the existing offline tests (`test_nano_node.py`, `test_nano_btk.py` and
-   `test_workflows.py::DependencyOnlyTests`). Verify unknown pairs, input replacement during preparation
-   and modified projected records still fail, then check the official npm offline projection.
-4. After merging the parent change, update the child's `NANO_PARENT_REV` and
-   `NANO_HELPER_SHA256` to the merged helper bytes. The generic selection and verification
-   code stays unchanged; there is no need to replace four version-specific constant names.
-5. Run the existing child checks. A new profile does not permit changing the fixed 30-path
-   install check, enabling install scripts, skipping live tests, or adding a scheduled job.
+1. Compare both package files at an immutable child commit. Review all changed lock
+   records, including transitive dependencies, integrity/resolved values and optional
+   peers. Compute each Git blob with `git hash-object`; a version number alone is not
+   approval.
+2. Add a new named entry to `BTK_NODE26_PROFILES` with its source commit, both blobs,
+   selected direct dependencies and reviewed package paths. Keep earlier profiles and
+   measured recipes intact. Copy the exact package inputs to a new test fixture and
+   extend the profile regression cases.
+3. Run the offline regression tests and the real npm lock-only projection. Confirm
+   complete retained-record equality and the exact installed paths/versions with
+   `npm ci --ignore-scripts`. A closure count change requires explicit consumer review;
+   the current BTK workflow still requires 30 packages.
+4. Merge the parent change first. Update only the child's `NANO_PARENT_REV` and
+   `NANO_HELPER_SHA256` to that merged parent revision and its helper bytes. The
+   selector uses the registered pair without editing per-profile constants throughout
+   the workflow. Re-run the child Node setup and its live tests.
 
+For [BrowserTestKit #241](https://github.com/myon-bioinformatics/BrowserTestKit/pull/241),
+the full lock remains 221 records and the selected environment remains 30. Only the
+root `marked` declaration and the `node_modules/marked` record change. The reviewed
+blobs are `e3b27cfdae16492589840a31361f80fa2f65b037` (`package.json`) and
+`1f1431931704e4f7f970f793dcc9fd7ebc234ad7` (`package-lock.json`). The old profile's
+rejection of these inputs is intentional and remains covered by a regression test.

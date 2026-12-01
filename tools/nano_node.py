@@ -84,18 +84,22 @@ BTK_NODE26_PARSERS_SOURCE_BLOBS = {
 BTK_NODE26_PARSERS_SELECTED = {**BTK_NODE26_SELECTED, "marked": "^18.1.2", "linkedom": "^0.18.14"}
 BTK_NODE26_PARSERS_EXPECTED_PATHS = (BTK_NODE26_EXPECTED_PATHS - {"node_modules/cssom"}) | {"node_modules/@acemir/cssom"}
 
+# BrowserTestKit #241 changes only marked and the root dependency declaration.
+# Keep the previous profiles available for their original package input pairs.
+BTK_NODE26_MARKED_18_3_FEATURE = "browser-test-kit-document-mirrors-node26-marked-18-3"
+BTK_NODE26_MARKED_18_3_COMMIT = "56e858461c3888f0ff2756bdfad35882a30fb7e5"
+BTK_NODE26_MARKED_18_3_SOURCE_BLOBS = {
+    "package.json": "e3b27cfdae16492589840a31361f80fa2f65b037",
+    "package-lock.json": "1f1431931704e4f7f970f793dcc9fd7ebc234ad7",
+}
+BTK_NODE26_MARKED_18_3_SELECTED = {**BTK_NODE26_PARSERS_SELECTED, "marked": "^18.3.0"}
+BTK_NODE26_MARKED_18_3_EXPECTED_PATHS = BTK_NODE26_PARSERS_EXPECTED_PATHS
+
 BTK_NODE26_PROFILES = {
     BTK_NODE26_FEATURE: (BTK_NODE26_COMMIT, BTK_NODE26_SOURCE_BLOBS, BTK_NODE26_SELECTED, BTK_NODE26_EXPECTED_PATHS),
     BTK_NODE26_MARKED_FEATURE: (BTK_NODE26_MARKED_COMMIT, BTK_NODE26_MARKED_SOURCE_BLOBS, BTK_NODE26_MARKED_SELECTED, BTK_NODE26_MARKED_EXPECTED_PATHS),
     BTK_NODE26_PARSERS_FEATURE: (BTK_NODE26_PARSERS_COMMIT, BTK_NODE26_PARSERS_SOURCE_BLOBS, BTK_NODE26_PARSERS_SELECTED, BTK_NODE26_PARSERS_EXPECTED_PATHS),
-    # BrowserTestKit #241: only marked changes; the reviewed 30-path closure is unchanged.
-    "browser-test-kit-document-mirrors-node26-marked183": (
-        "56e858461c3888f0ff2756bdfad35882a30fb7e5",
-        {"package.json": "e3b27cfdae16492589840a31361f80fa2f65b037",
-         "package-lock.json": "1f1431931704e4f7f970f793dcc9fd7ebc234ad7"},
-        {**BTK_NODE26_PARSERS_SELECTED, "marked": "^18.3.0"},
-        BTK_NODE26_PARSERS_EXPECTED_PATHS,
-    ),
+    BTK_NODE26_MARKED_18_3_FEATURE: (BTK_NODE26_MARKED_18_3_COMMIT, BTK_NODE26_MARKED_18_3_SOURCE_BLOBS, BTK_NODE26_MARKED_18_3_SELECTED, BTK_NODE26_MARKED_18_3_EXPECTED_PATHS),
 }
 
 MARKDOWN_FEATURE = "markdown-toml"
@@ -118,13 +122,15 @@ def git_blob(data: bytes) -> str:
 
 
 def _read_source_file(source: Path, name: str) -> bytes:
-    """Read one bounded regular input, with the same guards for all selectors."""
-    path = source.absolute() / name
+    """Read one bounded regular input; selection and verification share guards."""
+    source = source.absolute()
+    path = source / name
     if any(p.is_symlink() for p in (path, *path.parents)):
         raise ValueError(f"symlink input is unsupported: {name}")
     if not path.is_file() or path.stat().st_size > MAX_INPUT_BYTES:
         raise ValueError(f"expected bounded regular source file: {name}")
-    data = path.read_bytes()
+    with path.open("rb") as stream:
+        data = stream.read(MAX_INPUT_BYTES + 1)
     if len(data) > MAX_INPUT_BYTES:
         raise ValueError(f"source grew beyond the size limit: {name}")
     return data
@@ -145,23 +151,24 @@ def read_snapshot(source: Path, *, blobs=None) -> dict[str, bytes]:
 
 
 def select_btk_node26_profile(source: Path) -> str:
-    """Select exactly one reviewed input pair, never authorize new input hashes.
+    """Select one reviewed input pair, never infer trust from dependency versions.
 
-    Keep the returned feature for preparation and all subsequent checks. Each
-    prepare/read_snapshot call still verifies its fixed blobs; do not reselect
-    after npm runs or use independently matched manifest/lock allowlists.
+    The caller must still use prepare(), which verifies the selected blobs again
+    before npm and after projection. Selection does not verify a checkout HEAD.
     """
     actual = {name: git_blob(_read_source_file(source, name))
               for name in ("package.json", "package-lock.json")}
     matches = [feature for feature, (_, blobs, _, _) in BTK_NODE26_PROFILES.items()
-               if actual == blobs]
+               if blobs == actual]
     if not matches:
-        details = ", ".join(f"{name}={blob}" for name, blob in actual.items())
-        raise ValueError(f"unreviewed BTK Node 26 package input pair: {details}. "
-                         "Review both inputs, add a parent profile and update the fixed "
-                         "parent/helper pins; do not disable this guard.")
+        raise ValueError(
+            "no reviewed Node 26 BTK profile for source Git blobs: "
+            + json.dumps(actual, sort_keys=True)
+            + ". Review the changed inputs, add a fixed parent profile and update "
+              "the consumer's parent commit/helper SHA-256; do not disable this guard."
+        )
     if len(matches) != 1:
-        raise ValueError("ambiguous reviewed BTK Node 26 package input pair")
+        raise ValueError("ambiguous reviewed Node 26 BTK profiles: " + ", ".join(matches))
     return matches[0]
 
 

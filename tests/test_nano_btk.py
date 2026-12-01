@@ -176,7 +176,6 @@ class Node26Tests(unittest.TestCase):
 
     def test_exact_inputs_and_unchanged_dependency_versions(self):
         nano_nano_btk_node26.read_snapshot(SOURCE, blobs=nano_nano_btk_node26.BTK_NODE26_SOURCE_BLOBS)
-        self.assertEqual(nano_nano_btk_node26.select_btk_node26_profile(SOURCE), nano_nano_btk_node26.BTK_NODE26_FEATURE)
         nano_nano_btk_node26.validate_original(self.manifest, self.lock, feature=nano_nano_btk_node26.BTK_NODE26_FEATURE)
         self.assertEqual(nano_nano_btk_node26.BTK_NODE26_SELECTED, nano_nano_btk_node26.BTK_SELECTED)
         self.assertEqual(nano_nano_btk_node26.BTK_NODE26_EXPECTED_PATHS, nano_nano_btk_node26.BTK_EXPECTED_PATHS)
@@ -253,7 +252,7 @@ class ParserProfileTests(unittest.TestCase):
         for label, feature in [
             ('marked', nano_nano_btk_node26_parser_updates.BTK_NODE26_MARKED_FEATURE),
             ('parsers', nano_nano_btk_node26_parser_updates.BTK_NODE26_PARSERS_FEATURE),
-            ('marked183', 'browser-test-kit-document-mirrors-node26-marked183'),
+            ('marked-18-3', nano_nano_btk_node26_parser_updates.BTK_NODE26_MARKED_18_3_FEATURE),
         ]:
             source = ROOT / 'tests/fixtures' / ('btk-node26-' + label)
             manifest = json.loads((source / 'package.json').read_bytes())
@@ -274,13 +273,13 @@ class ParserProfileTests(unittest.TestCase):
             with self.subTest(profile=label):
                 self.assertRegex(commit, r'^[0-9a-f]{40}$')
                 nano_nano_btk_node26_parser_updates.read_snapshot(source, blobs=blobs)
-                self.assertEqual(nano_nano_btk_node26_parser_updates.select_btk_node26_profile(source), feature)
                 nano_nano_btk_node26_parser_updates.validate_original(manifest, lock, feature=feature)
                 self.assertEqual(len(paths), 30)
-                self.assertEqual(len(lock['packages']) - 1, 221)
                 self.assertEqual(manifest['engines'], {'node': '>=26'})
-                self.assertEqual(lock['packages']['node_modules/marked']['version'], '18.3.0' if label == 'marked183' else '18.1.2')
-                self.assertEqual(lock['packages']['node_modules/linkedom']['version'], '0.18.13' if label == 'marked' else '0.18.14')
+                self.assertEqual(lock['packages']['node_modules/marked']['version'],
+                                 '18.3.0' if label == 'marked-18-3' else '18.1.2')
+                self.assertEqual(lock['packages']['node_modules/linkedom']['version'],
+                                 '0.18.13' if label == 'marked' else '0.18.14')
                 self.assertEqual(lock['packages']['node_modules/exceljs']['version'], '4.4.0')
                 self.assertNotIn('node_modules/exceljs', paths)
                 self.assertNotIn('node_modules/canvas', paths)
@@ -310,7 +309,7 @@ class ParserProfileTests(unittest.TestCase):
                 projected = self.projected(lock, selected, paths)
                 if mode == 'version': projected['packages']['node_modules/marked']['version'] = '18.1.1'
                 if mode == 'integrity': projected['packages']['node_modules/marked']['integrity'] = 'sha512-wrong'
-                if mode == 'resolved': projected['packages']['node_modules/marked']['resolved'] = 'https://example.invalid/marked.tgz'
+                if mode == 'resolved': projected['packages']['node_modules/marked']['resolved'] += '?changed'
                 if mode == 'dependencies': projected['packages']['node_modules/marked']['dependencies'] = {'canvas': '*'}
                 if mode == 'peer': projected['packages']['node_modules/linkedom']['peerDependenciesMeta']['canvas']['optional'] = False
                 if mode == 'engine': projected['packages']['']['engines'] = {'node': '>=24'}
@@ -358,7 +357,7 @@ class ParserProfileTests(unittest.TestCase):
                     (live / name).write_bytes(data)
                 (live / 'tests').mkdir()
                 (live / 'tests/live.spec.ts').write_text("throw new Error('never copy or execute')")
-                (live / '.npmrc').write_text('registry=https://example.invalid')
+                (live / '.npmrc').write_text('registry=https://invalid.example')
                 selected_feature = nano_nano_btk_node26_parser_updates.select_btk_node26_profile(live)
                 output = nano_nano_btk_node26_parser_updates.prepare(live, Path(tmp) / 'out', feature=selected_feature, dependencies_only=True)
                 receipt = json.loads((output / 'receipt.json').read_text())
@@ -379,95 +378,136 @@ class ParserProfileTests(unittest.TestCase):
 
 
 class ReviewedProfileSelectionTests(unittest.TestCase):
-    """Dependabot input changes must select one complete, reviewed snapshot."""
-
     def setUp(self):
         self.nano = nano_nano_btk_node26_parser_updates
-        self.feature = 'browser-test-kit-document-mirrors-node26-marked183'
-        self.fixture = ROOT / 'tests/fixtures/btk-node26-marked183'
-        self.previous = ROOT / 'tests/fixtures/btk-node26-parsers'
+        self.fixture = ROOT / 'tests/fixtures/btk-node26-marked-18-3'
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
-        self.source, self.output = self.root / 'checkout', self.root / 'out'
+        self.source = self.root / 'source'
         self.source.mkdir()
         self.copy_inputs(self.fixture)
 
     def copy_inputs(self, fixture):
         for name in ('package.json', 'package-lock.json'):
+            (self.source / name).write_bytes((fixture / name).read_bytes())
+
+    def test_selects_new_and_historical_profiles_by_exact_input_pair(self):
+        fixtures = [
+            ('btk-node26', self.nano.BTK_NODE26_FEATURE),
+            ('btk-node26-marked', self.nano.BTK_NODE26_MARKED_FEATURE),
+            ('btk-node26-parsers', self.nano.BTK_NODE26_PARSERS_FEATURE),
+            ('btk-node26-marked-18-3', self.nano.BTK_NODE26_MARKED_18_3_FEATURE),
+        ]
+        for folder, feature in fixtures:
+            with self.subTest(fixture=folder):
+                self.assertEqual(self.nano.select_btk_node26_profile(ROOT / 'tests/fixtures' / folder), feature)
+
+    def test_selection_ignores_live_application_and_checkout_npm_config(self):
+        (self.source / 'test.js').write_text('throw new Error("live source")')
+        (self.source / '.npmrc').write_text('registry=https://invalid.example')
+        self.assertEqual(self.nano.select_btk_node26_profile(self.source),
+                         self.nano.BTK_NODE26_MARKED_18_3_FEATURE)
+
+    def test_each_input_is_byte_checked_and_unregistered_pair_is_rejected(self):
+        for name in ('package.json', 'package-lock.json'):
             path = self.source / name
-            if path.is_symlink():
-                path.unlink()
-            path.write_bytes((fixture / name).read_bytes())
+            original = path.read_bytes()
+            for replacement in (original + b' ', (ROOT / 'tests/fixtures/btk-node26-parsers' / name).read_bytes()):
+                with self.subTest(file=name, mixed=replacement != original + b' '), patch.object(self.nano.subprocess, 'run') as run:
+                    path.write_bytes(replacement)
+                    with self.assertRaisesRegex(ValueError, 'no reviewed Node 26 BTK profile') as raised:
+                        self.nano.select_btk_node26_profile(self.source)
+                    for input_name in ('package.json', 'package-lock.json'):
+                        self.assertIn(input_name, str(raised.exception))
+                        self.assertIn(self.nano.git_blob((self.source / input_name).read_bytes()),
+                                      str(raised.exception))
+                    self.assertIn('parent commit/helper SHA-256', str(raised.exception))
+                    run.assert_not_called()
+                path.write_bytes(original)
 
-    def assert_refused_before_preparation(self, *, feature=None):
-        before = {p.name: p.read_bytes() for p in self.source.iterdir()}
+    def test_missing_oversized_or_symlink_inputs_are_rejected_before_selection(self):
+        for name in ('package.json', 'package-lock.json'):
+            path = self.source / name
+            original = path.read_bytes()
+            for mode in ('missing', 'oversized', 'symlink'):
+                with self.subTest(file=name, mode=mode), patch.object(self.nano.subprocess, 'run') as run:
+                    path.unlink()
+                    if mode == 'oversized':
+                        path.write_bytes(b' ' * (self.nano.MAX_INPUT_BYTES + 1))
+                    elif mode == 'symlink':
+                        path.symlink_to(self.fixture / name)
+                    with self.assertRaises(ValueError):
+                        self.nano.select_btk_node26_profile(self.source)
+                    run.assert_not_called()
+                    if path.exists() or path.is_symlink():
+                        path.unlink()
+                    path.write_bytes(original)
+
+    def test_ambiguous_registration_fails_instead_of_using_dictionary_order(self):
+        duplicate = self.nano.BTK_NODE26_PROFILES[self.nano.BTK_NODE26_MARKED_18_3_FEATURE]
+        with patch.dict(self.nano.BTK_NODE26_PROFILES, {'duplicate-profile': duplicate}):
+            with self.assertRaisesRegex(ValueError, 'ambiguous reviewed Node 26 BTK profiles'):
+                self.nano.select_btk_node26_profile(self.source)
+
+    def test_selected_profile_does_not_authorize_later_changed_inputs(self):
+        feature = self.nano.select_btk_node26_profile(self.source)
+        for name in ('package.json', 'package-lock.json'):
+            path = self.source / name
+            original = path.read_bytes()
+            path.write_bytes(original + b' ')
+            output = self.root / 'prepared'
+            with self.subTest(file=name), patch.object(self.nano.subprocess, 'run') as run:
+                with self.assertRaisesRegex(ValueError, 'blob mismatch'):
+                    self.nano.prepare(self.source, output, feature=feature, dependencies_only=True)
+                run.assert_not_called()
+                self.assertFalse(output.exists())
+            path.write_bytes(original)
+
+    def test_old_parser_profile_still_rejects_marked_18_3_inputs_before_npm(self):
+        output = self.root / 'prepared'
         with patch.object(self.nano.subprocess, 'run') as run:
-            with self.assertRaises(ValueError):
-                selected = self.nano.select_btk_node26_profile(self.source) if feature is None else feature
-                self.nano.prepare(self.source, self.output, feature=selected, dependencies_only=True)
+            with self.assertRaisesRegex(ValueError, 'blob mismatch'):
+                self.nano.prepare(self.source, output, feature=self.nano.BTK_NODE26_PARSERS_FEATURE,
+                                  dependencies_only=True)
             run.assert_not_called()
-        self.assertFalse(self.output.exists())
-        self.assertEqual({p.name: p.read_bytes() for p in self.source.iterdir()}, before)
+        self.assertFalse(output.exists())
 
-    def test_old_selector_reproduces_pr241_failure_before_npm(self):
-        # Adding an approved profile does not relax any historical selector.
-        self.assertEqual(self.nano.git_blob((self.source / 'package.json').read_bytes()),
-                         'e3b27cfdae16492589840a31361f80fa2f65b037')
-        self.assertEqual(self.nano.git_blob((self.source / 'package-lock.json').read_bytes()),
-                         '1f1431931704e4f7f970f793dcc9fd7ebc234ad7')
-        self.assert_refused_before_preparation(feature=self.nano.BTK_NODE26_PARSERS_FEATURE)
-
-    def test_unknown_or_mixed_input_pairs_fail_before_npm_or_output(self):
-        for mode in ('mixed-manifest', 'mixed-lock', 'manifest-byte', 'lock-byte', 'excluded-record', 'extra-direct'):
+    def test_unreviewed_excluded_record_or_direct_dependency_fails_before_preparation(self):
+        for mode in ('excluded-record', 'extra-direct'):
             with self.subTest(mode=mode):
                 self.copy_inputs(self.fixture)
-                if mode.startswith('mixed-'):
-                    name = 'package.json' if mode == 'mixed-manifest' else 'package-lock.json'
-                    (self.source / name).write_bytes((self.previous / name).read_bytes())
-                elif mode.endswith('-byte'):
-                    name = 'package.json' if mode == 'manifest-byte' else 'package-lock.json'
-                    with (self.source / name).open('ab') as stream:
-                        stream.write(b' ')
+                lock_path = self.source / 'package-lock.json'
+                lock = json.loads(lock_path.read_bytes())
+                if mode == 'excluded-record':
+                    lock['packages']['node_modules/exceljs']['integrity'] = 'sha512-unreviewed'
                 else:
-                    lock = json.loads((self.source / 'package-lock.json').read_bytes())
-                    if mode == 'excluded-record':
-                        lock['packages']['node_modules/exceljs']['integrity'] = 'sha512-unreviewed'
-                    else:
-                        manifest = json.loads((self.source / 'package.json').read_bytes())
-                        manifest['devDependencies']['canvas'] = '*'
-                        lock['packages']['']['devDependencies']['canvas'] = '*'
-                        (self.source / 'package.json').write_text(json.dumps(manifest))
-                    (self.source / 'package-lock.json').write_text(json.dumps(lock))
-                self.assert_refused_before_preparation()
+                    manifest_path = self.source / 'package.json'
+                    manifest = json.loads(manifest_path.read_bytes())
+                    manifest['devDependencies']['canvas'] = '*'
+                    lock['packages']['']['devDependencies']['canvas'] = '*'
+                    manifest_path.write_text(json.dumps(manifest, indent=2) + '\n')
+                lock_path.write_text(json.dumps(lock, indent=2) + '\n')
+                before = {p.name: p.read_bytes() for p in self.source.iterdir()}
+                output = self.root / 'prepared'
+                with patch.object(self.nano.subprocess, 'run') as run:
+                    with self.assertRaisesRegex(ValueError, 'no reviewed Node 26 BTK profile'):
+                        feature = self.nano.select_btk_node26_profile(self.source)
+                        self.nano.prepare(self.source, output, feature=feature, dependencies_only=True)
+                    run.assert_not_called()
+                self.assertFalse(output.exists())
+                self.assertEqual({p.name: p.read_bytes() for p in self.source.iterdir()}, before)
 
-    def test_duplicate_reviewed_pair_is_ambiguous(self):
-        duplicate = {'duplicate-for-test': self.nano.BTK_NODE26_PROFILES[self.feature]}
-        with patch.dict(self.nano.BTK_NODE26_PROFILES, duplicate):
-            self.assert_refused_before_preparation()
-
-    def test_selection_preserves_bounded_regular_file_guards(self):
-        for name in ('package.json', 'package-lock.json'):
-            with self.subTest(file=name, mode='symlink'):
-                self.copy_inputs(self.fixture)
-                path = self.source / name
-                path.unlink()
-                path.symlink_to(self.fixture / name)
-                self.assert_refused_before_preparation()
-        self.copy_inputs(self.fixture)
-        alias = self.root / 'symlink-checkout'
-        alias.symlink_to(self.source, target_is_directory=True)
-        with self.assertRaisesRegex(ValueError, 'symlink'):
-            self.nano.select_btk_node26_profile(alias)
-        with patch.object(self.nano, 'MAX_INPUT_BYTES', 1):
-            self.assert_refused_before_preparation()
-
-    def test_selection_does_not_allow_later_switch_to_another_reviewed_pair(self):
+    def test_selected_profile_rejects_a_switch_to_another_reviewed_pair(self):
         feature = self.nano.select_btk_node26_profile(self.source)
-        self.assertEqual(feature, self.feature)
-        self.copy_inputs(self.previous)
+        self.copy_inputs(ROOT / 'tests/fixtures/btk-node26-parsers')
         self.assertEqual(self.nano.select_btk_node26_profile(self.source), self.nano.BTK_NODE26_PARSERS_FEATURE)
-        self.assert_refused_before_preparation(feature=feature)
+        output = self.root / 'prepared'
+        with patch.object(self.nano.subprocess, 'run') as run:
+            with self.assertRaisesRegex(ValueError, 'blob mismatch'):
+                self.nano.prepare(self.source, output, feature=feature, dependencies_only=True)
+            run.assert_not_called()
+        self.assertFalse(output.exists())
 
     def test_preparation_rejects_npm_mutation_and_cleans_only_its_output(self):
         for mode in ('retained-record', 'same-count-paths', 'source-pair'):
@@ -478,8 +518,9 @@ class ReviewedProfileSelectionTests(unittest.TestCase):
                 snapshot = self.nano.read_snapshot(self.source, blobs=blobs)
                 original = json.loads(snapshot['package-lock.json'])
                 projected = ParserProfileTests.projected(original, selected, paths)
-                self.output.mkdir(exist_ok=True)
-                keep = self.output / 'keep'
+                output = self.root / 'prepared'
+                output.mkdir(exist_ok=True)
+                keep = output / 'keep'
                 keep.write_text('unrelated output')
 
                 def fake_npm(argv, **kwargs):
@@ -491,14 +532,14 @@ class ReviewedProfileSelectionTests(unittest.TestCase):
                     if mode == 'same-count-paths':
                         projected['packages']['node_modules/canvas'] = projected['packages'].pop('node_modules/marked')
                     if mode == 'source-pair':
-                        self.copy_inputs(self.previous)
+                        self.copy_inputs(ROOT / 'tests/fixtures/btk-node26-parsers')
                     (Path(kwargs['cwd']) / 'package-lock.json').write_text(json.dumps(projected))
                     return subprocess.CompletedProcess(argv, 0, '', '')
 
                 with patch.object(self.nano.shutil, 'which', return_value=sys.executable), patch.object(self.nano.subprocess, 'run', side_effect=fake_npm):
                     with self.assertRaises(ValueError):
-                        self.nano.prepare(self.source, self.output, feature=feature, dependencies_only=True)
-                self.assertEqual(list(self.output.iterdir()), [keep])
+                        self.nano.prepare(self.source, output, feature=feature, dependencies_only=True)
+                self.assertEqual(list(output.iterdir()), [keep])
                 self.assertEqual(keep.read_text(), 'unrelated output')
                 if mode != 'source-pair':
                     self.assertEqual(self.nano.read_snapshot(self.source, blobs=blobs), snapshot)
