@@ -7,7 +7,7 @@ from urllib.parse import urljoin, urlsplit
 from playwright.sync_api import sync_playwright
 
 NAMES = ("BlueProbe", "BrowserTestKit", "Err-o-RoadRunner", "PythDRagoras",
-         "QueRyu", "SakAnalytics", "search_seq_including_spaces",
+         "QueRyu", "SakAnalytics", "SciSeqInfSuites",
          "TalkCompress", "TaxOntOy", "TopOntoLogy")
 BASE = "https://myon-bioinformatics.github.io/"
 WIDTHS = (390, 1200)
