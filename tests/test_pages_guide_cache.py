@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import shutil
 import struct
 import subprocess
 import sys
@@ -119,6 +120,8 @@ def make_archive(path, files=None, special=None):
 def bundle(checkout, tmp_path, request, monkeypatch):
     if getattr(request, "param", None) == "features":
         change_inputs(monkeypatch, guide_features="app.py")
+    elif getattr(request, "param", None) == "nested-output":
+        change_inputs(monkeypatch, artifact_path="_site/site")
     root, tools, _ = checkout
     measured = cache.plan(root, tools)
     plan = tmp_path / "plan.json"
@@ -516,6 +519,47 @@ def test_invalid_overlay_destination_is_rejected_before_site_replacement(bundle)
     assert (target / "keep.txt").read_text() == "current output"
     assert destination.read_text() == "user file"
     assert not (target / "index.html").exists()
+
+
+@pytest.mark.parametrize("where", ["assets", "git", "workspace", "parent", "cache", "cached_overlay",
+                                  "linked_source_parent", "linked_cache_parent"])
+def test_overlay_restore_cannot_replace_source_or_input_evidence(bundle, capsys, where):
+    b = bundle
+    target = b["root"] / "_site"
+    target.mkdir()
+    (target / "keep.txt").write_text("current output")
+    destinations = {"assets": b["root"] / "assets", "git": b["root"] / ".git", "workspace": b["root"],
+                    "parent": b["root"].parent, "cache": b["cache"], "cached_overlay": b["cache"] / "overlay"}
+    if where.startswith("linked_"):
+        link = b["tmp"] / "parent-link"
+        link.symlink_to(b["root"] if where == "linked_source_parent" else b["cache"], target_is_directory=True)
+        destination = link / ("assets" if where == "linked_source_parent" else "overlay")
+    else:
+        destination = destinations[where]
+    before_source, before_cache = cache.directory_hashes(b["root"]), cache.directory_hashes(b["cache"])
+    assert cache.main(["restore", "--plan", str(b["plan"]), "--cache", str(b["cache"]),
+                       "--workspace", str(b["root"]), "--overlay", str(destination)]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["hit"] is False and "overlaps workspace or input cache" in result["reason"]
+    assert cache.directory_hashes(b["root"]) == before_source
+    assert cache.directory_hashes(b["cache"]) == before_cache
+
+
+@pytest.mark.parametrize("bundle,where", [(None, "same"), (None, "child"), ("nested-output", "parent")], indirect=["bundle"])
+def test_site_restore_cannot_replace_or_modify_input_cache(bundle, capsys, where):
+    b = bundle
+    target = b["root"] / cache.read_json(b["plan"])["manifest"]["inputs"]["artifact_path"]
+    stored = {"same": target, "child": target / "cache", "parent": target.parent}[where]
+    shutil.copytree(b["cache"], stored)
+    before_source, before_cache = cache.directory_hashes(b["root"]), cache.directory_hashes(stored)
+    destination = b["tmp"] / "restored-overlay"
+    assert cache.main(["restore", "--plan", str(b["plan"]), "--cache", str(stored),
+                       "--workspace", str(b["root"]), "--overlay", str(destination)]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["hit"] is False and "site destination overlaps input cache" in result["reason"]
+    assert cache.directory_hashes(b["root"]) == before_source
+    assert cache.directory_hashes(stored) == before_cache
+    assert not destination.exists()
 
 
 @pytest.mark.parametrize("wrong", [False, True])

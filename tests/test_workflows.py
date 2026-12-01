@@ -1497,7 +1497,52 @@ def test_readme_sync_is_python_and_writes_the_four_blocks():
     with pytest.raises(ValueError):
         sync_readme.sync("no markers", blocks)
 
-PARENT_GUIDE_PR = "inputs.guide_page != '' && github.event_name == 'pull_request' && github.repository == job.workflow_repository"
+PARENT_GUIDE_PR = ("inputs.guide_cache && inputs.build == '' && "
+                   "inputs.guide_page == 'tests/fixtures/guide-backlinks/guide.page.json' && "
+                   "github.event_name == 'pull_request' && github.repository == job.workflow_repository")
+
+
+@pytest.mark.parametrize('changes,plan_expected,measurement_expected', [
+    ({}, True, True),
+    ({'inputs.guide_cache': False}, False, False),
+    ({'inputs.build': 'python custom_build.py'}, False, False),
+    ({'inputs.guide_page': 'docs/guide.page.json'}, False, False),
+    ({'github.repository': 'example/child'}, False, False),
+    ({'github.event_name': 'workflow_dispatch', 'github.ref_name': 'main'}, False, False),
+    ({'github.event_name': 'schedule', 'github.ref_name': 'main'}, True, False),
+    ({'github.event_name': 'push', 'github.ref_name': 'main',
+      'inputs.guide_page': 'docs/guide.page.json'}, True, False),
+    ({'github.event_name': 'schedule', 'github.ref_name': 'main',
+      'github.repository': 'example/child', 'inputs.guide_page': 'docs/guide.page.json'}, True, False),
+    ({'github.event_name': 'schedule'}, False, False),
+])
+def test_parent_cache_benchmark_is_limited_to_its_enabled_pr_fixture(changes, plan_expected, measurement_expected):
+    """Opt-out and ordinary guides must not fail because the benchmark has no plan."""
+    doc, build, _ = _pages()
+    context = {'inputs.guide_cache': True, 'inputs.build': '',
+               'inputs.guide_page': 'tests/fixtures/guide-backlinks/guide.page.json',
+               'github.event_name': 'pull_request', 'github.repository': 'example/parent',
+               'job.workflow_repository': 'example/parent', 'github.ref_name': 'feature',
+               'github.event.repository.default_branch': 'main',
+               'needs.build.outputs.guide_cache_key': 'measured-inputs',
+               'steps.guide_save.outputs.saved': 'true', **changes}
+
+    def applies(step):
+        expression = step['if'].replace('always()', 'True')
+        for name, value in context.items():
+            expression = expression.replace(name, repr(value))
+        expression = expression.replace('&&', ' and ').replace('||', ' or ')
+        return eval(expression, {'__builtins__': {}}, {})
+
+    plan_steps = ('Checkout guide cache helper at reusable workflow SHA', 'Resolve guide inputs and runtime')
+    for name in plan_steps:
+        assert applies(next(s for s in build['steps'] if s.get('name') == name)) is plan_expected, name
+    measurement_steps = ('Checkout caller source for parent PR cache measurement',
+                         'Measure verified guide restore on the parent PR',
+                         'Upload parent PR guide cache measurement')
+    for name in measurement_steps:
+        step = next(s for s in doc['jobs']['verify']['steps'] if s.get('name') == name)
+        assert applies(step) is measurement_expected, name
 
 def test_parent_pr_cache_measurement_restores_an_isolated_checkout_without_another_browser():
     doc, build, _ = _pages()

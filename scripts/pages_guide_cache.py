@@ -534,7 +534,15 @@ def save(archive, inspection, overlay, cache):
 
 
 def restore(plan_path, cache, root, overlay, bundle_key=None):
+    destination = overlay.resolve()
+    for protected in (root.resolve(), cache.resolve()):
+        if destination.is_relative_to(protected) or protected.is_relative_to(destination):
+            raise ValueError("overlay destination overlaps workspace or input cache")
     measured = valid_plan(read_json(plan_path))
+    target = inside(root, measured["manifest"]["inputs"]["artifact_path"])
+    site, stored = target.resolve(), cache.resolve()
+    if site.is_relative_to(stored) or stored.is_relative_to(site):
+        raise ValueError("site destination overlaps input cache")
     expected = {"artifact.tar", "inspection.json", "receipt.json", "overlay"}
     if cache.is_symlink() or {path.name for path in cache.iterdir()} != expected:
         raise ValueError("cache bundle is incomplete or has unexpected files")
@@ -567,7 +575,6 @@ def restore(plan_path, cache, root, overlay, bundle_key=None):
             raise ValueError("cached inventory or verifying attempt differs from the last deployment receipt")
     if measured["manifest"]["requires_generation"]:
         return {**proof, "hit": False, "reason": "execute feature discovery before comparing final files"}
-    target = inside(root, inputs["artifact_path"])
     if (target.exists() and not target.is_dir()) or overlay.is_symlink() or (overlay.exists() and not overlay.is_dir()):
         raise ValueError("restore destinations must be ordinary directories")
     if target.resolve().is_relative_to(overlay.resolve()) or overlay.resolve().is_relative_to(target.resolve()):
