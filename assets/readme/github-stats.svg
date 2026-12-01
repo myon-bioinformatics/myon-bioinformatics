@@ -9,7 +9,7 @@
         aria-labelledby="descId"
       >
         <title id="titleId">myon&#39;s GitHub Stats, Rank: A</title>
-        <desc id="descId">Total Stars Earned: 60, Total Commits  (last year) : 12752, Total PRs: 4703, Total Issues: 168, Contributed to (last year): 0</desc>
+        <desc id="descId">Total Stars Earned: 60, Total Commits  (last year) : 12837, Total PRs: 4712, Total Issues: 168, Contributed to (last year): 0</desc>
         <style>
           .header {
             font: 600 18px 'Segoe UI', Ubuntu, Sans-Serif;
@@ -73,7 +73,7 @@
         stroke-dashoffset: 251.32741228718345;
       }
       to {
-        stroke-dashoffset: 39.07797056964234;
+        stroke-dashoffset: 39.081033356782754;
       }
     }
   
