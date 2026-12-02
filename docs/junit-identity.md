@@ -155,3 +155,20 @@ before dispatching the collector, and workflows without this shared lane
 require a separate monitoring/notification path. A warning and artifact do not
 guarantee personal notification or agent pickup. An agent or operator should
 consume the handoff, repair the owning repository, and verify the next CI run.
+
+
+### Recovery JUnit intake ticket
+
+The recovery path invokes the existing Err-o-RoadRunner `scripts/ci_setup_junit.py`
+with `--error-type EvidenceMissing` for an observed collection failure, and
+`--error-type CIJobError` for confirmed failed job IDs and conclusions from the
+exact run attempt. `ci.recovery.run-<id>.attempt-<n>` distinguishes the suite from
+real product tests. Even if the job listing or job logs are unavailable, an
+observed failed collection can still produce `evidence.xml`; do not invent a
+failed job ID. `jobs.xml` covers observed failed jobs including those beyond the
+bounded diagnosis limit. Publish them as `<output-artifact>-recovery-junit`,
+separate from the original expected-report set; link only successfully uploaded
+files in the handoff. Missing originals remain missing. Do not add ticket case
+counts to product-test statistics. No raw logs, fabricated product testcases,
+or new JUnit writer. If the provider/runner is unavailable, the existing JSON
+handoff still records the evidence gap.

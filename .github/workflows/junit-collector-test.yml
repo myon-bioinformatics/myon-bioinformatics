@@ -37,6 +37,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             /erroroadrunner.py
+            /scripts/ci_setup_junit.py
             /errlib/
             /pyproject.toml
           sparse-checkout-cone-mode: false

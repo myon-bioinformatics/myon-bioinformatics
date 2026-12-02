@@ -316,11 +316,11 @@ def test_real_err_entry_receives_saved_matrix_without_caller_checkout(tmp_path):
     assert (tmp_path / 'step-summary').is_file()
 
 
-def run_handoff(tmp_path, *, collection_outcome="failure", investigation_outcome="skipped"):
+def run_handoff(tmp_path, *, collection_outcome="failure", investigation_outcome="skipped", recovery_upload_outcome="skipped"):
     env = dict(os.environ, SOURCE_REPOSITORY="owner/repo", SOURCE_RUN_ID="123",
                SOURCE_RUN_ATTEMPT="2", SOURCE_EVENT_SHA="a" * 40,
                COLLECTION_OUTCOME=collection_outcome, INVESTIGATION_OUTCOME=investigation_outcome,
-               PRODUCER_FAILED="false",
+               PRODUCER_FAILED="false", RECOVERY_UPLOAD_OUTCOME=recovery_upload_outcome,
                OUTPUT_ARTIFACT="failure-identity", GITHUB_STEP_SUMMARY=str(tmp_path / "step-summary"))
     result = run_command(Command([sys.executable, "-c", workflow_python("Prepare repair handoff")]),
                          cwd=tmp_path, env=env)
@@ -368,7 +368,8 @@ def test_failed_investigator_cannot_pass_off_stale_report(tmp_path):
     assert receipt["status"] == "needs_evidence" and receipt["diagnoses"] == []
 
 
-def test_setup_log_recovery_uses_exact_attempt_and_real_investigator(tmp_path):
+@pytest.mark.parametrize("jobs_available", [True, False])
+def test_setup_log_recovery_uses_exact_attempt_and_real_investigator(tmp_path, jobs_available):
     if "ERROROADRUNNER_SOURCE" not in os.environ:
         pytest.skip("Set ERROROADRUNNER_SOURCE to the provider Err checkout")
     source = Path(os.environ["ERROROADRUNNER_SOURCE"]).resolve()
@@ -377,6 +378,8 @@ def test_setup_log_recovery_uses_exact_attempt_and_real_investigator(tmp_path):
     for name in ("erroroadrunner.py", "pyproject.toml"):
         shutil.copyfile(source / name, provider / name)
     shutil.copytree(source / "errlib", provider / "errlib", ignore=shutil.ignore_patterns("__pycache__"))
+    (provider / "scripts").mkdir()
+    shutil.copyfile(source / "scripts/ci_setup_junit.py", provider / "scripts/ci_setup_junit.py")
     cli = tmp_path / "shared-cli-args"
     cli.mkdir()
     shutil.copyfile(WORKFLOW.parents[2] / "vendor/cli_args.py", cli / "cli_args.py")
@@ -385,8 +388,10 @@ def test_setup_log_recovery_uses_exact_attempt_and_real_investigator(tmp_path):
     gh = commands / "gh"
     # Synthetic transport only. The actual command runner and Err diagnosis run.
     gh.write_text("#!" + sys.executable + "\n" + r'''
-import json, sys
+import json, os, sys
 if sys.argv[1:] == ["api", "repos/owner/repo/actions/runs/123/attempts/2/jobs?per_page=100"]:
+    if os.environ["JOBS_AVAILABLE"] != "true":
+        sys.exit(1)
     print(json.dumps({"total_count": 3, "jobs": [
         {"id": 456, "status": "completed", "conclusion": "timed_out"},
         {"id": 789, "status": "completed", "conclusion": "failure"},
@@ -405,11 +410,33 @@ else:
     run_collection(tmp_path, {})
     env = dict(os.environ, PATH=str(commands) + os.pathsep + os.environ["PATH"],
                PYTHONPATH=str(cli), SOURCE_REPOSITORY="owner/repo", SOURCE_RUN_ID="123",
-               SOURCE_RUN_ATTEMPT="2")
+               SOURCE_RUN_ATTEMPT="2", COLLECTION_OUTCOME="failure", PRODUCER_FAILED="true",
+               JOBS_AVAILABLE=str(jobs_available).lower())
     result = run_command(Command([sys.executable, "-c", workflow_python("Investigate incomplete CI evidence")]),
                          cwd=tmp_path, env=env)
     assert result.returncode == 0, result.stderr
     recovery = json.loads((tmp_path / "investigation/recovery.json").read_text())
+    from xml.etree import ElementTree as ET
+    assert recovery["ticket_errors"] == []
+    evidence = ET.parse(tmp_path / "recovery-junit/evidence.xml").getroot()
+    assert evidence.attrib["name"] == "ci.recovery.run-123.attempt-2"
+    assert evidence.find("./testcase/error").get("type") == "EvidenceMissing"
+    original = json.loads((tmp_path / "identity/collection.json").read_text())
+    assert not original["complete"] and original["missing_reports"] == ["fixture/report.xml"]
+    assert not (tmp_path / "reports/fixture/report.xml").exists()
+    receipt = run_handoff(tmp_path, recovery_upload_outcome="success")
+    assert receipt["recovery_junit_artifact"] == "failure-identity-recovery-junit"
+    if not jobs_available:
+        assert not recovery["complete"] and recovery["jobs"] == []
+        assert not (tmp_path / "recovery-junit/jobs.xml").exists()
+        assert receipt["status"] == "needs_evidence"
+        assert receipt["recovery_junit_files"] == ["evidence.xml"]
+        return
+    jobs = ET.parse(tmp_path / "recovery-junit/jobs.xml").getroot()
+    assert [case.get("name") for case in jobs.findall("./testcase")] == ["job-456 (timed_out)", "job-789 (failure)"]
+    assert all(error.get("type") == "CIJobError" for error in jobs.findall("./testcase/error"))
+    assert jobs.get("errors") == "2" and jobs.get("failures") == "0"
+    assert receipt["recovery_junit_files"] == ["evidence.xml", "jobs.xml"]
     assert recovery["complete"]
     assert recovery["jobs"] == [
         {"job_id": 456, "status": "investigated", "report": "setup-456.json"},
@@ -419,6 +446,5 @@ else:
     assert report["mode"] == "evidence" and not report["outcome"]["junit_failure"]
     assert any("Install dependencies" in line for line in report["triage"]["found"])
     assert not list((tmp_path / "investigation").glob("*.log"))
-    receipt = run_handoff(tmp_path)
     assert receipt["status"] == "partial"
     assert receipt["diagnoses"] == [{"file": "setup-456.json", "job_id": 456}]

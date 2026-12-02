@@ -240,6 +240,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             /erroroadrunner.py
+            /scripts/ci_setup_junit.py
             /errlib/
             /pyproject.toml
           sparse-checkout-cone-mode: false
@@ -307,6 +308,8 @@ jobs:
           SOURCE_REPOSITORY: ${{ github.repository }}
           SOURCE_RUN_ID: ${{ github.run_id }}
           SOURCE_RUN_ATTEMPT: ${{ github.run_attempt }}
+          COLLECTION_OUTCOME: ${{ steps.import_reports.outcome }}
+          PRODUCER_FAILED: ${{ inputs.producer-failed }}
         run: |
           python - <<'PY'
           import json
@@ -327,17 +330,36 @@ jobs:
           output = Path("investigation").resolve()
           output.mkdir(exist_ok=True)
           entry = Path("shared-erroroadrunner/erroroadrunner.py").resolve()
-          recovery = {"jobs": [], "complete": False, "reason": None}
+          recovery = {"jobs": [], "complete": False, "reason": None, "ticket_errors": []}
+          writer = Path("shared-erroroadrunner/scripts/ci_setup_junit.py").resolve()
+          tickets = Path("recovery-junit").resolve()
+          suite = f"ci.recovery.run-{run_id}.attempt-{attempt}"
 
-          def invoke(argv, timeout=15, cwd=None):
+          def invoke(argv, timeout=15, cwd=None, env=None):
               try:
-                  result = run_command(Command(tuple(argv)), timeout=timeout, cwd=cwd,
+                  result = run_command(Command(tuple(argv)), timeout=timeout, cwd=cwd, env=env,
                                        max_output_bytes=2_000_000)
               except OSError:
                   return None
               if result.returncode != 0 or result.timed_out or result.output_limited:
                   return None
               return result.stdout
+
+          def ticket(name, error_type, observations):
+              # Only known CI job/collection outcomes; never fabricate product-test results.
+              if not observations:
+                  return
+              target = tickets / name
+              result = invoke([sys.executable, "-S", str(writer), "recovery", str(target),
+                               "--suite-name", suite, "--error-type", error_type],
+                              env={**os.environ, "SETUP_OUTCOMES": "\n".join(observations)})
+              if result is None or not target.is_file():
+                  target.unlink(missing_ok=True)
+                  recovery["ticket_errors"].append(name)
+
+          # A collection failure is itself an observed failure, not proof of a failed test.
+          if os.environ["COLLECTION_OUTCOME"] != "success":
+              ticket("evidence.xml", "EvidenceMissing", ["collect expected JUnit evidence=failure"])
 
           # Exact attempt, not the latest run, previous retry, or another runner's logs.
           try:
@@ -352,13 +374,16 @@ jobs:
               recovery["complete"] = total == len(jobs)
               if not recovery["complete"]:
                   recovery["reason"] = "job_list_limit"
-              failed = sorted({job["id"] for job in jobs if isinstance(job, dict)
-                               and type(job.get("id")) is int and job["id"] > 0
-                               and job.get("status") == "completed"
-                               and job.get("conclusion") in ("failure", "timed_out", "startup_failure")})
+              failed = {job["id"]: job["conclusion"] for job in jobs if isinstance(job, dict)
+                        and type(job.get("id")) is int and job["id"] > 0
+                        and job.get("status") == "completed"
+                        and job.get("conclusion") in ("failure", "timed_out", "startup_failure")}
+              # Record even jobs whose logs are unavailable or outside the diagnosis budget.
+              ticket("jobs.xml", "CIJobError",
+                     [f"job-{job_id} ({conclusion})=failure" for job_id, conclusion in sorted(failed.items())])
               # Inspect a bounded number; all remaining failed job links are still handed off.
               with tempfile.TemporaryDirectory(prefix="erroroadrunner-logs-") as folder:
-                  for index, job_id in enumerate(failed):
+                  for index, job_id in enumerate(sorted(failed)):
                       row = {"job_id": job_id, "status": "not_investigated_limit"}
                       recovery["jobs"].append(row)
                       if index >= 3:
@@ -390,9 +415,23 @@ jobs:
                       row["status"] = "investigation_unavailable"
           except (OSError, ValueError, TypeError, AttributeError):
               recovery.update(complete=False, reason="job_listing_unavailable")
+          if (os.environ.get("PRODUCER_FAILED") == "true" and not recovery["jobs"]
+                  and os.environ["COLLECTION_OUTCOME"] == "success"):
+              ticket("evidence.xml", "EvidenceMissing", ["locate confirmed producer failure=failure"])
           # No raw logs or untrusted stderr are published.
           (output / "recovery.json").write_text(json.dumps(recovery, indent=2, sort_keys=True), encoding="utf-8")
           PY
+      - name: Preserve recovery JUnit intake tickets
+        id: recovery_junit
+        if: ${{ !cancelled() && hashFiles('recovery-junit/*.xml') != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.output-artifact }}-recovery-junit
+          path: recovery-junit/*.xml
+          if-no-files-found: error
+          retention-days: 14
       - name: Preserve failure investigation
         if: ${{ !cancelled() && (steps.investigation.outcome == 'success' || steps.investigation.outcome == 'failure' || steps.setup_investigation.outcome == 'success' || steps.setup_investigation.outcome == 'failure') }}
         continue-on-error: true
@@ -415,6 +454,7 @@ jobs:
           COLLECTION_OUTCOME: ${{ steps.import_reports.outcome }}
           PRODUCER_FAILED: ${{ inputs.producer-failed }}
           INVESTIGATION_OUTCOME: ${{ steps.investigation.outcome }}
+          RECOVERY_UPLOAD_OUTCOME: ${{ steps.recovery_junit.outcome }}
           OUTPUT_ARTIFACT: ${{ inputs.output-artifact }}
         run: |
           python - <<'PY'
@@ -477,6 +517,9 @@ jobs:
           status = ("ready" if complete and reports and (not required_recovery or recovered)
                     else "partial" if reports else "needs_evidence")
           artifact = os.environ["OUTPUT_ARTIFACT"]
+          ticket_files = [name for name in ("evidence.xml", "jobs.xml")
+                          if (Path("recovery-junit") / name).is_file()
+                          and os.environ.get("RECOVERY_UPLOAD_OUTCOME") == "success"]
           # The report is owned by Err-o-RoadRunner; this receipt only routes it.
           doc = {"schema": "ci-failure-handoff/1", "repository": repo, "run_id": run, "attempt": attempt,
                  "run_url": url, "event_sha": os.environ["SOURCE_EVENT_SHA"],
@@ -485,6 +528,8 @@ jobs:
                  "producer_failed": os.environ.get("PRODUCER_FAILED") == "true",
                  "investigation_artifact": artifact + "-investigation" if reports else None,
                  "identity_artifact": artifact, "diagnoses": reports, "failed_jobs": jobs,
+                 "recovery_junit_artifact": artifact + "-recovery-junit" if ticket_files else None,
+                 "recovery_junit_files": ticket_files,
                  "job_listing_complete": recovery.get("complete"),
                  "next_action": ("Review the Err-o-RoadRunner report, then repair and re-test the original checkout."
                                  if reports else "Recover the failed step logs and producer environment from the original run; do not treat missing reports as passing tests.")}
@@ -494,6 +539,7 @@ jobs:
           summary = ["## 🚑 CI failure handoff", f"- Status: **{status}**",
                      f"- [Original run / attempt]({url})", f"- Collection complete: {complete}",
                      f"- Missing report count: {len(missing)}", f"- Diagnosis count: {len(reports)}",
+                     f"- Recovery JUnit intake tickets: {len(ticket_files)} (not product-test results)",
                      f"- Next: {doc['next_action']}"]
           summary.extend(f"- [Failed job {row['job_id']}]({row['url']}): {row['status']}" for row in jobs)
           if reports:
