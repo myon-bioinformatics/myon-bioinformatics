@@ -648,13 +648,16 @@ def observe(inspection, env):
         except (TypeError, ValueError):
             return None
 
+    generation_restored = env.get("GUIDE_REUSED") == "true"
+    inventory_matched = env.get("FINAL_MATCH") == "true"
+    browser_reused = (inventory_matched and report.get("browser_status") == "reused"
+                      and str(report.get("browser_source_run", "")).isdigit())
     verified = (report.get("schema") == "pages-artifact-inspection/1"
                 and report.get("status") == "success"
                 and type(report.get("error_count")) is int and report["error_count"] == 0
                 and report.get("errors") == []
-                and (report.get("overlay_seconds") is None or elapsed("OVERLAY_SECONDS") is not None))
-    generation_restored = env.get("GUIDE_REUSED") == "true"
-    browser_reused = env.get("FINAL_MATCH") == "true"
+                and (report.get("overlay_seconds") is None or elapsed("OVERLAY_SECONDS") is not None)
+                and (report.get("browser_status") == "success" or browser_reused))
     if generation_restored and browser_reused:
         mode = "site-and-browser-reused"
     elif generation_restored:
@@ -672,9 +675,11 @@ def observe(inspection, env):
         "head_sha": env.get("GITHUB_SHA", ""),
         "artifact_name": env.get("PAGES_ARTIFACT_NAME", ""),
         "verification": "verified" if verified else "incomplete",
+        "browser_status": report.get("browser_status", "missing"),
         "mode": mode if verified else "unverified",
         "cache": {
             "generation_restored": generation_restored,
+            "final_inventory_matched": inventory_matched,
             "browser_evidence_reused": browser_reused,
             "bundle_saved": env.get("BUNDLE_SAVED") == "true",
             "plan_reason": env.get("PLAN_REASON", ""),
