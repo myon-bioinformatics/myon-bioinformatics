@@ -372,9 +372,10 @@
           "destination": "vendor/fleet_check.py"
         },
         {
-          "repository": "myon-bioinformatics/myon-bioinformatics",
-          "source": "tools/nano_apt.py",
-          "destination": "vendor/nano_apt.py"
+          "repository": "myon-bioinformatics/CaChereCyCle",
+          "source": "ci/nano_apt.py",
+          "destination": "vendor/nano_apt.py",
+          "license": "vendor/CaChereCyCle-LICENSE"
         }
       ]
     },

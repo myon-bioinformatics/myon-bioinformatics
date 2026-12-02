@@ -129,13 +129,15 @@
     },
     {
       "name": "CaChereCyCle",
-      "layout": "canonical-single-file",
+      "layout": "core-plus-specialists",
       "entries": [
         "cacherecycle.py"
       ],
-      "specialists": [],
+      "specialists": [
+        "ci"
+      ],
       "avoid_eager": [],
-      "reason": "Generic object store, reversible transforms and spell functions share a canonical single-file source, not QueRyu acquisition."
+      "reason": "cacherecycle.py remains the canonical stdlib one-file store/spell; Linux apt preparation and its tests are a separate opt-in CI specialist in ci/nano_apt.py, not loaded by the store."
     },
     {
       "name": "Aoi",

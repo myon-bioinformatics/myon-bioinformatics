@@ -135,6 +135,9 @@ crosses an arbitrary line count.
 Examples observed on 2026-12-02: QueRyu's `queryu.py` owns verified cache/tar;
 `queryulib` retains question/graph-specific work. CaChereCyCle's
 `cacherecycle.py` is the store/spell owner, not a second QueRyu cache.
+Linux package installation is an optional CI specialist owned by CCCC
+`ci/nano_apt.py`; it is not imported into the copyable `cacherecycle.py`,
+while parent governance owns only strict distribution and source pins.
 BlueProbe retains domain parsers in `probelib`; NagoyAction's `nagoyalib`
 contains optional inbox/research work; DRAgoWing's `draglib` contains native
 overlap while stdlib rendering remains in `dragowing.py`. The large FFSS entry
