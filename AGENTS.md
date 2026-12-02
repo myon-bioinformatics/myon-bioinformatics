@@ -94,9 +94,15 @@ policy linked above:
    mutations and retain the existing vendor/provenance contracts.
 5. **Verify** the end-to-end call path, negative/corrupt cases and source
    identity, including fixed SHA, subtree, provenance and existing evidence
-   contracts where applicable. Do not silently change those contracts. External
-   service changes require their own authorization; proposing a plan does not
-   authorize executing it.
+   contracts where applicable. Do not silently change those contracts. For
+   test/error evidence, check the existing **xprobe** case/boundary, retired
+   import and native pytest/JUnit observation APIs; retain the original child
+   exit status and distinguish a successfully imported failure report from
+   successful tests. For generated HTML, reuse **BlueProbe** on the actual
+   output as a static DOM observer; use **BrowserTestKit** for browser/visual
+   execution, not a second local HTML parser. A test that never ran or a
+   missing report cannot certify success. External service changes require
+   their own authorization; proposing a plan does not authorize executing it.
 
 In feature PRs, add a brief **RFP / responsibility placement** section that
 answers: what outcome is requested; which canonical repositories/APIs (with
