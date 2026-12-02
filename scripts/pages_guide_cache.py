@@ -651,7 +651,8 @@ def observe(inspection, env):
     verified = (report.get("schema") == "pages-artifact-inspection/1"
                 and report.get("status") == "success"
                 and type(report.get("error_count")) is int and report["error_count"] == 0
-                and report.get("errors") == [])
+                and report.get("errors") == []
+                and (report.get("overlay_seconds") is None or elapsed("OVERLAY_SECONDS") is not None))
     generation_restored = env.get("GUIDE_REUSED") == "true"
     browser_reused = env.get("FINAL_MATCH") == "true"
     if generation_restored and browser_reused:
