@@ -1772,3 +1772,26 @@ def test_final_comparison_requires_valid_fresh_generation_evidence(tmp_path, cas
     # Missing evidence leaves the normal browser verification enabled, without failing the job.
     setup = next(s for s in doc['jobs']['verify']['steps'] if s.get('uses', '').startswith('astral-sh/setup-uv@'))
     assert setup['if'] == "inputs.guide_page != '' && steps.compare.outputs.match != 'true'"
+
+
+def test_scheduled_cache_observation_is_evidence_only_and_uses_existing_artifact():
+    doc, build, _ = _pages()
+    gate = doc["jobs"]["verify"]
+    observe = next(s for s in gate["steps"] if s.get("name") == "Record actual scheduled guide cache outcome")
+    assert observe["if"] == "always() && github.event_name == 'schedule' && inputs.guide_page != ''"
+    assert observe["continue-on-error"] is True
+    assert "pages_guide_cache.py observe" in observe["run"] and "python3 -S" in observe["run"]
+    assert "pages-inspection.json" in observe["run"]
+    assert "guide-cache-observation.json" in observe["run"]
+    assert "needs.build.outputs.guide_reused" in observe["env"]["GUIDE_REUSED"]
+    assert "steps.compare.outputs.match" in observe["env"]["FINAL_MATCH"]
+    assert "steps.guide_save.outputs.saved" in observe["env"]["BUNDLE_SAVED"]
+    for phase in ("PLAN", "GENERATION", "RESTORE", "COMPARE"):
+        assert observe["env"][phase + "_SECONDS"].startswith("$")
+    assert "steps.guide.outputs.generation_seconds" in build["outputs"]["guide_generation_seconds"]
+    assert "steps.guide_restore.outputs.restore_seconds" in build["outputs"]["guide_restore_seconds"]
+    report = next(s for s in gate["steps"] if s.get("name") == "Upload Pages inspection report")
+    assert gate["steps"].index(observe) < gate["steps"].index(report)
+    assert report["if"] == "always()"
+    assert set(doc["jobs"]) == {"build", "verify", "deploy"}
+    assert gate["permissions"] == {"contents": "read"}
