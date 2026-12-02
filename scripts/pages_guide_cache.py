@@ -443,7 +443,26 @@ def overlay_evidence(folder):
 def inspection_evidence(report, archive, measured):
     overlay = report.get("guide_overlay") or {}
     guide_dir = measured["manifest"]["inputs"].get("guide_dir", "")
-    if (report.get("browser_status") != "success" or report.get("runtime_matches_plan") is not True
+    # A GitHub-hosted build and verify job may run different ImageVersion
+    # releases. Never call that exact match. A cross-image proof is accepted
+    # only when the verifier attests matching Python/packages/platform/Chrome,
+    # uv, ImageOS and architecture, and records the different image version.
+    expected_image = measured["manifest"]["runtime"]["image"]
+    actual_image = report.get("verification_image")
+    cross_image = (
+        report.get("runtime_matches_plan") is False
+        and report.get("runtime_compatible_with_plan") is True
+        and report.get("runtime_verification") == "cross-image-checked"
+        and type(actual_image) is dict
+        and set(actual_image) == {"ImageOS", "ImageVersion", "RUNNER_ARCH"}
+        and actual_image["ImageOS"] == expected_image["ImageOS"]
+        and actual_image["RUNNER_ARCH"] == expected_image["RUNNER_ARCH"]
+        and isinstance(actual_image["ImageVersion"], str)
+        and bool(actual_image["ImageVersion"])
+        and actual_image["ImageVersion"] != expected_image["ImageVersion"]
+    )
+    if (report.get("browser_status") != "success"
+            or not (report.get("runtime_matches_plan") is True or cross_image)
             or overlay.get("status") != "success" or overlay.get("finding_count") != 0
             or overlay.get("findings") != [] or overlay.get("guide") != (PurePosixPath(guide_dir) / "index.html").as_posix()
             or report.get("pswb_commit") != measured["manifest"]["dependencies"]["PSWB"]["sha"]):

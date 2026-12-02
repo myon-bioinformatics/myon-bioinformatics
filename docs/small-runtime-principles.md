@@ -138,9 +138,13 @@ Examples observed on 2026-12-02: QueRyu's `queryu.py` owns verified cache/tar;
 BlueProbe retains domain parsers in `probelib`; NagoyAction's `nagoyalib`
 contains optional inbox/research work; DRAgoWing's `draglib` contains native
 overlap while stdlib rendering remains in `dragowing.py`. The large FFSS entry
-is not a violation by its size. SSIS and Ironmate legitimately expose multiple
-root CLIs. Pending TopOntoLogy/TaxOntOy package PRs should follow the same
-decision process without assuming a merge.
+is not a violation by its size. SSIS retains distinct public CLI and
+MCP/webhook-service entry points even with the service under `seqlib/`;
+Ironmate now delegates its Office CLI through `ironmate.py` into specialist
+`ironlib/` and is **not** a standalone one-file distribution. The location
+reflects ownership rather than a mandatory one-root-file quota. Pending
+TopOntoLogy/TaxOntOy package PRs should follow the same decision process
+without assuming a merge.
 
 The [read-only placement inventory](module-placement-inventory.json) records a
 first wave of 16 current public Python trees with explicitly documented
