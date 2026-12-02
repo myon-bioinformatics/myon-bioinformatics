@@ -913,3 +913,17 @@ web_ui.py/対応LICENSEの2件追加に加え、markdown.py/node_launch.pyの採
 子PR #202で同一blobを持つmainのmerge commit 2af2b6646af5663aa1761be08ee7e0c048c3f680へ
 ref/commitのみ修正し、vendorのバイト・blob_sha・SHA-256は維持した。子main統合後の11件の
 ロックを再確認して本基準に採用した。他の採用pinは変更していない。
+
+### Reusable root entry candidates
+
+```sh
+python -S vendor_fleet_plan.py targets --checkouts .. --format json
+```
+
+Read `targets.repositories[].entry_points` alongside the existing revision and
+category. Candidate paths come from the observed tree, matching the repository
+name or existing placement/catalog entries. This is advisory discovery for
+choosing relevant test/CI helpers, not an import check or a new vendor lock.
+Unused optional capabilities may skip; missing required ones must not count as
+successful tests. The same offline fleet regression suite exercises this
+selection without importing target code. See the [RFP policy](small-runtime-principles.md#canonical-root-entries-as-shared-test-and-ci-candidates).

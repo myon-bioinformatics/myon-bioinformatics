@@ -156,6 +156,53 @@ class DiscoveryAndGraph(FleetFixture):
         self.assertEqual(by["stray"]["category"], "insufficient")
         self.assertIn("lock outside every hub", by["stray"]["reasons"][0])
 
+    def test_root_entry_discovery_reuses_observed_tree_and_placement(self):
+        # Files deliberately raise if imported. Discovery must only observe paths.
+        revision = commit(self.checkouts / "app", {
+            "App.py": 'raise AssertionError("must not execute")\n',
+            "tests/app.py": "raise AssertionError('nested file')\n",
+            "vendor/app.py": "raise AssertionError('vendor copy')\n",
+            "special.py": "raise AssertionError('explicit root entry')\n",
+            "legacy.py": "raise AssertionError('not declared')\n",
+        })
+        commit(self.parent, {"docs/module-placement-inventory.json": json.dumps({
+            "schema": "responsibility-placement/1",
+            "repositories": [{"name": "app", "layout": "core-plus-specialists",
+                              "entries": ["special.py", "missing.py", "tests/app.py"]}],
+        })})
+        f = self.fleet()
+        d = fleet.discover(f)
+        by = {r["repository"]: r for r in d["repositories"]}
+        entries = by["app"]["entry_points"]
+        self.assertEqual(by["app"]["revision"], revision)
+        self.assertEqual(entries["status"], "candidate")
+        self.assertEqual(entries["layout"], "core-plus-specialists")
+        self.assertEqual([c["path"] for c in entries["candidates"]], ["App.py", "special.py"])
+        self.assertEqual(entries["candidates"][0]["basis"], ["repository-name"])
+        self.assertEqual(entries["candidates"][1]["basis"], ["placement-inventory"])
+        self.assertEqual(entries["candidates"][0]["blob"], f.files("app", revision)["App.py"])
+        self.assertTrue(all(c["standalone"] == "not_checked" for c in entries["candidates"]))
+        self.assertEqual(by["tool"]["entry_points"]["candidates"][0]["basis"],
+                         ["repository-name", "vendor-catalog"])
+        self.assertEqual(by["child"]["entry_points"]["status"], "skipped")
+        self.assertEqual(by["old"]["entry_points"]["status"], "skipped")
+        self.assertEqual(by["old"]["entry_points"]["candidates"], [])
+        shown = fleet.render({"targets": d}, sections=fleet.SECTIONS["targets"])
+        self.assertIn("root Python entry candidates", shown)
+        self.assertIn("special.py", shown)
+        # No implicit vendor registration or rewriting of the source tree.
+        self.assertEqual(git(self.checkouts / "app", "status", "--porcelain"), "")
+
+    def test_entry_candidates_do_not_guess_nested_or_missing_paths(self):
+        entries = fleet._entry_candidates("Err-o-RoadRunner", {
+            "erroroadrunner.py": "a" * 40, "errlib/erroroadrunner.py": "b" * 40,
+            "other.py": "c" * 40,
+        }, {}, [{"repository": OWNER + "/Err-o-RoadRunner", "source": "removed.py"}])
+        self.assertEqual([c["path"] for c in entries], ["erroroadrunner.py"])
+        self.assertEqual(entries[0]["standalone"], "not_checked")
+        self.assertEqual(fleet._entry_candidates("TalkCompress", {"RulePeerCodec/codec.py": "d" * 40},
+                                                {"entries": []}, []), [])
+
     def test_graph_edges_indirect_impact_and_no_cycle(self):
         _f, _d, graph = self.analysed()
         pairs = {(e["source"], e["target"], e["kind"]) for e in graph["edges"]}

@@ -368,3 +368,30 @@ already uses test-only, pinned sources for `cli_args.run_cli`,
 `xprobe.run_cases` and `BlueProbe.HtmlTree`. [PSWB #349](https://github.com/myon-bioinformatics/PySaiyanWeBoo/pull/349)
 adds current-job `yourself` observations; that PR is **not** an adopted
 runtime dependency or proof of a successful CI until checked.
+
+### Canonical root entries as shared test and CI candidates
+
+Assume a public, non-archived repository's canonical root entry is a candidate
+for reuse by any relevant consumer, including tests and CI. It is not limited
+to its own CLI or unit tests. Discover names case-insensitively and tolerate
+hyphen/underscore spelling differences as hints; respect explicit names and
+abbreviations in the existing module placement inventory and vendor catalog.
+Do not invent a root module for component-oriented or multi-entry projects.
+
+The existing `vendor_fleet_plan.py targets` report now includes `entry_points`
+per repository, drawn from the same observed Git tree (no extra checkout or
+import). It records candidate paths, Git blob where available, discovery basis
+and declared layout. `standalone: not_checked` is deliberately not a successful
+isolated import. A missing checkout is `not_collected`; an excluded repository
+or observed tree with no matching root entry is skipped with its reason.
+No new catalog, dependency ledger, vendor enrollment or automatic execution.
+
+Before writing a generic test/helper, check these candidates and real APIs.
+Stage only selected test-only sources through the existing verified mechanism,
+run the actual relevant operation (cli_args), observe the current environment
+(yourself), and assert the consumer's expectations with the appropriate owner.
+An unneeded capability or explicitly optional unavailable environment can skip
+with a reason. Once selected as required, missing source, import failure,
+invalid evidence or failed behavior must not be converted into a skip/pass.
+Do not install all tools or run every CLI on every job just to satisfy a name
+convention. Preserve actual exit status and distinguish inventory from tests.

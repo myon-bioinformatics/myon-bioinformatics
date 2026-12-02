@@ -67,6 +67,12 @@ policy linked above:
    extending that owner's API over a second local implementation. Keep
    domain-specific adapters at their consuming boundary. Distinguish
    **implemented**, **partially implemented**, and **missing** capabilities.
+   Treat each public, non-archived repository's canonical root Python entry
+   (normally named for the repository) as a reusable capability candidate for
+   tests and CI. Use the existing fleet/placement/catalog observations, then
+   select only relevant APIs. A genuinely unused optional capability may be
+   skipped with a reason; a required selected capability that cannot be loaded,
+   executed or verified must fail or remain explicitly unverified, never pass.
    Apply this to production code, tests, fixtures and CI helpers alike. When a
    generic operation is missing or already implemented locally, contribute it to
    the canonical upstream owner first; update the consumer through its existing
