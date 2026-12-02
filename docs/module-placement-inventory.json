@@ -69,14 +69,13 @@
       "layout": "multiple-public-entries",
       "entries": [
         "ssis.py",
-        "sequence_service.py"
+        "seqlib/sequence_service.py"
       ],
       "specialists": [
-        "seqlib",
-        "protein"
+        "seqlib"
       ],
       "avoid_eager": [],
-      "reason": "CLI and bounded protocol adapters have distinct public contracts; generic sequence operations and protein-specific workflows remain separate."
+      "reason": "The CLI (ssis.py) and opt-in MCP/webhook service (seqlib/sequence_service.py) are distinct public contracts, not one command. Sequence and protein specialists live under seqlib; neither line count nor root-level uniformity justifies a move."
     },
     {
       "name": "FluidFullSpeedSimulation",
@@ -150,19 +149,15 @@
     },
     {
       "name": "Ironmate",
-      "layout": "multiple-public-entries",
+      "layout": "core-plus-specialists",
       "entries": [
-        "pptx_inspect.py",
-        "pptx_replace.py",
-        "pptx_pipeline.py",
-        "xlsx_csv.py"
+        "ironmate.py"
       ],
       "specialists": [
-        "ironlib",
-        "pptx"
+        "ironlib"
       ],
       "avoid_eager": [],
-      "reason": "Separate OOXML operations are real public entry points; force-merging them into a fictional ironmate.py would not improve ownership."
+      "reason": "One coherent Office CLI (ironmate.py) delegates to ironlib specialist modules for PPTX/OOXML/CSV. It is not a one-file distribution: this CLI requires ironlib, and its separate OOXML implementations are permanently specialist."
     },
     {
       "name": "OnTautoLogy",

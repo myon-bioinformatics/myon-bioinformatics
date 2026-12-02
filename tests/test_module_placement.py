@@ -19,6 +19,9 @@ def test_inventory_is_valid_and_has_no_size_based_policy():
             "FluidFullSpeedSimulation", "CaChereCyCle", "SciSeqInfSuites"} <= set(repos)
     assert repos["CaChereCyCle"]["layout"] == "canonical-single-file"
     assert repos["SciSeqInfSuites"]["layout"] == "multiple-public-entries"
+    assert repos["SciSeqInfSuites"]["entries"] == ["ssis.py", "seqlib/sequence_service.py"]
+    assert repos["Ironmate"]["entries"] == ["ironmate.py"]
+    assert repos["Ironmate"]["specialists"] == ["ironlib"]
     assert "fluidlib" in repos["FluidFullSpeedSimulation"]["specialists"]
     assert all(item.get("reason") for item in repos.values())
     assert all("max_lines" not in item and "min_calls" not in item for item in repos.values())
