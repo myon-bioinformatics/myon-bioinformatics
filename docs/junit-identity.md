@@ -126,3 +126,31 @@ actionlint .github/workflows/reusable-junit-identity.yml .github/workflows/junit
 
 The collector's dedicated CI lane checks out Err to exercise the real integration
 against local test fixtures, including passing and failing matrix evidence.
+
+
+## Repair handoff (including missing JUnit)
+
+A missing report is not a successful test. If collection is incomplete, the
+workflow also fetches the reviewed cli_args command runner and asks the Actions
+API for the exact current run attempt's completed failed jobs. It investigates
+at most three available failed-job logs with Err-o-RoadRunner's existing
+`squad --actions-log` entry. Each command and log is bounded; raw logs remain
+temporary, and no producer code or repair command is executed. Missing logs,
+query limits and diagnostic failures stay visible.
+
+The workflow publishes an additional `<output-artifact>-handoff` receipt and a
+warning annotation / job summary even when the collection or investigator
+failed. The receipt points to the exact run and attempt, caller-stated tested
+commit, available investigation files and missing reports. States:
+`ready` (complete collection with diagnosis), `partial` (available diagnosis
+but incomplete collection), or `needs_evidence` (no verified diagnosis).
+These are repair-preparation states, not repair success or confirmed causes.
+The receipt carries no raw logs. Existing identity, investigation and producer
+failure statuses remain intact. Successful collection without failures does
+not fetch the investigator or create a handoff.
+
+This applies when the collector itself runs; cancelled workflows, failure
+before dispatching the collector, and workflows without this shared lane
+require a separate monitoring/notification path. A warning and artifact do not
+guarantee personal notification or agent pickup. An agent or operator should
+consume the handoff, repair the owning repository, and verify the next CI run.

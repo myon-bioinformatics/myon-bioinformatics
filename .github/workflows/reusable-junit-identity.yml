@@ -26,7 +26,7 @@ permissions:
 jobs:
   collect:
     runs-on: ubuntu-latest
-    timeout-minutes: 9  # Original collection budget plus bounded optional investigation.
+    timeout-minutes: 12  # Collection plus bounded investigations and handoff.
     steps:
       - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         with:
@@ -225,7 +225,7 @@ jobs:
           if-no-files-found: error
       - name: Fetch failure investigator
         id: erroroadrunner
-        if: ${{ !cancelled() && steps.import_reports.outputs.has_failures == 'true' }}
+        if: ${{ !cancelled() && (failure() || steps.import_reports.outputs.has_failures == 'true') }}
         continue-on-error: true
         timeout-minutes: 1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -236,9 +236,6 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             /erroroadrunner.py
-            /triage.py
-            /sentinel.py
-            /squad.py
             /errlib/
             /pyproject.toml
           sparse-checkout-cone-mode: false
@@ -281,8 +278,119 @@ jobs:
           print((output / "summary.txt").read_text(encoding="utf-8"))
           sys.exit(code)
           PY
+
+      - name: Fetch command runner for incomplete evidence
+        id: command_runner
+        if: ${{ !cancelled() && steps.import_reports.outcome != 'success' && steps.erroroadrunner.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: myon-bioinformatics/cli_args
+          ref: 3490b9c696bb515994474ea0de31b59c40cb47ff # Existing parent vendor lock's reviewed source.
+          path: shared-cli-args
+          persist-credentials: false
+          sparse-checkout: cli_args.py
+          sparse-checkout-cone-mode: false
+      - name: Investigate incomplete CI evidence
+        id: setup_investigation
+        if: ${{ !cancelled() && steps.import_reports.outcome != 'success' && steps.erroroadrunner.outcome == 'success' && steps.command_runner.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONPATH: shared-cli-args
+          SOURCE_REPOSITORY: ${{ github.repository }}
+          SOURCE_RUN_ID: ${{ github.run_id }}
+          SOURCE_RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import sys
+          import tempfile
+
+          from cli_args import Command, run_command
+
+          repo = os.environ["SOURCE_REPOSITORY"]
+          run_id = os.environ["SOURCE_RUN_ID"]
+          attempt = os.environ["SOURCE_RUN_ATTEMPT"]
+          if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo) or not (
+                  run_id.isdecimal() and attempt.isdecimal()):
+              raise SystemExit("Invalid run identity")
+          output = Path("investigation").resolve()
+          output.mkdir(exist_ok=True)
+          entry = Path("shared-erroroadrunner/erroroadrunner.py").resolve()
+          recovery = {"jobs": [], "complete": False, "reason": None}
+
+          def invoke(argv, timeout=15, cwd=None):
+              try:
+                  result = run_command(Command(tuple(argv)), timeout=timeout, cwd=cwd,
+                                       max_output_bytes=2_000_000)
+              except OSError:
+                  return None
+              if result.returncode != 0 or result.timed_out or result.output_limited:
+                  return None
+              return result.stdout
+
+          # Exact attempt, not the latest run, previous retry, or another runner's logs.
+          try:
+              text = invoke(["gh", "api", f"repos/{repo}/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100"])
+              payload = json.loads(text) if text is not None else None
+              if not isinstance(payload, dict) or not isinstance(payload.get("jobs"), list):
+                  raise ValueError("job listing unavailable")
+              jobs = payload["jobs"]
+              total = payload.get("total_count")
+              if type(total) is not int or total < len(jobs) or len(jobs) > 100:
+                  raise ValueError("invalid job listing")
+              recovery["complete"] = total == len(jobs)
+              if not recovery["complete"]:
+                  recovery["reason"] = "job_list_limit"
+              failed = sorted({job["id"] for job in jobs if isinstance(job, dict)
+                               and type(job.get("id")) is int and job["id"] > 0
+                               and job.get("status") == "completed"
+                               and job.get("conclusion") in ("failure", "timed_out", "startup_failure")})
+              # Inspect a bounded number; all remaining failed job links are still handed off.
+              with tempfile.TemporaryDirectory(prefix="erroroadrunner-logs-") as folder:
+                  for index, job_id in enumerate(failed):
+                      row = {"job_id": job_id, "status": "not_investigated_limit"}
+                      recovery["jobs"].append(row)
+                      if index >= 3:
+                          continue
+                      log = invoke(["gh", "api", f"repos/{repo}/actions/jobs/{job_id}/logs"])
+                      if not log or not log.strip():
+                          row["status"] = "log_unavailable"
+                          continue
+                      path = Path(folder) / f"{job_id}.log"
+                      path.write_text(log, encoding="utf-8")
+                      report = output / f"setup-{job_id}.json"
+                      result = invoke([sys.executable, "-S", str(entry), "squad", "--offline",
+                                       "--squads", "none", "--format", "short", "--project-root", folder,
+                                       "--actions-log", str(path), "--report-json", str(report)],
+                                      timeout=20, cwd=folder)
+                      if result is not None and report.is_file() and report.stat().st_size <= 2_000_000:
+                          try:
+                              doc = json.loads(report.read_text(encoding="utf-8"))
+                              if (doc.get("schema") != "sentinel-report/v1" or doc.get("mode") != "evidence"
+                                      or doc.get("command", {}).get("argv") != []
+                                      or not doc.get("evidence", {}).get("actions_log_path")):
+                                  raise ValueError("invalid investigation")
+                          except (OSError, ValueError, TypeError, AttributeError):
+                              pass
+                          else:
+                              row.update(status="investigated", report=report.name)
+                              continue
+                      report.unlink(missing_ok=True)
+                      row["status"] = "investigation_unavailable"
+          except (OSError, ValueError, TypeError, AttributeError):
+              recovery.update(complete=False, reason="job_listing_unavailable")
+          # No raw logs or untrusted stderr are published.
+          (output / "recovery.json").write_text(json.dumps(recovery, indent=2, sort_keys=True), encoding="utf-8")
+          PY
       - name: Preserve failure investigation
-        if: ${{ !cancelled() && steps.import_reports.outputs.has_failures == 'true' && steps.investigation.outcome != 'skipped' }}
+        if: ${{ !cancelled() && (steps.investigation.outcome == 'success' || steps.investigation.outcome == 'failure' || steps.setup_investigation.outcome == 'success' || steps.setup_investigation.outcome == 'failure') }}
         continue-on-error: true
         timeout-minutes: 1
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -290,4 +398,105 @@ jobs:
           name: ${{ inputs.output-artifact }}-investigation
           path: investigation/
           if-no-files-found: warn
+          retention-days: 14
+
+      - name: Prepare repair handoff
+        id: handoff
+        if: ${{ !cancelled() && (failure() || steps.import_reports.outputs.has_failures == 'true') }}
+        env:
+          SOURCE_REPOSITORY: ${{ github.repository }}
+          SOURCE_RUN_ID: ${{ github.run_id }}
+          SOURCE_RUN_ATTEMPT: ${{ github.run_attempt }}
+          SOURCE_EVENT_SHA: ${{ github.sha }}
+          COLLECTION_OUTCOME: ${{ steps.import_reports.outcome }}
+          INVESTIGATION_OUTCOME: ${{ steps.investigation.outcome }}
+          OUTPUT_ARTIFACT: ${{ inputs.output-artifact }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import re
+
+          def read(path):
+              try:
+                  p = Path(path)
+                  if not p.is_file() or p.is_symlink():
+                      return {}
+                  with p.open("rb") as stream:
+                      raw = stream.read(2_000_001)
+                  if len(raw) > 2_000_000:
+                      return {}
+                  obj = json.loads(raw)
+                  return obj if isinstance(obj, dict) else {}
+              except (OSError, ValueError):
+                  return {}
+
+          repo = os.environ["SOURCE_REPOSITORY"]
+          run = os.environ["SOURCE_RUN_ID"]
+          attempt = os.environ["SOURCE_RUN_ATTEMPT"]
+          if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo) or not (run.isdecimal() and attempt.isdecimal()):
+              raise SystemExit("Invalid run identity")
+          url = f"https://github.com/{repo}/actions/runs/{run}/attempts/{attempt}"
+          collection = read("identity/collection.json")
+          complete = collection.get("complete") is True and os.environ["COLLECTION_OUTCOME"] == "success"
+          recovery = read("investigation/recovery.json")
+          reports = []
+          jobs = []
+          paths = [(Path("investigation/report.json"), None)]
+          for row in recovery.get("jobs", [])[:100]:
+              if not isinstance(row, dict) or type(row.get("job_id")) is not int or row["job_id"] <= 0:
+                  continue
+              job_id = row["job_id"]
+              status = row.get("status")
+              if status not in ("investigated", "log_unavailable", "investigation_unavailable", "not_investigated_limit"):
+                  status = "unknown"
+              jobs.append({"job_id": job_id, "status": status,
+                           "url": f"https://github.com/{repo}/actions/runs/{run}/job/{job_id}"})
+              if status == "investigated":
+                  paths.append((Path(f"investigation/setup-{job_id}.json"), job_id))
+          for path, job_id in paths:
+              doc = read(path)
+              if (doc.get("schema") == "sentinel-report/v1" and doc.get("mode") == "evidence"
+                      and isinstance(doc.get("triage"), dict)
+                      and isinstance(doc.get("next_investigation_steps"), list)
+                      and (job_id is not None or os.environ["INVESTIGATION_OUTCOME"] == "success")):
+                  reports.append({"file": path.name, "job_id": job_id})
+          missing = collection.get("missing_reports", [])
+          missing = [name for name in missing[:100] if isinstance(name, str)
+                     and re.fullmatch(r"[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+\.xml", name)
+                     and len(name) <= 240] if isinstance(missing, list) else []
+          status = "ready" if complete and reports else "partial" if reports else "needs_evidence"
+          artifact = os.environ["OUTPUT_ARTIFACT"]
+          # The report is owned by Err-o-RoadRunner; this receipt only routes it.
+          doc = {"schema": "ci-failure-handoff/1", "repository": repo, "run_id": run, "attempt": attempt,
+                 "run_url": url, "event_sha": os.environ["SOURCE_EVENT_SHA"],
+                 "tested_commit_sha": collection.get("commit_sha"), "status": status,
+                 "collection_complete": complete, "missing_reports": missing,
+                 "investigation_artifact": artifact + "-investigation" if reports else None,
+                 "identity_artifact": artifact, "diagnoses": reports, "failed_jobs": jobs,
+                 "job_listing_complete": recovery.get("complete"),
+                 "next_action": ("Review the Err-o-RoadRunner report, then repair and re-test the original checkout."
+                                 if reports else "Recover the failed step logs and producer environment from the original run; do not treat missing reports as passing tests.")}
+          output = Path("handoff")
+          output.mkdir(exist_ok=True)
+          (output / "handoff.json").write_text(json.dumps(doc, sort_keys=True, indent=2), encoding="utf-8")
+          summary = ["## 🚑 CI failure handoff", f"- Status: **{status}**",
+                     f"- [Original run / attempt]({url})", f"- Collection complete: {complete}",
+                     f"- Missing report count: {len(missing)}", f"- Diagnosis count: {len(reports)}",
+                     f"- Next: {doc['next_action']}"]
+          summary.extend(f"- [Failed job {row['job_id']}]({row['url']}): {row['status']}" for row in jobs)
+          if reports:
+              summary.append("- Use the investigation artifact attached to this run for findings, hypotheses and fix candidates.")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
+              handle.write("\n" + "\n".join(summary) + "\n")
+          print(f"::warning title=CI failure handoff::{status}; original run {url}")
+          PY
+      - name: Preserve repair handoff
+        if: ${{ !cancelled() && steps.handoff.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.output-artifact }}-handoff
+          path: handoff/handoff.json
+          if-no-files-found: error
           retention-days: 14

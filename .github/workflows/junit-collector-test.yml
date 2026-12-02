@@ -37,9 +37,6 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             /erroroadrunner.py
-            /triage.py
-            /sentinel.py
-            /squad.py
             /errlib/
             /pyproject.toml
           sparse-checkout-cone-mode: false

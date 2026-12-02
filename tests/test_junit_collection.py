@@ -293,7 +293,7 @@ def test_real_err_entry_receives_saved_matrix_without_caller_checkout(tmp_path):
     source = Path(os.environ['ERROROADRUNNER_SOURCE']).resolve()
     provider = tmp_path / 'shared-erroroadrunner'
     provider.mkdir()
-    for name in ('erroroadrunner.py', 'triage.py', 'sentinel.py', 'squad.py', 'pyproject.toml'):
+    for name in ('erroroadrunner.py', 'pyproject.toml'):
         shutil.copyfile(source / name, provider / name)
     shutil.copytree(source / 'errlib', provider / 'errlib', ignore=shutil.ignore_patterns('__pycache__'))
     result, summary, _ = run_collection(tmp_path, {
@@ -314,3 +314,54 @@ def test_real_err_entry_receives_saved_matrix_without_caller_checkout(tmp_path):
     assert report['records'][0]['error_type'] == 'AssertionError'
     assert Path(report['command']['cwd']).parent != tmp_path
     assert (tmp_path / 'step-summary').is_file()
+
+
+def run_handoff(tmp_path, *, collection_outcome="failure", investigation_outcome="skipped"):
+    env = dict(os.environ, SOURCE_REPOSITORY="owner/repo", SOURCE_RUN_ID="123",
+               SOURCE_RUN_ATTEMPT="2", SOURCE_EVENT_SHA="a" * 40,
+               COLLECTION_OUTCOME=collection_outcome, INVESTIGATION_OUTCOME=investigation_outcome,
+               OUTPUT_ARTIFACT="failure-identity", GITHUB_STEP_SUMMARY=str(tmp_path / "step-summary"))
+    result = run_command(Command([sys.executable, "-c", workflow_python("Prepare repair handoff")]),
+                         cwd=tmp_path, env=env)
+    assert result.returncode == 0, result.stderr
+    return json.loads((tmp_path / "handoff/handoff.json").read_text())
+
+
+def test_missing_junit_does_not_interrupt_handoff(tmp_path):
+    result, summary, _ = run_collection(tmp_path, {})
+    assert result.returncode == 1
+    receipt = run_handoff(tmp_path)
+    assert receipt["status"] == "needs_evidence" and not receipt["collection_complete"]
+    assert receipt["missing_reports"] == summary["missing_reports"]
+    assert receipt["run_url"].endswith("/runs/123/attempts/2")
+    assert not receipt["diagnoses"] and receipt["investigation_artifact"] is None
+    assert "do not treat missing reports as passing tests" in receipt["next_action"]
+
+
+def test_valid_report_and_partial_setup_evidence_reach_repair_handoff(tmp_path):
+    run_collection(tmp_path, {}, commit_sha="b" * 40)
+    out = tmp_path / "investigation"
+    out.mkdir()
+    report = {"schema": "sentinel-report/v1", "mode": "evidence",
+              "triage": {"found": ["redacted details stay in investigation"]},
+              "next_investigation_steps": ["inspect failing setup"]}
+    (out / "setup-456.json").write_text(json.dumps(report))
+    (out / "recovery.json").write_text(json.dumps({"complete": True, "jobs": [
+        {"job_id": 456, "status": "investigated"}, {"job_id": 789, "status": "log_unavailable"}]}))
+    receipt = run_handoff(tmp_path)
+    assert receipt["status"] == "partial" and not receipt["collection_complete"]
+    assert receipt["tested_commit_sha"] == "b" * 40 and receipt["event_sha"] == "a" * 40
+    assert receipt["diagnoses"] == [{"file": "setup-456.json", "job_id": 456}]
+    assert receipt["failed_jobs"][1]["status"] == "log_unavailable"
+    assert "redacted details" not in json.dumps(receipt)
+    assert receipt["investigation_artifact"] == "failure-identity-investigation"
+
+
+def test_failed_investigator_cannot_pass_off_stale_report(tmp_path):
+    run_collection(tmp_path, {"job/a.xml": b'<testsuite><testcase name="a"><failure/></testcase></testsuite>'})
+    out = tmp_path / "investigation"
+    out.mkdir()
+    (out / "report.json").write_text(json.dumps({"schema": "sentinel-report/v1", "mode": "evidence",
+                                                 "triage": {}, "next_investigation_steps": []}))
+    receipt = run_handoff(tmp_path, collection_outcome="success", investigation_outcome="failure")
+    assert receipt["status"] == "needs_evidence" and receipt["diagnoses"] == []
