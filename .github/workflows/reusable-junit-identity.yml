@@ -14,6 +14,10 @@ on:
       output-artifact:
         type: string
         default: "failure-identity"
+      producer-failed:
+        description: "Caller observed a failed producer job, even if available JUnit reports pass"
+        type: boolean
+        default: false
       commit-sha:
         description: "Full SHA of the checkout that produced the reports (caller-stated; empty keeps null)"
         type: string
@@ -225,7 +229,7 @@ jobs:
           if-no-files-found: error
       - name: Fetch failure investigator
         id: erroroadrunner
-        if: ${{ !cancelled() && (failure() || steps.import_reports.outputs.has_failures == 'true') }}
+        if: ${{ !cancelled() && (failure() || inputs.producer-failed || steps.import_reports.outputs.has_failures == 'true') }}
         continue-on-error: true
         timeout-minutes: 1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -281,7 +285,7 @@ jobs:
 
       - name: Fetch command runner for incomplete evidence
         id: command_runner
-        if: ${{ !cancelled() && steps.import_reports.outcome != 'success' && steps.erroroadrunner.outcome == 'success' }}
+        if: ${{ !cancelled() && (steps.import_reports.outcome != 'success' || inputs.producer-failed) && steps.erroroadrunner.outcome == 'success' }}
         continue-on-error: true
         timeout-minutes: 1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -294,7 +298,7 @@ jobs:
           sparse-checkout-cone-mode: false
       - name: Investigate incomplete CI evidence
         id: setup_investigation
-        if: ${{ !cancelled() && steps.import_reports.outcome != 'success' && steps.erroroadrunner.outcome == 'success' && steps.command_runner.outcome == 'success' }}
+        if: ${{ !cancelled() && (steps.import_reports.outcome != 'success' || inputs.producer-failed) && steps.erroroadrunner.outcome == 'success' && steps.command_runner.outcome == 'success' }}
         continue-on-error: true
         timeout-minutes: 3
         env:
@@ -402,13 +406,14 @@ jobs:
 
       - name: Prepare repair handoff
         id: handoff
-        if: ${{ !cancelled() && (failure() || steps.import_reports.outputs.has_failures == 'true') }}
+        if: ${{ !cancelled() && (failure() || inputs.producer-failed || steps.import_reports.outputs.has_failures == 'true') }}
         env:
           SOURCE_REPOSITORY: ${{ github.repository }}
           SOURCE_RUN_ID: ${{ github.run_id }}
           SOURCE_RUN_ATTEMPT: ${{ github.run_attempt }}
           SOURCE_EVENT_SHA: ${{ github.sha }}
           COLLECTION_OUTCOME: ${{ steps.import_reports.outcome }}
+          PRODUCER_FAILED: ${{ inputs.producer-failed }}
           INVESTIGATION_OUTCOME: ${{ steps.investigation.outcome }}
           OUTPUT_ARTIFACT: ${{ inputs.output-artifact }}
         run: |
@@ -444,7 +449,8 @@ jobs:
           reports = []
           jobs = []
           paths = [(Path("investigation/report.json"), None)]
-          for row in recovery.get("jobs", [])[:100]:
+          recovery_jobs = recovery.get("jobs", [])
+          for row in (recovery_jobs[:100] if isinstance(recovery_jobs, list) else []):
               if not isinstance(row, dict) or type(row.get("job_id")) is not int or row["job_id"] <= 0:
                   continue
               job_id = row["job_id"]
@@ -466,13 +472,17 @@ jobs:
           missing = [name for name in missing[:100] if isinstance(name, str)
                      and re.fullmatch(r"[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+\.xml", name)
                      and len(name) <= 240] if isinstance(missing, list) else []
-          status = "ready" if complete and reports else "partial" if reports else "needs_evidence"
+          recovered = recovery.get("complete") is True and all(row["status"] == "investigated" for row in jobs)
+          required_recovery = os.environ.get("PRODUCER_FAILED") == "true" or not complete
+          status = ("ready" if complete and reports and (not required_recovery or recovered)
+                    else "partial" if reports else "needs_evidence")
           artifact = os.environ["OUTPUT_ARTIFACT"]
           # The report is owned by Err-o-RoadRunner; this receipt only routes it.
           doc = {"schema": "ci-failure-handoff/1", "repository": repo, "run_id": run, "attempt": attempt,
                  "run_url": url, "event_sha": os.environ["SOURCE_EVENT_SHA"],
                  "tested_commit_sha": collection.get("commit_sha"), "status": status,
                  "collection_complete": complete, "missing_reports": missing,
+                 "producer_failed": os.environ.get("PRODUCER_FAILED") == "true",
                  "investigation_artifact": artifact + "-investigation" if reports else None,
                  "identity_artifact": artifact, "diagnoses": reports, "failed_jobs": jobs,
                  "job_listing_complete": recovery.get("complete"),

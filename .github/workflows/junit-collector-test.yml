@@ -67,4 +67,5 @@ jobs:
     with:
       expected-reports: '["junit-collector-tests/collector-tests.xml"]'
       output-artifact: collector-test-identity
+      producer-failed: ${{ contains(needs.*.result, 'failure') }}
       commit-sha: ${{ github.sha }}

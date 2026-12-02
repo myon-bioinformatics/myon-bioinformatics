@@ -21,6 +21,7 @@ they deliberately update that pin.
       expected-reports: '["junit-py3.12/pytest-3.12.xml", "junit-py3.14/pytest-3.14.xml"]'
       artifact-pattern: "junit-*"
       output-artifact: "failure-identity"
+      producer-failed: ${{ contains(needs.*.result, 'failure') }}
       commit-sha: ${{ github.sha }}
 ```
 
@@ -130,8 +131,8 @@ against local test fixtures, including passing and failing matrix evidence.
 
 ## Repair handoff (including missing JUnit)
 
-A missing report is not a successful test. If collection is incomplete, the
-workflow also fetches the reviewed cli_args command runner and asks the Actions
+A missing report is not a successful test. If collection is incomplete, or the caller passes `producer-failed: true` from
+its actual producer job results, the workflow also fetches the reviewed cli_args command runner and asks the Actions
 API for the exact current run attempt's completed failed jobs. It investigates
 at most three available failed-job logs with Err-o-RoadRunner's existing
 `squad --actions-log` entry. Each command and log is bounded; raw logs remain
@@ -142,7 +143,7 @@ The workflow publishes an additional `<output-artifact>-handoff` receipt and a
 warning annotation / job summary even when the collection or investigator
 failed. The receipt points to the exact run and attempt, caller-stated tested
 commit, available investigation files and missing reports. States:
-`ready` (complete collection with diagnosis), `partial` (available diagnosis
+`ready` (complete collection with diagnosis and no unresolved requested recovery), `partial` (available diagnosis
 but incomplete collection), or `needs_evidence` (no verified diagnosis).
 These are repair-preparation states, not repair success or confirmed causes.
 The receipt carries no raw logs. Existing identity, investigation and producer

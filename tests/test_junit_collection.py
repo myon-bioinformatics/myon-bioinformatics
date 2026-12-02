@@ -320,6 +320,7 @@ def run_handoff(tmp_path, *, collection_outcome="failure", investigation_outcome
     env = dict(os.environ, SOURCE_REPOSITORY="owner/repo", SOURCE_RUN_ID="123",
                SOURCE_RUN_ATTEMPT="2", SOURCE_EVENT_SHA="a" * 40,
                COLLECTION_OUTCOME=collection_outcome, INVESTIGATION_OUTCOME=investigation_outcome,
+               PRODUCER_FAILED="false",
                OUTPUT_ARTIFACT="failure-identity", GITHUB_STEP_SUMMARY=str(tmp_path / "step-summary"))
     result = run_command(Command([sys.executable, "-c", workflow_python("Prepare repair handoff")]),
                          cwd=tmp_path, env=env)
@@ -365,3 +366,57 @@ def test_failed_investigator_cannot_pass_off_stale_report(tmp_path):
                                                  "triage": {}, "next_investigation_steps": []}))
     receipt = run_handoff(tmp_path, collection_outcome="success", investigation_outcome="failure")
     assert receipt["status"] == "needs_evidence" and receipt["diagnoses"] == []
+
+
+def test_setup_log_recovery_uses_exact_attempt_and_real_investigator(tmp_path):
+    if "ERROROADRUNNER_SOURCE" not in os.environ:
+        pytest.skip("Set ERROROADRUNNER_SOURCE to the provider Err checkout")
+    source = Path(os.environ["ERROROADRUNNER_SOURCE"]).resolve()
+    provider = tmp_path / "shared-erroroadrunner"
+    provider.mkdir()
+    for name in ("erroroadrunner.py", "pyproject.toml"):
+        shutil.copyfile(source / name, provider / name)
+    shutil.copytree(source / "errlib", provider / "errlib", ignore=shutil.ignore_patterns("__pycache__"))
+    cli = tmp_path / "shared-cli-args"
+    cli.mkdir()
+    shutil.copyfile(WORKFLOW.parents[2] / "vendor/cli_args.py", cli / "cli_args.py")
+    commands = tmp_path / "bin"
+    commands.mkdir()
+    gh = commands / "gh"
+    # Synthetic transport only. The actual command runner and Err diagnosis run.
+    gh.write_text("#!" + sys.executable + "\n" + r'''
+import json, sys
+if sys.argv[1:] == ["api", "repos/owner/repo/actions/runs/123/attempts/2/jobs?per_page=100"]:
+    print(json.dumps({"total_count": 3, "jobs": [
+        {"id": 456, "status": "completed", "conclusion": "timed_out"},
+        {"id": 789, "status": "completed", "conclusion": "failure"},
+        {"id": 999, "status": "completed", "conclusion": "success"},
+    ]}))
+elif sys.argv[1:] == ["api", "repos/owner/repo/actions/jobs/456/logs"]:
+    print("CI test\tInstall dependencies\t2000-01-01T00:00:00.0000000Z ##[error]The action 'Install dependencies' has timed out after 15 minutes.")
+elif sys.argv[1:] == ["api", "repos/owner/repo/actions/jobs/789/logs"]:
+    sys.exit(1)
+else:
+    sys.exit(9)
+''', encoding="utf-8")
+    gh.chmod(0o755)
+    run_collection(tmp_path, {})
+    env = dict(os.environ, PATH=str(commands) + os.pathsep + os.environ["PATH"],
+               PYTHONPATH=str(cli), SOURCE_REPOSITORY="owner/repo", SOURCE_RUN_ID="123",
+               SOURCE_RUN_ATTEMPT="2")
+    result = run_command(Command([sys.executable, "-c", workflow_python("Investigate incomplete CI evidence")]),
+                         cwd=tmp_path, env=env)
+    assert result.returncode == 0, result.stderr
+    recovery = json.loads((tmp_path / "investigation/recovery.json").read_text())
+    assert recovery["complete"]
+    assert recovery["jobs"] == [
+        {"job_id": 456, "status": "investigated", "report": "setup-456.json"},
+        {"job_id": 789, "status": "log_unavailable"},
+    ]
+    report = json.loads((tmp_path / "investigation/setup-456.json").read_text())
+    assert report["mode"] == "evidence" and not report["outcome"]["junit_failure"]
+    assert any("Install dependencies" in line for line in report["triage"]["found"])
+    assert not list((tmp_path / "investigation").glob("*.log"))
+    receipt = run_handoff(tmp_path)
+    assert receipt["status"] == "partial"
+    assert receipt["diagnoses"] == [{"file": "setup-456.json", "job_id": 456}]
