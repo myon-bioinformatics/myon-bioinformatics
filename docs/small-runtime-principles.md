@@ -256,3 +256,115 @@ stay external. An unknown fenced language stays an escaped code block rather
 than triggering speculative rendering. No new runtime dependencies or
 compatibility layers for this convenience alone.
 
+### Upstream-first reuse for implementation and tests
+
+Local ownership is not evidence that a capability is domain-specific. When a
+consumer already has a generic helper (including a test-only parser, fixture
+builder, assertion runner, cache or CLI helper), inspect the existing provider
+and its real consumers first. If its public API is missing the capability,
+contribute the smallest generalizable change and regression tests to that
+provider; then update the consumer's canonical dependency or verified vendor
+snapshot/subtree and remove the duplicate. Do not patch vendored bytes only,
+maintain an indefinite local fallback, or import a production dependency just
+to avoid using an existing test-only entry point.
+
+For example, BlueProbe owns HTML/DOM observations, xprobe owns reusable case
+execution and boundary inputs, and BrowserTestKit owns browser rendering and
+interaction evidence. Consumers own their domain-specific fixtures, expected
+results and acceptance criteria. Use the existing APIs first; a missing
+assertion or observation primitive should be contributed to the appropriate
+owner, not copied into each consumer. Reuse stdlib primitives directly where
+no shared contract is needed. A parser observation is not proof of HTML5
+conformance, visual fidelity or browser behavior.
+
+Keep the existing source identity and lock/subtree governance: verify the
+upstream revision and behavior, adopt the accepted source through the existing
+mechanism, verify the real downstream call path including failures, and retire
+superseded code and tests that exist only for compatibility. Candidate source
+used in test-only integration must be distinguished from an adopted vendor
+revision. Record the owner, upstream change, consumer adoption, deleted local
+implementation and verified/remaining tests in the RFP handoff. Do not create
+another distribution mechanism or generic wrapper merely to enforce this rule.
+
+### Command execution and environment freshness
+
+A consumer deciding *what* to do is not a reason to own another process
+launcher. [cli_args](https://github.com/myon-bioinformatics/cli_args) already
+provides `Command` (ordered argv without shell interpolation), `run_command`
+(bounded timeout/output, exit status, stdout/stderr, env/cwd, dry-run) and
+`run_cli` for Python scripts. When a real child process is needed, reuse the
+canonical supported API and fix the calling tests/CI after changing its
+interface; do not preserve independent `subprocess.run` wrappers merely
+because they already exist. A plain stdlib operation needs no CLI process at
+all. The consumer still owns domain commands, authorization, ordering and
+acceptance criteria. No generic workflow runner is implied.
+
+[yourself](https://github.com/myon-bioinformatics/yourself) is the
+read-only owner of observed execution context, not the owner of commands,
+installs or repairs. Prefer its existing `collect()`, `diagnose()`,
+`runtime_facts()`, `session_facts()` and (in GitHub Actions)
+`runner_fingerprint()` to assumptions copied from an old README, CI log,
+container image or another machine. Observations are local to the actual
+host, interpreter and collection time. `session_facts()` already reports
+local observation time; runner fingerprints report image metadata when
+available. Capture the observation in the **same job/attempt**, before
+choosing version-dependent commands, and correlate it with the source SHA
+and run identity in the consumer's existing evidence mechanism. A snapshot
+from a different host or earlier run is historical evidence, not proof of
+the current execution environment. Unknown/unavailable observations must
+stay unknown; do not invent a version or silently treat a missing tool as
+absent on every platform.
+
+The minimal handoff is: **observe actual environment -> select existing
+canonical program/argv -> execute through cli_args -> validate real
+result and record provenance**. `cli_args` must not reimplement environment
+probing, and `yourself.py` must not acquire arbitrary command execution,
+installation, repair or shell scripting. Do not introduce extra local
+compatibility shims or vendor copies. Honor existing code ownership,
+pinned blobs and non-squash subtree synchronization; keep actual failures
+visible rather than hiding them behind a fallback. This rule does not authorize
+external changes that were not already requested.
+
+### Error and HTML evidence: connect the actual producers
+
+Shared tools cannot detect failures they are not passed. The reusable
+[xprobe](https://github.com/myon-bioinformatics/xprobe) APIs include
+`run_cases`, `boundary_cases`, `discover_import_references`, the
+`pytest_receipt` validator and `cases_from_junit`. They help test a real
+consumer's explicit inputs, identify retired imports and interpret test
+outcomes. A clean static scan is not proof that the module imports, that pytest
+collected the intended tests or that the generated HTML is correct.
+`cases_from_junit` can successfully import **failed** test records; its
+success return value is not the child process result. An expected failure
+passes only when the consumer explicitly specified it and the observed
+failure/exit code matches. Missing/truncated/uncollected receipts must not be
+silently treated as green. `xprobe` is not the process launcher or the
+error-diagnosis owner; `cli_args` handles executing the child and its
+stdout/stderr/returncode, while Err-o-RoadRunner handles investigation.
+
+[BlueProbe](https://github.com/myon-bioinformatics/BlueProbe) provides
+`HtmlTree`, `HtmlSource` and DOM/HTML observation. It can examine the
+**actual Markdown/ascii_artist/DRAgoWing/PSWB HTML output** using known
+selectors and compare observed structure, text, attributes, escaped content
+and omitted unsafe nodes against **consumer-owned** expectations. Its static
+`html.parser` model is intentionally not HTML5/browser fidelity, nor a
+second Markdown renderer. Use BrowserTestKit for JS, CSS, geometry and
+interaction evidence. Do not write a new local HTML parser simply because
+BlueProbe is not in the consumer's runtime dependencies: reuse approved
+test-only sources and preserve their Git SHA/blob identity.
+
+The reusable acceptance chain for a relevant HTML/CLI migration is:
+`yourself` records the **current** runner/interpreter; `cli_args`
+executes the real command and keeps its status/stdout/stderr; `xprobe`
+runs real positive/negative cases and examines available complete test
+evidence; `BlueProbe` inspects the emitted static HTML; BrowserTestKit
+checks browser behavior where needed; the consumer asserts domain success
+and attaches actual source/runner/test identities. Every stage must be
+either verified or explicitly recorded as **not run**. The presence of
+these APIs alone is not proof that a particular CI workflow invoked them.
+
+Concrete adopted consumer: [PSWB rich Markdown integration](https://github.com/myon-bioinformatics/PySaiyanWeBoo/blob/main/tests/test_rich_markdown_integration.py)
+already uses test-only, pinned sources for `cli_args.run_cli`,
+`xprobe.run_cases` and `BlueProbe.HtmlTree`. [PSWB #349](https://github.com/myon-bioinformatics/PySaiyanWeBoo/pull/349)
+adds current-job `yourself` observations; that PR is **not** an adopted
+runtime dependency or proof of a successful CI until checked.

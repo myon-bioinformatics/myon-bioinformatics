@@ -67,6 +67,11 @@ policy linked above:
    extending that owner's API over a second local implementation. Keep
    domain-specific adapters at their consuming boundary. Distinguish
    **implemented**, **partially implemented**, and **missing** capabilities.
+   Apply this to production code, tests, fixtures and CI helpers alike. When a
+   generic operation is missing or already implemented locally, contribute it to
+   the canonical upstream owner first; update the consumer through its existing
+   verified vendor/subtree mechanism and delete the superseded local code. See
+   [upstream-first reuse](docs/small-runtime-principles.md#upstream-first-reuse-for-implementation-and-tests).
 4. **Converge** overlapping implementations: choose the owner explicitly,
    migrate callers/imports/CLI/CI/tests, and remove obsolete copies and
    compatibility aliases. Prefer one canonical API throughout the fleet:
@@ -75,11 +80,29 @@ policy linked above:
    compatibility**. A temporary integration failure is preferable to an
    indefinite shim: fix the actual consumers at the source. Do not add
    dependencies, wrappers or packages solely to avoid checking the real owner.
+   Before using a stale run log, local shell snippet or assumed runtime, check
+   the actual execution boundary: **cli_args** already owns structured argv
+   construction and bounded child-process execution (`Command`,
+   `run_command`, `run_cli`); **yourself.py** owns read-only observation of
+   OS/runtime/tool and CI-runner facts (`collect`, `diagnose`,
+   `runtime_facts`, `session_facts`, `runner_fingerprint`). Collect
+   environment facts on the host/job that will execute the command, at that
+   attempt, rather than copying old CI image/version assumptions. Consumers
+   decide which action is needed and what success means. Do not create another
+   shell/process wrapper, cache an environment report as if it were current, or
+   make yourself.py install/repair tools. Use explicit approvals for external
+   mutations and retain the existing vendor/provenance contracts.
 5. **Verify** the end-to-end call path, negative/corrupt cases and source
    identity, including fixed SHA, subtree, provenance and existing evidence
-   contracts where applicable. Do not silently change those contracts. External
-   service changes require their own authorization; proposing a plan does not
-   authorize executing it.
+   contracts where applicable. Do not silently change those contracts. For
+   test/error evidence, check the existing **xprobe** case/boundary, retired
+   import and native pytest/JUnit observation APIs; retain the original child
+   exit status and distinguish a successfully imported failure report from
+   successful tests. For generated HTML, reuse **BlueProbe** on the actual
+   output as a static DOM observer; use **BrowserTestKit** for browser/visual
+   execution, not a second local HTML parser. A test that never ran or a
+   missing report cannot certify success. External service changes require
+   their own authorization; proposing a plan does not authorize executing it.
 
 In feature PRs, add a brief **RFP / responsibility placement** section that
 answers: what outcome is requested; which canonical repositories/APIs (with
