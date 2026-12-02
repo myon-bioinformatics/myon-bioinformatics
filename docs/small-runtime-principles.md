@@ -285,3 +285,42 @@ used in test-only integration must be distinguished from an adopted vendor
 revision. Record the owner, upstream change, consumer adoption, deleted local
 implementation and verified/remaining tests in the RFP handoff. Do not create
 another distribution mechanism or generic wrapper merely to enforce this rule.
+
+### Command execution and environment freshness
+
+A consumer deciding *what* to do is not a reason to own another process
+launcher. [cli_args](https://github.com/myon-bioinformatics/cli_args) already
+provides `Command` (ordered argv without shell interpolation), `run_command`
+(bounded timeout/output, exit status, stdout/stderr, env/cwd, dry-run) and
+`run_cli` for Python scripts. When a real child process is needed, reuse the
+canonical supported API and fix the calling tests/CI after changing its
+interface; do not preserve independent `subprocess.run` wrappers merely
+because they already exist. A plain stdlib operation needs no CLI process at
+all. The consumer still owns domain commands, authorization, ordering and
+acceptance criteria. No generic workflow runner is implied.
+
+[yourself](https://github.com/myon-bioinformatics/yourself) is the
+read-only owner of observed execution context, not the owner of commands,
+installs or repairs. Prefer its existing `collect()`, `diagnose()`,
+`runtime_facts()`, `session_facts()` and (in GitHub Actions)
+`runner_fingerprint()` to assumptions copied from an old README, CI log,
+container image or another machine. Observations are local to the actual
+host, interpreter and collection time. `session_facts()` already reports
+local observation time; runner fingerprints report image metadata when
+available. Capture the observation in the **same job/attempt**, before
+choosing version-dependent commands, and correlate it with the source SHA
+and run identity in the consumer's existing evidence mechanism. A snapshot
+from a different host or earlier run is historical evidence, not proof of
+the current execution environment. Unknown/unavailable observations must
+stay unknown; do not invent a version or silently treat a missing tool as
+absent on every platform.
+
+The minimal handoff is: **observe actual environment -> select existing
+canonical program/argv -> execute through cli_args -> validate real
+result and record provenance**. `cli_args` must not reimplement environment
+probing, and `yourself.py` must not acquire arbitrary command execution,
+installation, repair or shell scripting. Do not introduce extra local
+compatibility shims or vendor copies. Honor existing code ownership,
+pinned blobs and non-squash subtree synchronization; keep actual failures
+visible rather than hiding them behind a fallback. This rule does not authorize
+external changes that were not already requested.
