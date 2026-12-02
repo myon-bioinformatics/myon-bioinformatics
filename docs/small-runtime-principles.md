@@ -106,3 +106,53 @@ hardware acceleration. A mock adapter, cache replay or synthetic benchmark does
 not demonstrate real model inference, equivalent quality, energy savings or
 whole-project performance. State the boundary and measure the actual workload
 before making those claims.
+
+
+## Responsibility-first module placement (RFP)
+
+The smallest runtime and the smallest *number of files* are different objectives.
+Use **ownership and invocation contract**, not file size, line count, import
+frequency or a blanket rule to merge/split source. This applies to every child
+repository and also to the parent's own reusable code.
+
+| Where | When it is the natural owner | Acceptance evidence |
+| --- | --- | --- |
+| `XYZ.py` | Canonical reusable primitives and a coherent public CLI. Keep it self-contained **when** copying that file alone is part of the contract. | `python -I -S XYZ.py --help` / isolated import, success and tampered-input regression |
+| `XYZlib/` (or a descriptive package) | Specialized analyses, optional environments, domain adapters or features with their own release/change cadence. It may remain the **permanent** owner. | Direct canonical imports, explicit opt-in when specialized, standalone core unaffected |
+| Another repository | A different owner already provides the operation (e.g., data storage versus observation versus graph query). | One authoritative implementation, cross-repo integration and source/version identity |
+| Delete | An obsolete duplicate, compatibility alias or unused wrapper has no independently required contract. | Search all consumers and CI, replace references, negative regression; no silent pin/evidence rewrite |
+
+**Decision procedure:** (1) name the owner and public API; (2) identify who
+calls it and whether that operation is generic, domain-specific, or opt-in;
+(3) verify `python -S`/optional imports and actual outputs; (4) choose the
+simplest structure meeting that contract; (5) migrate consumers and tests
+together, checking pinned SHA, provenance, non-squash subtree topology and
+corrupt-input failures. Do not create a compatibility layer solely to keep old
+path strings alive. Do not move a specialized module to the entry point simply
+because it becomes popular, or split a coherent large entry point because it
+crosses an arbitrary line count.
+
+Examples observed on 2026-12-02: QueRyu's `queryu.py` owns verified cache/tar;
+`queryulib` retains question/graph-specific work. CaChereCyCle's
+`cacherecycle.py` is the store/spell owner, not a second QueRyu cache.
+BlueProbe retains domain parsers in `probelib`; NagoyAction's `nagoyalib`
+contains optional inbox/research work; DRAgoWing's `draglib` contains native
+overlap while stdlib rendering remains in `dragowing.py`. The large FFSS entry
+is not a violation by its size. SSIS and Ironmate legitimately expose multiple
+root CLIs. Pending TopOntoLogy/TaxOntOy package PRs should follow the same
+decision process without assuming a merge.
+
+The [read-only placement inventory](module-placement-inventory.json) records a
+first wave of 16 current public Python trees with explicitly documented
+decisions; it is **not** an automatic placement or migration instruction.
+To audit checked-out owners without network or dependency installation:
+
+```sh
+python -S scripts/check_module_placement.py --checkout QueRyu=../QueRyu --checkout BlueProbe=../BlueProbe
+```
+
+A missing checkout is unverified, **not** a pass. The checker verifies only
+explicitly recorded entry files, specialist directories and forbidden eager
+imports in the supplied checkout. It does not infer semantic responsibility,
+verify remote current heads, or overwrite any source, lock, or evidence. A
+change in responsibilities still needs human review and real tests.

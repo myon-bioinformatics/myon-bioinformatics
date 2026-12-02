@@ -1,0 +1,84 @@
+"""Read-only placement inventory checks without fetching or importing child source."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+import check_module_placement as placement
+
+
+def test_inventory_is_valid_and_has_no_size_based_policy():
+    data = placement.read_inventory(ROOT / "docs/module-placement-inventory.json")
+    assert data["schema"] == placement.SCHEMA
+    repos = {item["name"]: item for item in data["repositories"]}
+    assert {"QueRyu", "BlueProbe", "NagoyAction", "DRAgoWing",
+            "FluidFullSpeedSimulation", "CaChereCyCle", "SciSeqInfSuites"} <= set(repos)
+    assert repos["CaChereCyCle"]["layout"] == "canonical-single-file"
+    assert repos["SciSeqInfSuites"]["layout"] == "multiple-public-entries"
+    assert "fluidlib" in repos["FluidFullSpeedSimulation"]["specialists"]
+    assert all(item.get("reason") for item in repos.values())
+    assert all("max_lines" not in item and "min_calls" not in item for item in repos.values())
+
+
+def test_optional_import_boundary_detected_but_lazy_call_allowed(tmp_path):
+    (tmp_path / "ownerlib").mkdir()
+    source = tmp_path / "owner.py"
+    record = dict(name="owner", entries=["owner.py"], specialists=["ownerlib"],
+                  avoid_eager=["ownerlib.feature"])
+    source.write_text("def run():\n    from ownerlib.feature import perform\n    return perform()\n")
+    assert placement.audit(record, tmp_path) == []
+    source.write_text("from ownerlib.feature import perform\n")
+    assert placement.audit(record, tmp_path) == ["owner.py: eager import of optional ownerlib.feature"]
+
+
+def test_size_of_coherent_source_has_no_impact(tmp_path):
+    source = tmp_path / "big.py"
+    source.write_text("def run(): return 1\n" * 20000, encoding="utf-8")
+    record = dict(entries=["big.py"], specialists=[], avoid_eager=[])
+    assert placement.audit(record, tmp_path) == []
+
+
+def test_missing_and_escaped_source_fail_closed(tmp_path):
+    record = dict(entries=["entry.py"], specialists=["domain"], avoid_eager=[])
+    assert placement.audit(record, tmp_path)
+    (tmp_path / "entry.py").write_text("pass\n")
+    (tmp_path / "domain").mkdir()
+    assert placement.audit(record, tmp_path) == []
+    record["entries"] = ["../escape.py"]
+    assert placement.audit(record, tmp_path)
+
+
+def test_invalid_inventory_rejected(tmp_path):
+    data = json.loads((ROOT / "docs/module-placement-inventory.json").read_text())
+    data["repositories"].append(data["repositories"][0])
+    source = tmp_path / "inventory.json"
+    source.write_text(json.dumps(data), encoding="utf-8")
+    try:
+        placement.read_inventory(source)
+    except ValueError as e:
+        assert "duplicate" in str(e)
+    else:
+        raise AssertionError("duplicate repository accepted")
+
+
+def test_cli_reports_checked_repo_and_missing_repo(tmp_path):
+    source = tmp_path / "single.py"
+    source.write_text("print('not imported')\n")
+    inventory = tmp_path / "inventory.json"
+    inventory.write_text(json.dumps({
+        "schema": placement.SCHEMA,
+        "repositories": [dict(name="Synthetic", layout="canonical-single-file",
+                              entries=["single.py"], specialists=[], avoid_eager=[],
+                              reason="one coherent entry")]
+    }))
+    cmd = [sys.executable, "-S", str(ROOT / "scripts/check_module_placement.py"),
+           "--inventory", str(inventory), "--checkout", f"Synthetic={tmp_path}"]
+    proc = subprocess.run(cmd, text=True, capture_output=True, check=False)
+    assert proc.returncode == 0 and json.loads(proc.stdout)["checked"]["Synthetic"]["status"] == "pass"
+    proc = subprocess.run(cmd[:-1] + [f"Synthetic={tmp_path / 'missing'}"],
+                          text=True, capture_output=True, check=False)
+    assert proc.returncode == 1 and "missing checkout" in proc.stdout

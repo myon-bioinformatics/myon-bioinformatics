@@ -39,6 +39,17 @@ block autofix; updating the approved digest requires parent review. Other
 consumers retain the optional-template behavior. See the Flutter decision in
 `docs/parent-child-ci-decision.md` for the acceptance conditions and boundaries.
 
+## Placement by responsibility
+
+When considering an `XYZ.py` entry point, `XYZlib/` specialist modules, a
+cross-repository transfer or deletion, follow
+[the parent placement policy](docs/small-runtime-principles.md#responsibility-first-module-placement-rfp).
+Do not use line counts or import frequencies as relocation thresholds. Preserve
+canonical ownership, no new compatibility shims, existing dependency/SHA locks
+and non-squash subtree history; validate real consumers and corrupt inputs.
+The [inventory](docs/module-placement-inventory.json) is advisory, not an
+automatic migration authorization.
+
 ## Validation and delivery
 
 - Run the smallest relevant checks already supported by the repository.
