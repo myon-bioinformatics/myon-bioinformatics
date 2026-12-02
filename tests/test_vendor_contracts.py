@@ -177,7 +177,7 @@ def recorded_before_reobservation():
 # are excluded from the frozen-baseline comparison until the baseline is re-observed.
 POST_BASELINE_ENROLLMENTS = {
     # (pillow_min.py and the PySaiyanWeBoo copies were enrolled here too, and retired with Ironmate #342 below.)
-    "myon-bioinformatics/Ironmate": {"vendor/fetch_module.py", "vendor/Aoi-LICENSE", "vendor/fleet_check.py", "vendor/nano_apt.py"},
+    "myon-bioinformatics/Ironmate": {"vendor/fetch_module.py", "vendor/Aoi-LICENSE", "vendor/fleet_check.py", "vendor/nano_apt.py", "vendor/CaChereCyCle-LICENSE"},
     # The parent's own tests launch its scripts through cli_args. The audit ledger renders through markdown.py.
     # (The audit dashboard renders through the pinned PySaiyanWeBoo package, the pyproject pages group, not a copy.)
     "myon-bioinformatics/myon-bioinformatics": {"vendor/cli_args.py", "vendor/cli_args-LICENSE",

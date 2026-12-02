@@ -121,8 +121,9 @@ def test_web_ui_flow_workspace_lock_is_not_accepted_after_the_move_to_ascii_arti
     }
     # 🧹 Ironmate #342 (Office only) dropped the PySaiyanWeBoo copies, the flow sample and pillow_min.
     assert sorted((x['repository'], x['source']) for x in result['missing']) == [
-        ('myon-bioinformatics/myon-bioinformatics', 'fleet_check.py'),
-        ('myon-bioinformatics/myon-bioinformatics', 'tools/nano_apt.py')]
+        ('myon-bioinformatics/CaChereCyCle', 'LICENSE'),
+        ('myon-bioinformatics/CaChereCyCle', 'ci/nano_apt.py'),
+        ('myon-bioinformatics/myon-bioinformatics', 'fleet_check.py')]
 
 
 NJS_RECORDED = load('tests/fixtures/child_reobservations.json')['recorded']   # before the re-observations (njs_launch: 2026-11-14)

@@ -329,13 +329,15 @@ glibc/LP64; no apt closure, hashes or ABI were verified by this inventory.
 one shared object, assume musl/ILP64 compatibility, or remove OS packages needed
 by another consumer.
 
+CaChereCyCle owns the canonical [CI specialist nano_apt.py](https://github.com/myon-bioinformatics/CaChereCyCle/blob/main/ci/nano_apt.py) and its Linux-only tests. The following examples run inside a consumer that has adopted CCCC's source (SHA-verified) at `vendor/nano_apt.py`. The parent only handles vendor/fleet audit.
+
 A feature that does need apt packages can keep them in plain-text list files
 (one group per file, one `name` or `name=version` per line, whole-line `#`
-comments) and apply them with `tools/nano_apt.py`; a Dockerfile can read the same
+comments) and apply them with `vendor/nano_apt.py`; a Dockerfile can read the same
 files with `grep -v '^#' FILE | xargs apt-get install -y --no-install-recommends`.
 
 ```sh
-python -S tools/nano_apt.py --list apt-runtime.txt [--list apt-test.txt] [--install] \
+python -S vendor/nano_apt.py --list apt-runtime.txt [--list apt-test.txt] [--install] \
   [--receipt receipt.json] [--log apt.log]
 ```
 
@@ -363,9 +365,9 @@ service start-up are out of scope here.
 To overlap the download with slower setup, start it first and join it later:
 
 ```sh
-python -S tools/nano_apt.py --list apt-runtime.txt --background --state apt.state  # returns at once
+python -S vendor/nano_apt.py --list apt-runtime.txt --background --state apt.state  # returns at once
 uv sync && npm ci                                                                  # other preparation
-python -S tools/nano_apt.py --list apt-runtime.txt --install --state apt.state --receipt receipt.json
+python -S vendor/nano_apt.py --list apt-runtime.txt --install --state apt.state --receipt receipt.json
 ```
 
 `--background` detaches this tool as `--download-only` (`apt-get update`, then
@@ -412,7 +414,7 @@ nano_apt, and saves DIR only from main and only when it changed:
 - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
   with: {path: "${{ runner.temp }}/apt-archives", key: "apt-JOB-${{ github.run_id }}", restore-keys: apt-JOB-}
 - id: apt
-  run: python3 -S tools/nano_apt.py --list apt-ci.txt --install --strict --archives "$RUNNER_TEMP/apt-archives" --github-output "$GITHUB_OUTPUT"
+  run: python3 -S vendor/nano_apt.py --list apt-ci.txt --install --strict --archives "$RUNNER_TEMP/apt-archives" --github-output "$GITHUB_OUTPUT"
 - if: steps.apt.outputs.archives_changed == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
   uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
   with: {path: "${{ runner.temp }}/apt-archives", key: "apt-JOB-${{ github.run_id }}"}

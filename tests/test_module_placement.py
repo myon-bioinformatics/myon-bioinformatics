@@ -17,7 +17,9 @@ def test_inventory_is_valid_and_has_no_size_based_policy():
     repos = {item["name"]: item for item in data["repositories"]}
     assert {"QueRyu", "BlueProbe", "NagoyAction", "DRAgoWing",
             "FluidFullSpeedSimulation", "CaChereCyCle", "SciSeqInfSuites"} <= set(repos)
-    assert repos["CaChereCyCle"]["layout"] == "canonical-single-file"
+    assert repos["CaChereCyCle"]["layout"] == "core-plus-specialists"
+    assert repos["CaChereCyCle"]["entries"] == ["cacherecycle.py"]
+    assert "ci" in repos["CaChereCyCle"]["specialists"]
     assert repos["SciSeqInfSuites"]["layout"] == "multiple-public-entries"
     assert repos["SciSeqInfSuites"]["entries"] == ["ssis.py", "seqlib/sequence_service.py"]
     assert repos["Ironmate"]["entries"] == ["ironmate.py"]

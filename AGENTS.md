@@ -40,6 +40,7 @@ consumers retain the optional-template behavior. See the Flutter decision in
 `docs/parent-child-ci-decision.md` for the acceptance conditions and boundaries.
 
 ## Placement by responsibility
+- Shared apt preparation is owned by CCCC `ci/nano_apt.py` (Linux-specific specialist). Parent tooling owns vendor enrollment and SHA verification only, not an apt implementation or old-source fallback.
 
 When considering an `XYZ.py` entry point, `XYZlib/` specialist modules, a
 cross-repository transfer or deletion, follow
