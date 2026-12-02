@@ -12,9 +12,9 @@
       "optional": {
         "repository_created_at": "2026-10-14T01:27:17Z"
       },
-      "pull_number": 97,
+      "pull_number": 99,
       "repository_id": 1418210841,
-      "sha": "f709bb09cefc8edf2ed05bbc7ea1a1baf7c7d13b"
+      "sha": "aa53735bccf9d38399c9323f80b3d4c1d9b07811"
     },
     "myon-bioinformatics/BrowserTestKit": {
       "optional": {
@@ -23,9 +23,9 @@
         ],
         "repository_created_at": "2026-09-23T23:16:23Z"
       },
-      "pull_number": 243,
+      "pull_number": 249,
       "repository_id": 1384313653,
-      "sha": "81b03101f33176d192b1865c2723ec6c9050bbe7"
+      "sha": "688d3399b871ff940920d55e575a152c0e376209"
     },
     "myon-bioinformatics/Err-o-RoadRunner": {
       "optional": {
@@ -39,25 +39,25 @@
       "optional": {
         "repository_created_at": "2026-11-09T14:58:03Z"
       },
-      "pull_number": 89,
+      "pull_number": 90,
       "repository_id": 1451505294,
-      "sha": "046a4f927075749d67864e852c885ab658ac3ddd"
+      "sha": "ca2bb0813aac8b8630be56188df924c1c66c948b"
     },
     "myon-bioinformatics/Ironmate": {
       "optional": {
         "repository_created_at": "2026-03-14T22:48:38Z"
       },
-      "pull_number": 332,
+      "pull_number": 338,
       "repository_id": 1181998414,
-      "sha": "32fb08ed90dd2396f6019ed7980d2996a3c28b0e"
+      "sha": "a5770efa55c5c367163f71f0a2971055d04e0794"
     },
     "myon-bioinformatics/NagoyAction": {
       "optional": {
         "repository_created_at": "2026-10-17T15:52:21Z"
       },
-      "pull_number": 96,
+      "pull_number": 98,
       "repository_id": 1423491480,
-      "sha": "8677b387af54c2646e0dc04a9aebe45df010f70b"
+      "sha": "5c9b53f68e3eb4eca0c1108246d7d0412aa3756e"
     },
     "myon-bioinformatics/OnTautoLogy": {
       "optional": {
@@ -74,25 +74,36 @@
         ],
         "repository_created_at": "2026-09-22T23:31:31Z"
       },
-      "pull_number": 334,
+      "pull_number": 344,
       "repository_id": 1382466695,
-      "sha": "0f5bf32c182e417ccb17e36e725f69ba0ae056ab"
+      "sha": "67eb8c645cb38b13f107bb33988a91bb7807f447"
     },
     "myon-bioinformatics/PythDRagoras": {
       "optional": {
         "repository_created_at": "2026-10-17T06:58:25Z"
       },
-      "pull_number": 88,
+      "pull_number": 97,
       "repository_id": 1423045231,
-      "sha": "6a09f318d39a394ccdf8252348c43214014c11ed"
+      "sha": "c5b32eebc2a75fca87c9d82402d102c62181c69d"
     },
     "myon-bioinformatics/SakAnalytics": {
       "optional": {
         "repository_created_at": "2026-10-17T15:50:27Z"
       },
-      "pull_number": 93,
+      "pull_number": 95,
       "repository_id": 1423489570,
-      "sha": "62ad4383b14016af3bf03c1c083be1e6b359af00"
+      "sha": "19366f606278bc62cf035e686034825c96303744"
+    },
+    "myon-bioinformatics/SciSeqInfSuites": {
+      "optional": {
+        "previous_names": [
+          "myon-bioinformatics/search_seq_including_spaces"
+        ],
+        "repository_created_at": "2022-09-15T12:26:43Z"
+      },
+      "pull_number": 134,
+      "repository_id": 537015703,
+      "sha": "ef07868bd68292f66090af1bed861f0c86b1ae9c"
     },
     "myon-bioinformatics/ascii_artist": {
       "optional": {
@@ -106,9 +117,9 @@
       "optional": {
         "repository_created_at": "2026-09-30T15:12:33Z"
       },
-      "pull_number": 98,
+      "pull_number": 100,
       "repository_id": 1398355104,
-      "sha": "4a221572345bfb69886783ce3b219bf9510196e5"
+      "sha": "5e6cecb000250c000139130c14c01a4d3933f739"
     },
     "myon-bioinformatics/gh_identity": {
       "optional": {
@@ -153,36 +164,25 @@
       "optional": {
         "repository_created_at": "2024-05-27T01:52:04Z"
       },
-      "pull_number": 97,
+      "pull_number": 99,
       "repository_id": 806334345,
-      "sha": "08c3bc40ef60741a308e051457c1054238ee3543"
-    },
-    "myon-bioinformatics/SciSeqInfSuites": {
-      "optional": {
-        "previous_names": [
-          "myon-bioinformatics/search_seq_including_spaces"
-        ],
-        "repository_created_at": "2022-09-15T12:26:43Z"
-      },
-      "pull_number": 125,
-      "repository_id": 537015703,
-      "sha": "97f30792774cd0502701b54e08e88035bc49526e"
+      "sha": "375adedcf5ca7b304def9159deedb1ecb41eeb93"
     },
     "myon-bioinformatics/xprobe": {
       "optional": {
         "repository_created_at": "2026-09-30T03:48:28Z"
       },
-      "pull_number": 95,
+      "pull_number": 98,
       "repository_id": 1396932157,
-      "sha": "f23bd4fff918162e47a04a457d98e6c86b83e635"
+      "sha": "d61ec4fa6a186f1b1caa47771c148f85b20e83ed"
     },
     "myon-bioinformatics/yourself": {
       "optional": {
         "repository_created_at": "2026-09-30T03:49:08Z"
       },
-      "pull_number": 104,
+      "pull_number": 106,
       "repository_id": 1396932771,
-      "sha": "310aa6c2d36ab853677eb49f3fb6a4065ab00f5c"
+      "sha": "59e34135c96bc243e5df3846049f5b40df9b3d31"
     }
   },
   "ref": "main",
