@@ -148,10 +148,10 @@
       "limitations": "Token presence is not authentication/permissions; runtime uses the existing adopted pin, not upstream main."
     },
     {
-      "repository": "myon-bioinformatics/Ironmate",
+      "repository": "myon-bioinformatics/BrowserTestKit",
       "stage": "成果物変換",
       "use_case": "ページ・環境を選んで画像比較シートを生成する",
-      "entrypoint": "python -S browser_matrix.py <ROOT> --page 'flutter-*' --env 'Linux-*' --list",
+      "entrypoint": "python -S tools/browser_matrix.py <ROOT> --page 'flutter-*' --env 'Linux-*' --list",
       "connection": "browser-test-kitの比較・要約から同じ選択を渡す",
       "status": "integrated",
       "verification": "Prior wave: 64 consumer tests plus actual Ironmate stdlib comparison/digest passed; remote merge rechecked",
