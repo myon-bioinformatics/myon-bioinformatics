@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 
 
@@ -77,6 +78,63 @@ class FollowMainGuardTests(unittest.TestCase):
             git(self.other, "add", ".")
             git(self.other, "commit", "-q", "-m", "concurrent")
         git(self.other, "push", "-q", "origin", "HEAD:main")
+
+    def prepare_staging(self, *, requested=True, ignored=True):
+        # Run the actual shared workflow shell block, with only HTTP stubbed.
+        workflow = SCRIPT.parents[1] / ".github/workflows/reusable-follow-main.yml"
+        step = workflow.read_text(encoding="utf-8").split(
+            "      - name: Prepare shared vendor staging for checks\n", 1
+        )[1].split("      - name:", 1)[0]
+        command = textwrap.dedent(step.split("        run: |\n", 1)[1])
+        self.add(".github/workflows/ci.yml",
+                 "run: python -S .vendor-sync-tools/vendor_stage.py\n" if requested else "name: ordinary\n")
+        if ignored:
+            self.add(".gitignore", ".vendor-sync-tools/\n")
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-qm", "declare staging contract")
+        git(self.repo, "push", "-q", "origin", "HEAD:main")
+        self.initial = self.remote_head()
+        (self.root / "follow-main-tool-sha.txt").write_text("a" * 40 + "\n")
+        (self.root / "vendor_sync.py").write_text("# already fetched sync\n")
+        bin_dir = self.root / "bin"
+        bin_dir.mkdir()
+        curl = bin_dir / "curl"
+        curl.write_text("#!" + sys.executable + "\n"
+                        "import sys\nfrom pathlib import Path\n"
+                        "assert sys.argv[1:] == ['-fsSL', "
+                        "'https://raw.githubusercontent.com/myon-bioinformatics/myon-bioinformatics/"
+                        + "a" * 40 + "/vendor_stage.py', '-o', '.vendor-sync-tools/vendor_stage.py']\n"
+                        "Path(sys.argv[-1]).write_text('# staged tool\\n')\n")
+        curl.chmod(0o755)
+        env = dict(os.environ, RUNNER_TEMP=str(self.root),
+                   PATH=str(bin_dir) + os.pathsep + os.environ["PATH"])
+        return subprocess.run(["bash", "-c", command], cwd=self.repo, env=env,
+                              capture_output=True, text=True)
+
+    def test_staging_tools_are_prepared_before_candidate_check(self):
+        p = self.prepare_staging()
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual((self.repo / ".vendor-sync-tools/vendor_sync.py").read_text(),
+                         "# already fetched sync\n")
+        self.assertEqual((self.repo / ".vendor-sync-tools/vendor_stage.py").read_text(),
+                         "# staged tool\n")
+        self.assertEqual(git(self.repo, "status", "--porcelain"), "")
+        self.add()
+        p, audit = self.run_gate(check="test -f .vendor-sync-tools/vendor_stage.py")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(audit["status"], "pushed")
+        self.assertEqual(audit["validated_tree_sha"], audit["final_tree_sha"])
+        self.assertNotIn(".vendor-sync-tools", git(self.repo, "ls-tree", "-r", "--name-only", "HEAD"))
+
+    def test_no_staging_contract_does_not_fetch_tools(self):
+        p = self.prepare_staging(requested=False, ignored=False)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertFalse((self.repo / ".vendor-sync-tools").exists())
+
+    def test_staging_contract_without_ignored_path_fails_closed(self):
+        p = self.prepare_staging(ignored=False)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertFalse((self.repo / ".vendor-sync-tools").exists())
 
     def test_normal_push_checks_once_and_records_tree(self):
         self.add()
