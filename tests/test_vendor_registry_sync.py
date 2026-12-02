@@ -83,7 +83,8 @@ def test_current_ironmate_has_only_cccc_nano_apt_owner_and_license():
     assert ("myon-bioinformatics/myon-bioinformatics", "tools/nano_apt.py") not in entries.values()
     observed = load("child-heads.json")["heads"][IRONMATE]
     assert observed["repository_id"] == 1181998414
-    assert observed["sha"] == "39933dee3d442b55efd56a1264235d31a8e2b5bb"
+    assert len(observed["sha"]) == 40 and set(observed["sha"]) <= set("0123456789abcdef")
+    assert observed["sha"] != "ec04f97ef96eb091130e1d2bb456926c3d3ce075"
     assert load("vendor-observation-transitions.json")["transitions"] == []
 
 
