@@ -88,7 +88,7 @@ def main(argv=None):
     native.add_argument("--enrich", type=Path, help="Optional Ironmate native OOXML pattern TOML")
     args = parser.parse_args(argv)
     source = args.source.resolve()
-    script = args.ironmate.resolve() / "pptx_pipeline.py"
+    script = args.ironmate.resolve() / "ironmate.py"
     if not script.is_file() or not source.is_file():
         parser.error("provide an Ironmate checkout and an existing Markdown file")
     report = {"schema": "format-lab-pptx/2", "source_sha256": sha256(source),
@@ -97,7 +97,7 @@ def main(argv=None):
     args.out.mkdir(parents=True, exist_ok=False)
     with tempfile.TemporaryDirectory(dir=args.out) as work:
         deck = Path(work).resolve() / "slides.pptx"
-        cmd = [sys.executable, str(script), str(source), "-o", str(deck), "--marp", args.marp]
+        cmd = [sys.executable, str(script), "pipeline", str(source), "-o", str(deck), "--marp", args.marp]
         if args.enrich:
             cmd.extend(["--enrich", str(args.enrich.resolve())])
         if args.table_slide is not None:
