@@ -176,11 +176,8 @@ def recorded_before_reobservation():
 # must land before the child lock (the child CI reads the live registry), so these
 # are excluded from the frozen-baseline comparison until the baseline is re-observed.
 POST_BASELINE_ENROLLMENTS = {
-    # pillow_min.py moved from Ironmate's root to the parent's tools/stdlib_min/ (#293); Ironmate locks it from here.
-    "myon-bioinformatics/Ironmate": {"vendor/fetch_module.py", "vendor/Aoi-LICENSE", "vendor/pillow_min.py", "vendor/fleet_check.py",
-                                    "vendor/pysaiyanweboo.py", "vendor/PySaiyanWeBoo-LICENSE",
-                                    "vendor/workbench/studio.js", "vendor/workbench/style.css", "vendor/workbench/async-task.js",
-                                    "vendor/nano_apt.py"},
+    # (pillow_min.py and the PySaiyanWeBoo copies were enrolled here too, and retired with Ironmate #342 below.)
+    "myon-bioinformatics/Ironmate": {"vendor/fetch_module.py", "vendor/Aoi-LICENSE", "vendor/fleet_check.py", "vendor/nano_apt.py"},
     # The parent's own tests launch its scripts through cli_args. The audit ledger renders through markdown.py.
     # (The audit dashboard renders through the pinned PySaiyanWeBoo package, the pyproject pages group, not a copy.)
     "myon-bioinformatics/myon-bioinformatics": {"vendor/cli_args.py", "vendor/cli_args-LICENSE",
@@ -232,6 +229,14 @@ POST_BASELINE_REPLACEMENTS = {
             {"repository":"myon-bioinformatics/video2audio_gui","source":"video2audio_gui.py","destination":"vendor/video2audio_gui.py","license":"vendor/video2audio_gui-LICENSE"},
             {"repository":"myon-bioinformatics/audio_any2any_gui","source":"audio_any2any_gui.py","destination":"vendor/audio_any2any_gui.py","license":"vendor/audio_any2any_gui-LICENSE"},
             {"repository":"myon-bioinformatics/video_to_image_gui","source":"video_to_image_gui.py","destination":"vendor/video_to_image_gui.py","license":"vendor/video_to_image_gui-LICENSE"},
+            # Ironmate #342 keeps the Office formats; the image, pixel-grid and flow tools that read these went to
+            # PySaiyanWeBoo / ascii_artist, so the flow sample, pillow_min and the PySaiyanWeBoo copies go too.
+            {"repository": "myon-bioinformatics/ascii_artist", "source": "examples/pr-flow.json", "destination": "examples/flow.json"},
+            {"repository": "myon-bioinformatics/myon-bioinformatics", "source": "tools/stdlib_min/pillow_min.py", "destination": "vendor/pillow_min.py"},
+            {"repository": "myon-bioinformatics/PySaiyanWeBoo", "source": "pysaiyanweboo.py", "destination": "vendor/pysaiyanweboo.py", "license": "vendor/PySaiyanWeBoo-LICENSE"},
+            {"repository": "myon-bioinformatics/PySaiyanWeBoo", "source": "workbench/studio.js", "destination": "vendor/workbench/studio.js"},
+            {"repository": "myon-bioinformatics/PySaiyanWeBoo", "source": "workbench/style.css", "destination": "vendor/workbench/style.css"},
+            {"repository": "myon-bioinformatics/PySaiyanWeBoo", "source": "workbench/async-task.js", "destination": "vendor/workbench/async-task.js"},
         ],
         "added": [],
     },
@@ -293,6 +298,9 @@ def restore_retired(registry, name, lock):
         historical = next(t for t in REOBSERVED["recorded"]["transitions"]["transitions"]
                           if t["consumer"] == name)["old_entries"]
         positions = {e["destination"]: i for i, e in enumerate(historical)}
+        # Entries enrolled after that transition and retired later (Ironmate #342) follow it in the registry order.
+        positions |= {e["destination"]: len(historical) + i for i, e in enumerate(change["retired"])
+                      if e["destination"] not in positions}
         for entry in sorted(retired, key=lambda e: positions[e["destination"]]):
             if _key(entry) in {_key(k) for k in kept}:
                 continue
