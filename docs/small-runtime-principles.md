@@ -163,3 +163,96 @@ explicitly recorded entry files, specialist directories and forbidden eager
 imports in the supplied checkout. It does not infer semantic responsibility,
 verify remote current heads, or overwrite any source, lock, or evidence. A
 change in responsibilities still needs human review and real tests.
+
+### Shared spine, independent branches
+
+The cross-repository architecture is a **responsibility-first graph**, not a
+single framework into which all implementations must be folded. A small
+canonical capability can support many independent consumers. Keep domain work
+at the branches; put only independently reusable operations at their real
+owner. A shared component should not import its downstream domain consumers
+solely to provide convenience or compatibility. The goal is less duplicated
+implementation and maintenance, not fewer repositories or a graph with one
+mandatory central node.
+
+Use existing [fleet records](fleet-records.md), `vendor-consumers.json` and
+recorded source identities to find the actual edges. Registry enrollment
+expresses intended placement, not proof of a live runtime import. Evidence
+relations, optional adapters, execution dependencies, candidate edges and
+display geometry have different meanings. Do not introduce another manual
+dependency ledger or treat a visually central node as an owner.
+
+When evaluating a transfer, record the number of independent implementations
+before/after, consumers migrated, old paths removed, and verification targets
+from the existing impact/basis queries. A high fan-out can be a benefit of
+reuse, but also increases the impact of a change; keep the API small and verify
+the real dependent paths. A cycle in evidence is not itself a runtime import
+cycle. Unmeasured maintenance savings are not a measured reduction.
+
+```sh
+python -S vendor_fleet_plan.py query deps DRAgoWing
+python -S vendor_fleet_plan.py query reverify 'markdown:markdown.py'
+```
+
+The commands use the existing published fleet graph (or an explicitly supplied
+graph snapshot); they do not perform a fresh full-fleet audit. Render selected
+nodes and existing edges through DRAgoWing rather than reimplementing graph
+drawing in the parent. The proposed explicit spine layout in
+[DRAgoWing #121](https://github.com/myon-bioinformatics/DRAgoWing/pull/121)
+is a display view only, not a new dependency assertion. The caller selects its
+axes; retain disconnected nodes and cross-links rather than fabricate a tree.
+
+### Reuse-first rich Markdown and figures
+
+**Functional coverage comes before pixel-perfect reproduction.** An illustrative
+diagram, screenshot or rich Markdown example describes the information to
+convey, not a request to reproduce every visual detail or to build another
+renderer. For each request, write down the must-preserve semantics (e.g.,
+statuses and evidence, labels, actual graph edges, inclusive/exclusive bounds)
+and treat incidental typography, spacing, colors and icon shapes as optional.
+Explicitly state when the output is an approximation or when a renderer does
+not support a particular appearance.
+
+Select the smallest existing capability that meets those semantics, in this
+order **where applicable**:
+
+1. Ordinary Markdown headings, links, tables, code, lists, task lists and
+   display-math extraction in the canonical
+   [markdown](https://github.com/myon-bioinformatics/markdown) module.
+2. Existing Mermaid or DOT conversions, or
+   [ascii_artist](https://github.com/myon-bioinformatics/ascii_artist)'s
+   graph/card-flow rendering when the source is structural rather than a
+   photograph.
+3. Existing ascii_artist `ascii-artist-figure/1` composition: `flow`,
+   `axis`, `checklist`, `figure_template()`, `make_figure()`, `figure_html()`
+   and `figure_fence_html()`. Use markdown's already-supported
+   `markdown_to_html(..., fence_renderers={"ascii-figure": figure_fence_html})`
+   to opt in. Markdown must not import a figure-specific renderer, parse
+   provider JSON, or fetch files to reinterpret a fence.
+4. DRAgoWing's existing Plotly/interactive figure functions when interaction
+   or specialty visualization is actually required. Domain judgments and
+   evidence stay with their producers; storage/cache retrieval belongs to
+   its existing owner.
+
+This is a **capability-selection guide, not a mandatory conversion ladder**.
+If an ordinary Markdown table conveys a status report, stop there: do not
+invent an elaborate JSON graph. If a currently pinned consumer lacks the
+needed API, record the precise gap and its existing source SHA before
+deciding whether to update that consumer's approved pin. Do not silently
+bypass a lock, add an in-place copied renderer, or create old/new API aliases.
+
+Only add a reusable primitive when the existing implementations cannot express
+a required meaning and the missing contract is demonstrably generic. Place it
+with its responsible owner, update the smallest affected surface, exercise
+invalid inputs and actual consumers, and record the difference between
+**rendered successfully**, **semantically accurate**, and **visually identical**.
+Never claim a browser's visual match without browser/pixel evidence.
+
+Reusable JSON figures should be authored from valid scratch templates or
+Python dictionaries, not by maintaining a second hand-written spec. The
+application may supply bytes from stdin, a temporary file or an existing cache
+path; ascii_artist validates/renders supplied data while storage and caching
+stay external. An unknown fenced language stays an escaped code block rather
+than triggering speculative rendering. No new runtime dependencies or
+compatibility layers for this convenience alone.
+
