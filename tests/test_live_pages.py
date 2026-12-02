@@ -1,0 +1,49 @@
+"""Live Pages discovery and HTTP deduplication, without network or browser dependencies."""
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+
+from scripts import check_live_pages as smoke
+
+
+def repo(name, **overrides):
+    return {"full_name": f"{smoke.OWNER}/{name}", "private": False,
+            "archived": False, "has_pages": True, **overrides}
+
+
+def test_discovery_uses_active_pages_inventory_and_portfolio_tools():
+    owner_site = f"{smoke.OWNER}.github.io"
+    targets = dict(smoke.pages_targets([
+        repo(owner_site), repo("NewGuide"),
+        repo("Retired", archived=True), repo("Private", private=True),
+        repo("NoPages", has_pages=False),
+    ]))
+    assert targets == {owner_site: smoke.BASE, "NewGuide": smoke.BASE + "NewGuide/",
+                       "portfolio-tools": smoke.BASE + "tools/"}
+    with pytest.raises(ValueError, match="portfolio Pages root"):
+        smoke.pages_targets([repo("NewGuide")])
+    with pytest.raises(ValueError, match="has_pages"):
+        smoke.pages_targets([repo(owner_site), repo("Unknown", has_pages=None)])
+
+
+def test_http_link_checks_share_fragmentless_requests_but_keep_source_evidence():
+    request = Mock()
+    good = SimpleNamespace(status=200, dispose=Mock())
+    missing = SimpleNamespace(status=404, dispose=Mock())
+    request.get.side_effect = [good, missing, TimeoutError("offline")]
+    cache = {}
+    root = smoke.BASE + "tools/"
+    bad = smoke.BASE + "missing/"
+    offline = smoke.BASE + "offline/"
+    first, errors = smoke.check_links(
+        [root + "#chat", root + "#maps", bad, "https://example.org/"], request, cache)
+    assert first == {root + "#chat": 200, root + "#maps": 200, bad: 404}
+    assert errors == ["broken internal link: " + bad]
+    second, errors = smoke.check_links([root + "#world", bad + "#section", offline], request, cache)
+    assert second == {root + "#world": 200, bad + "#section": 404, offline: "offline"}
+    assert errors == ["broken internal link: " + bad + "#section", "internal link unavailable: " + offline]
+    assert request.get.call_count == 3
+    assert [call.args[0] for call in request.get.call_args_list] == [root, bad, offline]
+    good.dispose.assert_called_once()
+    missing.dispose.assert_called_once()

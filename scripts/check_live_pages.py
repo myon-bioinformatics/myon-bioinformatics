@@ -1,28 +1,98 @@
 #!/usr/bin/env python3
-"""Read-only post-deployment checks for the ten newly published guide sites."""
+"""Read-only post-deployment link checks for every active public Pages root."""
 import json
 import sys
 from pathlib import Path
-from urllib.parse import urljoin, urlsplit
-from playwright.sync_api import sync_playwright
+from urllib.parse import urldefrag, urlsplit
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from ci_status import OWNER, ghi
+from vendor.cli_args import github_links
 
 NAMES = ("BlueProbe", "BrowserTestKit", "Err-o-RoadRunner", "PythDRagoras",
          "QueRyu", "SakAnalytics", "SciSeqInfSuites",
          "TalkCompress", "TaxOntOy", "TopOntoLogy")
-BASE = "https://myon-bioinformatics.github.io/"
+BASE = f"https://{OWNER}.github.io/"
 WIDTHS = (390, 1200)
+
+
+def pages_targets(repositories):
+    """Select active public Pages repositories from the complete GitHub inventory."""
+    targets = {}
+    for row in repositories:
+        if not isinstance(row, dict):
+            raise ValueError("invalid repository inventory row")
+        if row.get("private") is not False or row.get("archived") is not False:
+            continue
+        full = row.get("full_name")
+        if not isinstance(full, str) or full.partition("/")[0].lower() != OWNER.lower():
+            raise ValueError("unexpected repository identity")
+        if type(row.get("has_pages")) is not bool:
+            raise ValueError("missing has_pages: " + full)
+        if row["has_pages"]:
+            name = full.partition("/")[2]
+            targets[name] = github_links(full)["pages"]
+    if BASE not in targets.values():
+        raise ValueError("portfolio Pages root missing from inventory")
+    return [*sorted(targets.items(), key=lambda pair: pair[0].lower()), ("portfolio-tools", BASE + "tools/")]
+
+
+def discover_targets():
+    if ghi is None:
+        raise RuntimeError("GHI unavailable")
+    with ghi.operation(timeout=30):
+        return pages_targets(ghi.pages(f"users/{OWNER}/repos?type=owner", transport="urllib", timeout=30))
+
+
+def check_links(hrefs, request, cache):
+    """HTTP status is shared across fragments and across pages, not anchor validation."""
+    checks = {}
+    problems = []
+    for href in dict.fromkeys(hrefs):
+        parsed = urlsplit(href)
+        if parsed.scheme not in ("https", "http") or parsed.netloc != urlsplit(BASE).netloc:
+            continue
+        url = urldefrag(href).url
+        if url not in cache:
+            try:
+                res = request.get(url, max_redirects=5)
+                try:
+                    cache[url] = res.status
+                finally:
+                    res.dispose()
+            except Exception as exc:
+                cache[url] = str(exc)
+        status = cache[url]
+        checks[href] = status
+        if not isinstance(status, int):
+            problems.append("internal link unavailable: " + href)
+        elif status >= 400:
+            problems.append("broken internal link: " + href)
+    return checks, problems
+
 
 def main():
     output = Path("pages-smoke-results")
     output.mkdir(exist_ok=True)
     failures = []
     results = []
+    cache = {}
+    try:
+        targets = discover_targets()
+    except Exception as exc:
+        error = {"inventory_error": type(exc).__name__, "code": getattr(exc, "code", None)}
+        (output / "results.json").write_text(json.dumps(error), encoding="utf-8")
+        print(json.dumps(error))
+        return 1
+    from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         request = p.request.new_context(timeout=20000)
-        for name in NAMES:
-            url = BASE + name + "/"
-            for width in WIDTHS:
+        for name, url in targets:
+            # Keep both existing guide viewports; new sites need only one for link coverage.
+            for width in WIDTHS if name in NAMES else WIDTHS[:1]:
                 item = {"site": name, "width": width, "url": url}
                 page = browser.new_page(viewport={"width": width, "height": 850})
                 try:
@@ -42,26 +112,16 @@ def main():
                     page.screenshot(path=str(output / f"{name}-{width}.png"), full_page=True)
                     problems = []
                     if not response or response.status >= 400: problems.append("HTTP error")
-                    if item["body_length"] < 40: problems.append("missing body text")
-                    if item["document_width"] > item["viewport_width"] + 2: problems.append("horizontal overflow")
-                    if item["broken_images"]: problems.append("broken images")
-                    if item["code_overflow"]: problems.append("uncontained code overflow")
-                    if not item["favicon"]: problems.append("favicon declaration missing")
+                    if name in NAMES:
+                        if item["body_length"] < 40: problems.append("missing body text")
+                        if item["document_width"] > item["viewport_width"] + 2: problems.append("horizontal overflow")
+                        if item["broken_images"]: problems.append("broken images")
+                        if item["code_overflow"]: problems.append("uncontained code overflow")
+                        if not item["favicon"]: problems.append("favicon declaration missing")
                     if width == 390:
                         hrefs = page.locator("a[href]").evaluate_all("(xs) => [...new Set(xs.map(x => x.href))]")
-                        item["link_checks"] = {}
-                        for href in hrefs:
-                            parsed = urlsplit(href)
-                            if parsed.scheme not in ("https", "http"): continue
-                            # Check same-site links; external sites may block automated clients.
-                            if parsed.netloc != "myon-bioinformatics.github.io": continue
-                            try:
-                                res = request.get(href, max_redirects=5)
-                                item["link_checks"][href] = res.status
-                                if res.status >= 400: problems.append("broken internal link: " + href)
-                            except Exception as exc:
-                                item["link_checks"][href] = str(exc)
-                                problems.append("internal link unavailable: " + href)
+                        item["link_checks"], link_problems = check_links(hrefs, request, cache)
+                        problems.extend(link_problems)
                     item["problems"] = problems
                     if problems: failures.append(f"{name} {width}px: {', '.join(problems)}")
                 except Exception as exc:
@@ -73,7 +133,7 @@ def main():
         request.dispose()
         browser.close()
     (output / "results.json").write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(json.dumps({"checked": len(results), "failures": failures}, ensure_ascii=False, indent=2))
+    print(json.dumps({"checked": len(results), "sites": len(targets), "unique_http_urls": len(cache), "failures": failures}, ensure_ascii=False, indent=2))
     return 1 if failures else 0
 
 if __name__ == "__main__":
