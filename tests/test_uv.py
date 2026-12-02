@@ -33,8 +33,8 @@ run_cli = load_vendored("myon_bioinformatics_cli_args", "vendor/cli_args.py").ru
 # Catalog dispatch pilot: one JSON, no extra package projects.
 
 WORKFLOW = ROOT / ".github" / "workflows" / "uv-git-sources.yml"
-SETUP_NODE = "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0"
-SETUP_UV = "astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0"
+SETUP_NODE = "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0"
+SETUP_UV = "astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1"
 INSTALLABLE = """
 [build-system]
 requires = ["setuptools>=64"]

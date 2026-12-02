@@ -470,7 +470,7 @@ def test_node_python_39_lane_uses_uv_on_current_runner_without_changing_modern_m
 # Parent pytest jobs run through uv. Stdlib unittest lanes stay on python -S.
 
 WORKFLOWS = ROOT / ".github" / "workflows"
-SETUP_UV = "astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0"
+SETUP_UV = "astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1"
 PYTEST_WORKFLOWS = (
     "njs-launch-tests.yml",
     "python-tests.yml",
@@ -510,7 +510,7 @@ def test_pytest_workflows_use_uv_run_pytest():
         if name == "workflow-wrapper-tests.yml":
             import yaml
             lock = yaml.safe_load((WORKFLOWS / "actions.lock").read_text(encoding="utf-8"))
-            ref = "astral-sh/setup-uv@v10.4.0"
+            ref = "astral-sh/setup-uv@v10.4.1"
             assert f"uses: {ref}" in text
             assert ref in lock["workflows"][f".github/workflows/{name}"]
             assert lock["dependencies"][ref]["commit"] == "sha1-" + SETUP_UV.split("@", 1)[1].split()[0]
