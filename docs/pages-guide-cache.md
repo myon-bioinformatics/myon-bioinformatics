@@ -66,3 +66,22 @@ input identity and cache mode. Report `generated`, `reused`, `fallback` and
 individual phase durations, queue time or external cache transfer with measured
 full-run savings. Each new renderer or workflow revision changes the cache input
 identity, so the first run after this change can legitimately miss.
+
+
+## Build/verify runner-image drift
+
+A hosted runner may provide a different `ImageVersion` between the **build**
+and **verify** jobs even when both use `ubuntu-26.04`. A final guide's browser
+inspection and byte-verified artifact must still run; report the runtime drift,
+never fabricate an exact match. The verifier now distinguishes
+`runtime_matches_plan=true` (exact image) from
+`runtime_verification=cross-image-checked` with the verifier's actual
+`verification_image`. In the latter case it **must** have checked exact Python,
+installed package versions and source commits, platform/libc, Chrome and uv,
+plus matching `ImageOS` and `RUNNER_ARCH`. Only the hosted image release
+label may differ. Missing/unknown image labels, package changes, unverified
+browser inspection and unequal artifact SHA remain hard failures.
+
+The cache key still includes the build-side `ImageVersion`: a build on a new
+image is not an unchanged-input cache hit. The cache receipt retains **both**
+images, and a real browser overlay is required on the final uploaded artifact.

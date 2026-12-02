@@ -324,9 +324,22 @@ def main(argv=None):
             measured["execution"]["python"] = sys.executable
             generation_runtime(measured)
             runtime = measured["manifest"]["runtime"]
-            report["runtime_matches_plan"] = (
-                all(os.environ.get(k) == v for k, v in runtime["image"].items())
-                and subprocess.check_output(["uv", "--version"], text=True).strip() == runtime["uv"])
+            current_image = {name: os.environ.get(name, "") for name in
+                             ("ImageOS", "ImageVersion", "RUNNER_ARCH")}
+            # generation_runtime above already validated exact Python, packages,
+            # platform and Chrome. Keep uv exact and require image family/arch;
+            # a hosted runner's ImageVersion may differ across two jobs.
+            same_uv = subprocess.check_output(["uv", "--version"], text=True).strip() == runtime["uv"]
+            same_family = (current_image["ImageOS"] == runtime["image"]["ImageOS"]
+                           and current_image["RUNNER_ARCH"] == runtime["image"]["RUNNER_ARCH"]
+                           and bool(current_image["ImageVersion"]))
+            exact = same_uv and current_image == runtime["image"]
+            cross_image = same_uv and same_family and not exact
+            report["runtime_matches_plan"] = exact
+            report["runtime_compatible_with_plan"] = same_uv and same_family
+            report["verification_image"] = current_image
+            report["runtime_verification"] = (
+                "exact" if exact else "cross-image-checked" if cross_image else "unverified")
         except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
             report["runtime_matches_plan"] = False
             print(f"Guide cache runtime unavailable: {exc}")

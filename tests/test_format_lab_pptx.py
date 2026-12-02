@@ -43,7 +43,7 @@ class PptxBenchmarkTests(unittest.TestCase):
         work = tempfile.TemporaryDirectory()
         self.addCleanup(work.cleanup)
         self.ironmate = Path(work.name)
-        (self.ironmate / "pptx_pipeline.py").touch()
+        (self.ironmate / "ironmate.py").touch()
         self.output = self.ironmate / "result"
 
     def benchmark(self, *, generated=True, pipeline_exit=0, inspected=True, preview=True, pages=(1, 2),
@@ -54,6 +54,8 @@ class PptxBenchmarkTests(unittest.TestCase):
 
         def run(command, **kwargs):
             if command[0] == sys.executable:
+                self.assertEqual(Path(command[1]), self.ironmate / 'ironmate.py')
+                self.assertEqual(command[2], 'pipeline')
                 deck = Path(command[command.index("-o") + 1])
                 if generated:
                     deck.write_bytes(b"generated PPTX")
@@ -78,6 +80,15 @@ class PptxBenchmarkTests(unittest.TestCase):
 
     def stages(self, report):
         return tuple(report[stage]["status"] for stage in ("generation", "inspection", "rendering"))
+
+    def test_old_pipeline_script_is_not_a_fallback(self):
+        (self.ironmate / "ironmate.py").unlink()
+        (self.ironmate / "pptx_pipeline.py").touch()
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
+            bench.main([str(FIXTURE), "--ironmate", str(self.ironmate),
+                        "--out", str(self.output)])
+        self.assertEqual(error.exception.code, 2)
+        self.assertFalse(self.output.exists())
 
     def test_generation_failure(self):
         report = self.benchmark(generated=False, pipeline_exit=2)
