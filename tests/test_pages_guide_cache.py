@@ -852,7 +852,9 @@ def test_scheduled_observation_distinguishes_reuse_from_fresh_verification(
         tmp_path, generation, comparison, mode):
     inspection = tmp_path / "pages-inspection.json"
     cache.write_json(inspection, {"schema": "pages-artifact-inspection/1", "status": "success",
-                                  "error_count": 0, "errors": [], "overlay_seconds": 4.25})
+                                  "error_count": 0, "errors": [], "overlay_seconds": 4.25,
+                                  "browser_status": "reused" if comparison == "true" else "success",
+                                  "browser_source_run": "41" if comparison == "true" else None})
     result = cache.observe(inspection, {
         "GITHUB_REPOSITORY": "example/guide", "GITHUB_RUN_ID": "42",
         "GITHUB_RUN_ATTEMPT": "2", "GITHUB_SHA": "a" * 40,
@@ -875,7 +877,7 @@ def test_scheduled_observation_distinguishes_reuse_from_fresh_verification(
 def test_scheduled_observation_never_claims_success_without_inspection_evidence(tmp_path, failure):
     inspection = tmp_path / "pages-inspection.json"
     record = {"schema": "pages-artifact-inspection/1", "status": "success",
-              "error_count": 0, "errors": [], "overlay_seconds": 1.25}
+              "error_count": 0, "errors": [], "overlay_seconds": 1.25, "browser_status": "success"}
     if failure == "invalid_json":
         inspection.write_text("{invalid json")
     elif failure == "array":
@@ -887,7 +889,7 @@ def test_scheduled_observation_never_claims_success_without_inspection_evidence(
         record["overlay_seconds"] = float("nan")
         # The real inspector emits valid JSON only; non-finite input is treated as unknown.
         inspection.write_text('{"schema":"pages-artifact-inspection/1","status":"success",'
-                              '"error_count":0,"errors":[],"overlay_seconds":NaN}')
+                              '"error_count":0,"errors":[],"browser_status":"success","overlay_seconds":NaN}')
     result = cache.observe(inspection, {
         "GUIDE_REUSED": "true", "FINAL_MATCH": "true", "PLAN_SECONDS": "inf",
         "RESTORE_SECONDS": "-1", "COMPARE_SECONDS": "not-a-duration",
@@ -905,7 +907,7 @@ def test_scheduled_observation_cli_writes_json_and_summary_without_revalidation(
     result_path = tmp_path / "observation.json"
     summary = tmp_path / "summary.md"
     cache.write_json(inspection, {"schema": "pages-artifact-inspection/1", "status": "success",
-                                  "error_count": 0, "errors": []})
+                                  "error_count": 0, "errors": [], "browser_status": "success"})
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
     monkeypatch.setenv("GUIDE_REUSED", "false")
     monkeypatch.setenv("FINAL_MATCH", "false")
@@ -915,3 +917,14 @@ def test_scheduled_observation_cli_writes_json_and_summary_without_revalidation(
     assert result["seconds"]["final_browser_overlay"] is None
     assert "not complete CI or inter-run savings" in summary.read_text(encoding="utf-8")
     assert result["verification"] == "verified"
+
+
+def test_weekly_observation_refuses_to_count_inventory_match_as_browser_reuse(tmp_path):
+    inspection = tmp_path / "inspection.json"
+    cache.write_json(inspection, {"schema": "pages-artifact-inspection/1", "status": "success",
+                                  "error_count": 0, "errors": [], "browser_status": "success"})
+    row = cache.observe(inspection, {"FINAL_MATCH": "true", "GUIDE_REUSED": "false"})
+    assert row["verification"] == "verified"
+    assert row["cache"]["final_inventory_matched"] is True
+    assert row["cache"]["browser_evidence_reused"] is False
+    assert row["mode"] == "generated-browser-checked"
