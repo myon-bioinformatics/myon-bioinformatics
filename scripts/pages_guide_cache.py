@@ -634,9 +634,11 @@ def observe(inspection, env):
     except (OSError, ValueError):
         report = {}
 
+    verified_report = report.get("schema") == "pages-artifact-inspection/1" and report.get("status") == "success"
+
     def elapsed(key):
         try:
-            raw = env.get(key, "")
+            raw = env.get(key, report.get("overlay_seconds", "") if key == "OVERLAY_SECONDS" and verified_report else "")
             if raw == "":
                 return None
             value = float(raw)
