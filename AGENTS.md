@@ -67,6 +67,11 @@ policy linked above:
    extending that owner's API over a second local implementation. Keep
    domain-specific adapters at their consuming boundary. Distinguish
    **implemented**, **partially implemented**, and **missing** capabilities.
+   Apply this to production code, tests, fixtures and CI helpers alike. When a
+   generic operation is missing or already implemented locally, contribute it to
+   the canonical upstream owner first; update the consumer through its existing
+   verified vendor/subtree mechanism and delete the superseded local code. See
+   [upstream-first reuse](docs/small-runtime-principles.md#upstream-first-reuse-for-implementation-and-tests).
 4. **Converge** overlapping implementations: choose the owner explicitly,
    migrate callers/imports/CLI/CI/tests, and remove obsolete copies and
    compatibility aliases. Prefer one canonical API throughout the fleet:

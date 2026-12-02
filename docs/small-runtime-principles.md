@@ -256,3 +256,32 @@ stay external. An unknown fenced language stays an escaped code block rather
 than triggering speculative rendering. No new runtime dependencies or
 compatibility layers for this convenience alone.
 
+### Upstream-first reuse for implementation and tests
+
+Local ownership is not evidence that a capability is domain-specific. When a
+consumer already has a generic helper (including a test-only parser, fixture
+builder, assertion runner, cache or CLI helper), inspect the existing provider
+and its real consumers first. If its public API is missing the capability,
+contribute the smallest generalizable change and regression tests to that
+provider; then update the consumer's canonical dependency or verified vendor
+snapshot/subtree and remove the duplicate. Do not patch vendored bytes only,
+maintain an indefinite local fallback, or import a production dependency just
+to avoid using an existing test-only entry point.
+
+For example, BlueProbe owns HTML/DOM observations, xprobe owns reusable case
+execution and boundary inputs, and BrowserTestKit owns browser rendering and
+interaction evidence. Consumers own their domain-specific fixtures, expected
+results and acceptance criteria. Use the existing APIs first; a missing
+assertion or observation primitive should be contributed to the appropriate
+owner, not copied into each consumer. Reuse stdlib primitives directly where
+no shared contract is needed. A parser observation is not proof of HTML5
+conformance, visual fidelity or browser behavior.
+
+Keep the existing source identity and lock/subtree governance: verify the
+upstream revision and behavior, adopt the accepted source through the existing
+mechanism, verify the real downstream call path including failures, and retire
+superseded code and tests that exist only for compatibility. Candidate source
+used in test-only integration must be distinguished from an adopted vendor
+revision. Record the owner, upstream change, consumer adoption, deleted local
+implementation and verified/remaining tests in the RFP handoff. Do not create
+another distribution mechanism or generic wrapper merely to enforce this rule.
