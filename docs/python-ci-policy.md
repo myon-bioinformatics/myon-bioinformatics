@@ -46,8 +46,8 @@ requirements in the same interpreter, such as `pytest_brief.py`, still can.
 launches is the one in that environment. Stdlib unittest lanes do not call uv.
 
 Active parent workflows pin current official setup releases by full commit SHA,
-with a version comment: setup-node v7.1.0 (verified 2026-10-19) and setup-uv
-v10.3.3. The uv executable uses `version: "latest"`, so it follows the latest
+with a version comment: setup-node v7.2.0 and setup-uv v10.4.1 (verified
+2026-12-02). The uv executable uses `version: "latest"`, so it follows the latest
 stable uv release at run time rather than promising an immutable tool version.
 Python selectors, compatibility matrices, explicit patch pins and the parent
 lock remain unchanged by that uv selection. These actions use
