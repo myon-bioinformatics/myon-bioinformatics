@@ -324,3 +324,47 @@ compatibility shims or vendor copies. Honor existing code ownership,
 pinned blobs and non-squash subtree synchronization; keep actual failures
 visible rather than hiding them behind a fallback. This rule does not authorize
 external changes that were not already requested.
+
+### Error and HTML evidence: connect the actual producers
+
+Shared tools cannot detect failures they are not passed. The reusable
+[xprobe](https://github.com/myon-bioinformatics/xprobe) APIs include
+`run_cases`, `boundary_cases`, `discover_import_references`, the
+`pytest_receipt` validator and `cases_from_junit`. They help test a real
+consumer's explicit inputs, identify retired imports and interpret test
+outcomes. A clean static scan is not proof that the module imports, that pytest
+collected the intended tests or that the generated HTML is correct.
+`cases_from_junit` can successfully import **failed** test records; its
+success return value is not the child process result. An expected failure
+passes only when the consumer explicitly specified it and the observed
+failure/exit code matches. Missing/truncated/uncollected receipts must not be
+silently treated as green. `xprobe` is not the process launcher or the
+error-diagnosis owner; `cli_args` handles executing the child and its
+stdout/stderr/returncode, while Err-o-RoadRunner handles investigation.
+
+[BlueProbe](https://github.com/myon-bioinformatics/BlueProbe) provides
+`HtmlTree`, `HtmlSource` and DOM/HTML observation. It can examine the
+**actual Markdown/ascii_artist/DRAgoWing/PSWB HTML output** using known
+selectors and compare observed structure, text, attributes, escaped content
+and omitted unsafe nodes against **consumer-owned** expectations. Its static
+`html.parser` model is intentionally not HTML5/browser fidelity, nor a
+second Markdown renderer. Use BrowserTestKit for JS, CSS, geometry and
+interaction evidence. Do not write a new local HTML parser simply because
+BlueProbe is not in the consumer's runtime dependencies: reuse approved
+test-only sources and preserve their Git SHA/blob identity.
+
+The reusable acceptance chain for a relevant HTML/CLI migration is:
+`yourself` records the **current** runner/interpreter; `cli_args`
+executes the real command and keeps its status/stdout/stderr; `xprobe`
+runs real positive/negative cases and examines available complete test
+evidence; `BlueProbe` inspects the emitted static HTML; BrowserTestKit
+checks browser behavior where needed; the consumer asserts domain success
+and attaches actual source/runner/test identities. Every stage must be
+either verified or explicitly recorded as **not run**. The presence of
+these APIs alone is not proof that a particular CI workflow invoked them.
+
+Concrete adopted consumer: [PSWB rich Markdown integration](https://github.com/myon-bioinformatics/PySaiyanWeBoo/blob/main/tests/test_rich_markdown_integration.py)
+already uses test-only, pinned sources for `cli_args.run_cli`,
+`xprobe.run_cases` and `BlueProbe.HtmlTree`. [PSWB #349](https://github.com/myon-bioinformatics/PySaiyanWeBoo/pull/349)
+adds current-job `yourself` observations; that PR is **not** an adopted
+runtime dependency or proof of a successful CI until checked.
