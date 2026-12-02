@@ -80,6 +80,18 @@ policy linked above:
    compatibility**. A temporary integration failure is preferable to an
    indefinite shim: fix the actual consumers at the source. Do not add
    dependencies, wrappers or packages solely to avoid checking the real owner.
+   Before using a stale run log, local shell snippet or assumed runtime, check
+   the actual execution boundary: **cli_args** already owns structured argv
+   construction and bounded child-process execution (`Command`,
+   `run_command`, `run_cli`); **yourself.py** owns read-only observation of
+   OS/runtime/tool and CI-runner facts (`collect`, `diagnose`,
+   `runtime_facts`, `session_facts`, `runner_fingerprint`). Collect
+   environment facts on the host/job that will execute the command, at that
+   attempt, rather than copying old CI image/version assumptions. Consumers
+   decide which action is needed and what success means. Do not create another
+   shell/process wrapper, cache an environment report as if it were current, or
+   make yourself.py install/repair tools. Use explicit approvals for external
+   mutations and retain the existing vendor/provenance contracts.
 5. **Verify** the end-to-end call path, negative/corrupt cases and source
    identity, including fixed SHA, subtree, provenance and existing evidence
    contracts where applicable. Do not silently change those contracts. External
