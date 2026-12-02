@@ -50,6 +50,44 @@ and non-squash subtree history; validate real consumers and corrupt inputs.
 The [inventory](docs/module-placement-inventory.json) is advisory, not an
 automatic migration authorization.
 
+## Cross-repository capability discovery and RFP handoff
+
+Natural-language requests describe **outcomes**, not permission to reimplement each
+step locally. Before adding a feature, use the responsibility-first placement
+policy linked above:
+
+1. **Decompose** the request into required capabilities, inputs, outputs,
+   constraints, external permissions and acceptance tests.
+2. **Discover** existing implementations across the owner's relevant public,
+   non-archived repositories. Inspect README/docs, actual source, public API,
+   tests, and real callers; confirm the checked revision. Repository names and
+   unmerged PR descriptions alone are not proof of implemented capability.
+3. **Place** each capability with its canonical owner. Prefer invoking or
+   extending that owner's API over a second local implementation. Keep
+   domain-specific adapters at their consuming boundary. Distinguish
+   **implemented**, **partially implemented**, and **missing** capabilities.
+4. **Converge** overlapping implementations: choose the owner explicitly,
+   migrate callers/imports/CLI/CI/tests, and remove obsolete copies and
+   compatibility aliases. Prefer one canonical API throughout the fleet:
+   **do not maintain old and new imports, CLI flags, paths, re-exports,
+   `sys.modules` aliases or fallbacks solely for cross-repository backwards
+   compatibility**. A temporary integration failure is preferable to an
+   indefinite shim: fix the actual consumers at the source. Do not add
+   dependencies, wrappers or packages solely to avoid checking the real owner.
+5. **Verify** the end-to-end call path, negative/corrupt cases and source
+   identity, including fixed SHA, subtree, provenance and existing evidence
+   contracts where applicable. Do not silently change those contracts. External
+   service changes require their own authorization; proposing a plan does not
+   authorize executing it.
+
+In feature PRs, add a brief **RFP / responsibility placement** section that
+answers: what outcome is requested; which canonical repositories/APIs (with
+links/revisions) already deliver each capability; what is reused versus truly
+missing; which duplicates or old paths are removed; which consumers and
+cross-repository tests were checked; and what remains unverified. Keep the
+section concise and factual. Leave the next agent a reproducible invocation
+or concrete next step rather than an abstract list of repositories.
+
 ## Validation and delivery
 
 - Run the smallest relevant checks already supported by the repository.
