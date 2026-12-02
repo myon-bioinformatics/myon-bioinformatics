@@ -405,8 +405,7 @@
         {
           "repository": "myon-bioinformatics/myon-bioinformatics",
           "source": "tools/nano_apt.py",
-          "destination": "vendor/nano_apt.py",
-          "license": "vendor/myon-bioinformatics-LICENSE"
+          "destination": "vendor/nano_apt.py"
         }
       ]
     },
