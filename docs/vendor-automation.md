@@ -388,7 +388,8 @@ credentials. Shared-tool pin changes remain explicit infrastructure changes.
 - `scripts/follow_main_guard.py` は新規生成ファイルもstageするが、`.github/workflows` の変更はGitHub tokenでpushできないため検証前に除外し、差分をArtifactに残す。不要な未追跡ファイルが混入しないよう生成先や.gitignoreを管理する。
 - 検証前後のworktree変更を拒否し、検証済みGit tree SHAとpush候補のtree SHAを一致させる。同時main更新の場合は非強制pushとrebase・再生成を最大3回試み、tree変更時だけ再checkする。
 - checkがGit履歴やコミットSHAへ依存する場合、tree一致でも再検証が必要となり得る。そうしたチェックの扱いは別途検討する。
-- `GITHUB_TOKEN` のpushでは後続push CIは起動しない。`follow-main-evidence` Artifact（14日）に `follow-main/1` JSON・更新元SHA・共通ツール取得元SHA・検証済みcommit/tree SHA・最終commit/tree SHA・check回数・push成否・失敗理由を記録する。失敗時も保存する。
+- 通常CIが `.vendor-sync-tools/vendor_stage.py` による証跡stagingを宣言している場合、follow-mainも同じ親SHAの `vendor_sync.py`・`vendor_stage.py` をignoredな作業領域に用意してから候補を検査する。ツールを候補treeへ混入させず、検査省略もしない。
+- `GITHUB_TOKEN` のpushでは後続push CIは起動しない。`follow-main-evidence` Artifact（14日）に `follow-main/1` JSON・更新元SHA・共通ツール取得元SHA・検証済みcommit/tree SHA・最終commit/tree SHA・check回数・push成否・失敗理由を記録する。失敗時も保存する。 監視側は `status == pushed`、`pushed == true`、`check_runs > 0`、`final_commit_sha == 現main SHA`、`validated_tree_sha == final_tree_sha == 現main tree SHA` をすべて照合した場合のみ、その更新を候補検証済みと扱う。独立したpush CI成功とは区別し、証跡欠落・不一致は未確認とする。
 - 回帰テスト: `python -S -m unittest discover -s tests -p test_follow_main_guard.py -v`。
 
 ## Current-main audit, 2026-10-03
@@ -913,3 +914,17 @@ web_ui.py/対応LICENSEの2件追加に加え、markdown.py/node_launch.pyの採
 子PR #202で同一blobを持つmainのmerge commit 2af2b6646af5663aa1761be08ee7e0c048c3f680へ
 ref/commitのみ修正し、vendorのバイト・blob_sha・SHA-256は維持した。子main統合後の11件の
 ロックを再確認して本基準に採用した。他の採用pinは変更していない。
+
+### Reusable root entry candidates
+
+```sh
+python -S vendor_fleet_plan.py targets --checkouts .. --format json
+```
+
+Read `targets.repositories[].entry_points` alongside the existing revision and
+category. Candidate paths come from the observed tree, matching the repository
+name or existing placement/catalog entries. This is advisory discovery for
+choosing relevant test/CI helpers, not an import check or a new vendor lock.
+Unused optional capabilities may skip; missing required ones must not count as
+successful tests. The same offline fleet regression suite exercises this
+selection without importing target code. See the [RFP policy](small-runtime-principles.md#canonical-root-entries-as-shared-test-and-ci-candidates).

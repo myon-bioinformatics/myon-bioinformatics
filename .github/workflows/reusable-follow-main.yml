@@ -71,6 +71,27 @@ jobs:
           if [[ -n "$AFTER" ]]; then bash -euo pipefail -c "$AFTER"; fi
           BASH
           bash -euo pipefail "$RUNNER_TEMP/follow-main-regenerate.sh"
+      - name: Prepare shared vendor staging for checks
+        id: staging
+        if: steps.follow.outcome == 'success'
+        run: |
+          set -euo pipefail
+          # Use the normal CI staging contract only where the caller declares it.
+          if git grep -q -E -e '^[[:space:]]*(run:[[:space:]]+)?python -S \.vendor-sync-tools/vendor_stage\.py([[:space:]]|$)' -- .github/workflows; then
+            git check-ignore -q -- .vendor-sync-tools/vendor_stage.py
+            git check-ignore -q -- .vendor-sync-tools/vendor_sync.py
+            test ! -e .vendor-sync-tools
+            test ! -L .vendor-sync-tools
+            parent_sha=$(cat "$RUNNER_TEMP/follow-main-tool-sha.txt")
+            [[ "$parent_sha" =~ ^[0-9a-f]{40}$ ]]
+            mkdir .vendor-sync-tools
+            cp "$RUNNER_TEMP/vendor_sync.py" .vendor-sync-tools/vendor_sync.py
+            curl -fsSL "https://raw.githubusercontent.com/myon-bioinformatics/myon-bioinformatics/${parent_sha}/vendor_stage.py" -o .vendor-sync-tools/vendor_stage.py
+          else
+            # git grep: 1 means no matching staging contract; other errors are fatal.
+            status=$?
+            [[ "$status" == 1 ]]
+          fi
       - name: ✅ Check final candidate and push (if safe)
         id: gate
         if: steps.follow.outcome == 'success'
@@ -91,6 +112,7 @@ jobs:
         env:
           FOLLOW_OUTCOME: ${{ steps.follow.outcome }}
           GATE_OUTCOME: ${{ steps.gate.outcome }}
+          STAGING_OUTCOME: ${{ steps.staging.outcome }}
         run: |
           python -S - <<'PY'
           import json, os
@@ -101,7 +123,8 @@ jobs:
                   "schema": "follow-main/1", "status": "failed",
                   "pushed": False, "check_runs": 0,
                   "follow_outcome": os.environ["FOLLOW_OUTCOME"],
-                  "gate_outcome": os.environ["GATE_OUTCOME"]
+                  "gate_outcome": os.environ["GATE_OUTCOME"],
+                  "staging_outcome": os.environ["STAGING_OUTCOME"]
               }, sort_keys=True) + "\n")
           PY
       - name: 📦 Upload follow-main evidence

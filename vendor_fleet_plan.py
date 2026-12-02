@@ -477,6 +477,36 @@ def prefixes_of(discovery):
     return prefixes
 
 
+def _entry_candidates(name, paths, placement, catalog):
+    """Find root Python entry candidates from the already observed Git tree.
+
+    Names are a discovery hint, not proof of standalone imports or a vendor
+    enrollment. Explicit placement/catalog paths also cover abbreviations.
+    Never read, import or execute the candidate files here.
+    """
+    found = {}
+    def add(path, basis):
+        if path in paths and "/" not in path and path.endswith(".py"):
+            found.setdefault(path, set()).add(basis)
+
+    # Treat punctuation/case variants as candidates, not a rename rule.
+    def key(text):
+        return text.casefold().replace("-", "").replace("_", "")
+
+    for path in paths:
+        if "/" not in path and path.endswith(".py") and key(path[:-3]) == key(name):
+            add(path, "repository-name")
+    for path in placement.get("entries", []):
+        add(path, "placement-inventory")
+    for tool in catalog:
+        if short(tool["repository"]).casefold() == name.casefold():
+            add(tool["source"], "vendor-catalog")
+
+    return [{"path": path, "blob": paths[path], "basis": sorted(basis),
+             "standalone": "not_checked"}
+            for path, basis in sorted(found.items())]
+
+
 def discover(fleet, records=None, *, listing=None):
     """Classify every repository the records name (plus local clones and an optional owner listing).
 
@@ -485,6 +515,11 @@ def discover(fleet, records=None, *, listing=None):
     are never part of the output.
     """
     records = records or load_records(fleet)
+    placement = fleet.json(PARENT, records["revision"], "docs/module-placement-inventory.json")
+    placement = placement or {"schema": "responsibility-placement/1", "repositories": []}
+    if placement.get("schema") != "responsibility-placement/1" or not isinstance(placement.get("repositories"), list):
+        raise ValueError("invalid responsibility placement inventory")
+    placement_by_name = {item["name"].casefold(): item for item in placement["repositories"]}
     rows = {}
 
     def row(name):
@@ -567,6 +602,11 @@ def discover(fleet, records=None, *, listing=None):
             reasons.append(fleet.unavailable.get(name, "no revision"))
             continue
         paths = fleet.files(name, rev)
+        declared = placement_by_name.get(name.casefold(), {})
+        candidates = _entry_candidates(name, paths, declared, records["catalog"]["tools"])
+        r["entry_points"] = {"status": "candidate" if candidates else "skipped",
+                             "reason": "observed root entry; execution not checked" if candidates else "no matching root entry",
+                             "layout": declared.get("layout"), "candidates": candidates}
         r["lock_files"] = _lock_paths(paths)
         fleet.prefetch(name, rev, r["lock_files"])
         if "consumer" in r["roles"] and name != PARENT and PARENT not in r["hubs"]:
@@ -597,7 +637,10 @@ def discover(fleet, records=None, *, listing=None):
         out.append({"repository": name, "category": r["category"], "roles": sorted(r["roles"]),
                     "repository_id": int(ids[0]) if len(ids) == 1 else None, "hubs": dict(sorted(r["hubs"].items())),
                     "previous_names": sorted({n for i in r["hubs"].values() for n in i.get("previous_names") or []}),
-                    "revision": r["revision"], "lock_files": r.get("lock_files", []), "reasons": r["reasons"]})
+                    "revision": r["revision"], "lock_files": r.get("lock_files", []), "reasons": r["reasons"],
+                    "entry_points": r.get("entry_points", {"status": "skipped" if r["category"] == "excluded" else "not_collected",
+                                                          "reason": "repository excluded" if r["category"] == "excluded" else "revision unavailable",
+                                                          "layout": None, "candidates": []})})
     counts = {c: sum(x["category"] == c for x in out) for c in ("target", "excluded", "insufficient")}
     return {"repositories": out, "counts": counts}
 
@@ -2019,6 +2062,11 @@ def render(result, fmt="text", *, sections=SECTIONS["report"]):
         shown = t["repositories"] if sections == SECTIONS["targets"] else [r for r in t["repositories"] if r["category"] != "target"]
         table(("", "repository", "roles", "rev", "reasons"),
               [(ICON[r["category"]], r["repository"], ",".join(r["roles"]), _brief(r["revision"]), "; ".join(r["reasons"])) for r in shown])
+        if sections == SECTIONS["targets"] and any("entry_points" in r for r in shown):
+            head("🧰 root Python entry candidates (not execution evidence)")
+            table(("repository", "status", "paths", "reason"),
+                  [(r["repository"], e["status"], ", ".join(c["path"] for c in e["candidates"]) or "—", e["reason"])
+                   for r in shown if (e := r.get("entry_points")) is not None])
     if "graph" in sections and "graph" in result:
         g = result["graph"]
         code = [m for m in g["mutual"] if m["kind"] == "code"]

@@ -21,6 +21,7 @@ they deliberately update that pin.
       expected-reports: '["junit-py3.12/pytest-3.12.xml", "junit-py3.14/pytest-3.14.xml"]'
       artifact-pattern: "junit-*"
       output-artifact: "failure-identity"
+      producer-failed: ${{ contains(needs.*.result, 'failure') }}
       commit-sha: ${{ github.sha }}
 ```
 
@@ -126,3 +127,48 @@ actionlint .github/workflows/reusable-junit-identity.yml .github/workflows/junit
 
 The collector's dedicated CI lane checks out Err to exercise the real integration
 against local test fixtures, including passing and failing matrix evidence.
+
+
+## Repair handoff (including missing JUnit)
+
+A missing report is not a successful test. If collection is incomplete, or the caller passes `producer-failed: true` from
+its actual producer job results, the workflow also fetches the reviewed cli_args command runner and asks the Actions
+API for the exact current run attempt's completed failed jobs. It investigates
+at most three available failed-job logs with Err-o-RoadRunner's existing
+`squad --actions-log` entry. Each command and log is bounded; raw logs remain
+temporary, and no producer code or repair command is executed. Missing logs,
+query limits and diagnostic failures stay visible.
+
+The workflow publishes an additional `<output-artifact>-handoff` receipt and a
+warning annotation / job summary even when the collection or investigator
+failed. The receipt points to the exact run and attempt, caller-stated tested
+commit, available investigation files and missing reports. States:
+`ready` (complete collection with diagnosis and no unresolved requested recovery), `partial` (available diagnosis
+but incomplete collection), or `needs_evidence` (no verified diagnosis).
+These are repair-preparation states, not repair success or confirmed causes.
+The receipt carries no raw logs. Existing identity, investigation and producer
+failure statuses remain intact. Successful collection without failures does
+not fetch the investigator or create a handoff.
+
+This applies when the collector itself runs; cancelled workflows, failure
+before dispatching the collector, and workflows without this shared lane
+require a separate monitoring/notification path. A warning and artifact do not
+guarantee personal notification or agent pickup. An agent or operator should
+consume the handoff, repair the owning repository, and verify the next CI run.
+
+
+### Recovery JUnit intake ticket
+
+The recovery path invokes the existing Err-o-RoadRunner `scripts/ci_setup_junit.py`
+with `--error-type EvidenceMissing` for an observed collection failure, and
+`--error-type CIJobError` for confirmed failed job IDs and conclusions from the
+exact run attempt. `ci.recovery.run-<id>.attempt-<n>` distinguishes the suite from
+real product tests. Even if the job listing or job logs are unavailable, an
+observed failed collection can still produce `evidence.xml`; do not invent a
+failed job ID. `jobs.xml` covers observed failed jobs including those beyond the
+bounded diagnosis limit. Publish them as `<output-artifact>-recovery-junit`,
+separate from the original expected-report set; link only successfully uploaded
+files in the handoff. Missing originals remain missing. Do not add ticket case
+counts to product-test statistics. No raw logs, fabricated product testcases,
+or new JUnit writer. If the provider/runner is unavailable, the existing JSON
+handoff still records the evidence gap.

@@ -37,9 +37,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             /erroroadrunner.py
-            /triage.py
-            /sentinel.py
-            /squad.py
+            /scripts/ci_setup_junit.py
             /errlib/
             /pyproject.toml
           sparse-checkout-cone-mode: false
@@ -70,4 +68,5 @@ jobs:
     with:
       expected-reports: '["junit-collector-tests/collector-tests.xml"]'
       output-artifact: collector-test-identity
+      producer-failed: ${{ contains(needs.*.result, 'failure') }}
       commit-sha: ${{ github.sha }}
