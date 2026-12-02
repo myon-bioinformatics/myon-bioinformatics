@@ -893,12 +893,9 @@ def test_scheduled_observation_never_claims_success_without_inspection_evidence(
         "RESTORE_SECONDS": "-1", "COMPARE_SECONDS": "not-a-duration",
         "GENERATION_SECONDS": "nan",
     })
-    assert result["mode"] == "unverified" if failure != "nonfinite" else result["mode"] == "site-and-browser-reused"
-    if failure != "nonfinite":
-        assert result["verification"] == "incomplete"
-        assert result["seconds"]["final_browser_overlay"] is None
-    else:
-        assert result["seconds"]["final_browser_overlay"] is None
+    assert result["mode"] == "unverified"
+    assert result["verification"] == "incomplete"
+    assert result["seconds"]["final_browser_overlay"] is None
     assert all(result["seconds"][part] is None for part in
                ("plan", "restore", "final_inventory_compare", "generation"))
 
