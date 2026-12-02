@@ -73,6 +73,20 @@ def test_ironmate_registry_matches_reviewed_flow_lock():
     assert not vendor_consumers.compare(registry, changed, IRONMATE)['matches']
 
 
+def test_current_ironmate_has_only_cccc_nano_apt_owner_and_license():
+    registry = load("vendor-consumers.json")
+    row = vendor_consumers.get_consumer(registry, IRONMATE)
+    entries = {item["destination"]: (item["repository"], item["source"])
+               for item in row["entries"]}
+    assert entries["vendor/nano_apt.py"] == ("myon-bioinformatics/CaChereCyCle", "ci/nano_apt.py")
+    assert entries["vendor/CaChereCyCle-LICENSE"] == ("myon-bioinformatics/CaChereCyCle", "LICENSE")
+    assert ("myon-bioinformatics/myon-bioinformatics", "tools/nano_apt.py") not in entries.values()
+    observed = load("child-heads.json")["heads"][IRONMATE]
+    assert observed["repository_id"] == 1181998414
+    assert observed["sha"] == "39933dee3d442b55efd56a1264235d31a8e2b5bb"
+    assert load("vendor-observation-transitions.json")["transitions"] == []
+
+
 def test_archived_ironmate_vendor_sources_are_not_in_live_registry():
     row = vendor_consumers.get_consumer(load('vendor-consumers.json'), IRONMATE)
     retired = ["myon-bioinformatics/LINENotifyAPI_Template","myon-bioinformatics/niconicoSearchAPI_Template","myon-bioinformatics/scapy_GUI_for_Beginners","myon-bioinformatics/python3nmap_GUI_for_Beginners","myon-bioinformatics/GitHub_api_Template","myon-bioinformatics/Qiita_API_Template","myon-bioinformatics/cumlative_usage","myon-bioinformatics/image_ext_converter_gui","myon-bioinformatics/video2audio_gui","myon-bioinformatics/audio_any2any_gui","myon-bioinformatics/video_to_image_gui"]
