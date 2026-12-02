@@ -86,8 +86,8 @@ def test_retired_sources_are_not_proposed_for_reenrollment():
         rows = [x for x in result['rows'] if x['tool_repository'] ==
                 'myon-bioinformatics/myon-bioinformatics' and x['source'] == source]
         assert len(rows) == 1 and rows[0]['action'] == 'skipped'
-    assert result['counts']['registered'] == 20   # eleven unused sources retired across Ironmate #310/#313
-    assert result['counts']['skipped'] == 29   # all eleven retired sources remain catalog-skipped
+    assert result['counts']['registered'] == 19   # eleven unused sources retired across Ironmate #310/#313, pillow_min in #342
+    assert result['counts']['skipped'] == 30   # all twelve retired sources remain catalog-skipped
     py_launch = [x for x in result['rows'] if x['source'] == 'py_launch.cjs']
     assert len(py_launch) == 1
     assert py_launch[0]['action'] == 'registered'
@@ -119,16 +119,10 @@ def test_web_ui_flow_workspace_lock_is_not_accepted_after_the_move_to_ascii_arti
         'myon-bioinformatics/audio_any2any_gui',
         'myon-bioinformatics/video_to_image_gui',
     }
+    # 🧹 Ironmate #342 (Office only) dropped the PySaiyanWeBoo copies, the flow sample and pillow_min.
     assert sorted((x['repository'], x['source']) for x in result['missing']) == [
-        ('myon-bioinformatics/PySaiyanWeBoo', 'LICENSE'),
-        ('myon-bioinformatics/PySaiyanWeBoo', 'pysaiyanweboo.py'),
-        ('myon-bioinformatics/PySaiyanWeBoo', 'workbench/async-task.js'),
-        ('myon-bioinformatics/PySaiyanWeBoo', 'workbench/studio.js'),
-        ('myon-bioinformatics/PySaiyanWeBoo', 'workbench/style.css'),
-        ('myon-bioinformatics/ascii_artist', 'examples/pr-flow.json'),
         ('myon-bioinformatics/myon-bioinformatics', 'fleet_check.py'),
-        ('myon-bioinformatics/myon-bioinformatics', 'tools/nano_apt.py'),
-        ('myon-bioinformatics/myon-bioinformatics', 'tools/stdlib_min/pillow_min.py')]
+        ('myon-bioinformatics/myon-bioinformatics', 'tools/nano_apt.py')]
 
 
 NJS_RECORDED = load('tests/fixtures/child_reobservations.json')['recorded']   # before the re-observations (njs_launch: 2026-11-14)

@@ -356,19 +356,9 @@
           "license": "vendor/cli_args-LICENSE"
         },
         {
-          "repository": "myon-bioinformatics/ascii_artist",
-          "source": "examples/pr-flow.json",
-          "destination": "examples/flow.json"
-        },
-        {
           "repository": "myon-bioinformatics/myon-bioinformatics",
           "source": "py_launch.cjs",
           "destination": "vendor/py_launch.cjs"
-        },
-        {
-          "repository": "myon-bioinformatics/myon-bioinformatics",
-          "source": "tools/stdlib_min/pillow_min.py",
-          "destination": "vendor/pillow_min.py"
         },
         {
           "repository": "myon-bioinformatics/Aoi",
@@ -380,27 +370,6 @@
           "repository": "myon-bioinformatics/myon-bioinformatics",
           "source": "fleet_check.py",
           "destination": "vendor/fleet_check.py"
-        },
-        {
-          "repository": "myon-bioinformatics/PySaiyanWeBoo",
-          "source": "pysaiyanweboo.py",
-          "destination": "vendor/pysaiyanweboo.py",
-          "license": "vendor/PySaiyanWeBoo-LICENSE"
-        },
-        {
-          "repository": "myon-bioinformatics/PySaiyanWeBoo",
-          "source": "workbench/studio.js",
-          "destination": "vendor/workbench/studio.js"
-        },
-        {
-          "repository": "myon-bioinformatics/PySaiyanWeBoo",
-          "source": "workbench/style.css",
-          "destination": "vendor/workbench/style.css"
-        },
-        {
-          "repository": "myon-bioinformatics/PySaiyanWeBoo",
-          "source": "workbench/async-task.js",
-          "destination": "vendor/workbench/async-task.js"
         },
         {
           "repository": "myon-bioinformatics/myon-bioinformatics",
