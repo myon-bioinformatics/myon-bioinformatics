@@ -86,6 +86,9 @@ jobs:
       btk: ${{ steps.guide_plan.outputs.btk }}
       guide_plan_seconds: ${{ steps.guide_plan.outputs.plan_seconds }}
       guide_plan_reason: ${{ steps.guide_plan.outputs.reason }}
+      guide_restore_seconds: ${{ steps.guide_restore.outputs.restore_seconds }}
+      guide_restore_reason: ${{ steps.guide_restore.outputs.reason }}
+      guide_generation_seconds: ${{ steps.guide.outputs.generation_seconds }}
     permissions:
       contents: read
     steps:
@@ -513,12 +516,32 @@ jobs:
           name: guide-cache-measurement-${{ github.run_attempt }}
           path: guide-cache-measurement.json
           if-no-files-found: warn
+      - name: Record actual scheduled guide cache outcome
+        # Instrumentation only: absence of timing/inspection evidence must never skip verification.
+        if: always() && github.event_name == 'schedule' && inputs.guide_page != ''
+        continue-on-error: true
+        env:
+          GUIDE_REUSED: ${{ needs.build.outputs.guide_reused }}
+          FINAL_MATCH: ${{ steps.compare.outputs.match }}
+          BUNDLE_SAVED: ${{ steps.guide_save.outputs.saved }}
+          PLAN_REASON: ${{ needs.build.outputs.guide_plan_reason }}
+          RESTORE_REASON: ${{ needs.build.outputs.guide_restore_reason }}
+          PLAN_SECONDS: ${{ needs.build.outputs.guide_plan_seconds }}
+          GENERATION_SECONDS: ${{ needs.build.outputs.guide_generation_seconds }}
+          RESTORE_SECONDS: ${{ needs.build.outputs.guide_restore_seconds }}
+          COMPARE_SECONDS: ${{ steps.compare.outputs.compare_seconds }}
+          PAGES_ARTIFACT_NAME: ${{ needs.build.outputs.artifact_name }}
+        run: >-
+          python3 -S .pages-verifier/scripts/pages_guide_cache.py observe
+          --inspection pages-inspection.json --output guide-cache-observation.json
       - name: Upload Pages inspection report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pages-inspection-${{ needs.build.outputs.artifact_name }}-${{ github.run_attempt }}
-          path: pages-inspection.json
+          path: |
+            pages-inspection.json
+            guide-cache-observation.json
           if-no-files-found: warn
 
   deploy:

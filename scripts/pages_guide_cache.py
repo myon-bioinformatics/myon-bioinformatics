@@ -622,6 +622,93 @@ def restore(plan_path, cache, root, overlay, bundle_key=None):
             "previous_workflow_sha": old.get("provenance", {}).get("workflow_sha", "")}
 
 
+
+def observe(inspection, env):
+    """Describe this scheduled verification without claiming an inter-run speedup.
+
+    Observation is never a substitute for archive verification or browser evidence.
+    Missing or malformed inspection data produces an explicit unverified row.
+    """
+    try:
+        report = read_json(regular(inspection))
+    except (OSError, ValueError):
+        report = {}
+
+    verified_report = report.get("schema") == "pages-artifact-inspection/1" and report.get("status") == "success"
+
+    def elapsed(key):
+        try:
+            raw = env.get(key, report.get("overlay_seconds", "") if key == "OVERLAY_SECONDS" and verified_report else "")
+            if raw == "":
+                return None
+            value = float(raw)
+            if not math.isfinite(value) or not 0 <= value <= 3600:
+                return None
+            return value
+        except (TypeError, ValueError):
+            return None
+
+    generation_restored = env.get("GUIDE_REUSED") == "true"
+    inventory_matched = env.get("FINAL_MATCH") == "true"
+    browser_reused = (inventory_matched and report.get("browser_status") == "reused"
+                      and str(report.get("browser_source_run", "")).isdigit())
+    verified = (report.get("schema") == "pages-artifact-inspection/1"
+                and report.get("status") == "success"
+                and type(report.get("error_count")) is int and report["error_count"] == 0
+                and report.get("errors") == []
+                and (report.get("overlay_seconds") is None or elapsed("OVERLAY_SECONDS") is not None)
+                and (report.get("browser_status") == "success" or browser_reused))
+    if generation_restored and browser_reused:
+        mode = "site-and-browser-reused"
+    elif generation_restored:
+        mode = "site-restored-browser-rechecked"
+    elif browser_reused:
+        mode = "generated-browser-reused"
+    else:
+        mode = "generated-browser-checked"
+    return {
+        "schema": "pages-guide-cache-observation/1",
+        "scope": "one scheduled run; no cross-run time savings implied",
+        "repository": env.get("GITHUB_REPOSITORY", ""),
+        "run_id": env.get("GITHUB_RUN_ID", ""),
+        "run_attempt": env.get("GITHUB_RUN_ATTEMPT", ""),
+        "head_sha": env.get("GITHUB_SHA", ""),
+        "artifact_name": env.get("PAGES_ARTIFACT_NAME", ""),
+        "verification": "verified" if verified else "incomplete",
+        "browser_status": report.get("browser_status", "missing"),
+        "mode": mode if verified else "unverified",
+        "cache": {
+            "generation_restored": generation_restored,
+            "final_inventory_matched": inventory_matched,
+            "browser_evidence_reused": browser_reused,
+            "bundle_saved": env.get("BUNDLE_SAVED") == "true",
+            "plan_reason": env.get("PLAN_REASON", ""),
+            "restore_reason": env.get("RESTORE_REASON", ""),
+        },
+        "seconds": {
+            "plan": elapsed("PLAN_SECONDS"),
+            "generation": elapsed("GENERATION_SECONDS"),
+            "restore": elapsed("RESTORE_SECONDS"),
+            "final_inventory_compare": elapsed("COMPARE_SECONDS"),
+            "final_browser_overlay": elapsed("OVERLAY_SECONDS"),
+        },
+    }
+
+
+def observe_summary(value, destination):
+    """Write a compact step summary; artifact JSON retains unknown timings as null."""
+    seconds = value["seconds"]
+    with Path(destination).open("a", encoding="utf-8") as output:
+        print("\n## Weekly guide cache observation\n", file=output)
+        print(f"Status: `{value['verification']}`; mode: `{value['mode']}`.", file=output)
+        print("| Phase | Seconds |\n| --- | ---: |", file=output)
+        for name, elapsed in seconds.items():
+            print(f"| {name} | {elapsed:.3f} |" if elapsed is not None else f"| {name} | unmeasured |", file=output)
+        print("\nThese are phase timings, not complete CI or inter-run savings. "
+              "Compare build, verify and deploy job durations across actual scheduled runs "
+              "before claiming a total reduction.\n", file=output)
+
+
 def public_deployment_request(repository, path):
     url = f"https://api.github.com/repos/{repository}/{path}"
     request = Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": "weekly-pages-guide"})
@@ -677,6 +764,9 @@ def main(argv=None):
     p.add_argument("--workspace", type=Path, required=True)
     p.add_argument("--tool-root", type=Path, required=True)
     p.add_argument("--output", type=Path, required=True)
+    p = commands.add_parser("observe")
+    p.add_argument("--inspection", type=Path, required=True)
+    p.add_argument("--output", type=Path, required=True)
     commands.add_parser("previous")
     p = commands.add_parser("published")
     p.add_argument("--receipt", type=Path, required=True)
@@ -701,10 +791,15 @@ def main(argv=None):
             p.add_argument("--inspection", type=Path, required=True)
     args = parser.parse_args(argv)
     started = time.monotonic()
-    fallback = {"previous": {"publication": ""}, "published": {"bundle": ""}, "compare": {"match": False}, "plan": {"eligible": False, "key": ""}, "restore": {"hit": False},
+    fallback = {"observe": {"verification": "incomplete"}, "previous": {"publication": ""}, "published": {"bundle": ""}, "compare": {"match": False}, "plan": {"eligible": False, "key": ""}, "restore": {"hit": False},
                 "record": {"recorded": False}, "save": {"saved": False}}[args.command]
     try:
-        if args.command == "previous":
+        if args.command == "observe":
+            result = observe(args.inspection, os.environ)
+            write_json(args.output, result)
+            if os.environ.get("GITHUB_STEP_SUMMARY"):
+                observe_summary(result, os.environ["GITHUB_STEP_SUMMARY"])
+        elif args.command == "previous":
             result = {"publication": latest_publication(os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_SHA"])}
         elif args.command == "published":
             result = {"bundle": published_bundle(args.receipt, args.input_key)}

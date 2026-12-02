@@ -840,3 +840,91 @@ def test_publication_selects_exact_inventory_and_verifier_retry(bundle):
             cache.restore(*args, bundle_key=wrong)
         assert not (b["root"] / "_site").exists()
     assert cache.restore(*args, bundle_key=f"{key}-site-{digest}-123-2")["hit"]
+
+
+@pytest.mark.parametrize("generation,comparison,mode", [
+    ("true", "true", "site-and-browser-reused"),
+    ("true", "false", "site-restored-browser-rechecked"),
+    ("false", "true", "generated-browser-reused"),
+    ("false", "false", "generated-browser-checked"),
+])
+def test_scheduled_observation_distinguishes_reuse_from_fresh_verification(
+        tmp_path, generation, comparison, mode):
+    inspection = tmp_path / "pages-inspection.json"
+    cache.write_json(inspection, {"schema": "pages-artifact-inspection/1", "status": "success",
+                                  "error_count": 0, "errors": [], "overlay_seconds": 4.25,
+                                  "browser_status": "reused" if comparison == "true" else "success",
+                                  "browser_source_run": "41" if comparison == "true" else None})
+    result = cache.observe(inspection, {
+        "GITHUB_REPOSITORY": "example/guide", "GITHUB_RUN_ID": "42",
+        "GITHUB_RUN_ATTEMPT": "2", "GITHUB_SHA": "a" * 40,
+        "GUIDE_REUSED": generation, "FINAL_MATCH": comparison,
+        "BUNDLE_SAVED": "true", "PLAN_SECONDS": "5.190",
+        "GENERATION_SECONDS": "0.268", "RESTORE_SECONDS": "0.257",
+        "COMPARE_SECONDS": "0.087",
+    })
+    assert result["verification"] == "verified"
+    assert result["mode"] == mode
+    assert result["cache"]["generation_restored"] == (generation == "true")
+    assert result["cache"]["browser_evidence_reused"] == (comparison == "true")
+    assert result["run_id"] == "42" and result["run_attempt"] == "2"
+    assert result["seconds"]["final_browser_overlay"] == 4.25
+    assert result["seconds"]["final_inventory_compare"] == 0.087
+    assert "no cross-run" in result["scope"]
+
+
+@pytest.mark.parametrize("failure", ["absent", "invalid_json", "array", "failed", "nonfinite"])
+def test_scheduled_observation_never_claims_success_without_inspection_evidence(tmp_path, failure):
+    inspection = tmp_path / "pages-inspection.json"
+    record = {"schema": "pages-artifact-inspection/1", "status": "success",
+              "error_count": 0, "errors": [], "overlay_seconds": 1.25, "browser_status": "success"}
+    if failure == "invalid_json":
+        inspection.write_text("{invalid json")
+    elif failure == "array":
+        inspection.write_text("[]")
+    elif failure == "failed":
+        record.update(status="failure", errors=["broken"], error_count=1)
+        cache.write_json(inspection, record)
+    elif failure == "nonfinite":
+        record["overlay_seconds"] = float("nan")
+        # The real inspector emits valid JSON only; non-finite input is treated as unknown.
+        inspection.write_text('{"schema":"pages-artifact-inspection/1","status":"success",'
+                              '"error_count":0,"errors":[],"browser_status":"success","overlay_seconds":NaN}')
+    result = cache.observe(inspection, {
+        "GUIDE_REUSED": "true", "FINAL_MATCH": "true", "PLAN_SECONDS": "inf",
+        "RESTORE_SECONDS": "-1", "COMPARE_SECONDS": "not-a-duration",
+        "GENERATION_SECONDS": "nan",
+    })
+    assert result["mode"] == "unverified"
+    assert result["verification"] == "incomplete"
+    assert result["seconds"]["final_browser_overlay"] is None
+    assert all(result["seconds"][part] is None for part in
+               ("plan", "restore", "final_inventory_compare", "generation"))
+
+
+def test_scheduled_observation_cli_writes_json_and_summary_without_revalidation(tmp_path, monkeypatch):
+    inspection = tmp_path / "inspection.json"
+    result_path = tmp_path / "observation.json"
+    summary = tmp_path / "summary.md"
+    cache.write_json(inspection, {"schema": "pages-artifact-inspection/1", "status": "success",
+                                  "error_count": 0, "errors": [], "browser_status": "success"})
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    monkeypatch.setenv("GUIDE_REUSED", "false")
+    monkeypatch.setenv("FINAL_MATCH", "false")
+    assert cache.main(["observe", "--inspection", str(inspection), "--output", str(result_path)]) == 0
+    result = cache.read_json(result_path)
+    assert result["mode"] == "generated-browser-checked"
+    assert result["seconds"]["final_browser_overlay"] is None
+    assert "not complete CI or inter-run savings" in summary.read_text(encoding="utf-8")
+    assert result["verification"] == "verified"
+
+
+def test_weekly_observation_refuses_to_count_inventory_match_as_browser_reuse(tmp_path):
+    inspection = tmp_path / "inspection.json"
+    cache.write_json(inspection, {"schema": "pages-artifact-inspection/1", "status": "success",
+                                  "error_count": 0, "errors": [], "browser_status": "success"})
+    row = cache.observe(inspection, {"FINAL_MATCH": "true", "GUIDE_REUSED": "false"})
+    assert row["verification"] == "verified"
+    assert row["cache"]["final_inventory_matched"] is True
+    assert row["cache"]["browser_evidence_reused"] is False
+    assert row["mode"] == "generated-browser-checked"

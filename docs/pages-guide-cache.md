@@ -43,3 +43,26 @@ There is one short-lived generation-plan artifact per eligible fresh build, one 
 GitHub's [default eviction policy](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#usage-limits-and-eviction-policy) removes caches that have not been accessed for over seven days. A weekly-only guide can therefore miss after a delayed run or storage eviction even when its inputs are unchanged. Cache availability is not assumed: receipt or bundle loss follows the normal generation and verification path. The workflow does not add a keep-alive schedule.
 
 For dated guides, a local dependency-only comparison used Python 3.15 and the same PSWB/BrowserTestKit revisions as the hosted fixture. Each of two pairs began with a separate empty uv cache, installed/imported the dependencies, ran `uv cache prune --ci`, and repeated the install/import. Build dependencies took 28.993/25.672 s cold and 0.449/0.623 s warm. Verification dependencies took 26.867/25.087 s cold and 11.986/10.040 s warm. These measurements exclude cache transfer, generation, browser and deployment. Separately, one local three-request lookup successfully identified yourself's published run 46595181655, attempt 1, in 15.010 s. Eligible scheduled runs pay this network cost at the runner's own latency. Dated guides bypass the lookup.
+
+
+## Observing real weekly runs
+
+On a scheduled guide run, the existing `pages-inspection-*` artifact also includes
+`guide-cache-observation.json`. This does not add a job, cache entry, dependency,
+or artifact upload. The verify job summary shows the measured phases when available.
+
+The record distinguishes `site-and-browser-reused`,
+`site-restored-browser-rechecked`, `generated-browser-reused`, and
+`generated-browser-checked`. `verification: incomplete` / `mode: unverified`
+means the inspection report is missing or invalid; it must not count as a successful
+cache hit. Unknown timings are `null`, never estimated as zero. The observation
+step is non-gating: existing uploaded-tar and browser checks remain authoritative.
+
+For a complete *weekly CI* comparison, collect at least two completed `schedule`
+runs for the same caller and compare their actual build, verify and deploy job
+durations using GitHub Actions (or its jobs API), alongside each observation's
+input identity and cache mode. Report `generated`, `reused`, `fallback` and
+`unverified` separately. Do not conflate the same-run PR local restore benchmark,
+individual phase durations, queue time or external cache transfer with measured
+full-run savings. Each new renderer or workflow revision changes the cache input
+identity, so the first run after this change can legitimately miss.
