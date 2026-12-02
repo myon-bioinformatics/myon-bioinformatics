@@ -179,7 +179,8 @@ POST_BASELINE_ENROLLMENTS = {
     # pillow_min.py moved from Ironmate's root to the parent's tools/stdlib_min/ (#293); Ironmate locks it from here.
     "myon-bioinformatics/Ironmate": {"vendor/fetch_module.py", "vendor/Aoi-LICENSE", "vendor/pillow_min.py", "vendor/fleet_check.py",
                                     "vendor/pysaiyanweboo.py", "vendor/PySaiyanWeBoo-LICENSE",
-                                    "vendor/workbench/studio.js", "vendor/workbench/style.css", "vendor/workbench/async-task.js"},
+                                    "vendor/workbench/studio.js", "vendor/workbench/style.css", "vendor/workbench/async-task.js",
+                                    "vendor/nano_apt.py"},
     # The parent's own tests launch its scripts through cli_args. The audit ledger renders through markdown.py.
     # (The audit dashboard renders through the pinned PySaiyanWeBoo package, the pyproject pages group, not a copy.)
     "myon-bioinformatics/myon-bioinformatics": {"vendor/cli_args.py", "vendor/cli_args-LICENSE",

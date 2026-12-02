@@ -127,6 +127,7 @@ def test_web_ui_flow_workspace_lock_is_not_accepted_after_the_move_to_ascii_arti
         ('myon-bioinformatics/PySaiyanWeBoo', 'workbench/style.css'),
         ('myon-bioinformatics/ascii_artist', 'examples/pr-flow.json'),
         ('myon-bioinformatics/myon-bioinformatics', 'fleet_check.py'),
+        ('myon-bioinformatics/myon-bioinformatics', 'tools/nano_apt.py'),
         ('myon-bioinformatics/myon-bioinformatics', 'tools/stdlib_min/pillow_min.py')]
 
 
