@@ -1,0 +1,216 @@
+{
+  "schema": "responsibility-placement/1",
+  "observed_date": "2026-12-02",
+  "policy": "docs/small-runtime-principles.md",
+  "caveat": "Read-only observations of main; do not rewrite subtree children or treat directory size and call count as relocation triggers.",
+  "repositories": [
+    {
+      "name": "QueRyu",
+      "layout": "core-plus-specialists",
+      "entries": [
+        "queryu.py"
+      ],
+      "specialists": [
+        "queryulib"
+      ],
+      "avoid_eager": [
+        "queryulib.ask",
+        "queryulib.bank",
+        "queryulib.suggest",
+        "queryulib.graph_query",
+        "probelib"
+      ],
+      "reason": "Verified acquisition/cache/tar are core; questions, hints and graph languages remain specialized."
+    },
+    {
+      "name": "BlueProbe",
+      "layout": "core-plus-specialists",
+      "entries": [
+        "blueprobe.py"
+      ],
+      "specialists": [
+        "probelib"
+      ],
+      "avoid_eager": [
+        "probelib"
+      ],
+      "reason": "Generic HTML observation is core; NPB source parsers and DOM presets belong to probelib."
+    },
+    {
+      "name": "NagoyAction",
+      "layout": "core-plus-specialists",
+      "entries": [
+        "nagoyaction.py"
+      ],
+      "specialists": [
+        "nagoyalib"
+      ],
+      "avoid_eager": [
+        "nagoyalib"
+      ],
+      "reason": "Generic pipeline execution is a self-contained core; inbox, research worker, model and NPB digests are opt-in."
+    },
+    {
+      "name": "DRAgoWing",
+      "layout": "core-plus-specialists",
+      "entries": [
+        "dragowing.py"
+      ],
+      "specialists": [
+        "draglib"
+      ],
+      "avoid_eager": [
+        "draglib"
+      ],
+      "reason": "stdlib figure/HTML core is standalone; optional native overlap and scientific sibling APIs stay in draglib."
+    },
+    {
+      "name": "SciSeqInfSuites",
+      "layout": "multiple-public-entries",
+      "entries": [
+        "ssis.py",
+        "sequence_service.py"
+      ],
+      "specialists": [
+        "seqlib",
+        "protein"
+      ],
+      "avoid_eager": [],
+      "reason": "CLI and bounded protocol adapters have distinct public contracts; generic sequence operations and protein-specific workflows remain separate."
+    },
+    {
+      "name": "FluidFullSpeedSimulation",
+      "layout": "core-plus-specialists",
+      "entries": [
+        "fluidfullspeedsimulation.py"
+      ],
+      "specialists": [
+        "fluidlib"
+      ],
+      "avoid_eager": [],
+      "reason": "Large single entry coordinates real experiments; fixed-Q, fluid properties and circuit engines are coherent modules regardless of line counts."
+    },
+    {
+      "name": "Err-o-RoadRunner",
+      "layout": "core-plus-specialists",
+      "entries": [
+        "erroroadrunner.py"
+      ],
+      "specialists": [
+        "errlib"
+      ],
+      "avoid_eager": [],
+      "reason": "Error orchestration entry is general; triage, diagnosis, guide and environment-specific components stay in errlib."
+    },
+    {
+      "name": "SakAnalytics",
+      "layout": "core-plus-specialists",
+      "entries": [
+        "sakanalytics.py"
+      ],
+      "specialists": [
+        "core",
+        "npb"
+      ],
+      "avoid_eager": [],
+      "reason": "Generic metric entry is separate from reusable computational components and NPB-specific source analysis."
+    },
+    {
+      "name": "PythDRagoras",
+      "layout": "core-plus-specialists",
+      "entries": [
+        "pythdragoras.py"
+      ],
+      "specialists": [
+        "core",
+        "npb"
+      ],
+      "avoid_eager": [],
+      "reason": "Proposition evaluation entry stays distinct from experimental solvers and NPB specialist modules."
+    },
+    {
+      "name": "CaChereCyCle",
+      "layout": "canonical-single-file",
+      "entries": [
+        "cacherecycle.py"
+      ],
+      "specialists": [],
+      "avoid_eager": [],
+      "reason": "Generic object store, reversible transforms and spell functions share a canonical single-file source, not QueRyu acquisition."
+    },
+    {
+      "name": "Aoi",
+      "layout": "orchestrator-with-subtrees",
+      "entries": [
+        "aoi.py"
+      ],
+      "specialists": [],
+      "avoid_eager": [],
+      "reason": "Aoi resolves child execution and owns cycle configurations; imported child subtrees keep upstream history and owner-specific module layouts."
+    },
+    {
+      "name": "Ironmate",
+      "layout": "multiple-public-entries",
+      "entries": [
+        "pptx_inspect.py",
+        "pptx_replace.py",
+        "pptx_pipeline.py",
+        "xlsx_csv.py"
+      ],
+      "specialists": [
+        "ironlib",
+        "pptx"
+      ],
+      "avoid_eager": [],
+      "reason": "Separate OOXML operations are real public entry points; force-merging them into a fictional ironmate.py would not improve ownership."
+    },
+    {
+      "name": "OnTautoLogy",
+      "layout": "multiple-public-entries",
+      "entries": [
+        "ontautology.py",
+        "ontautology_graphs.py"
+      ],
+      "specialists": [
+        "ontautology_shared"
+      ],
+      "avoid_eager": [],
+      "reason": "Ontology transformation and graph views have distinct interfaces; domain modules remain under their owner, graph query languages under QueRyu."
+    },
+    {
+      "name": "PySaiyanWeBoo",
+      "layout": "core-plus-specialists",
+      "entries": [
+        "pysaiyanweboo.py"
+      ],
+      "specialists": [
+        "workbench"
+      ],
+      "avoid_eager": [],
+      "reason": "Reusable generic web interfaces remain with PSWB, while domain-specific consumers supply their own tasks."
+    },
+    {
+      "name": "TalkCompress",
+      "layout": "component-oriented",
+      "entries": [],
+      "specialists": [
+        "RulePeerCodec",
+        "TokenCostHeuristic",
+        "ShorthandSessionEdge",
+        "DensityFacadeRoute"
+      ],
+      "avoid_eager": [],
+      "reason": "Distinct compression/grammar component contracts do not require an artificial monolithic talkcompress.py."
+    },
+    {
+      "name": "OneLaunchNumerousModules",
+      "layout": "canonical-single-file",
+      "entries": [
+        "olnm.py"
+      ],
+      "specialists": [],
+      "avoid_eager": [],
+      "reason": "A small stdlib launcher serves a complete generic CLI and has no domain specialist submodules."
+    }
+  ]
+}
