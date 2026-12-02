@@ -401,6 +401,12 @@
           "repository": "myon-bioinformatics/PySaiyanWeBoo",
           "source": "workbench/async-task.js",
           "destination": "vendor/workbench/async-task.js"
+        },
+        {
+          "repository": "myon-bioinformatics/myon-bioinformatics",
+          "source": "tools/nano_apt.py",
+          "destination": "vendor/nano_apt.py",
+          "license": "vendor/myon-bioinformatics-LICENSE"
         }
       ]
     },
