@@ -485,3 +485,11 @@ parallel output independence. These suites do not fetch sources or execute the
 listed features. Separate evidence records real offline exports and the five
 explicitly selected install/workload comparisons. The existing Python workflow
 discovers the added tests; no workflow is modified.
+
+
+As of the reviewed CCCC nano_apt adoption (CCCC #44, parent #484, Ironmate #347),
+Ironmate's source identity is CCCC `ci/nano_apt.py` and its MIT LICENSE.
+The parent no longer ships or tests a duplicate apt implementation; the
+temporary old-Ironmate observation transition was retired after the new child
+revision and its complete locked source tree were reviewed. The historical
+vendor-lock fixture remains immutable evidence, not a supported runtime fallback.
