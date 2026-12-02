@@ -383,6 +383,10 @@ sibling repositories. It is both the profile README and the parent tooling repo.
 | Concise test runner (`pytest-brief`) | [pytest_brief.py](pytest_brief.py), [contract](docs/pytest-brief.md) | Resolve missing dependencies and run pytest with filtered summary output |
 | TypeScript compiler policy | [policy](docs/typescript-native-policy.md) | Policy only; pin a compatible stable release and validate each consumer at the same head |
 
+利用ガイドを書くときは、読者が途中から再開できるようにする。操作に迷う箇所では「今どこまで分かるか」「どの表示や記録を見てそう判断するか」「次に誰が何をするか」を、その操作のそばに書く。待ち時間があるなら何を待つか、最後は何を見れば完了といえるかも添える。
+
+例：架空の受付番号 `DEMO-001` が表示された場面なら、「受付済み。番号を控え、窓口からの結果メールを待つ。メールに希望した変更が書かれていたら完了」と書ける。表示例と実行結果は区別し、読者が実行・承諾したことにしない。練習には実名や本物のログを必要としない入力を用意する。対話型の練習では、絵や短い図 → 具体例 → 一問の順でいったん止める。返答のあとに判断の手掛かりを示し、条件を一つ変えて試してから、共通点と正式名称を紹介する。
+
 The guide is generated once, then the caller's optional `build` runs. The existing
 `verify` job downloads the uploaded Pages tar and runs
 [`scripts/verify_pages_artifact.py`](scripts/verify_pages_artifact.py). Its static
