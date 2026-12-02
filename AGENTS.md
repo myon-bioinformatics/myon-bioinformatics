@@ -68,7 +68,11 @@ policy linked above:
    **implemented**, **partially implemented**, and **missing** capabilities.
 4. **Converge** overlapping implementations: choose the owner explicitly,
    migrate callers/imports/CLI/CI/tests, and remove obsolete copies and
-   compatibility aliases when no supported contract requires them. Do not add
+   compatibility aliases. Prefer one canonical API throughout the fleet:
+   **do not maintain old and new imports, CLI flags, paths, re-exports,
+   `sys.modules` aliases or fallbacks solely for cross-repository backwards
+   compatibility**. A temporary integration failure is preferable to an
+   indefinite shim: fix the actual consumers at the source. Do not add
    dependencies, wrappers or packages solely to avoid checking the real owner.
 5. **Verify** the end-to-end call path, negative/corrupt cases and source
    identity, including fixed SHA, subtree, provenance and existing evidence
