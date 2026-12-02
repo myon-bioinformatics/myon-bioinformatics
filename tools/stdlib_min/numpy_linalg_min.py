@@ -2,7 +2,7 @@
 
 標準ライブラリだけ。対象は実際に使っている範囲だけ。
 
-- queryu/ask/suggest.py … ``linalg.svd``（full_matrices=False）と ``linalg.norm``、TF-IDF の配列演算
+- queryu/queryulib/suggest.py … ``linalg.svd``（full_matrices=False）と ``linalg.norm``、TF-IDF の配列演算
 - pythdragoras/littlebit_prune.py … ``svd`` / ``lstsq`` / ``einsum("ik,ij,jk->k")`` と、その周りの 2 次元配列
 - pythdragoras/rule_search.py のビット行列 … 0/1 の ``@``（単位数 ≤ 8192 なら float64 で厳密）
 - pythdragoras/littlebit_holdout.py の ``linalg.pinv(..., rcond=1e-12)``
