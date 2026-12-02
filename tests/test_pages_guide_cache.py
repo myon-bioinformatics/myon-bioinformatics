@@ -777,6 +777,44 @@ def test_feature_discovery_executes_even_with_proof_and_only_equal_final_files_r
         make_archive(b["archive"], {"index.html": b"current command output changed"})
 
 
+
+def test_verified_cross_image_runner_receipt_keeps_exact_runtime_and_browser_proofs(bundle):
+    """Distinct hosted ImageVersion is reported, never passed as an exact match."""
+    b = bundle
+    report = cache.read_json(b["inspection"])
+    original = cache.read_json(b["plan"])["manifest"]["runtime"]["image"]
+    assert original["ImageOS"] == "ubuntu26"
+    report.update(runtime_matches_plan=False,
+                  runtime_compatible_with_plan=True,
+                  runtime_verification="cross-image-checked",
+                  verification_image={**original, "ImageVersion": "20261122.9.1"})
+    cache.write_json(b["inspection"], report)
+    assert cache.save(b["archive"], b["inspection"], b["overlay"],
+                      b["tmp"] / "verified-cross-image")["saved"]
+
+
+@pytest.mark.parametrize("change", [
+    {"verification_image": {"ImageOS": "ubuntu24", "ImageVersion": "20261122.9.1", "RUNNER_ARCH": "X64"}},
+    {"verification_image": {"ImageOS": "ubuntu26", "ImageVersion": "", "RUNNER_ARCH": "X64"}},
+    {"verification_image": {"ImageOS": "ubuntu26", "ImageVersion": "20261122.9.1", "RUNNER_ARCH": "ARM64"}},
+    {"runtime_compatible_with_plan": False},
+    {"runtime_verification": "unverified"},
+])
+def test_cross_image_receipt_rejects_incompatible_or_unverified_runtime(bundle, change):
+    b = bundle
+    report = cache.read_json(b["inspection"])
+    original = cache.read_json(b["plan"])["manifest"]["runtime"]["image"]
+    report.update(runtime_matches_plan=False,
+                  runtime_compatible_with_plan=True,
+                  runtime_verification="cross-image-checked",
+                  verification_image={**original, "ImageVersion": "20261122.9.1"})
+    report.update(change)
+    cache.write_json(b["inspection"], report)
+    with pytest.raises(ValueError, match="browser inspection"):
+        cache.save(b["archive"], b["inspection"], b["overlay"],
+                   b["tmp"] / "rejected-cross-image")
+
+
 @pytest.mark.parametrize("change", [{"runtime_matches_plan": False}, {"browser_status": "failure"},
                                     {"guide_overlay": {}}, {"pswb_commit": "0" * 40}])
 def test_report_mode_deployment_is_insufficient_browser_evidence(bundle, change):
