@@ -393,7 +393,9 @@ if sys.argv[1:] == ["api", "repos/owner/repo/actions/runs/123/attempts/2/jobs?pe
         {"id": 999, "status": "completed", "conclusion": "success"},
     ]}))
 elif sys.argv[1:] == ["api", "repos/owner/repo/actions/jobs/456/logs"]:
-    print("CI test\tInstall dependencies\t2000-01-01T00:00:00.0000000Z ##[error]The action 'Install dependencies' has timed out after 15 minutes.")
+    print("2000-01-01T00:00:00.0000000Z ##[group]Run Install dependencies")
+    print("2000-01-01T00:00:01.0000000Z ##[endgroup]")
+    print("2000-01-01T00:00:02.0000000Z ##[error]The action 'Install dependencies' has timed out after 15 minutes.")
 elif sys.argv[1:] == ["api", "repos/owner/repo/actions/jobs/789/logs"]:
     sys.exit(1)
 else:
