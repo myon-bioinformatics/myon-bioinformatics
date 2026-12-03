@@ -176,6 +176,9 @@ def recorded_before_reobservation():
 # must land before the child lock (the child CI reads the live registry), so these
 # are excluded from the frozen-baseline comparison until the baseline is re-observed.
 POST_BASELINE_ENROLLMENTS = {
+    # NagoyAction #109: reviewed pending shared tree providers; old locks remain immutable.
+    "myon-bioinformatics/NagoyAction": {"vendor/gh_identity.py", "vendor/gh_identity-LICENSE",
+        "vendor/queryu.py", "vendor/QueRyu-LICENSE", "vendor/cacherecycle.py", "vendor/CaChereCyCle-LICENSE"},
     # (pillow_min.py and the PySaiyanWeBoo copies were enrolled here too, and retired with Ironmate #342 below.)
     "myon-bioinformatics/Ironmate": {"vendor/fetch_module.py", "vendor/Aoi-LICENSE", "vendor/fleet_check.py", "vendor/nano_apt.py", "vendor/CaChereCyCle-LICENSE"},
     # The parent's own tests launch its scripts through cli_args. The audit ledger renders through markdown.py.
