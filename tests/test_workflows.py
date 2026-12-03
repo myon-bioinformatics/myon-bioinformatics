@@ -595,7 +595,16 @@ def test_launchers_share_primary_ci_and_keep_runtime_evidence():
                    for s in steps if "upload-artifact" in s.get("uses", ""))
     assert any("tests/test_njs_launch.py" in s.get("run", "") for s in jobs["vendor-portability"]["steps"])
     assert set(jobs["failure-identity"]["needs"]) == {
-        "stdlib-runtime", "pytest", "py-launch-catalog-network", "vendor-portability", "launcher-floor"}
+        "compare", "stdlib-runtime", "pytest", "py-launch-catalog-network", "vendor-portability", "launcher-floor"}
+    assert not (workflows / "python-result-parity.yml").exists()
+    parity = jobs["compare"]
+    assert parity["if"] == "github.event_name != 'schedule'"
+    compare = next(s for s in parity["steps"] if s.get("uses") == "./.github/actions/compare-python-results")
+    assert compare["with"]["candidate-versions"] == "3.11 3.12 3.13 3.14"
+    assert json.loads(compare["with"]["case"])["script"] == "tools/runtime_plan.py"
+    for event in ("pull_request", "push"):
+        assert ".github/actions/compare-python-results/**" in workflow["on"][event]["paths"]
+
 
 
 # ═══ · pytest uv ci ══════════════════════════════════════════════════════════════════════════════════════

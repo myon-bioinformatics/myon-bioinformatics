@@ -447,7 +447,7 @@ reason. See [the migration note](docs/uv-git-source-migration.md).
 The parent's [Python tests workflow](.github/workflows/ci.yml) collects
 JUnit from the Python 3.15 regression suite on Linux and two
 vendor-portability jobs (Windows 3.15 and macOS 3.15). The
-[parity workflow](.github/workflows/python-result-parity.yml) checks the runtime
+[parity job in the main CI](.github/workflows/ci.yml) checks the runtime
 planner's output on Python 3.11–3.14 against one Python 3.15 result. A separate
 stdlib-only runtime smoke job runs `tests/stdlib_runtime_smoke.py` with `python -S`
 on Python 3.9 and 3.10, without installing pytest. Raw XML and compact failure identity are

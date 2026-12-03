@@ -52,6 +52,7 @@ class FollowMainGuardTests(unittest.TestCase):
                     "GITHUB_REF": ref, "RUNNER_TEMP": str(self.root),
                     "FOLLOW_MAIN_JUNIT_ENABLED": str(junit).lower(),
                     "GITHUB_OUTPUT": str(self.root / "gate-output")})
+        (self.root / "gate-output").unlink(missing_ok=True)
         p = subprocess.run([sys.executable, "-S", str(SCRIPT),
                             "--audit", str(audit),
                             "--regenerate", str(self.root / "regenerate.sh"),
@@ -152,6 +153,8 @@ class FollowMainGuardTests(unittest.TestCase):
         self.assertEqual(a["final_tree_sha"], a["validated_tree_sha"])
         self.assertEqual(self.remote_head(), a["final_commit_sha"])
         self.assertTrue(a["sources"])
+        self.assertEqual((self.root / "gate-output").read_text(),
+                         f'result_commit_sha={a["final_commit_sha"]}\nresult_tree_sha={a["final_tree_sha"]}\n')
 
     def test_no_change_skips_check_and_push(self):
         p, a = self.run_gate(check="")
@@ -159,6 +162,8 @@ class FollowMainGuardTests(unittest.TestCase):
         self.assertEqual(a["status"], "unchanged")
         self.assertEqual(a["check_runs"], 0)
         self.assertEqual(self.remote_head(), self.initial)
+        self.assertEqual((self.root / "gate-output").read_text(),
+                         f'result_commit_sha={self.initial}\nresult_tree_sha={git(self.repo, "rev-parse", "HEAD^{tree}")}\n')
 
     def test_missing_check_blocks_push(self):
         self.add()
@@ -255,6 +260,8 @@ class FollowMainGuardTests(unittest.TestCase):
         p, a = self.run_gate()
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertEqual(a["check_runs"], 1)
+        self.assertEqual((self.root / "gate-output").read_text(),
+                         f'result_commit_sha={a["final_commit_sha"]}\nresult_tree_sha={a["final_tree_sha"]}\n')
 
     def test_regeneration_failure_blocks_push(self):
         self.add()
@@ -272,6 +279,7 @@ class FollowMainGuardTests(unittest.TestCase):
         self.assertEqual(a["status"], "preview")
         self.assertFalse(a["pushed"])
         self.assertEqual(self.remote_head(), self.initial)
+        self.assertEqual((self.root / "gate-output").read_text(), "")
 
 
 if __name__ == "__main__":
