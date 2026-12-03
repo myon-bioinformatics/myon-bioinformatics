@@ -260,6 +260,31 @@ class AuditTests(unittest.TestCase):
                                            "conflicts": 1, "stacked": 1, "done": 0, "conventions": 0})
         self.assertEqual(snap["ignored_checks"], ["copilot-pull-request-reviewer"])
 
+    def test_audit_tabs_use_current_pswb_view_contract(self):
+        from html.parser import HTMLParser
+
+        class Views(HTMLParser):
+            def __init__(self):
+                super().__init__()
+                self.tabs, self.panels = [], []
+
+            def handle_starttag(self, tag, attrs):
+                attrs = dict(attrs)
+                if "data-ui-nav" in attrs:
+                    self.tabs.append((attrs["data-ui-nav"], attrs.get("href")))
+                if tag == "section" and "data-ui-view" in attrs:
+                    self.panels.append((attrs["id"], "hidden" in attrs))
+
+        snap = self.snapshot()
+        html = ci.render_audit_html(snap)
+        parser = Views()
+        parser.feed(html)
+        names = ["queue", "compare", "weekly", "rules", "done"]
+        self.assertEqual(parser.tabs, [(name, "#" + name) for name in names])
+        self.assertEqual(parser.panels, [(name, name != "queue") for name in names])
+        self.assertIn('src="./js/views.js"', html)
+        self.assertNotIn('src="./js/navigation.js"', html)
+
     def test_fleet_report_is_one_more_view_of_the_same_rows(self):
         fleet = {"schema": "vendor-fleet-report/1", "generated_at": "2026-11-09T00:00:00+00:00", "parent_revision": "a" * 40,
                  "counts": {"success": 0, "failure": 1, "updated": 1, "skipped": 1, "blocked": 0, "unavailable": 0},
@@ -301,7 +326,7 @@ class AuditTests(unittest.TestCase):
             self.assertEqual(snap["summary"]["done"], 1)
             self.assertEqual(snap["changes"], {"new": ["Demo#5", "Demo#i9"], "gone": ["Demo#1"], "changed": ["Demo#4"]})
             written = ci.write_audit_site(snap, Path(directory) / "dist")
-            self.assertEqual(written, ["data.json", "index.html", "js/navigation.js", "js/records.js"])
+            self.assertEqual(written, ["data.json", "index.html", "js/views.js", "js/records.js"])
             html = (Path(directory) / "dist" / "index.html").read_text(encoding="utf-8")
             self.assertIn("&lt;b&gt;", html)
             self.assertNotIn("base <b>", html)
