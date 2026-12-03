@@ -114,6 +114,40 @@ class SharedHandoffContract(unittest.TestCase):
         self.assertIn("actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9", workflow)
         self.assertIn("actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333", workflow)
 
+    def test_optional_transport_is_after_required_evidence_and_uses_same_pin(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        lane = (ROOT / ".github/workflows/junit-collector-test.yml").read_text(encoding="utf-8")
+        self.assertLess(workflow.index("name: Preserve repair handoff"),
+                        workflow.index("name: Fetch pinned TalkCompress transport"))
+        for text in (workflow, lane):
+            self.assertIn("repository: myon-bioinformatics/TalkCompress", text)
+            self.assertIn("ref: 8f8cf582e6853071d37723277e05fd5ec09c45ca", text)
+            for path in ("talkcompress.py", "RulePeerCodec/snapshot_delta.py",
+                         "RulePeerCodec/json_lexicon.py", "RulePeerCodec/json_packet.py"):
+                self.assertIn("            " + path, text)
+        optional = workflow.split("      - name: Fetch pinned TalkCompress transport", 1)[1]
+        self.assertEqual(optional.count("continue-on-error: true"), 5)
+        self.assertEqual(optional.count("timeout-minutes: 1"), 5)
+        for name, path in (("collection", "identity/collection.json"),
+                           ("timing", "identity/timing.json"),
+                           ("handoff", "handoff/handoff.json")):
+            self.assertIn(f"id: pack_{name}", optional)
+            self.assertIn(f"hashFiles('{path}') != ''", optional)
+            self.assertIn(f"--input {path} --output transport-{name}.packet.json", optional)
+            self.assertIn(f"steps.pack_{name}.outcome != 'failure'", optional)
+        self.assertEqual(optional.count("python -S shared-talkcompress/talkcompress.py pack-json --mode encode"), 3)
+        self.assertEqual(optional.count("--require-zlib-saving"), 3)
+        self.assertNotIn("for source in", optional)
+        self.assertNotIn(">>", optional)
+        self.assertIn("    permissions:\n      contents: read\n      actions: read\n    uses:", lane)
+        self.assertIn("hashFiles('transport-collection.packet.json', 'transport-timing.packet.json', 'transport-handoff.packet.json') != ''", optional)
+        self.assertIn("name: ${{ inputs.output-artifact }}-transport", optional)
+        self.assertNotIn("reports/", optional)
+        self.assertNotIn("investigation/", optional)
+        self.assertNotIn("failure-identity.jsonl", optional)
+        self.assertNotIn("GH_TOKEN", optional)
+        self.assertIn("TALKCOMPRESS_SOURCE: shared-talkcompress", lane)
+
 
 if __name__ == "__main__":
     unittest.main()

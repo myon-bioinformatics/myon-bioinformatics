@@ -199,3 +199,46 @@ JUnit file is missing. Existing Err-o-RoadRunner log investigation and recovery
 tickets apply to confirmed failed jobs in the exact attempt. If the jobs or
 logs cannot be retrieved, the handoff records that evidence gap. A log-only
 receipt does not certify product tests.
+
+
+## Optional TalkCompress transport (all primary CI consumers)
+
+The same reusable collector is called by all 30 public, non-archived
+repositories' primary CI as observed 2026-12-03: 28 through `@main`, the parent
+locally, and Portfolio through a reviewed immutable pin. A pin update is needed
+for a consumer that still selects an older reusable workflow revision.
+
+After original collection, investigation and repair-handoff uploads, the
+collector checks out only the four files required by the merged
+[TalkCompress public CLI](https://github.com/myon-bioinformatics/TalkCompress/blob/8f8cf582e6853071d37723277e05fd5ec09c45ca/talkcompress.py).
+It invokes `pack-json --mode encode --require-zlib-saving` on the fixed allowlist
+`identity/collection.json`, `identity/timing.json`, `handoff/handoff.json`.
+No raw JUnit, raw logs, investigation bodies or JSONL are input.
+The existing redaction, artifact identity, status, run/attempt association,
+permissions and required collection/repair contracts are unchanged. The
+log-only path can use its already-published handoff if present.
+
+Every result includes dictionary, escaping, header and SHA-256 costs.
+A self-contained packet is emitted only when its UTF-8 length and its complete
+zlib-compressed length strictly beat the original, and byte-exact restoration
+has been verified. No previous run or external dictionary is needed.
+The 256 KiB bound, no-saving and unavailable paths retain the original.
+Size-only measurements are printed in the three declarative CLI step logs; no
+payload is printed. If any optional step fails or no packet is produced, no new transport
+artifact is required. Successful packets are uploaded to
+`<output-artifact>-transport` (14 days); existing artifacts remain
+authoritative. This is an additional consumer transport, not a replacement for
+GitHub's already-ZIP-compressed artifacts or a measured CI speedup.
+
+Decode a packet with the same four files at `8f8cf582e6853071d37723277e05fd5ec09c45ca`:
+
+```sh
+python -S shared-talkcompress/talkcompress.py pack-json --mode decode \
+  --input transport-collection.packet.json --output restored-collection.json
+```
+
+The packet hash is an integrity check, not authentication. Actual run/attempt
+and artifact origin must still be verified by existing consumers.
+The existing collector test workflow uses the same provider pin, exercises
+actual collector output, tests a synthetic positive compression case and
+checks raw fallback. No new workflow or runtime dependency.
