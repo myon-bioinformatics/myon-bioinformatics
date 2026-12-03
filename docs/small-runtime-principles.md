@@ -192,7 +192,7 @@ line.
   check requirements and locked-CI digests through their approved mechanisms.
   Preserve job/check identities and remove obsolete paths after migration.
   A rename with an unverified required-check or lock impact is incomplete.
-- **GitHub Actions is the native execution backbone. NagoyAction supplies local-first reusable CI/workflow inspection and pipeline capabilities.**
+- **NagoyAction leads generic CI/workflow orchestration and validation.**
   Reuse [its canonical CLI](https://github.com/myon-bioinformatics/NagoyAction)
   (`nagoyaction.py doctor/show/run` for declared TOML pipelines,
   `localci` and `actionlint` for workflow validation). Extend NagoyAction
@@ -201,7 +201,8 @@ line.
   these features in every child or assume NagoyAction already implements a
   GitHub Actions runner. The parent still owns fleet governance, vendor
   registration/pins and GitHub-specific reusable workflow distribution;
-  GitHub Actions retains native triggers, permissions, matrices, caches, artifact transport and job scheduling. NagoyAction borrows these platform capabilities where applicable and supports local preflight; it is not the foundation of GitHub Actions or a mandatory wrapper around native steps. GitHub-dependent operations still need GitHub or explicitly verified cached evidence. Domain jobs remain with their owners. Keep native `if` and `uses` declarations instead of moving platform control into a shell program.
+  GitHub Actions retains native triggers, permissions and job scheduling.
+  Domain jobs remain with their owners.
 - **Reuse the single-command entry points first.**
   [OneLaunchNumerousModules (olnm)](https://github.com/myon-bioinformatics/OneLaunchNumerousModules)
   is the unified human/agent CLI entry, not a second implementation. It
@@ -263,6 +264,220 @@ policy adoption from actual per-repository enforcement. Until the check is
 implemented and enabled, review is required and enforcement is **not**
 automated. Preserve external Action SHA pins, reviewed source identities,
 subtree topology and artifact provenance throughout.
+
+### Bounded parallelism and measured work reduction (RFP)
+
+For all applicable public, non-archived repositories, review long-running CI,
+tests and generation against their exact run/attempt and source revision.
+Independent work should not wait for unrelated work; this is a review rule,
+not a blanket requirement to create a pool in every module.
+
+- Start from the parent's existing [CI timing observations](fleet-records.md#observe-exact-ci-timing)
+  (`ci_status.py --timing` / `fleet_records.ci_timing`). Rank measured job and
+  step durations separately, retain incomplete observations, and inspect real
+  callers and declared prerequisites. A long step is only a review candidate;
+  timing and source names do not establish independence or a critical path.
+  No private repository inventory, log publication or new collector.
+- First avoid work with verified identical inputs or reusable outputs
+  (QueRyu acquisition/cache, CCCC assets, native Actions caches as applicable).
+  Then parallelize independently verified units. Never omit required tests,
+  provenance, failure reports, or coverage to make a faster result look green.
+- Use GitHub Actions native job/matrix/`needs` scheduling for hosted jobs.
+  For local tasks, use stdlib directly when simple; NagoyAction is the canonical
+  upstream for shared bounded local execution control and declared dependency
+  planning. Its optional 3.15 specialist is
+  `nagoyalib/parallel.py` ([NagoyAction #108](https://github.com/myon-bioinformatics/NagoyAction/pull/108), merged with main CI verified). Preserve the existing
+  root single-file distribution. Do not create a second scheduler in a child.
+  The parent's existing `vendor_fleet_plan.execute` retains fleet-specific
+  dependency/blocked/evidence semantics until a verified upstream extraction
+  can preserve them. No unconditional migration of simple stdlib calls.
+- CI/development-only features may use Python 3.15 native facilities:
+  `ThreadPoolExecutor` for I/O, `InterpreterPoolExecutor` for compatible
+  isolated CPU tasks, `ProcessPoolExecutor` for process isolation,
+  `map(buffersize=...)` to bound pending input, `os.process_cpu_count()`,
+  and `graphlib.TopologicalSorter` for declared dependencies. Choose modes
+  explicitly; do not assume all callbacks, native extensions, filesystems
+  or shared browser objects are parallel-safe. Public lower-version
+  contracts remain separately tested. No fallback layer solely for obsolete APIs.
+- Use fresh yourself resource observations, explicit worker/queue caps and
+  measured per-worker costs; account for quota, memory, API throttling,
+  nested pools, oversubscription and runner-minute costs. cli_args owns
+  subprocess execution and its timeout/output contract. Isolate temporary
+  paths and browser contexts per worker; do not share mutable output or
+  publish before successful aggregation. Thread timeouts cannot forcibly
+  stop running threads; process termination does not guarantee descendant cleanup.
+- Compare serial and parallel outputs (order or canonical digest), negative
+  cases, cancellation/cleanup, peak aggregate resources and wall time in
+  comparable environments. Keep all failures visible to the existing JUnit
+  and Err-o-RoadRunner handoff; no retries or skips disguised as success.
+  Record unmeasured speedups as unmeasured. Rank candidates mechanically,
+  but require evidence of independence before enabling concurrency.
+
+### Acquisition, execution and evidence handoff (RFP)
+
+For workflows that actually require input acquisition and result collection,
+prefer an explicit, finite **QueRyu → NagoyAction → QueRyu** route. GitHub
+Actions is still the hosted execution substrate and the authority for native
+job order, permissions, artifact upload/download and conclusions. Do not
+require these tools for jobs that do not need their capabilities.
+
+1. **Acquire:** QueRyu (`queryu.py blob`, `PoliteFetcher.get_bytes`,
+   `Cache.put_bytes`) obtains needed inputs at a verified identity, reuses
+   valid cached bytes and records acquisition provenance. gh_identity owns
+   GitHub-specific API/run/attempt/artifact identity and observation; QueRyu
+   must not implement a second GitHub client or bypass its throttling.
+2. **Execute:** GitHub Actions runs declared jobs; NagoyAction supplies
+   applicable local pipeline execution, explicit prerequisites and bounded
+   parallel work. cli_args owns command invocation; yourself owns fresh
+   resource observations. Preserve the original exit status, source
+   identity and output evidence, even on failure.
+3. **Collect:** Return actual produced bytes or references to QueRyu where
+   verified acquisition/storage is needed. Preserve producer SHA, exact
+   run/attempt/job identity, hashes and collection completeness. Do not
+   replace native Actions artifact transport or the parent's existing
+   JUnit/evidence contracts with a new cache or receipt schema. An output
+   missing before JUnit exists is a missing observation, not a fabricated
+   product test. Private logs/artifacts remain at their authorized boundary.
+4. **Judge:** Existing domain checks, xprobe, ONTO or the native job
+   conclusion supply the appropriate judgement. Verified bytes alone do
+   not prove the test passed. Success proceeds to normal consumers;
+   confirmed execution/verification failure goes to Err-o-RoadRunner
+   through the existing parent collector and
+   `ci-failure-handoff/1` receipt. Incomplete or unavailable evidence
+   goes to evidence recovery/needs_evidence, preserving any original
+   failure. Cancellation and skipped work are distinct; an inconclusive
+   or false scientific proposition is not itself a broken CI run.
+
+The two QueRyu stages are distinct invocations (input and result), not a
+circular package import, a cyclic GitHub `needs` graph, or an unbounded
+automatic repair loop. Declare actual dependencies only. Independent
+branches may run in parallel; collect failures as well as successful
+outputs. Repair/re-test is a separate bounded attempt retaining history.
+Use existing [QueRyu byte acquisition](https://github.com/myon-bioinformatics/QueRyu/blob/main/docs/binary-acquisition.md),
+[NagoyAction](https://github.com/myon-bioinformatics/NagoyAction),
+and [Err-o-RoadRunner evidence investigation](https://github.com/myon-bioinformatics/Err-o-RoadRunner/blob/main/docs/sentinel-squads.md).
+A consumer missing a generic capability should extend the owning provider,
+not add duplicate fetching, execution, judgement or diagnosis. Verify the
+actual caller and its source pins before integrating. This is a composition
+principle, not an assertion that every existing workflow already follows it.
+
+### Local task queues, worker control and handoff (RFP)
+
+QueRyu and NagoyAction may each expose usable queue capabilities independently;
+do not turn the acquisition/execution route into a mandatory linear pipeline
+or introduce a provider cycle. Keep one authoritative implementation for a
+shared durable queue contract, with optional execution adapters and direct
+standard-library queues where appropriate.
+
+- **QueRyu** owns local durable task descriptors, priority/FIFO holding,
+  claim/lease/acknowledgement, result receipts and attempt history. Merged
+  [QueRyu #120](https://github.com/myon-bioinformatics/QueRyu/pull/120) supplies
+  the standalone `queryulib/task_queue.py` using SQLite. Consumers may use
+  the storage primitive without NagoyAction. Keep large verified source
+  and result bytes in the existing Cache; pass stable data references.
+- **NagoyAction** owns worker allocation, execution modes, bounded
+  dispatch, supervision and explicitly declared dependencies; reuse the
+  queue contract rather than duplicate its persistence or require QueRyu
+  for simple in-memory work. The existing `nagoyalib/parallel.py` and
+  research-specific `worker.py` remain distinct. Use a verified source
+  pin only after integration. Live workers, processes, threads and Future
+  handles stay in their owning runtime; handoff is by task/attempt/input/
+  output/receipt identity, not by serializing live handles.
+- Use standard-library `queue.Queue`, `PriorityQueue`,
+  `multiprocessing.Queue`, `asyncio.Queue`, `Future`, `threading.Event`,
+  `sqlite3`, and `graphlib.TopologicalSorter` wherever they fit actual
+  lifetime, isolation and durability requirements. These are allowed
+  primitives, not a requirement to wrap or use every one of them.
+- Expired or lost ownership means interrupted/unverified, not safe retry
+  or success. Fence stale completion; retain original failure and attempt
+  history. A local lease does not prove worker liveness or exactly-once
+  external effects. Replay only after explicit verification of safety.
+  Err-o-RoadRunner remains the diagnostic/handoff owner; xprobe and domain
+  checks remain the judgement owners. Never publish queue tokens/private
+  payloads or substitute a local queue for native hosted Actions scheduling,
+  artifact transport or existing failure collectors.
+- Roll out through existing vendor/subtree and evidence contracts; prefer
+  optional capabilities and small direct APIs over compulsory imports.
+  No central daemon, distributed broker or mandatory new infrastructure
+  unless independently required and verified.
+
+### CI composition and responsibility boundaries (RFP)
+
+**Centralize reusable contracts, not all implementations or all workflows.**
+The parent supplies the smallest useful GitHub Actions integration surface
+and fleet governance. GitHub Actions remains the actual hosted scheduler
+and permission/artifact boundary. NagoyAction owns reusable pipeline
+execution, inspection and local preflight, not a second hosted runner or a
+mandatory intermediary for native `uses`, `needs`, `if` or matrices.
+Specialist repositories own their reusable processing. Each consumer owns
+its domain-specific checks, inputs and acceptance criteria.
+
+Review every proposed new shared workflow, consolidation, or delegation:
+
+1. **Combine** repeated declarations or preparation when their trigger and
+   lifecycle, trust context, permissions, runner/runtime, failure and
+   cancellation semantics, outputs and retry requirements are compatible.
+   Reuse an existing job-level workflow for a real job boundary, a
+   composite action for steps sharing a job, or a canonical CLI for reusable
+   processing. Prefer the smallest of those surfaces that preserves the
+   contract; do not force a single giant workflow or a second wrapper.
+2. **Keep separate** when a workflow/job is independently triggered, needs
+   a distinct permission or deployment environment, isolates an optional
+   runtime, fans out across independent runners, or must still execute
+   when its producer fails before setup/JUnit. In particular, do not
+   collapse post-failure collection into a test step that cannot run after
+   runner/setup failure. Read-only PR checks must not inherit write or
+   deployment rights. Keep independent schedules, concurrency groups and
+   required check identities unless a reviewed migration proves equivalence.
+3. **Delegate** generic processing to the real owner, even if the parent
+   currently implements it: NagoyAction for reusable orchestration and
+   inspection; gh_identity for GitHub identity/log retrieval; cli_args for
+   commands; yourself for current environment facts; QueRyu for verified
+   acquisition and provenance; CCCC for reusable assets, bytes and nano_apt;
+   xprobe for test/JUnit evidence; Err-o-RoadRunner for diagnosis and
+   recovery tickets; PSWB and BrowserTestKit for their respective web
+   generation and browser-verification contracts. Use the existing olnm
+   entry point where useful. Preserve native Actions artifact/cache
+   transport; do not route platform-native operations through an extra
+   framework just to standardize calls. Parent fleet governance, vendor
+   source pins and reviewed promotion remain parent-owned.
+4. **Prove and retire**: inventory actual callers and source revisions,
+   compare triggers, rights, job graph, artifact paths, real checkout SHA,
+   failures and required checks before/after. Exercise successful, failed,
+   skipped, cancelled, setup-failure/no-JUnit and stale/corrupt-evidence
+   paths as applicable, with actual consumers and supported runtimes.
+   A skipped or inaccessible check is not a pass. Migrate using existing
+   pin/subtree contracts, then remove obsolete duplicate implementations and
+   wrappers; no compatibility shim or new runtime dependency solely for
+   this reorganization. Measure runner setup/time or maintenance reduction
+   if claiming gains. Never merge incompatible jobs just to reduce YAML
+   count.
+
+#### Initial workflow triage (observed 2026-12-03)
+
+The following eight parent `reusable-*.yml` files were inspected at
+[`3620e382`](https://github.com/myon-bioinformatics/myon-bioinformatics/tree/3620e382f584b0929ae094c54a032984206296d8/.github/workflows).
+This is an initial review, not authorization to remove files or proof of
+all caller compatibility. Use existing fleet records and actual caller
+sources for a migration; do not maintain another dependency registry.
+
+| Existing workflow | Initial decision / next boundary to verify |
+| --- | --- |
+| `reusable-change-detection.yml` | Keep the early job/output contract. It already calls the shared classify-changes action; consolidate repeated step preparation only if callers keep the same suite selection, full-run fallback and downstream gates. |
+| `reusable-actionlint.yml` | Keep native syntax checks and read-only job; reuse NagoyAction inspection, not another RFP checker. Coordinate with [#490](https://github.com/myon-bioinformatics/myon-bioinformatics/pull/490). |
+| `reusable-junit-identity.yml` | Keep independent downstream collection with exact expected reports and producer failure gate. Move generic evidence and log processing to xprobe/gh_identity, diagnosis to Err-o-RoadRunner; retain the common GitHub transport. Coordinate with [#488](https://github.com/myon-bioinformatics/myon-bioinformatics/pull/488), not another collector. |
+| `reusable-stdlib-runtime.yml` | Candidate for shared runtime/test preparation with compatible Python jobs; preserve isolated `-S` contracts, platform matrix and independent check identities. Do not assume arbitrary shell command strings are the desired final declarative API. |
+| `reusable-parent-pin-check.yml` | Keep source pin policy and verification under parent governance; reuse verified generic acquisition/identity and command helpers rather than duplicating those implementations. |
+| `reusable-follow-main.yml` | Keep write-capable source adoption separate from ordinary read-only validation. Delegate generic execution/acquisition; preserve reviewed candidate checks, provenance and safe push conditions. |
+| `reusable-pages-static.yml` | Keep build/verify/deploy job and permission boundaries, including protected deployment environment. Reuse PSWB generation, BrowserTestKit verification and verified CCCC/cache primitives; remove duplicate logic only after exact artifact/deployment evidence is verified. |
+| `reusable-lean-verify.yml` | Keep the opt-in pinned Lean runtime and theorem-evidence contract separate from general Python CI. Inspect the existing `lean_verify.py` and actual formal consumers before deciding whether a specialist owner should take additional reusable logic. |
+
+Record the merge/separate/delegate/retain decision and its reason in relevant
+RFP PRs. When ownership is unclear or multiple independent callers may be
+affected, request cross-owner review rather than creating a permanent
+exception or a speculative transfer. NagoyAction's existing inspection path
+may later enforce mechanically observable contracts; semantic placement
+still requires review and actual consumer evidence.
 
 ### Shared spine, independent branches
 
