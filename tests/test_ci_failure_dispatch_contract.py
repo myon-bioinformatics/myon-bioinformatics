@@ -126,12 +126,20 @@ class SharedHandoffContract(unittest.TestCase):
                          "RulePeerCodec/json_lexicon.py", "RulePeerCodec/json_packet.py"):
                 self.assertIn("            " + path, text)
         optional = workflow.split("      - name: Fetch pinned TalkCompress transport", 1)[1]
-        self.assertEqual(optional.count("continue-on-error: true"), 3)
-        self.assertEqual(optional.count("timeout-minutes: 1"), 3)
-        self.assertIn("for source in identity/collection.json identity/timing.json handoff/handoff.json;", optional)
-        self.assertIn("python -S shared-talkcompress/talkcompress.py pack-json --mode encode", optional)
-        self.assertIn("--require-zlib-saving", optional)
-        self.assertIn("steps.pack.outcome == 'success'", optional)
+        self.assertEqual(optional.count("continue-on-error: true"), 5)
+        self.assertEqual(optional.count("timeout-minutes: 1"), 5)
+        for name, path in (("collection", "identity/collection.json"),
+                           ("timing", "identity/timing.json"),
+                           ("handoff", "handoff/handoff.json")):
+            self.assertIn(f"id: pack_{name}", optional)
+            self.assertIn(f"hashFiles('{path}') != ''", optional)
+            self.assertIn(f"--input {path} --output transport-{name}.packet.json", optional)
+            self.assertIn(f"steps.pack_{name}.outcome != 'failure'", optional)
+        self.assertEqual(optional.count("python -S shared-talkcompress/talkcompress.py pack-json --mode encode"), 3)
+        self.assertEqual(optional.count("--require-zlib-saving"), 3)
+        self.assertNotIn("for source in", optional)
+        self.assertNotIn(">>", optional)
+        self.assertIn("    permissions:\n      contents: read\n      actions: read\n    uses:", lane)
         self.assertIn("hashFiles('transport-collection.packet.json', 'transport-timing.packet.json', 'transport-handoff.packet.json') != ''", optional)
         self.assertIn("name: ${{ inputs.output-artifact }}-transport", optional)
         self.assertNotIn("reports/", optional)

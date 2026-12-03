@@ -223,8 +223,8 @@ A self-contained packet is emitted only when its UTF-8 length and its complete
 zlib-compressed length strictly beat the original, and byte-exact restoration
 has been verified. No previous run or external dictionary is needed.
 The 256 KiB bound, no-saving and unavailable paths retain the original.
-Size-only measurements are appended to the existing job summary; no payload is
-printed. If any optional step fails or no packet is produced, no new transport
+Size-only measurements are printed in the three declarative CLI step logs; no
+payload is printed. If any optional step fails or no packet is produced, no new transport
 artifact is required. Successful packets are uploaded to
 `<output-artifact>-transport` (14 days); existing artifacts remain
 authoritative. This is an additional consumer transport, not a replacement for

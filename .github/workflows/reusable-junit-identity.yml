@@ -35,7 +35,7 @@ jobs:
   collect:
     if: ${{ !cancelled() && (!inputs.log-only || inputs.producer-failed) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15  # Existing collection/handoff plus at most 3 minutes optional transport.
+    timeout-minutes: 17  # Existing collection/handoff plus five bounded optional steps.
     steps:
       - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         with:
@@ -216,23 +216,35 @@ jobs:
             RulePeerCodec/json_lexicon.py
             RulePeerCodec/json_packet.py
           sparse-checkout-cone-mode: false
-      - name: Pack optional verified evidence transport
-        id: pack
-        if: ${{ !cancelled() && steps.talkcompress.outcome == 'success' }}
+      - name: Pack optional verified collection transport
+        id: pack_collection
+        if: ${{ !cancelled() && steps.talkcompress.outcome == 'success' && hashFiles('identity/collection.json') != '' }}
         continue-on-error: true
         timeout-minutes: 1
-        shell: bash
-        run: |
-          for source in identity/collection.json identity/timing.json handoff/handoff.json; do
-            [ -f "$source" ] || continue
-            name="${source##*/}"
-            printf '\n### TalkCompress: %s\n' "$source" >> "$GITHUB_STEP_SUMMARY"
-            python -S shared-talkcompress/talkcompress.py pack-json --mode encode \
-              --input "$source" --output "transport-${name%.json}.packet.json" \
-              --require-zlib-saving >> "$GITHUB_STEP_SUMMARY"
-          done
+        run: >-
+          python -S shared-talkcompress/talkcompress.py pack-json --mode encode
+          --input identity/collection.json --output transport-collection.packet.json
+          --require-zlib-saving
+      - name: Pack optional verified timing transport
+        id: pack_timing
+        if: ${{ !cancelled() && steps.talkcompress.outcome == 'success' && hashFiles('identity/timing.json') != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        run: >-
+          python -S shared-talkcompress/talkcompress.py pack-json --mode encode
+          --input identity/timing.json --output transport-timing.packet.json
+          --require-zlib-saving
+      - name: Pack optional verified handoff transport
+        id: pack_handoff
+        if: ${{ !cancelled() && steps.talkcompress.outcome == 'success' && hashFiles('handoff/handoff.json') != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        run: >-
+          python -S shared-talkcompress/talkcompress.py pack-json --mode encode
+          --input handoff/handoff.json --output transport-handoff.packet.json
+          --require-zlib-saving
       - name: Preserve optional verified transport
-        if: ${{ !cancelled() && steps.pack.outcome == 'success' && hashFiles('transport-collection.packet.json', 'transport-timing.packet.json', 'transport-handoff.packet.json') != '' }}
+        if: ${{ !cancelled() && steps.talkcompress.outcome == 'success' && steps.pack_collection.outcome != 'failure' && steps.pack_timing.outcome != 'failure' && steps.pack_handoff.outcome != 'failure' && hashFiles('transport-collection.packet.json', 'transport-timing.packet.json', 'transport-handoff.packet.json') != '' }}
         continue-on-error: true
         timeout-minutes: 1
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
