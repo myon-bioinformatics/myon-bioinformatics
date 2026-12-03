@@ -315,6 +315,54 @@ not a blanket requirement to create a pool in every module.
   Record unmeasured speedups as unmeasured. Rank candidates mechanically,
   but require evidence of independence before enabling concurrency.
 
+### Acquisition, execution and evidence handoff (RFP)
+
+For workflows that actually require input acquisition and result collection,
+prefer an explicit, finite **QueRyu → NagoyAction → QueRyu** route. GitHub
+Actions is still the hosted execution substrate and the authority for native
+job order, permissions, artifact upload/download and conclusions. Do not
+require these tools for jobs that do not need their capabilities.
+
+1. **Acquire:** QueRyu (`queryu.py blob`, `PoliteFetcher.get_bytes`,
+   `Cache.put_bytes`) obtains needed inputs at a verified identity, reuses
+   valid cached bytes and records acquisition provenance. gh_identity owns
+   GitHub-specific API/run/attempt/artifact identity and observation; QueRyu
+   must not implement a second GitHub client or bypass its throttling.
+2. **Execute:** GitHub Actions runs declared jobs; NagoyAction supplies
+   applicable local pipeline execution, explicit prerequisites and bounded
+   parallel work. cli_args owns command invocation; yourself owns fresh
+   resource observations. Preserve the original exit status, source
+   identity and output evidence, even on failure.
+3. **Collect:** Return actual produced bytes or references to QueRyu where
+   verified acquisition/storage is needed. Preserve producer SHA, exact
+   run/attempt/job identity, hashes and collection completeness. Do not
+   replace native Actions artifact transport or the parent's existing
+   JUnit/evidence contracts with a new cache or receipt schema. An output
+   missing before JUnit exists is a missing observation, not a fabricated
+   product test. Private logs/artifacts remain at their authorized boundary.
+4. **Judge:** Existing domain checks, xprobe, ONTO or the native job
+   conclusion supply the appropriate judgement. Verified bytes alone do
+   not prove the test passed. Success proceeds to normal consumers;
+   confirmed execution/verification failure goes to Err-o-RoadRunner
+   through the existing parent collector and
+   `ci-failure-handoff/1` receipt. Incomplete or unavailable evidence
+   goes to evidence recovery/needs_evidence, preserving any original
+   failure. Cancellation and skipped work are distinct; an inconclusive
+   or false scientific proposition is not itself a broken CI run.
+
+The two QueRyu stages are distinct invocations (input and result), not a
+circular package import, a cyclic GitHub `needs` graph, or an unbounded
+automatic repair loop. Declare actual dependencies only. Independent
+branches may run in parallel; collect failures as well as successful
+outputs. Repair/re-test is a separate bounded attempt retaining history.
+Use existing [QueRyu byte acquisition](https://github.com/myon-bioinformatics/QueRyu/blob/main/docs/binary-acquisition.md),
+[NagoyAction](https://github.com/myon-bioinformatics/NagoyAction),
+and [Err-o-RoadRunner evidence investigation](https://github.com/myon-bioinformatics/Err-o-RoadRunner/blob/main/docs/sentinel-squads.md).
+A consumer missing a generic capability should extend the owning provider,
+not add duplicate fetching, execution, judgement or diagnosis. Verify the
+actual caller and its source pins before integrating. This is a composition
+principle, not an assertion that every existing workflow already follows it.
+
 ### CI composition and responsibility boundaries (RFP)
 
 **Centralize reusable contracts, not all implementations or all workflows.**

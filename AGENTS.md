@@ -98,6 +98,18 @@ and non-squash subtree history; validate real consumers and corrupt inputs.
 The [inventory](docs/module-placement-inventory.json) is advisory, not an
 automatic migration authorization.
 
+## Workflow acquisition and evidence handoff (RFP)
+
+Where applicable, use the [finite acquisition/execution/evidence route](docs/small-runtime-principles.md#acquisition-execution-and-evidence-handoff-rfp):
+QueRyu obtains verified inputs, NagoyAction supplies applicable local
+execution control, QueRyu obtains/records actual results where needed,
+and existing checks judge them. Confirmed failure reaches Err-o-RoadRunner
+via the existing collector; unknown evidence stays unknown or enters
+evidence recovery. Keep GitHub Actions native scheduling, transport and
+conclusions, gh_identity identity observation and owner-specific verification.
+No circular imports, cyclic needs, automatic unbounded retry, or universal
+mandatory wrapper around jobs.
+
 ## Long-running work and bounded parallelism (RFP)
 
 Apply [bounded parallelism and measured work reduction](docs/small-runtime-principles.md#bounded-parallelism-and-measured-work-reduction-rfp).
