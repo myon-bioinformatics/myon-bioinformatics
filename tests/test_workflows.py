@@ -553,34 +553,49 @@ def test_python_39_lane_uses_uv_on_current_runner_without_lowering_pytest_floor(
         "junit-parent-py3.15/junit.xml",
         "junit-vendor-windows-latest-py3.15/vendor.xml",
         "junit-vendor-macos-latest-py3.15/vendor.xml",
+        "junit-parent-py3.15/launcher-node.xml",
+        "junit-vendor-windows-latest-py3.15/launcher-node.xml",
+        "junit-vendor-macos-latest-py3.15/launcher-node.xml",
+        "junit-launcher-py3.9/launcher-python.xml",
+        "junit-launcher-py3.11/launcher-python.xml",
+        "junit-launcher-py3.12/launcher-python.xml",
     ]
 
 
-def test_node_python_39_lane_uses_uv_on_current_runner_without_changing_modern_matrix():
+def test_launchers_share_primary_ci_and_keep_runtime_evidence():
     root = Path(__file__).resolve().parents[1]
-    workflow = yaml.load(
-        (root / ".github/workflows/njs-launch-tests.yml").read_text(),
-        Loader=yaml.BaseLoader,
-    )
-    legacy = workflow["jobs"]["stdlib-py39"]
-    assert legacy["runs-on"] == "ubuntu-latest"
-    assert not any(step.get("uses", "").startswith("actions/setup-python@")
-                   for step in legacy["steps"])
-    setup = next(step for step in legacy["steps"]
-                 if step.get("uses", "").startswith("astral-sh/setup-uv@"))
-    assert setup["with"]["python-version"] == "3.9"
-    test = next(step for step in legacy["steps"] if "run" in step)
-    assert test["run"] == (
-        "uv run --python 3.9 --no-project --with pytest==8.4.2 pytest -q "
-        "tests/test_njs_launch.py"
-    )
-    modern = workflow["jobs"]["node-test"]
-    assert modern["runs-on"] == "${{ matrix.os }}"
-    assert modern["strategy"]["matrix"] == {
-        "os": ["ubuntu-latest", "macos-latest", "windows-latest"],
-        "node": ["26", "latest"],
-        "python": ["3.11", "3.12"],
-    }
+    workflows = root / ".github/workflows"
+    assert not (workflows / "njs-launch-tests.yml").exists()
+    assert not (workflows / "py-launch-tests.yml").exists()
+    workflow = yaml.load((workflows / "ci.yml").read_text(), Loader=yaml.BaseLoader)
+    jobs = workflow["jobs"]
+    floor = jobs["launcher-floor"]
+    assert floor["runs-on"] == "ubuntu-latest"
+    assert floor["strategy"]["matrix"]["python"] == ["3.9", "3.11", "3.12"]
+    setup = next(s for s in floor["steps"] if s.get("uses", "").startswith("astral-sh/setup-uv@"))
+    assert setup["with"]["python-version"] == "${{ matrix.python }}"
+    assert not any(s.get("uses", "").startswith("actions/setup-python@") for s in floor["steps"])
+    old = next(s for s in floor["steps"] if s.get("name") == "Verify legacy stdlib launcher floor")
+    assert old["if"] == "matrix.python == '3.9'"
+    assert old["run"] == ("uv run --python 3.9 --no-project --with pytest==8.4.2 pytest -q "
+                          "tests/test_njs_launch.py --junitxml=reports/launcher-python.xml")
+    modern = next(s for s in floor["steps"] if s.get("name") == "Verify declared modern launcher versions")
+    assert modern["if"] == "matrix.python != '3.9'"
+    assert "--junitxml=reports/launcher-python.xml" in modern["run"]
+    for name in ("pytest", "vendor-portability"):
+        steps = jobs[name]["steps"]
+        node = next(s for s in steps if s.get("id") == "launcher_node")
+        assert node["with"]["node-version"] == "26"
+        py = next(s for s in steps if s.get("id") == "launcher_python")
+        test = next(s for s in steps if s.get("name") == "Exercise JavaScript launcher with JUnit")
+        assert steps.index(node) < steps.index(py) < steps.index(test)
+        assert "--test-reporter-destination=reports/launcher-node.xml" in test["run"]
+        assert "tests/py_launch.test.cjs" in test["run"]
+        assert any("path" in s.get("with", {}) and s["with"]["path"] == "reports/"
+                   for s in steps if "upload-artifact" in s.get("uses", ""))
+    assert any("tests/test_njs_launch.py" in s.get("run", "") for s in jobs["vendor-portability"]["steps"])
+    assert set(jobs["failure-identity"]["needs"]) == {
+        "stdlib-runtime", "pytest", "py-launch-catalog-network", "vendor-portability", "launcher-floor"}
 
 
 # ═══ · pytest uv ci ══════════════════════════════════════════════════════════════════════════════════════
@@ -589,7 +604,6 @@ def test_node_python_39_lane_uses_uv_on_current_runner_without_changing_modern_m
 WORKFLOWS = ROOT / ".github" / "workflows"
 SETUP_UV = "astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1"
 PYTEST_WORKFLOWS = (
-    "njs-launch-tests.yml",
     "ci.yml",
     "vendor-candidate.yml",
     "vendor-lock-reconciliation.yml",
@@ -646,7 +660,7 @@ def test_parent_lockfile_change_triggers_a_real_ci_check():
 
 
 def test_python39_no_project_compatibility_is_explicitly_outside_parent_lock():
-    node = (WORKFLOWS / "njs-launch-tests.yml").read_text(encoding="utf-8")
+    node = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
     assert "--python 3.9 --no-project --with pytest==8.4.2" in node
     # uv ignores UV_LOCKED under --no-project, so keep this exception visible.
     policy = (ROOT / "docs" / "python-ci-policy.md").read_text(encoding="utf-8")

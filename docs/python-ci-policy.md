@@ -30,7 +30,7 @@ Those pytest jobs install the `dev` group from `pyproject.toml` and invoke
 `uv run pytest`. The group lists lower bounds only. The parent's `uv.lock` is committed and
 pytest workflows set `UV_LOCKED=1`, so the lock is the explicit source of resolved
 versions and uv fails rather than rewriting it. The Python 3.9
-`njs-launch-tests.yml` smoke lane is an explicit exception: it uses
+`ci.yml` launcher-floor smoke lane is an explicit exception: it uses
 `uv run --no-project` because the parent project requires >=3.11. In this
 mode `UV_LOCKED` does not apply, so the lane explicitly selects
 `pytest==8.4.2` (the last compatible major line). Its transitive tools are
@@ -130,3 +130,6 @@ in all other cases, including pushes, manual runs, invalid maps, unmapped
 paths and diffs the action cannot reliably inspect.
 `suite_selection_reason` explains which branch was taken. The existing
 documentation, product, and workflow outputs remain available to callers.
+
+
+The separate `py-launch-tests.yml` and `njs-launch-tests.yml` lanes have been retired. The existing Linux pytest and desktop vendor-portability jobs run both launcher suites on Python 3.15 and Node 26, sharing setup and JUnit upload. The consolidated Linux launcher-floor matrix retains the documented 3.9 runtime exception and checks 3.11/3.12. The redundant cross-product of older Python and latest Node is removed; desktop coverage uses the current interpreter. All produced reports are collected by the existing failure-identity job.

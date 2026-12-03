@@ -93,7 +93,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        id: launcher_node
+        with:
+          node-version: "26"
       - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        id: launcher_python
         with:
           version: "latest"
           python-version: "${{ matrix.python }}"
@@ -109,6 +114,9 @@ jobs:
         run: uv lock --check
       - name: Run tests with JUnit
         run: uv run pytest -q --junitxml=reports/junit.xml
+      - name: Exercise JavaScript launcher with JUnit
+        if: ${{ !cancelled() && steps.launcher_node.outcome == 'success' && steps.launcher_python.outcome == 'success' }}
+        run: node --test --test-reporter=junit --test-reporter-destination=reports/launcher-node.xml tests/py_launch.test.cjs
       # A transient Actions artifact-service DNS error must not discard
       # otherwise successful tests. A second failure remains a red check.
       - name: Preserve JUnit report
@@ -172,7 +180,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        id: launcher_node
+        with:
+          node-version: "26"
       - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        id: launcher_python
         with:
           version: "latest"
           python-version: "${{ matrix.python }}"
@@ -182,7 +195,10 @@ jobs:
           save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           prune-cache: true
       - name: Exercise changed public Git snapshots and rejection cases
-        run: uv run pytest -q tests/test_vendor_sync.py tests/test_vendor_stage.py tests/test_vendor_consumers.py tests/test_vendor_update_workflow.py tests/test_gh_ops.py tests/test_gh_ops_fetch_guard.py --junitxml=reports/vendor.xml
+        run: uv run pytest -q tests/test_vendor_sync.py tests/test_vendor_stage.py tests/test_vendor_consumers.py tests/test_vendor_update_workflow.py tests/test_gh_ops.py tests/test_gh_ops_fetch_guard.py tests/test_njs_launch.py --junitxml=reports/vendor.xml
+      - name: Exercise JavaScript launcher with JUnit
+        if: ${{ !cancelled() && steps.launcher_node.outcome == 'success' && steps.launcher_python.outcome == 'success' }}
+        run: node --test --test-reporter=junit --test-reporter-destination=reports/launcher-node.xml tests/py_launch.test.cjs
       - name: Preserve vendor regression JUnit
         id: vendor_junit_upload
         if: always()
@@ -190,7 +206,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: junit-vendor-${{ matrix.os }}-py${{ matrix.python }}
-          path: reports/vendor.xml
+          path: reports/
           if-no-files-found: error
           retention-days: 14
       - name: Retry transient vendor JUnit upload failure
@@ -199,7 +215,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: junit-vendor-${{ matrix.os }}-py${{ matrix.python }}
-          path: reports/vendor.xml
+          path: reports/
           if-no-files-found: error
           retention-days: 14
           overwrite: true
@@ -207,15 +223,51 @@ jobs:
         if: always() && steps.vendor_junit_upload.outcome == 'failure' && steps.vendor_junit_retry.outcome != 'success'
         run: exit 1
 
+  launcher-floor:
+    name: Launcher runtime (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.9', '3.11', '3.12']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        with:
+          version: "latest"
+          python-version: "${{ matrix.python }}"
+          enable-cache: true
+          # Pull requests restore the cache and never write it; only main saves it.
+          save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          prune-cache: true
+      - name: Verify legacy stdlib launcher floor
+        if: matrix.python == '3.9'
+        run: uv run --python 3.9 --no-project --with pytest==8.4.2 pytest -q tests/test_njs_launch.py --junitxml=reports/launcher-python.xml
+      - name: Verify declared modern launcher versions
+        if: matrix.python != '3.9'
+        run: uv run --python "${{ matrix.python }}" pytest -q tests/test_njs_launch.py --junitxml=reports/launcher-python.xml
+      - name: Preserve launcher runtime evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-launcher-py${{ matrix.python }}
+          path: reports/launcher-python.xml
+          if-no-files-found: error
+          retention-days: 14
+
   failure-identity:
-    needs: [pytest, vendor-portability]
+    needs: [stdlib-runtime, pytest, py-launch-catalog-network, vendor-portability, launcher-floor]
     if: ${{ !cancelled() }}
     permissions:
       contents: read
       actions: read
     uses: ./.github/workflows/reusable-junit-identity.yml
     with:
-      expected-reports: '["junit-parent-py3.15/junit.xml","junit-vendor-windows-latest-py3.15/vendor.xml","junit-vendor-macos-latest-py3.15/vendor.xml"]'
+      expected-reports: '["junit-parent-py3.15/junit.xml","junit-vendor-windows-latest-py3.15/vendor.xml","junit-vendor-macos-latest-py3.15/vendor.xml","junit-parent-py3.15/launcher-node.xml","junit-vendor-windows-latest-py3.15/launcher-node.xml","junit-vendor-macos-latest-py3.15/launcher-node.xml","junit-launcher-py3.9/launcher-python.xml","junit-launcher-py3.11/launcher-python.xml","junit-launcher-py3.12/launcher-python.xml"]'
       output-artifact: parent-python-failure-identity
       producer-failed: ${{ contains(needs.*.result, 'failure') }}
       commit-sha: ${{ github.sha }}
