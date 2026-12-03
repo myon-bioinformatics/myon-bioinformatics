@@ -37,24 +37,15 @@ jobs:
         with:
           path: consumer
           persist-credentials: false
-      - name: Fetch parent pin tool from public main (fixed path)
-        env:
-          PARENT_REPOSITORY: ${{ inputs.parent-repository }}
-          TOOL_PATH: tools/parent_pin_check.py
-        run: |
-          set -euo pipefail
-          mkdir -p parent-pin-tool/tools
-          url="https://raw.githubusercontent.com/${PARENT_REPOSITORY}/main/${TOOL_PATH}"
-          if curl -fsSL "$url" -o "parent-pin-tool/${TOOL_PATH}"; then
-            echo "Fetched parent pin tool from ${url}"
-          elif [[ "${{ github.repository }}" == "${PARENT_REPOSITORY}" ]] \
-            && [[ -f "consumer/${TOOL_PATH}" ]]; then
-            echo "::warning::Parent pin tool not on main yet; bootstrapping from this checkout for parent CI only."
-            cp "consumer/${TOOL_PATH}" "parent-pin-tool/${TOOL_PATH}"
-          else
-            echo "::error::Parent pin tool not found at ${url}" >&2
-            exit 1
-          fi
+      - name: Checkout parent pin tool
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.parent-repository }}
+          ref: ${{ inputs.parent-repository == job.workflow_repository && job.workflow_sha || 'main' }}
+          path: parent-pin-tool
+          sparse-checkout: /tools/parent_pin_check.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
       - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         with:
           version: "latest"
@@ -72,21 +63,4 @@ jobs:
           EXCLUDE_GLOBS: ${{ inputs.exclude-globs }}
           SKIP_DEFAULT_EXCLUDES: ${{ inputs.skip-default-excludes }}
           RUN_FLEET: ${{ inputs.fleet }}
-        run: |
-          set -euo pipefail
-          args=(--parent "$PARENT_REPOSITORY" --event "$GITHUB_EVENT_NAME" --ref "$GITHUB_REF")
-          if [[ "$RUN_FLEET" == "true" ]]; then
-            args+=(--fleet)
-          else
-            args+=(--root "consumer/${CHECK_ROOT}")
-          fi
-          if [[ "$SKIP_DEFAULT_EXCLUDES" == "true" ]]; then
-            args+=(--no-default-excludes)
-          fi
-          if [[ -n "$EXCLUDE_GLOBS" ]]; then
-            while IFS= read -r pattern; do
-              [[ -z "$pattern" ]] && continue
-              args+=(--exclude "$pattern")
-            done <<< "$EXCLUDE_GLOBS"
-          fi
-          python parent-pin-tool/tools/parent_pin_check.py "${args[@]}"
+        run: python -S parent-pin-tool/tools/parent_pin_check.py --from-env --root-prefix consumer

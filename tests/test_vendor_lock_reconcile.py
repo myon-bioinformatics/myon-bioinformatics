@@ -294,30 +294,29 @@ def test_cli_recorded_heads_fetch_exact_revision_without_live_fallback(tmp_path,
         assert not output.exists()
 
 
-@pytest.mark.parametrize('event', ['pull_request', 'push', 'workflow_dispatch'])
-def test_reconcile_workflow_selects_recorded_heads_only_for_pr(tmp_path, event):
-    import os
-    import shutil
-    import subprocess
-    import textwrap
+@pytest.mark.parametrize('event', ['pull_request', 'push', 'schedule'])
+def test_reconcile_workflow_selects_recorded_heads_only_for_pr(event):
+    import shlex
+    import yaml
 
-    bash = shutil.which('bash')
-    if not bash:
-        pytest.skip('workflow requires bash')
     root = Path(__file__).resolve().parents[1]
-    workflow = (root / '.github/workflows/vendor-lock-reconciliation.yml').read_text()
-    block = workflow.split('      - name: Fetch real consumer locks (read only)\n', 1)[1]
-    script = textwrap.dedent(block.split('        run: |\n', 1)[1].split('      - name:', 1)[0])
-    stub = tmp_path / 'python'
-    stub.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$CAPTURE_ARGS"\n')
-    stub.chmod(0o755)
-    capture = tmp_path / 'args.txt'
-    env = dict(os.environ, GITHUB_EVENT_NAME=event, CAPTURE_ARGS=str(capture),
-               PATH=str(tmp_path) + os.pathsep + os.environ.get('PATH', ''))
-    subprocess.run([bash, '-euo', 'pipefail', '-c', script], cwd=tmp_path, env=env, check=True)
-    args = capture.read_text().splitlines()
-    assert args[:2] == ['-S', 'vendor_lock_reconcile.py']
+    workflow = yaml.safe_load((root / '.github/workflows/vendor-lock-reconciliation.yml').read_text(encoding='utf-8'))
+    steps = workflow['jobs']['reconcile']['steps']
+    matched = []
+    for step in steps:
+        run = step.get('run', '')
+        if 'vendor_lock_reconcile.py' not in run:
+            continue
+        cond = step.get('if', '')
+        if event == 'pull_request' and cond == "github.event_name == 'pull_request'":
+            matched.append(shlex.split(run))
+        elif event != 'pull_request' and cond == "github.event_name != 'pull_request'":
+            matched.append(shlex.split(run))
+    assert len(matched) == 1
+    args = matched[0]
+    assert args[:3] == ['python', '-S', 'vendor_lock_reconcile.py']
     assert ('--heads' in args) == (event == 'pull_request')
     if event == 'pull_request':
         assert args[args.index('--heads') + 1] == 'child-heads.json'
+    assert '--print-summary' in args
     assert '--fail-on-drift' not in args

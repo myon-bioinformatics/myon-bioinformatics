@@ -1114,7 +1114,33 @@ def main(argv: Sequence[str] | None = None) -> int:
         default="child-heads.json",
         help="Known child HEAD baseline to cross-check against the public fleet (default: child-heads.json)",
     )
+    parser.add_argument(
+        "--from-env",
+        action="store_true",
+        help="Read workflow inputs from PARENT_REPOSITORY, CHECK_ROOT, EXCLUDE_GLOBS, SKIP_DEFAULT_EXCLUDES, RUN_FLEET",
+    )
+    parser.add_argument(
+        "--root-prefix",
+        default="",
+        help="Prefix directory prepended to CHECK_ROOT when --from-env is used",
+    )
     args = parser.parse_args(argv)
+    if args.from_env:
+        env_parent = (os.environ.get("PARENT_REPOSITORY") or "").strip()
+        if env_parent:
+            args.parent = env_parent
+        if (os.environ.get("RUN_FLEET") or "").strip().lower() == "true":
+            args.fleet = True
+        else:
+            check_root = (os.environ.get("CHECK_ROOT") or ".").strip() or "."
+            args.root = str(Path(args.root_prefix) / check_root) if args.root_prefix else check_root
+        if (os.environ.get("SKIP_DEFAULT_EXCLUDES") or "").strip().lower() == "true":
+            args.no_default_excludes = True
+        raw_excludes = os.environ.get("EXCLUDE_GLOBS") or ""
+        for line in raw_excludes.splitlines():
+            pattern = line.strip()
+            if pattern:
+                args.exclude.append(pattern)
     if args.summarize_readiness_log is not None:
         if args.summary is None:
             parser.error("--summarize-readiness-log requires --summary")
