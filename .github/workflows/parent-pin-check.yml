@@ -30,7 +30,6 @@ jobs:
     with:
       exclude-globs: |
         tests/**
-        .github/workflows/vendor-consumers-compat.yml
         docs/evidence/vendor-triage-20261019.json
 
   reusable-layout-smoke:
@@ -40,23 +39,15 @@ jobs:
         with:
           path: consumer
           persist-credentials: false
-      - name: Fetch parent pin tool from public main (fixed path)
-        env:
-          PARENT_REPOSITORY: myon-bioinformatics/myon-bioinformatics
-          TOOL_PATH: tools/parent_pin_check.py
-        run: |
-          set -euo pipefail
-          mkdir -p parent-pin-tool/tools
-          url="https://raw.githubusercontent.com/${PARENT_REPOSITORY}/main/${TOOL_PATH}"
-          if curl -fsSL "$url" -o "parent-pin-tool/${TOOL_PATH}"; then
-            echo "Fetched parent pin tool from ${url}"
-          elif [[ -f "consumer/${TOOL_PATH}" ]]; then
-            echo "::warning::Parent pin tool not on main yet; bootstrapping from this checkout for parent CI only."
-            cp "consumer/${TOOL_PATH}" "parent-pin-tool/${TOOL_PATH}"
-          else
-            echo "::error::Parent pin tool not found at ${url}" >&2
-            exit 1
-          fi
+      - name: Checkout parent pin tool from public main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: myon-bioinformatics/myon-bioinformatics
+          ref: main
+          path: parent-pin-tool
+          sparse-checkout: tools/parent_pin_check.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
       - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         with:
           version: "latest"

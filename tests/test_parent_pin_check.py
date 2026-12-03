@@ -279,7 +279,7 @@ def test_fetch_parent_main_from_atom(monkeypatch: pytest.MonkeyPatch) -> None:
 PARENT_PIN_CHECK_WORKFLOW = (
     Path(__file__).resolve().parents[1] / ".github/workflows/parent-pin-check.yml"
 )
-PARENT_REPO_COMPAT_EXCLUDE = ".github/workflows/vendor-consumers-compat.yml"
+PARENT_REPO_COMPAT_EXCLUDE = ".github/workflows/example-historical.yml"
 
 
 def _load_parent_pin_check_workflow() -> dict:
@@ -300,23 +300,30 @@ def _smoke_step_cli_excludes(workflow: dict) -> list[str]:
     raise AssertionError("smoke step running parent_pin_check.py not found")
 
 
-def test_parent_pin_check_workflow_excludes_vendor_consumers_compat_only() -> None:
+def test_parent_pin_check_workflow_does_not_exclude_workflows() -> None:
     globs = _check_job_exclude_globs(_load_parent_pin_check_workflow())
-    assert PARENT_REPO_COMPAT_EXCLUDE in globs
-    assert ".github/workflows/*-compat.yml" not in globs
-    assert ".github/workflows/foo-compat.yml" not in globs
+    assert all(not glob.startswith(".github/workflows/") for glob in globs)
 
 
-def test_reusable_layout_smoke_does_not_repeat_check_job_compat_exclude() -> None:
+def test_reusable_layout_smoke_uses_declarative_parent_checkout() -> None:
+    steps = _load_parent_pin_check_workflow()["jobs"]["reusable-layout-smoke"]["steps"]
+    fetch = steps[1]
+    assert fetch["uses"].startswith("actions/checkout@")
+    assert fetch["with"]["repository"] == PARENT_REPOSITORY
+    assert fetch["with"]["ref"] == "main"
+    assert fetch["with"]["path"] == "parent-pin-tool"
+    assert fetch["with"]["sparse-checkout"] == PARENT_PIN_TOOL_PATH
+    assert fetch["with"]["sparse-checkout-cone-mode"] == "false"
+    assert fetch["with"]["persist-credentials"] == "false"
+    assert all("curl " not in step.get("run", "") for step in steps)
+
+
+def test_reusable_layout_smoke_excludes_only_tests() -> None:
     workflow = _load_parent_pin_check_workflow()
-    check_globs = _check_job_exclude_globs(workflow)
-    smoke_excludes = _smoke_step_cli_excludes(workflow)
-    assert PARENT_REPO_COMPAT_EXCLUDE in check_globs
-    assert smoke_excludes == ["tests/**"]
-    assert PARENT_REPO_COMPAT_EXCLUDE not in smoke_excludes
+    assert _smoke_step_cli_excludes(workflow) == ["tests/**"]
 
 
-def test_repo_scoped_compat_exclude_skips_only_vendor_consumers_compat(tmp_path: Path) -> None:
+def test_repo_scoped_compat_exclude_skips_only_named_fixture(tmp_path: Path) -> None:
     historical = "1" * 40
     stale = "2" * 40
     checkout_block = (
@@ -1138,7 +1145,7 @@ PARENT_HISTORICAL_EVIDENCE_EXCLUDE = "docs/evidence/vendor-triage-20261019.json"
 def test_parent_pin_check_excludes_only_the_named_historical_evidence() -> None:
     globs = _check_job_exclude_globs(_load_parent_pin_check_workflow())
     assert globs == [
-        "tests/**", PARENT_REPO_COMPAT_EXCLUDE, PARENT_HISTORICAL_EVIDENCE_EXCLUDE,
+        "tests/**", PARENT_HISTORICAL_EVIDENCE_EXCLUDE,
     ]
 
 
