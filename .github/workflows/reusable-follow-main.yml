@@ -34,7 +34,7 @@ permissions:
 jobs:
   follow-main:
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 34  # Existing safe-update budget plus four optional transport steps.
     outputs:
       tested_commit_sha: ${{ steps.gate.outputs.tested_commit_sha }}
     permissions:
@@ -88,6 +88,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
       - name: 🧾 Preserve failure evidence
+        id: evidence
         if: ${{ always() && (github.repository == 'myon-bioinformatics/myon-bioinformatics' || steps.parent-scripts.outcome == 'success') }}
         env:
           FOLLOW_OUTCOME: ${{ steps.follow.outcome }}
@@ -96,6 +97,7 @@ jobs:
           FOLLOW_MAIN_TOOLS: ${{ github.repository == 'myon-bioinformatics/myon-bioinformatics' && github.workspace || format('{0}/follow-main-parent', runner.temp) }}
         run: bash "$FOLLOW_MAIN_TOOLS/scripts/follow_main_workflow.sh" evidence
       - name: 📦 Upload follow-main evidence
+        id: original_evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -107,4 +109,54 @@ jobs:
             ${{ runner.temp }}/follow-main-tool-sha.txt
             ${{ runner.temp }}/follow-main-workflows.patch
           if-no-files-found: warn
+          retention-days: 14
+
+      # No transport code runs until the safe-push gate and original evidence upload finish.
+      - name: Checkout pinned TalkCompress for follow-main evidence
+        id: talkcompress
+        if: ${{ !cancelled() && steps.original_evidence.outcome == 'success' && (steps.evidence.outcome == 'success' || steps.follow.outcome == 'success') }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: myon-bioinformatics/TalkCompress
+          ref: 8f8cf582e6853071d37723277e05fd5ec09c45ca
+          path: .follow-main-transport
+          persist-credentials: false
+          sparse-checkout: |
+            talkcompress.py
+            RulePeerCodec/snapshot_delta.py
+            RulePeerCodec/json_lexicon.py
+            RulePeerCodec/json_packet.py
+          sparse-checkout-cone-mode: false
+      - name: Pack optional follow-main audit transport
+        id: pack_audit
+        if: ${{ !cancelled() && steps.talkcompress.outcome == 'success' && steps.evidence.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        run: >-
+          python -S .follow-main-transport/talkcompress.py pack-json --mode encode
+          --input "$RUNNER_TEMP/follow-main-audit.json"
+          --output .follow-main-transport/audit.packet.json --require-zlib-saving
+      - name: Pack optional follow-main plan transport
+        id: pack_plan
+        if: ${{ !cancelled() && steps.talkcompress.outcome == 'success' && steps.follow.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        run: >-
+          python -S .follow-main-transport/talkcompress.py pack-json --mode encode
+          --input "$RUNNER_TEMP/follow.json"
+          --output .follow-main-transport/plan.packet.json --require-zlib-saving
+      - name: Preserve optional follow-main transport
+        if: ${{ !cancelled() && steps.talkcompress.outcome == 'success' && steps.pack_audit.outcome != 'failure' && steps.pack_plan.outcome != 'failure' && hashFiles('.follow-main-transport/audit.packet.json', '.follow-main-transport/plan.packet.json') != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: follow-main-transport-${{ github.run_attempt }}
+          path: |
+            .follow-main-transport/audit.packet.json
+            .follow-main-transport/plan.packet.json
+          include-hidden-files: true
+          if-no-files-found: error
           retention-days: 14

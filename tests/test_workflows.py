@@ -2067,3 +2067,44 @@ def test_pages_moved_stages_are_direct_commands_and_cache_identity_includes_them
     assert deploy["steps"][-1]["if"].endswith("steps.receipt.outcome == 'success'")
     result = subprocess.run(["bash", "-n", str(PAGES_RUNNER)], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
+
+
+def test_follow_main_optional_transport_preserves_the_safe_push_and_original_evidence():
+    shared = yaml.safe_load((ROOT / ".github/workflows/reusable-follow-main.yml").read_text())
+    steps = shared["jobs"]["follow-main"]["steps"]
+    by_id = {step.get("id"): step for step in steps}
+    raw = by_id["original_evidence"]
+    fetch = by_id["talkcompress"]
+    audit, plan = by_id["pack_audit"], by_id["pack_plan"]
+    upload = next(step for step in steps if step.get("name") == "Preserve optional follow-main transport")
+    assert steps.index(by_id["gate"]) < steps.index(by_id["evidence"]) < steps.index(raw) < steps.index(fetch)
+    assert raw["if"] == "always()" and raw["with"]["name"] == "follow-main-evidence"
+    assert raw["with"]["path"].splitlines() == [
+        "${{ runner.temp }}/follow-main-audit.json", "${{ runner.temp }}/follow.json",
+        "${{ runner.temp }}/follow-main-source.txt", "${{ runner.temp }}/follow-main-tool-sha.txt",
+        "${{ runner.temp }}/follow-main-workflows.patch"]
+    assert "steps.original_evidence.outcome == 'success'" in fetch["if"]
+    assert fetch["with"]["ref"] == "8f8cf582e6853071d37723277e05fd5ec09c45ca"
+    assert fetch["with"]["repository"] == "myon-bioinformatics/TalkCompress"
+    assert fetch["with"]["persist-credentials"] is False
+    assert fetch["with"]["sparse-checkout"].splitlines() == [
+        "talkcompress.py", "RulePeerCodec/snapshot_delta.py", "RulePeerCodec/json_lexicon.py",
+        "RulePeerCodec/json_packet.py"]
+    for step, source, output, producer in ((audit, "follow-main-audit.json", "audit", "evidence"),
+                                           (plan, "follow.json", "plan", "follow")):
+        assert f"steps.{producer}.outcome == 'success'" in step["if"]
+        assert "steps.talkcompress.outcome == 'success'" in step["if"]
+        assert "talkcompress.py pack-json --mode encode" in step["run"]
+        assert f'--input "$RUNNER_TEMP/{source}"' in step["run"]
+        assert f"--output .follow-main-transport/{output}.packet.json" in step["run"]
+        assert "--require-zlib-saving" in step["run"]
+    assert upload["with"]["path"].splitlines() == [
+        ".follow-main-transport/audit.packet.json", ".follow-main-transport/plan.packet.json"]
+    assert upload["with"]["name"] == "follow-main-transport-${{ github.run_attempt }}"
+    assert upload["with"]["include-hidden-files"] is True
+    for step in (fetch, audit, plan, upload):
+        assert step["continue-on-error"] is True and step["timeout-minutes"] == 1
+        assert "!cancelled()" in step["if"] and "env" not in step
+    assert "hashFiles('.follow-main-transport/audit.packet.json', '.follow-main-transport/plan.packet.json') != ''" in upload["if"]
+    assert shared["permissions"] == shared["jobs"]["follow-main"]["permissions"] == {"contents": "write"}
+    assert "workflow_dispatch:" not in (ROOT / ".github/workflows/reusable-follow-main.yml").read_text()
