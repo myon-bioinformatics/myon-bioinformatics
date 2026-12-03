@@ -52,6 +52,7 @@ def verify(root=ROOT, run=subprocess.run):
         raise ValueError('no adopted workflows to verify')
     install(root / 'actions-lock-tool.json', run)
     run(['gh', 'actions-lock', '--verify', *workflows], cwd=root, check=True)
+    run(['gh', 'actions-lock', '--verify-local', *workflows], cwd=root, check=True)
 
 
 def main(argv=None):
