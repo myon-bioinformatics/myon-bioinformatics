@@ -285,10 +285,8 @@ not a blanket requirement to create a pool in every module.
 - Use GitHub Actions native job/matrix/`needs` scheduling for hosted jobs.
   For local tasks, use stdlib directly when simple; NagoyAction is the canonical
   upstream for shared bounded local execution control and declared dependency
-  planning. Its proposed optional 3.15 specialist is
-  [NagoyAction #108](https://github.com/myon-bioinformatics/NagoyAction/pull/108)
-  (`nagoyalib/parallel.py`); do not pin this as an available merged API until
-  integration and exact-head checks are verified. Preserve the existing
+  planning. Its optional 3.15 specialist is
+  `nagoyalib/parallel.py` ([NagoyAction #108](https://github.com/myon-bioinformatics/NagoyAction/pull/108), merged with main CI verified). Preserve the existing
   root single-file distribution. Do not create a second scheduler in a child.
   The parent's existing `vendor_fleet_plan.execute` retains fleet-specific
   dependency/blocked/evidence semantics until a verified upstream extraction
@@ -372,8 +370,8 @@ shared durable queue contract, with optional execution adapters and direct
 standard-library queues where appropriate.
 
 - **QueRyu** owns local durable task descriptors, priority/FIFO holding,
-  claim/lease/acknowledgement, result receipts and attempt history. Proposed
-  [QueRyu #120](https://github.com/myon-bioinformatics/QueRyu/pull/120) adds
+  claim/lease/acknowledgement, result receipts and attempt history. Merged
+  [QueRyu #120](https://github.com/myon-bioinformatics/QueRyu/pull/120) supplies
   the standalone `queryulib/task_queue.py` using SQLite. Consumers may use
   the storage primitive without NagoyAction. Keep large verified source
   and result bytes in the existing Cache; pass stable data references.
