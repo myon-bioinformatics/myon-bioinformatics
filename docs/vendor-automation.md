@@ -929,3 +929,15 @@ choosing relevant test/CI helpers, not an import check or a new vendor lock.
 Unused optional capabilities may skip; missing required ones must not count as
 successful tests. The same offline fleet regression suite exercises this
 selection without importing target code. See the [RFP policy](small-runtime-principles.md#canonical-root-entries-as-shared-test-and-ci-candidates).
+
+
+### follow-main の監査・計画の可逆伝送
+
+既存の安全な更新ゲートと原本 `follow-main-evidence` の保存が終わった後だけ、
+統合済み [TalkCompress公開CLI](https://github.com/myon-bioinformatics/TalkCompress/blob/8f8cf582e6853071d37723277e05fd5ec09c45ca/talkcompress.py) を
+固定SHAの4ファイルで取得する。既存の `follow-main-audit.json` と `follow.json` のうち、
+対応する生成ステップが成功したJSONのみ `pack-json --require-zlib-saving` で比較する。
+UTF-8とzlibの両方で有利でバイト完全復元が検証済みの場合にだけ、
+`follow-main-transport-<attempt>` にパケットを保存する。前版は不要。元のJSON・commit SHA・patch・JUnit・
+更新ゲート・押し戻し可否・終了状態は変更しない。圧縮に失敗しても既存の判定は維持する。
+追加処理は各1分の任意ステップ、更新完了後のみ行う。実際の削減率はログに記録される容量から確認する。
