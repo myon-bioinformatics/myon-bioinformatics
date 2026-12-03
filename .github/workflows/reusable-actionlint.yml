@@ -55,7 +55,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: myon-bioinformatics/NagoyAction
-          ref: 60ccd59986f30beae433be7e72b89235c413eec4
+          ref: 99766d087f9d77e26f5c8b1db628a867212547d8
           path: .rfp-deps/nagoyaction
           persist-credentials: false
           sparse-checkout: /nagoyaction.py

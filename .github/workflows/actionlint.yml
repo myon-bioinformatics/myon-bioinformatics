@@ -58,7 +58,7 @@ jobs:
   actionlint:
     uses: ./.github/workflows/reusable-actionlint.yml
     with:
-      # Changed workflows must pass; scheduled full-fleet migration inventory is audit-only.
+      # Changed workflows must pass; scheduled full parent migration inventory is audit-only.
       enforce-rfp: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 
   child-template-actionlint:
