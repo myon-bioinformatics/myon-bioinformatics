@@ -594,7 +594,6 @@ PYTEST_WORKFLOWS = (
     "vendor-candidate.yml",
     "vendor-lock-reconciliation.yml",
     "vendor-parent-child-ci.yml",
-    "workflow-wrapper-tests.yml",
     "junit-collector-test.yml",
 )
 
@@ -628,15 +627,7 @@ def test_pytest_workflows_use_uv_run_pytest():
             assert "uv run pytest" in text, name
         assert "python -m pytest" not in text, name
         assert "python -m pip install" not in text, name
-        if name == "workflow-wrapper-tests.yml":
-            import yaml
-            lock = yaml.safe_load((WORKFLOWS / "actions.lock").read_text(encoding="utf-8"))
-            ref = "astral-sh/setup-uv@v10.4.1"
-            assert f"uses: {ref}" in text
-            assert ref in lock["workflows"][f".github/workflows/{name}"]
-            assert lock["dependencies"][ref]["commit"] == "sha1-" + SETUP_UV.split("@", 1)[1].split()[0]
-        else:
-            assert SETUP_UV in text, name
+        assert SETUP_UV in text, name
         assert 'UV_LOCKED: "1"' in text, name
     candidate = (WORKFLOWS / "vendor-candidate.yml").read_text(encoding="utf-8")
     assert "uv run python -S vendor_candidate.py" in candidate
@@ -2108,3 +2099,14 @@ def test_follow_main_optional_transport_preserves_the_safe_push_and_original_evi
     assert "hashFiles('.follow-main-transport/audit.packet.json', '.follow-main-transport/plan.packet.json') != ''" in upload["if"]
     assert shared["permissions"] == shared["jobs"]["follow-main"]["permissions"] == {"contents": "write"}
     assert "workflow_dispatch:" not in (ROOT / ".github/workflows/reusable-follow-main.yml").read_text()
+
+
+def test_wrapper_coverage_is_in_primary_ci_without_retired_duplicate_lane():
+    assert not (WORKFLOWS / "workflow-wrapper-tests.yml").exists()
+    assert not (WORKFLOWS / "actions.lock").exists()
+    primary = yaml.safe_load((WORKFLOWS / "ci.yml").read_text(encoding="utf-8"))
+    steps = primary["jobs"]["pytest"]["steps"]
+    assert any("py_compile" in s.get("run", "") and "gh_workflow.py" in s["run"] for s in steps)
+    assert any(s.get("run") == "uv run pytest -q --junitxml=reports/junit.xml" for s in steps)
+    assert (ROOT / "tests/test_gh_workflow.py").is_file()
+    assert "Verify adopted action lockfile with official generator" not in (WORKFLOWS / "actionlint.yml").read_text()

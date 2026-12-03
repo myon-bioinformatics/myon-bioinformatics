@@ -49,11 +49,6 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: python3 -S scripts/check_action_uses.py --check-hashes --warn
 
-      - name: Verify adopted action lockfile with official generator
-        if: hashFiles('.github/workflows/actions.lock') != ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 -S -m scripts.install_actions_lock --verify
 
   actionlint:
     uses: ./.github/workflows/reusable-actionlint.yml
