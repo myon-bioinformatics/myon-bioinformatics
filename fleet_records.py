@@ -853,7 +853,7 @@ def ci_timing(repository, head_sha, event, run_id, attempt, run, observation):
 
 
 def ci_junit_timing_receipt(artifact, *, repository, head_sha, run_id, attempt):
-    """Select measured totals from an exact collector artifact, not raw JUnit.
+    """Select measured totals and anonymous case durations from an exact collector artifact.
 
     gh_identity owns artifact acquisition and Err-o-RoadRunner owns testcase
     aggregation. This reader verifies the actual collector envelope and keeps
@@ -912,8 +912,23 @@ def ci_junit_timing_receipt(artifact, *, repository, head_sha, run_id, attempt):
         elapsed = row.get("case_seconds")
         if (timed and not seconds(elapsed)) or (not timed and elapsed is not None):
             raise ValueError("invalid measured case seconds")
-        # Individual case names and error text are not published here.
-        reports.append({k: row[k] for k in (*keys, "case_seconds", "complete", "report_id")})
+        # Err-o-RoadRunner already ranks the slow cases (default 20); keep
+        # only durations, in the original order, never names or their hashes.
+        # Ranking evidence can be absent/invalid independently of valid totals.
+        ranked = row.get("slow_cases")
+        rank_state, durations = "not_collected", None
+        if "slow_cases" in row:
+            rank_state = "unverifiable"
+            if isinstance(ranked, list) and len(ranked) == min(timed, 20) and all(
+                    isinstance(case, dict) and seconds(case.get("seconds"))
+                    and case["seconds"] <= 1e12 for case in ranked):
+                values = [case["seconds"] for case in ranked]
+                if (all(left >= right for left, right in zip(values, values[1:]))
+                        and (not values or math.fsum(values) <= elapsed
+                             or math.isclose(math.fsum(values), elapsed, rel_tol=1e-12, abs_tol=1e-12))):
+                    rank_state, durations = "recorded", values
+        reports.append({**{k: row[k] for k in (*keys, "case_seconds", "complete", "report_id")},
+                        "slow_case_timing_state": rank_state, "slow_case_seconds": durations})
     complete = bool(reports) and doc["provider_available"] and doc["collection_complete"] and not errors and not missing and all(r["complete"] for r in reports)
     if doc["complete"] != complete:
         raise ValueError("inconsistent timing receipt completeness")
