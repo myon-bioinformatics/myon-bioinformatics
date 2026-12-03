@@ -11,6 +11,7 @@ on:
       - "vendor-consumers.json"
       - "vendor/**"
       - ".github/workflows/ci.yml"
+      - ".github/actions/compare-python-results/**"
       - ".github/workflows/reusable-actionlint.yml"
       - ".github/workflows/reusable-stdlib-runtime.yml"
       - ".github/workflows/lean-verification.yml"
@@ -43,6 +44,7 @@ on:
       - "vendor-consumers.json"
       - "vendor/**"
       - ".github/workflows/ci.yml"
+      - ".github/actions/compare-python-results/**"
       - ".github/workflows/reusable-actionlint.yml"
       - ".github/workflows/reusable-stdlib-runtime.yml"
       - ".github/workflows/lean-verification.yml"
@@ -74,6 +76,22 @@ env:
   UV_LOCKED: "1"
 
 jobs:
+  compare:
+    # Keep the existing check name; the shared action still owns the comparison.
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare Python 3.15 with older Python results
+        uses: ./.github/actions/compare-python-results
+        with:
+          candidate-versions: "3.11 3.12 3.13 3.14"
+          case: >-
+            {"script":"tools/runtime_plan.py","args":["--profiles","runtime-profiles.json","--profile","aoi-numeric-native","--environment","tests/fixtures/runtime_plan/synthetic-debian13-amd64.json"]}
+
   stdlib-runtime:
     # Exercise the explicit stdlib runtime floors separately from the 3.15 suite.
     uses: ./.github/workflows/reusable-stdlib-runtime.yml
@@ -260,7 +278,7 @@ jobs:
           retention-days: 14
 
   failure-identity:
-    needs: [stdlib-runtime, pytest, py-launch-catalog-network, vendor-portability, launcher-floor]
+    needs: [compare, stdlib-runtime, pytest, py-launch-catalog-network, vendor-portability, launcher-floor]
     if: ${{ !cancelled() }}
     permissions:
       contents: read
