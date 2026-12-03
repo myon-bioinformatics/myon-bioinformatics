@@ -784,14 +784,16 @@ def follow_main_tree_matches(head_sha, tree_sha, receipt):
 
 
 def ci_heartbeat(repository, workflow_id, head_sha, discovery, *,
-                 expected, overdue, event="push", complete_from_start=False):
+                 expected, overdue, event="push", complete_from_start=False, occurrence_run_id=None):
     """Classify one expected main workflow's observation, not an entire repository.
 
     Reuse gh_identity.workflow_run_discovery and ci_state. The caller establishes
     expected (True/False/None) from the declared trigger, filters, required scope
     and grace window; overdue is a real boolean. For recurring schedules the
     caller must additionally establish the occurrence/time window before using
-    this head-scoped check. This is not a scheduler or GitHub client.
+    this head-scoped check. Schedule and dispatch require an independently
+    matched run ID; absence of that ID does not establish a missed occurrence.
+    This is not a scheduler or GitHub client.
 
     Only an exhaustive exact query from its first page can establish absence.
     A resumed tail, unavailable query, PR-only check or another workflow cannot
@@ -802,16 +804,20 @@ def ci_heartbeat(repository, workflow_id, head_sha, discovery, *,
             or workflow_id < 1 or not isinstance(head_sha, str) or not HEX40.fullmatch(head_sha)
             or event not in ("push", "schedule", "workflow_dispatch")
             or (expected is not None and type(expected) is not bool)
-            or type(overdue) is not bool or type(complete_from_start) is not bool):
+            or type(overdue) is not bool or type(complete_from_start) is not bool
+            or (occurrence_run_id is not None and (type(occurrence_run_id) is not int
+                or occurrence_run_id < 1 or event == "push"))):
         raise ValueError("invalid CI heartbeat identity or expectation")
     result = {"repository": repository, "workflow_id": workflow_id, "head_sha": head_sha,
-              "event": event, "expected": expected, "overdue": overdue,
+              "event": event, "occurrence_run_id": occurrence_run_id, "expected": expected, "overdue": overdue,
               "state": "unverifiable", "reason": "observation_unavailable",
               "priority": None, "attempts": [], "retried_after_failure": False}
     if expected is False:
         return dict(result, state="not_applicable", reason="trigger_not_expected")
     if expected is None:
         return dict(result, reason="expectation_unknown")
+    if event != "push" and occurrence_run_id is None:
+        return dict(result, reason="occurrence_unverified")
     scope = {"branch": "main", "head_sha": head_sha, "event": event}
     if (not isinstance(discovery, dict) or discovery.get("schema") != "gh-identity-workflow-runs/1"
             or discovery.get("repository") != repository or discovery.get("workflow_id") != workflow_id
@@ -830,13 +836,16 @@ def ci_heartbeat(repository, workflow_id, head_sha, discovery, *,
         if key in seen:
             return dict(result, reason="duplicate_run_identity")
         seen.add(key)
-    observed = ci_state(head_sha, rows)
+    scoped_rows = rows if occurrence_run_id is None else [row for row in rows if row["run_id"] == occurrence_run_id]
+    observed = ci_state(head_sha, scoped_rows)
     result.update(attempts=observed["attempts"],
                   retried_after_failure=observed["retried_after_failure"])
     if (not complete_from_start or discovery.get("complete") is not True
             or discovery.get("truncated") is not False
             or type(discovery.get("count")) is not int or discovery["count"] != len(rows)):
         return dict(result, reason="observation_incomplete")
+    if occurrence_run_id is not None and not scoped_rows:
+        return dict(result, reason="occurrence_run_unverified")
     if not rows:
         return dict(result, state="not_collected" if overdue else "pending",
                     reason="expected_run_missing" if overdue else "within_grace",

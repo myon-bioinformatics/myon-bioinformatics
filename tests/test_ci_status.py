@@ -628,3 +628,26 @@ class HeartbeatIntegrationTests(unittest.TestCase):
         with patch.object(ci.ghi, "workflow_run_discovery",
                           return_value=self.discovery(dict(row, event="pull_request"))):
             self.assertEqual(self.heartbeat()["reason"], "run_identity_unverified")
+
+    def test_schedule_and_dispatch_do_not_borrow_other_run_ids(self):
+        for event in ("schedule", "workflow_dispatch"):
+            with self.subTest(event=event):
+                old = dict(run_id=700, attempt=2, head_branch="main", head_sha=self.head, event=event,
+                           workflow_id=42, status="completed", conclusion="success")
+                latest = dict(old, run_id=701, attempt=1)
+                scope = dict(self.discovery(old), filters={"branch": "main", "head_sha": self.head, "event": event})
+                def run(occurrence):
+                    return ci.observe_heartbeat(self.repository, 42, self.head, trigger_facts=self.facts,
+                                                elapsed_seconds=120, grace_seconds=60, event=event,
+                                                occurrence_run_id=occurrence)
+                with patch.object(ci.ghi, "workflow_run_discovery", return_value=scope) as query:
+                    self.assertEqual(run(None)["reason"], "occurrence_unverified")
+                    query.assert_not_called()
+                    missing = run(701)
+                    self.assertEqual((missing["state"], missing["reason"], missing["attempts"]),
+                                     ("unverifiable", "occurrence_run_unverified", []))
+                scope.update(runs=[dict(old, conclusion="failure"), latest], count=2)
+                with patch.object(ci.ghi, "workflow_run_discovery", return_value=scope):
+                    out = run(701)
+                    self.assertEqual(out["state"], "success")
+                    self.assertEqual([r["run_id"] for r in out["attempts"]], [701])

@@ -1013,7 +1013,7 @@ _HEARTBEAT_TRIGGER = ["AND", "event_enabled", "filters_match", "automatic_event_
 
 
 def observe_heartbeat(name, workflow_id, head_sha, *, trigger_facts, elapsed_seconds,
-                      grace_seconds, event="push"):
+                      grace_seconds, event="push", occurrence_run_id=None):
     """Read one exact workflow only when its trigger is supported by the supplied facts."""
     from fleet_records import ci_heartbeat
     evaluate_facts = _load_vendor_module("ontautology").evaluate_facts
@@ -1032,12 +1032,12 @@ def observe_heartbeat(name, workflow_id, head_sha, *, trigger_facts, elapsed_sec
 
     # Validate the exact observation scope before making any external read.
     base = ci_heartbeat(name, workflow_id, head_sha, None, expected=expected,
-                        overdue=overdue is True, event=event)
+                        overdue=overdue is True, event=event, occurrence_run_id=occurrence_run_id)
     key = "workflow_runs"
     source = f"https://github.com/{name}/actions/workflows/{workflow_id}"
 
     def select(_observations):
-        return [key] if expected is True else []
+        return [key] if expected is True and base["reason"] != "occurrence_unverified" else []
 
     def fetch(_key):
         if ghi is None:
@@ -1053,7 +1053,8 @@ def observe_heartbeat(name, workflow_id, head_sha, *, trigger_facts, elapsed_sec
     observation = acquired["observations"].get(key)
     if observation and observation["state"] == "observed":
         base = ci_heartbeat(name, workflow_id, head_sha, observation["value"], expected=expected,
-                            overdue=overdue is True, event=event, complete_from_start=True)
+                            overdue=overdue is True, event=event, complete_from_start=True,
+                            occurrence_run_id=occurrence_run_id)
         if overdue is None and base["reason"] == "within_grace":
             base.update(state="unverifiable", reason="grace_unknown")
     return dict(base, trigger=trigger, grace_known=overdue is not None,
@@ -1068,13 +1069,15 @@ def _heartbeat_cli(argv):
     p.add_argument("workflow_id", type=int, help="current numeric workflow ID")
     p.add_argument("--head-sha", required=True, help="exact main head SHA")
     p.add_argument("--event", choices=("push", "schedule", "workflow_dispatch"), default="push")
+    p.add_argument("--run-id", type=int, help="independently matched run ID for a scheduled or dispatched occurrence")
     p.add_argument("--trigger-facts", type=json.loads, default="{}", help="JSON object of independently verified facts")
     p.add_argument("--elapsed-seconds", type=float)
     p.add_argument("--grace-seconds", required=True, type=float)
     a = p.parse_args(argv)
     try:
         out = observe_heartbeat(a.repository, a.workflow_id, a.head_sha, trigger_facts=a.trigger_facts,
-                                elapsed_seconds=a.elapsed_seconds, grace_seconds=a.grace_seconds, event=a.event)
+                                elapsed_seconds=a.elapsed_seconds, grace_seconds=a.grace_seconds, event=a.event,
+                                occurrence_run_id=a.run_id)
     except ValueError as exc:
         p.error(str(exc))
     print(json.dumps(out, ensure_ascii=False))

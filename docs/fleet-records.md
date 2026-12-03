@@ -196,8 +196,11 @@ and assert only independently verified facts. Omitted/non-Boolean facts are unkn
 OnTautoLogy evaluates whether the event, filters and delivery all require a run;
 PythDRagoras compares the elapsed time with the declared grace; QueRyu acquires only
 needed observations; gh_identity observes GitHub; fleet_records keeps evidence and
-classifies it. For schedules, separately establish the actual occurrence, not just
-the current head. If elapsed time is unknown, an absent run is not a confirmed gap.
+classifies it. For schedules and manual dispatch, pass `--run-id` only after independently tying
+that ID to the actual occurrence. On an unchanged head, other run IDs and retries
+are not evidence for this occurrence. Without the ID or observable matching run,
+the CLI reports unverifiable; it does not prove a schedule was missed. If elapsed
+time is unknown, an absent push run is not a confirmed gap.
 
 When a verified follow-main push used GitHub's `GITHUB_TOKEN`, automatic push CI
 is not expected: record `automatic_event_delivered: false` *only* after checking the
