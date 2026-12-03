@@ -1889,10 +1889,12 @@ def test_official_lock_verification_reuses_validated_paths_and_install(manifest,
           "        - 'actions/checkout@v7.0.1'\ndependencies:\n    'actions/checkout@v7.0.1':\n"
           "        ref: 'v7.0.1'\n        commit: 'sha1-" + "a"*40 + "'\n"
           "        owner_id: 1\n        repo_id: 2\n")
-    run = Mock(side_effect=responses(config) + [subprocess.CompletedProcess([], 0), subprocess.CompletedProcess([], 0)])
+    run = Mock(side_effect=responses(config) + [subprocess.CompletedProcess([], 0)] * 3)
     verify(tmp_path, run)
-    assert run.call_args.args[0] == ["gh", "actions-lock", "--verify", ".github/workflows/ci.yml"]
-    assert run.call_args.kwargs == {"cwd": tmp_path.resolve(), "check": True}
+    provenance, coverage = run.call_args_list[-2:]
+    assert provenance.args[0] == ["gh", "actions-lock", "--verify", ".github/workflows/ci.yml"]
+    assert coverage.args[0] == ["gh", "actions-lock", "--verify-local", ".github/workflows/ci.yml"]
+    assert provenance.kwargs == coverage.kwargs == {"cwd": tmp_path.resolve(), "check": True}
     binary.write_bytes(b"corrupt")
     run = Mock(side_effect=responses(config) + [subprocess.CompletedProcess([], 0)])
     with pytest.raises(ValueError, match="checksum mismatch"):
