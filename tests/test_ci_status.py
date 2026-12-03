@@ -651,3 +651,79 @@ class HeartbeatIntegrationTests(unittest.TestCase):
                     out = run(701)
                     self.assertEqual(out["state"], "success")
                     self.assertEqual([r["run_id"] for r in out["attempts"]], [701])
+
+
+class AutomaticScheduleOccurrenceTests(unittest.TestCase):
+    repository = "myon-bioinformatics/QueRyu"
+    head = "e" * 40
+    facts = dict(event_enabled=True, filters_match=True, automatic_event_delivered=True)
+    window = dict(scheduled_at="2026-12-03T06:00:00Z", window_end="2026-12-03T08:00:00Z",
+                  previous_window_end="2026-12-03T05:00:00Z",
+                  next_scheduled_at="2026-12-03T09:00:00Z")
+    now = datetime.fromisoformat("2026-12-03T08:01:00+00:00")
+
+    def row(self, rid=77, **kwargs):
+        return dict(dict(run_id=rid, attempt=1, head_branch="main", head_sha=self.head,
+                         event="schedule", workflow_id=42, status="completed", conclusion="success",
+                         created_at="2026-12-03T06:20:00Z"), **kwargs)
+
+    def discovery(self, rows, *, head=None, complete=True):
+        return dict(schema="gh-identity-workflow-runs/1", repository=self.repository,
+                    workflow_id=42, filters=dict(branch="main", head_sha=head, event="schedule"),
+                    runs=rows, count=len(rows), complete=complete, truncated=not complete)
+
+    def observe(self, **options):
+        return ci.observe_scheduled_heartbeat(self.repository, 42, self.head, **dict(
+            dict(trigger_facts=self.facts, occurrence_window=self.window, grace_seconds=7200, now=self.now),
+            **options))
+
+    def test_exact_occurrence_uses_existing_classifier_and_not_old_run(self):
+        old = self.row(70, created_at="2026-12-03T04:20:00Z", conclusion="failure")
+        current = self.row(77)
+        retry = self.row(77, attempt=2)
+        with patch.object(ci.ghi, "workflow_run_discovery", side_effect=[
+                self.discovery([old, current, retry]),
+                self.discovery([old, current, retry], head=self.head)]) as query:
+            out = self.observe()
+        self.assertEqual(out["state"], "success")
+        self.assertEqual(out["occurrence_run_id"], 77)
+        self.assertEqual({r["run_id"] for r in out["attempts"]}, {77})
+        self.assertEqual(query.call_args_list[0].kwargs["event"], "schedule")
+        self.assertNotIn("head_sha", query.call_args_list[0].kwargs)
+        self.assertEqual(query.call_args_list[1].kwargs["head_sha"], self.head)
+
+    def test_partial_ambiguous_wrong_head_and_no_run_are_never_success_or_missing(self):
+        scenarios = [
+            (self.discovery([], complete=False), "occurrence_observation_incomplete"),
+            (self.discovery([]), "occurrence_run_unverified"),
+            (self.discovery([self.row(70, created_at="2026-12-03T05:59:59Z")]), "occurrence_run_unverified"),
+            (self.discovery([self.row(77), self.row(78, head_sha="a" * 40)]), "occurrence_ambiguous"),
+            (self.discovery([self.row(77, head_sha="a" * 40)]), "occurrence_head_mismatch"),
+            (self.discovery([self.row(77, event="pull_request")]), "occurrence_identity_unverified"),
+            (self.discovery([self.row(77, created_at="2026-12-03T06:20:00")]), "occurrence_time_unverified"),
+            (self.discovery([self.row(77), self.row(77)]), "occurrence_identity_unverified"),
+            (self.discovery([self.row(77), self.row(77, attempt=2, created_at="2026-12-03T06:21:00Z")]), "occurrence_identity_unverified"),
+        ]
+        for observation, reason in scenarios:
+            with self.subTest(reason=reason), patch.object(ci.ghi, "workflow_run_discovery", return_value=observation) as query:
+                out = self.observe()
+                self.assertEqual((out["state"], out["reason"], out["occurrence_run_id"]),
+                                 ("unverifiable", reason, None))
+                self.assertEqual(query.call_count, 1)
+
+    def test_overlap_open_window_and_unknown_trigger_do_not_fetch(self):
+        with patch.object(ci.ghi, "workflow_run_discovery") as query:
+            self.assertEqual(self.observe(occurrence_window=dict(self.window,
+                previous_window_end="2026-12-03T06:01:00Z"))["reason"], "occurrence_windows_overlap")
+            self.assertEqual(self.observe(occurrence_window=dict(self.window,
+                next_scheduled_at="2026-12-03T07:59:00Z"))["reason"], "occurrence_windows_overlap")
+            self.assertEqual(self.observe(now=datetime.fromisoformat("2026-12-03T07:59:59+00:00"))["reason"],
+                             "occurrence_window_open")
+            self.assertEqual(self.observe(trigger_facts={})["reason"], "expectation_unknown")
+            with self.assertRaises(ValueError):
+                self.observe(occurrence_window=dict(self.window, scheduled_at="2026-12-03T06:00:00"))
+        query.assert_not_called()
+
+    def test_api_failure_is_unverifiable(self):
+        with patch.object(ci.ghi, "workflow_run_discovery", side_effect=ci.ghi.Error("provider")):
+            self.assertEqual(self.observe()["reason"], "occurrence_observation_unavailable")

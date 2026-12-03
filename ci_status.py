@@ -1062,6 +1062,94 @@ def observe_heartbeat(name, workflow_id, head_sha, *, trigger_facts, elapsed_sec
                 discovery_source=observation["source"] if observation else None)
 
 
+def _occurrence_time(value):
+    """Require explicit offset-aware evidence, never the runner's local time."""
+    if not isinstance(value, str):
+        raise ValueError("occurrence time must be an ISO-8601 string")
+    parsed = datetime.datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise ValueError("occurrence time requires an offset")
+    return parsed.astimezone(datetime.timezone.utc)
+
+
+def observe_scheduled_heartbeat(name, workflow_id, head_sha, *, trigger_facts,
+                                occurrence_window, grace_seconds, now=None):
+    """Resolve one independently established schedule window before exact classification.
+
+    The caller supplies the actual declared occurrence and proven bounds on delivery
+    delay, including adjacent occurrences. This does not infer cron, invent a run,
+    or treat the grace interval itself as proof of a maximum delivery delay.
+    """
+    required = {"scheduled_at", "window_end", "previous_window_end", "next_scheduled_at"}
+    if not isinstance(occurrence_window, dict) or set(occurrence_window) != required:
+        raise ValueError("schedule window requires scheduled_at, window_end and adjacent bounds")
+    start, end, previous, following = (_occurrence_time(occurrence_window[key]) for key in
+                                       ("scheduled_at", "window_end", "previous_window_end", "next_scheduled_at"))
+    if end <= start:
+        raise ValueError("schedule window must have positive duration")
+    current = datetime.datetime.now(datetime.timezone.utc) if now is None else now
+    if not isinstance(current, datetime.datetime) or current.tzinfo is None or current.utcoffset() is None:
+        raise ValueError("observation time requires an offset")
+    elapsed = max(0.0, (current - start).total_seconds())
+    name = repository(name)
+    base = observe_heartbeat(name, workflow_id, head_sha, trigger_facts=trigger_facts,
+                             elapsed_seconds=elapsed, grace_seconds=grace_seconds, event="schedule")
+    base["schedule_window"] = dict(occurrence_window)
+    if base["reason"] != "occurrence_unverified":
+        return base
+    if previous > start or following < end:
+        return dict(base, reason="occurrence_windows_overlap")
+    if current < end:
+        return dict(base, reason="occurrence_window_open")
+    if ghi is None:
+        return dict(base, reason="occurrence_observation_unavailable")
+    try:
+        # Search across all main SHAs: a competing occurrence on a different
+        # head must not disappear behind a head_sha server filter.
+        history = ghi.workflow_run_discovery(name, workflow_id, branch="main", event="schedule",
+                                             start_page=1, start_offset=0, max_items=1000, max_pages=10)
+    except (ghi.Error, OSError):
+        return dict(base, reason="occurrence_observation_unavailable")
+    scope = {"branch": "main", "head_sha": None, "event": "schedule"}
+    if (not isinstance(history, dict) or history.get("schema") != "gh-identity-workflow-runs/1"
+            or history.get("repository") != name or history.get("workflow_id") != workflow_id
+            or history.get("filters") != scope or not isinstance(history.get("runs"), list)):
+        return dict(base, reason="occurrence_scope_unverified")
+    rows = history["runs"]
+    if (history.get("complete") is not True or history.get("truncated") is not False
+            or type(history.get("count")) is not int or history["count"] != len(rows)):
+        return dict(base, reason="occurrence_observation_incomplete")
+    identities, attempts = {}, set()
+    for row in rows:
+        if (not isinstance(row, dict) or row.get("head_branch") != "main"
+                or row.get("workflow_id") != workflow_id or row.get("event") != "schedule"
+                or not isinstance(row.get("head_sha"), str)
+                or not re.fullmatch(r"[0-9a-f]{40}", row["head_sha"])
+                or type(row.get("run_id")) is not int or row["run_id"] < 1
+                or type(row.get("attempt")) is not int or row["attempt"] < 1):
+            return dict(base, reason="occurrence_identity_unverified")
+        try:
+            created = _occurrence_time(row.get("created_at"))
+        except ValueError:
+            return dict(base, reason="occurrence_time_unverified")
+        key = (row["run_id"], row["attempt"])
+        identity = (created, row["head_sha"])
+        if key in attempts or identities.get(row["run_id"], identity) != identity:
+            return dict(base, reason="occurrence_identity_unverified")
+        attempts.add(key)
+        identities[row["run_id"]] = identity
+    candidates = {rid: sha for rid, (created, sha) in identities.items() if start <= created < end}
+    if len(candidates) != 1:
+        return dict(base, reason="occurrence_ambiguous" if candidates else "occurrence_run_unverified")
+    run_id, sha = next(iter(candidates.items()))
+    if sha != head_sha:
+        return dict(base, reason="occurrence_head_mismatch")
+    result = observe_heartbeat(name, workflow_id, head_sha, trigger_facts=trigger_facts,
+                               elapsed_seconds=elapsed, grace_seconds=grace_seconds, event="schedule",
+                               occurrence_run_id=run_id)
+    return dict(result, schedule_window=dict(occurrence_window))
+
+
 def _heartbeat_cli(argv):
     p = argparse.ArgumentParser(prog="ci_status.py --heartbeat",
                                 description="Classify a single main workflow using independently verified trigger facts.")
@@ -1070,14 +1158,22 @@ def _heartbeat_cli(argv):
     p.add_argument("--head-sha", required=True, help="exact main head SHA")
     p.add_argument("--event", choices=("push", "schedule", "workflow_dispatch"), default="push")
     p.add_argument("--run-id", type=int, help="independently matched run ID for a scheduled or dispatched occurrence")
+    p.add_argument("--schedule-window", type=json.loads, help="independently verified non-overlapping occurrence bounds as JSON; automatically match a schedule run")
     p.add_argument("--trigger-facts", type=json.loads, default="{}", help="JSON object of independently verified facts")
     p.add_argument("--elapsed-seconds", type=float)
     p.add_argument("--grace-seconds", required=True, type=float)
     a = p.parse_args(argv)
     try:
-        out = observe_heartbeat(a.repository, a.workflow_id, a.head_sha, trigger_facts=a.trigger_facts,
-                                elapsed_seconds=a.elapsed_seconds, grace_seconds=a.grace_seconds, event=a.event,
-                                occurrence_run_id=a.run_id)
+        if a.schedule_window is not None:
+            if a.event != "schedule" or a.run_id is not None or a.elapsed_seconds is not None:
+                raise ValueError("--schedule-window requires schedule, without --run-id or --elapsed-seconds")
+            out = observe_scheduled_heartbeat(a.repository, a.workflow_id, a.head_sha,
+                                              trigger_facts=a.trigger_facts, occurrence_window=a.schedule_window,
+                                              grace_seconds=a.grace_seconds)
+        else:
+            out = observe_heartbeat(a.repository, a.workflow_id, a.head_sha, trigger_facts=a.trigger_facts,
+                                    elapsed_seconds=a.elapsed_seconds, grace_seconds=a.grace_seconds, event=a.event,
+                                    occurrence_run_id=a.run_id)
     except ValueError as exc:
         p.error(str(exc))
     print(json.dumps(out, ensure_ascii=False))

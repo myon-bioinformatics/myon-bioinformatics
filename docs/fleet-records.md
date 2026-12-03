@@ -202,6 +202,22 @@ are not evidence for this occurrence. Without the ID or observable matching run,
 the CLI reports unverifiable; it does not prove a schedule was missed. If elapsed
 time is unknown, an absent push run is not a confirmed gap.
 
+For the automatic caller, `observe_scheduled_heartbeat()` (or the existing
+`--heartbeat --event schedule --schedule-window JSON` entry) resolves an
+independently established, non-overlapping occurrence automatically. The JSON
+contains offset-aware `scheduled_at`, exclusive `window_end`,
+`previous_window_end`, and `next_scheduled_at`. Adjacent bounds must be proven
+from the actual schedule and a justified delivery-delay bound; the two-hour
+grace alone is not such proof. The window must have closed. The existing
+gh_identity workflow query searches all main SHAs to detect competing run IDs,
+and passes the uniquely matched ID to the unchanged exact-head heartbeat
+classifier. Missing, ambiguous, partial, unavailable, or wrong-head results
+stay unverifiable. The bounded history may be incomplete for frequent
+schedules. This API does not evaluate cron, establish its own trigger facts,
+or prove a scheduled occurrence was missed. It is for automatic callers and
+tests, not an operator procedure; full scheduled caller integration remains
+tracked in #502.
+
 When a verified follow-main push used GitHub's `GITHUB_TOKEN`, automatic push CI
 is not expected: record `automatic_event_delivered: false` *only* after checking the
 originating workflow/run/attempt and exact final commit/tree. A bot commit author
