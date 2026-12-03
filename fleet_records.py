@@ -59,7 +59,7 @@ COMMIT_KEY = re.compile(r"(?:^|_)(commit|revision|head|code_version)$")
 FAILED = {"failure", "cancelled", "timed_out", "action_required", "startup_failure", "stale"}
 PASSED = {"success", "skipped", "neutral"}
 __all__ = ["STATES", "COMPARE", "BASIS", "Relations", "collect", "tests_for", "receipt_layers", "ci_state",
-           "compare_runs", "ci_timing", "ci_heartbeat", "follow_main_tree_matches", "pr_relations", "canonical_names",
+           "compare_runs", "ci_timing", "ci_junit_timing_receipt", "ci_heartbeat", "follow_main_tree_matches", "pr_relations", "canonical_names",
            "relation_cycles", "key_report", "LIMIT"]
 
 
@@ -743,9 +743,37 @@ def ci_timing(repository, head_sha, event, run_id, attempt, run, observation):
     def identity(row):
         return (row.get("repository"), row.get("head_sha"), row.get("event"),
                 row.get("run_id"), row.get("attempt"))
-    if (not isinstance(run, dict) or run.get("schema") != "gh-identity-run/1"
+    # A positively observed exact attempt in a bounded discovery result is
+    # usable without fetching the same run again. Its coverage is not proof
+    # that no other runs exist. Validate the envelope, filter and row.
+    if isinstance(run, dict) and run.get("schema") == "gh-identity-workflow-runs/1":
+        discovery = run
+        rows = discovery.get("runs")
+        filters = discovery.get("filters")
+        wid = discovery.get("workflow_id")
+        if (discovery.get("repository") != repository or type(wid) is not int or wid < 1
+                or not isinstance(filters, dict) or filters.get("head_sha") != head_sha
+                or filters.get("event") != event or not isinstance(rows, list)
+                or type(discovery.get("count")) is not int or discovery["count"] != len(rows)
+                or type(discovery.get("complete")) is not bool):
+            return fail("discovery_identity_mismatch")
+        if any(not isinstance(row, dict) or row.get("workflow_id") != wid
+               or row.get("head_sha") != head_sha or row.get("event") != event
+               or (filters.get("branch") is not None and row.get("head_branch") != filters["branch"])
+               for row in rows):
+            return fail("discovery_identity_mismatch")
+        matches = [row for row in rows if type(row.get("run_id")) is int and row["run_id"] == run_id
+                   and type(row.get("attempt")) is int and row["attempt"] == attempt]
+        if len(matches) != 1:
+            return fail("discovery_attempt_unverified")
+        run = matches[0]
+        report.update(run_source="workflow_run_discovery", discovery_complete=discovery["complete"],
+                      workflow_id=wid)
+    elif (not isinstance(run, dict) or run.get("schema") != "gh-identity-run/1"
             or identity(run) != (repository, head_sha, event, run_id, attempt)):
         return fail("run_identity_mismatch")
+    else:
+        report["run_source"] = "exact_run"
     if (not isinstance(observation, dict) or observation.get("schema") != "gh-identity-jobs/1"
             or (observation.get("repository"), observation.get("run_id"), observation.get("attempt"))
             != (repository, run_id, attempt) or observation.get("complete") is not True):
@@ -822,6 +850,80 @@ def ci_timing(repository, head_sha, event, run_id, attempt, run, observation):
                   complete_job_timing=full_jobs, complete_step_timing=actual > 0 and step_complete,
                   complete_created_to_start_timing=actual > 0 and created_complete)
     return report
+
+
+def ci_junit_timing_receipt(artifact, *, repository, head_sha, run_id, attempt):
+    """Select measured totals from an exact collector artifact, not raw JUnit.
+
+    gh_identity owns artifact acquisition and Err-o-RoadRunner owns testcase
+    aggregation. This reader verifies the actual collector envelope and keeps
+    only bounded counts/seconds and identity. The run-scoped archive alone
+    cannot establish the producing attempt of individual JUnit documents.
+    """
+    import math
+
+    def integer(value):
+        return type(value) is int and value >= 0
+    def seconds(value):
+        return type(value) in (int, float) and math.isfinite(value) and 0 <= value <= 1e17
+    if (not isinstance(repository, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository)
+            or not isinstance(head_sha, str) or not HEX40.fullmatch(head_sha)
+            or type(run_id) is not int or run_id < 1 or type(attempt) is not int or attempt < 1):
+        raise ValueError("invalid timing receipt scope")
+    if (not isinstance(artifact, dict) or artifact.get("complete") is not True
+            or artifact.get("repository") != repository or artifact.get("head_sha") != head_sha
+            or type(artifact.get("run_id")) is not int or artifact["run_id"] != run_id
+            or artifact.get("member") != "timing.json" or type(artifact.get("artifact_id")) is not int
+            or artifact["artifact_id"] < 1):
+        raise ValueError("unverified timing artifact")
+    text = artifact.get("text")
+    if (not isinstance(text, str) or len(text.encode("utf-8")) > 1_000_000
+            or hashlib.sha256(text.encode("utf-8")).hexdigest() != artifact.get("sha256")):
+        raise ValueError("timing artifact digest mismatch")
+    doc = json.loads(text)
+    if (not isinstance(doc, dict) or doc.get("schema") != "erroroadrunner-junit-timing/1"
+            or doc.get("scope") != "reported_testcase_durations_not_wall_clock"
+            or doc.get("unit") != "seconds" or doc.get("repository") != repository
+            or doc.get("commit_sha") != head_sha or doc.get("run_id") != str(run_id)
+            or doc.get("collection_attempt") != str(attempt)):
+        raise ValueError("timing receipt identity mismatch")
+    flags = ("complete", "provider_available", "collection_complete", "producer_attempts_verified")
+    if any(type(doc.get(key)) is not bool for key in flags):
+        raise ValueError("invalid timing receipt flags")
+    errors, missing, rows = (doc.get(k) for k in ("errors", "missing_reports", "reports"))
+    if (not all(isinstance(v, list) for v in (errors, missing, rows))
+            or any(len(v) > 100 for v in (errors, missing, rows))):
+        raise ValueError("invalid timing receipt coverage")
+    reports, seen = [], set()
+    for row in rows:
+        if not isinstance(row, dict):
+            raise ValueError("invalid timing row")
+        rid = row.get("report_id")
+        if not isinstance(rid, str) or not re.fullmatch(r"junit-[0-9a-f]{64}", rid) or rid in seen:
+            raise ValueError("invalid or duplicate report identity")
+        seen.add(rid)
+        keys = ("cases", "timed_cases", "missing_duration", "invalid_duration", "under_10ms")
+        if not all(integer(row.get(k)) for k in keys) or type(row.get("complete")) is not bool:
+            raise ValueError("invalid timing counts")
+        total, timed, absent, invalid, fast = (row[k] for k in keys)
+        if (timed + absent + invalid != total or fast > timed
+                or row["complete"] != (total > 0 and timed == total)):
+            raise ValueError("inconsistent timing counts")
+        elapsed = row.get("case_seconds")
+        if (timed and not seconds(elapsed)) or (not timed and elapsed is not None):
+            raise ValueError("invalid measured case seconds")
+        # Individual case names and error text are not published here.
+        reports.append({k: row[k] for k in (*keys, "case_seconds", "complete", "report_id")})
+    complete = bool(reports) and doc["provider_available"] and doc["collection_complete"] and not errors and not missing and all(r["complete"] for r in reports)
+    if doc["complete"] != complete:
+        raise ValueError("inconsistent timing receipt completeness")
+    return {"schema": "fleet-junit-timing/1", "repository": repository, "head_sha": head_sha,
+            "run_id": run_id, "collection_attempt": attempt, "artifact_id": artifact["artifact_id"],
+            "sha256": artifact["sha256"], "state": "recorded" if complete else "partial",
+            "provider_available": doc["provider_available"], "collection_complete": doc["collection_complete"],
+            "producer_attempts_verified": False, "producer_verification_claimed": doc["producer_attempts_verified"],
+            "errors_count": len(errors), "missing_reports_count": len(missing),
+            "reports": reports, "observed_at": artifact.get("observed_at")}
 
 
 def ci_state(head_sha, runs):

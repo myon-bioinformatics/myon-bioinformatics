@@ -213,3 +213,10 @@ diagnosis path is added.
 ### Observe exact CI timing
 
 `python -S ci_status.py --timing OWNER/REPO --head-sha FULL_SHA --event push --run-id RUN_ID --attempt ATTEMPT` reads the existing gh_identity run and paginated jobs observation. `fleet_records.ci_timing` returns `fleet-ci-timing/1`: separate job execution, created-to-start delay (not pure runner queue time), step durations, measured workload sum and complete first-job-to-last-job span. Skip rows are excluded from execution sums. No dependency critical path is inferred from display names or timing alone. Partial pages, mismatched SHA/attempt, running jobs and missing/reversed timestamps are never reported as complete. The job span is not the entire workflow lifecycle; parallel durations are not summed as wall clock. Older gh_identity vendor revisions leave step/creation times unknown until the reviewed provider update is installed.
+
+
+### Reuse timing in the existing operation view
+
+For a positive exact attempt already returned by `gh_identity.workflow_run_discovery()`, pass that actual envelope to `ci_timing` with the existing complete jobs observation. This avoids a duplicate run API read. Partial discovery is explicitly recorded; it proves the matching observed row only, never complete fleet coverage. The existing exact-run input remains valid.
+
+`ci_junit_timing_receipt(artifact, repository=..., head_sha=..., run_id=..., attempt=...)` reads the existing `timing.json` member returned by gh_identity.artifact_file. It checks member/digest, repository/SHA/run/collection-attempt, counts and completeness. It publishes only measured counts and seconds with original artifact identity, never case names, error paths or raw logs. Producer attempt provenance is not inferred from the collection attempt. No additional XML aggregation or network client is introduced.
