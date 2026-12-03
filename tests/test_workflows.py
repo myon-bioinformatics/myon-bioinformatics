@@ -554,7 +554,6 @@ PYTEST_WORKFLOWS = (
     "njs-launch-tests.yml",
     "ci.yml",
     "vendor-candidate.yml",
-    "vendor-consumers-compat.yml",
     "vendor-lock-reconciliation.yml",
     "vendor-parent-child-ci.yml",
     "workflow-wrapper-tests.yml",
@@ -577,10 +576,15 @@ def test_dev_group_matches_requirements_lower_bounds():
     assert "pythonpath = ." in ini
 
 
+def test_retired_vendor_compatibility_lane_is_absent():
+    assert not (WORKFLOWS / "vendor-consumers-compat.yml").exists()
+    assert not (ROOT / "tests" / "test_vendor_consumers_compat.py").exists()
+
+
 def test_pytest_workflows_use_uv_run_pytest():
     for name in PYTEST_WORKFLOWS:
         text = (WORKFLOWS / name).read_text(encoding="utf-8")
-        if name in {"vendor-consumers-compat.yml", "junit-collector-test.yml"}:
+        if name == "junit-collector-test.yml":
             assert "uv run --only-group pytest-only pytest" in text, name
         else:
             assert "uv run pytest" in text, name
@@ -635,7 +639,7 @@ def test_stdlib_lanes_stay_on_python():
 # ═══ · parent pin workflow cli ═══════════════════════════════════════════════════════════════════════════
 # Branch coverage for parent-pin-check workflow run parsing.
 
-PARENT_REPO_COMPAT_EXCLUDE = ".github/workflows/vendor-consumers-compat.yml"
+PARENT_REPO_COMPAT_EXCLUDE = ".github/workflows/example-historical.yml"
 
 
 @pytest.mark.parametrize(
