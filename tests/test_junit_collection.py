@@ -25,10 +25,29 @@ if 'XPROBE_SOURCE' not in os.environ:
 SOURCE = Path(os.environ['XPROBE_SOURCE'])
 
 
+DISPATCHER = WORKFLOW.parents[2] / 'scripts/ci_failure_handoff.py'
+WORKFLOW_COMMANDS = {
+    'Select single-artifact layout': 'select-layout',
+    'Import bounded reports': 'import-reports',
+    'Investigate failing reports': 'investigate-junit',
+    'Investigate incomplete CI evidence': 'investigate-setup',
+    'Prepare repair handoff': 'prepare-handoff',
+}
+
+
 def workflow_python(step):
-    text = WORKFLOW.read_text().split('      - name: ' + step, 1)[1]
-    code = text.split("          python - <<'PY'\n", 1)[1].split('\n          PY', 1)[0]
-    return '\n'.join(line[10:] for line in code.splitlines())
+    # Exercise the production dispatcher rather than a copied inline Python body.
+    command = WORKFLOW_COMMANDS[step]
+    workflow = WORKFLOW.read_text(encoding='utf-8')
+    name = '      - name: ' + step + '\n'
+    lane = workflow.split(name, 1)[1].split('\n      - name: ', 1)[0]
+    expected = 'run: python -S shared-collector/scripts/ci_failure_handoff.py ' + command
+    assert expected in lane, f'{step}: detached from the shared dispatcher'
+    return (
+        'import runpy, sys\n'
+        f'sys.argv = [{str(DISPATCHER)!r}, {command!r}]\n'
+        f'runpy.run_path({str(DISPATCHER)!r}, run_name="__main__")\n'
+    )
 
 
 def investigation_outputs(tmp_path):
@@ -173,9 +192,7 @@ def test_invalid_or_truncated_report_does_not_fill_slot(tmp_path, xml):
 
 @pytest.mark.parametrize('expected,name', [(['one/a.xml'], 'one'), (['one/a.xml', 'one/b.xml'], 'one'), (['one/a.xml', 'two/a.xml'], '')])
 def test_artifact_layout_uses_exact_name_only_for_one_artifact(tmp_path, expected, name):
-    text = WORKFLOW.read_text().split('      - name: Select single-artifact layout', 1)[1]
-    code = text.split("          python - <<'PY'\n", 1)[1].split('\n          PY', 1)[0]
-    code = '\n'.join(line[10:] for line in code.splitlines())
+    code = workflow_python('Select single-artifact layout')
     output = tmp_path / 'output'
     env = dict(os.environ, EXPECTED_REPORTS=json.dumps(expected), GITHUB_OUTPUT=str(output))
     result = run_command(Command([sys.executable, '-c', code]), env=env)

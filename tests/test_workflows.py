@@ -407,7 +407,7 @@ def test_first_failure_stops_the_job():
 def test_python_39_lane_uses_uv_on_current_runner_without_lowering_pytest_floor():
     root = Path(__file__).resolve().parents[1]
     workflow = yaml.load(
-        (root / ".github/workflows/python-tests.yml").read_text(),
+        (root / ".github/workflows/ci.yml").read_text(),
         Loader=yaml.BaseLoader,
     )
     call = workflow["jobs"]["stdlib-runtime"]
@@ -473,7 +473,7 @@ WORKFLOWS = ROOT / ".github" / "workflows"
 SETUP_UV = "astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1"
 PYTEST_WORKFLOWS = (
     "njs-launch-tests.yml",
-    "python-tests.yml",
+    "ci.yml",
     "vendor-candidate.yml",
     "vendor-consumers-compat.yml",
     "vendor-lock-reconciliation.yml",
@@ -527,7 +527,7 @@ def test_pytest_workflows_use_uv_run_pytest():
 
 
 def test_parent_lockfile_change_triggers_a_real_ci_check():
-    workflow = (WORKFLOWS / "python-tests.yml").read_text(encoding="utf-8")
+    workflow = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
     assert workflow.count('      - "uv.lock"') == 2
     assert 'UV_LOCKED: "1"' in workflow
     assert "run: uv lock --check" in workflow
@@ -543,7 +543,7 @@ def test_python39_no_project_compatibility_is_explicitly_outside_parent_lock():
 
 
 def test_stdlib_lanes_stay_on_python():
-    python_tests = (WORKFLOWS / "python-tests.yml").read_text(encoding="utf-8")
+    python_tests = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
     stdlib = python_tests.split("jobs:", 1)[1].split("\n  pytest:", 1)[0]
     assert "python -S tests/stdlib_runtime_smoke.py" in stdlib
     assert "uv run" not in stdlib
