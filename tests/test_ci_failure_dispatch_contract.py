@@ -36,6 +36,9 @@ class SharedHandoffContract(unittest.TestCase):
         self.assertIn("repository: myon-bioinformatics/myon-bioinformatics", checkout)
         self.assertIn("sparse-checkout: scripts/ci_failure_handoff.py", checkout)
         self.assertIn("persist-credentials: false", checkout)
+        self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", checkout)
+        self.assertIn("github.event.pull_request.head.sha || 'main'", checkout)
+        self.assertIn("github.repository == 'myon-bioinformatics/myon-bioinformatics'", checkout)
         self.assertIn("sparse-checkout-cone-mode: false", checkout)
         self.assertIn("      contents: read\n      actions: read", workflow)
 
