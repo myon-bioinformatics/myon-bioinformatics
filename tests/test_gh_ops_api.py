@@ -1084,7 +1084,7 @@ ALLOW = (
     "gh_workflow.py",
     "vendor_sync.py",
     "vendor/gh_identity.py",
-    ".github/workflows/sync-readme.yml",
+    "scripts/publish_readme.sh",  # invoked by sync-readme.yml
     "scripts/publish_readme_stats.sh",  # invoked by update-readme-stats.yml
     "scripts/follow_main_guard.py",  # reviewed follow-main push implementation
 )
@@ -1129,6 +1129,11 @@ def test_reviewed_write_files_still_contain_a_write():
 def test_readme_stats_workflow_uses_the_reviewed_publish_script():
     workflow = (ROOT / ".github/workflows/update-readme-stats.yml").read_text(encoding="utf-8")
     assert "run: bash scripts/publish_readme_stats.sh" in workflow
+
+
+def test_sync_readme_workflow_uses_the_reviewed_publish_script():
+    workflow = (ROOT / ".github/workflows/sync-readme.yml").read_text(encoding="utf-8")
+    assert "run: bash scripts/publish_readme.sh" in workflow
 
 
 def test_no_unlisted_parent_write_surface():

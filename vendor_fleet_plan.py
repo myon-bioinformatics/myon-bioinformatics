@@ -2369,12 +2369,21 @@ def _registration_main(argv=None):
     parser.add_argument("--consumer", action="append", default=[],help="limit the plan to this consumer repository (repeatable)")
     parser.add_argument("--fail-on-missing", action="store_true",
                         help="exit 1 for unregistered non-skipped source candidates")
+    parser.add_argument("--out", metavar="FILE",
+                        help="write the JSON registration plan to FILE (creating parent dirs) and print counts")
     args = parser.parse_args(argv)
     try:
         cat = json.loads(Path(args.catalog).read_text(encoding="utf-8"))
         reg = json.loads(Path(args.registry).read_text(encoding="utf-8"))
         result = plan(cat, reg, active_consumers=args.consumer or None)
-        print(json.dumps(result, indent=2, ensure_ascii=False))
+        encoded = json.dumps(result, indent=2, ensure_ascii=False)
+        if args.out:
+            out_path = Path(args.out)
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            out_path.write_text(encoded + "\n", encoding="utf-8")
+            print("Registration statuses:", result["counts"])
+        else:
+            print(encoded)
         return 1 if args.fail_on_missing and result["counts"]["needs_registration"] else 0
     except (ValueError, OSError, KeyError, TypeError, json.JSONDecodeError) as exc:
         print(f"vendor fleet plan: {exc}", file=sys.stderr)
@@ -2396,6 +2405,8 @@ def _fleet_parser():
     common.add_argument("--format", choices=("text", "json", "markdown", "jsonld"), default="text",
                         help="jsonld: the graph as JSON-LD (codebook @context, nodes, provenance per edge)")
     common.add_argument("--out", metavar="FILE", help="also write the JSON result to FILE")
+    common.add_argument("--github-summary", action="store_true",
+                        help="append the rendered output to GITHUB_STEP_SUMMARY when set")
     common.add_argument("--check", action="store_true", help="exit 1 while a finding remains")
     common.add_argument("--audit", metavar="FILE", help="parent-audit/1 snapshot (ci_status): PR dependencies and CI per head")
     common.add_argument("--no-evidence", action="store_true",
@@ -2521,13 +2532,21 @@ def main(argv=None):
                     (args.check and result["counts"]["unavailable"]) else 0
             result["cache"] = dict(fleet.stats)
         if args.out:
-            Path(args.out).write_text(json.dumps(result, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+            out_path = Path(args.out)
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            out_path.write_text(json.dumps(result, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
         if args.format == "jsonld":
             if "graph" not in result:
                 raise ValueError("--format jsonld needs graph, impact, plan or report")
-            print(json.dumps(to_jsonld(result), ensure_ascii=False, indent=1))
+            rendered = json.dumps(to_jsonld(result), ensure_ascii=False, indent=1)
         else:
-            print(render(result, args.format, sections=SECTIONS[args.command]))
+            rendered = render(result, args.format, sections=SECTIONS[args.command])
+        print(rendered)
+        if args.github_summary:
+            summary_path = os.environ.get("GITHUB_STEP_SUMMARY", "").strip()
+            if summary_path:
+                with open(summary_path, "a", encoding="utf-8") as handle:
+                    handle.write(rendered + "\n")
         return code
     except (ValueError, OSError, KeyError, TypeError, json.JSONDecodeError, subprocess.SubprocessError) as exc:
         print(f"vendor fleet: {type(exc).__name__}: {exc}", file=sys.stderr)
