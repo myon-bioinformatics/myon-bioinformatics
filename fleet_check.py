@@ -349,7 +349,7 @@ def workflow_job(root, job, workflow="ci.yml", node_floor=None, setup=None, inpu
     """Body of one top-level job of ``.github/workflows/<workflow>``.
 
     With ``node_floor`` the job must declaratively provision Node via
-    ``actions/setup-node@`` with ``node-version`` at or above that integer major
+    ``actions/setup-node@`` with an unconditional, non-ignored literal ``node-version`` at or above that integer major
     (runtime verification stays in ``fleet_check.node(minimum=...)``; an
     imperative bash ``node_major`` guard is no longer required).
     With ``setup`` (such as ``"astral-sh/setup-uv@"``) the job has exactly one
@@ -384,9 +384,30 @@ def workflow_job(root, job, workflow="ci.yml", node_floor=None, setup=None, inpu
             assert re.search(r"--manifest\s+\S*" + re.escape(dispatch_lock), line), f"{where}: no --manifest {dispatch_lock}: {line}"
         assert "--record" not in code and not any(re.search(r"\s-S\s", line) for line in runs), f"{where}: verify only, without --record or -S"
     if node_floor is not None:
-        assert "uses: actions/setup-node@" in match[1], f"{where}: no setup of Node {node_floor}"
-        versions = [int(found) for found in re.findall(r"(?m)^\s*node-version:\s*['\"]?(\d+)(?:\.\d+)*['\"]?\s*$", match[1])]
-        assert any(major >= node_floor for major in versions), f"{where}: no setup of Node {node_floor}"
+        message = f"{where}: no setup of Node {node_floor}"
+        # Read only the job's steps sequence, including the indentless form.
+        section = re.search(r"(?m)^    steps:[ \t]*(?:#.*)?$", match[1])
+        assert section, message
+        steps = re.split(r"(?m)^    [^\s#-]", match[1][section.end():], maxsplit=1)[0]
+        first = re.search(r"(?m)^( {4,})- ", steps)
+        assert first, message
+        indent = len(first[1])
+        setups = 0
+        for step in re.split(r"(?m)^" + " " * indent + r"- ", steps)[1:]:
+            fields = _blocks(" " * (indent + 2) + step, indent + 2)
+            uses = fields.get("uses", [""])[0].strip()
+            if not re.fullmatch(r"""uses:\s*(['"]?)actions/setup-node@[^\s#'"]+\1\s*(?:#.*)?""", uses):
+                continue
+            # Unknown conditions/ignored failures cannot establish a runtime floor.
+            assert "if" not in fields and "continue-on-error" not in fields, message
+            inputs_block = fields.get("with", [])
+            assert inputs_block and re.fullmatch(r"with:\s*(?:#.*)?", inputs_block[0].strip()), message
+            arguments = _blocks("\n".join(inputs_block[1:]), indent + 4)
+            version = arguments.get("node-version", [""])[0].strip()
+            literal = re.fullmatch(r"""node-version:\s*(['"]?)(\d+)(?:\.\d+)*\1\s*(?:#.*)?""", version)
+            assert literal and int(literal[2]) >= node_floor, message
+            setups += 1
+        assert setups, message
     return match[1]
 
 
