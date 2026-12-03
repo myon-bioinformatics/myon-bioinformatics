@@ -227,6 +227,30 @@ def prepare_runtime(requirements):
         raise
 
 
+def managed_chromium(executable):
+    """Install the Chromium revision bundled with the selected Playwright release."""
+    run([executable, "-m", "playwright", "install", "chromium", "--no-shell"], timeout=300)
+    path = run([executable, "-c", "from playwright.sync_api import sync_playwright; "
+                "p = sync_playwright().start(); print(p.chromium.executable_path); p.stop()"])
+    if not Path(path).is_absolute() or not Path(path).is_file() or any(c in path for c in "\r\n"):
+        raise ValueError("managed Chromium executable is unavailable")
+    return path
+
+
+def prepare_verification_runtime(plan_path, btk, pswb):
+    measured = recorded_plan(Path(plan_path))
+    manifest = measured["manifest"]
+    if not measured["execution"].get("managed_chromium"):
+        return (prepare_runtime(["playwright", btk, pswb]),)
+    if (btk, pswb) != tuple(manifest["dependencies"][key]["requirement"] for key in ("BTK", "PSWB")):
+        raise ValueError("recorded browser dependencies differ from the expected package pins")
+    (version,) = [row["version"] for row in manifest["runtime"]["packages"] if row["name"] == "playwright"]
+    if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){2}", version):
+        raise ValueError("measured Playwright release is unavailable")
+    python = prepare_runtime([f"playwright=={version}", btk, pswb])
+    return python, managed_chromium(python)
+
+
 def measure_runtime(dependencies):
     executable = prepare_runtime(["playwright", dependencies["BTK"]["requirement"], dependencies["PSWB"]["requirement"]])
     runtime = json.loads(run([executable, "-c", _RUNTIME]))
@@ -244,7 +268,10 @@ def measure_runtime(dependencies):
         direct = matches[0].get("direct_url") or {}
         if direct.get("url", "").removesuffix(".git") != dep["url"].removesuffix(".git") or direct.get("vcs_info", {}).get("commit_id") != dep["sha"]:
             raise ValueError("installed dependency differs from the resolved commit")
-    chrome = os.environ.get("PSWB_CHROME") or shutil.which("google-chrome") or shutil.which("chromium")
+    if os.environ.get("GUIDE_MANAGED_CHROMIUM") == "1":
+        chrome = runtime["chrome_executable"] = managed_chromium(executable)
+    else:
+        chrome = os.environ.get("PSWB_CHROME") or shutil.which("google-chrome") or shutil.which("chromium")
     if not chrome:
         raise ValueError("installed Chrome identity is unavailable")
     runtime.update(uv=run(["uv", "--version"]), chrome=run([chrome, "--version"]),
@@ -287,6 +314,7 @@ def plan(root, tools):
         dependencies["CCCC"]["source"] = store_snapshot
     runtime = measure_runtime(dependencies)
     executable = runtime.pop("executable")
+    chrome_executable = runtime.pop("chrome_executable", None)
     if not isinstance(executable, str) or "\n" in executable or "\r" in executable or not Path(executable).is_absolute() or not Path(executable).is_file():
         raise ValueError("measured Python executable is unavailable")
     if source_snapshot(root, ignored=ignored_paths(root, tools, inputs)) != snapshot:
@@ -311,7 +339,7 @@ def plan(root, tools):
                 "dependencies": dependencies, "runtime": runtime}
     return {"schema": SCHEMA, "eligible": True, "reason": "complete input identity", "manifest": manifest,
             "key": PREFIX + hashlib.sha256(canonical(manifest)).hexdigest(),
-            "execution": {"python": executable},
+            "execution": {"python": executable, **({"managed_chromium": chrome_executable} if chrome_executable else {})},
             "provenance": {"workflow_sha": tool_sha, "run_id": os.environ.get("GITHUB_RUN_ID", ""),
                            "run_attempt": os.environ.get("GITHUB_RUN_ATTEMPT", "")}}
 
@@ -842,6 +870,8 @@ def main(argv=None):
                     for name in ("PSWB", "BTK"):
                         stream.write(f"{name}={result['manifest']['dependencies'][name]['requirement']}\n")
                     stream.write(f"GUIDE_PYTHON={result['execution']['python']}\n")
+                    if chrome := result["execution"].get("managed_chromium"):
+                        stream.write(f"PSWB_CHROME={chrome}\n")
             result = {"btk": result["manifest"]["dependencies"]["BTK"]["requirement"],
                       **{key: result[key] for key in ("eligible", "key", "reason")}}
         elif args.command == "record":

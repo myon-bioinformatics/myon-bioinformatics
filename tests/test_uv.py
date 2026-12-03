@@ -746,3 +746,23 @@ def test_async_console_entry_is_rejected_before_writing(tmp_path, function):
     with pytest.raises(utb.UvToolBuildError, match="async.*command entry point"):
         utb.build([_entry(tmp_path, source=source)], out, scripts=scripts)
     assert not out.exists()
+
+
+def test_catalog_rate_limit_uses_existing_exact_main_git_lookup(monkeypatch):
+    from unittest.mock import Mock
+    import vendor_sync
+
+    dispatch = _driver()
+    ref = "a" * 40
+    resolve = Mock(return_value=ref)
+    monkeypatch.setattr(vendor_sync, "_git_branch_tip", resolve)
+    for limited in (403, 429):
+        opener = Mock(side_effect=[(limited, b""), (200, b"source")])
+        assert dispatch.fetch_bytes("owner/repo", "main", "module.py", opener) == (ref, b"source")
+        resolve.assert_called_with("https://github.com/owner/repo.git", "refs/heads/main")
+        opener.assert_called_with(dispatch.raw_url("owner/repo", ref, "module.py"))
+    resolve.reset_mock()
+    with pytest.raises(RuntimeError, match="status 404"):
+        dispatch.source_commit("owner/repo", "main", lambda _url: (404, b""))
+    assert dispatch.source_commit("owner/repo", ref, lambda _url: pytest.fail("exact pin")) == ref
+    resolve.assert_not_called()
