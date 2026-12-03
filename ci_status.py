@@ -9,7 +9,7 @@ parent audit dashboard.
 Exit codes: 0 = observation succeeded (with --ci-check, all states are COMPLETE or
 NO CHECKS); 1 = --ci-check observed a non-passing state; 2 = observation or usage error.
 Observation errors take precedence over --ci-check failures. --json uses the same codes.
-Use --verify-workflow as the first argument for exact Actions workflow evidence.
+Use --verify-workflow for exact Actions attempt evidence or --heartbeat for one main workflow.
 Both output formats include the UTC observation timestamp. Exception text is omitted
 unless ``--explain`` is set; that flag adds detail (token values removed) and hint.
 """
@@ -1009,10 +1009,84 @@ def _verify_workflow_cli(argv):
     return {"success": 0, "failed": 1, "unknown": 2}[report["state"]]
 
 
+_HEARTBEAT_TRIGGER = ["AND", "event_enabled", "filters_match", "automatic_event_delivered"]
+
+
+def observe_heartbeat(name, workflow_id, head_sha, *, trigger_facts, elapsed_seconds,
+                      grace_seconds, event="push"):
+    """Read one exact workflow only when its trigger is supported by the supplied facts."""
+    from fleet_records import ci_heartbeat
+    from vendor.ontautology import evaluate_facts
+    from vendor.pythdragoras_conditions import compare_condition
+    from vendor.queryu import acquire_required
+
+    name = repository(name)
+    trigger = evaluate_facts(_HEARTBEAT_TRIGGER, trigger_facts)
+    expected = {"holds": True, "violated": False, "unknown": None}[trigger["verdict"]]
+    if compare_condition({"seconds": grace_seconds}, {"col": "seconds", "op": ">=", "value": 0}) is not True:
+        raise ValueError("grace_seconds must be nonnegative")
+    nonnegative = compare_condition({"seconds": elapsed_seconds}, {"col": "seconds", "op": ">=", "value": 0})
+    if nonnegative is False:
+        raise ValueError("elapsed_seconds must be nonnegative")
+    overdue = compare_condition({"seconds": elapsed_seconds}, {"col": "seconds", "op": ">=", "value": grace_seconds})
+
+    # Validate the exact observation scope before making any external read.
+    base = ci_heartbeat(name, workflow_id, head_sha, None, expected=expected,
+                        overdue=overdue is True, event=event)
+    key = "workflow_runs"
+    source = f"https://github.com/{name}/actions/workflows/{workflow_id}"
+
+    def select(_observations):
+        return [key] if expected is True else []
+
+    def fetch(_key):
+        if ghi is None:
+            return {"state": "unavailable", "reason": "provider_unavailable", "source": source}
+        try:
+            value = ghi.workflow_run_discovery(name, workflow_id, branch="main", head_sha=head_sha,
+                                               event=event, start_page=1, start_offset=0)
+        except (ghi.Error, OSError):
+            return {"state": "unavailable", "reason": "workflow_query_failed", "source": source}
+        return {"state": "observed", "value": value, "source": source}
+
+    acquired = acquire_required(select, fetch, max_requests=1)
+    observation = acquired["observations"].get(key)
+    if observation and observation["state"] == "observed":
+        base = ci_heartbeat(name, workflow_id, head_sha, observation["value"], expected=expected,
+                            overdue=overdue is True, event=event, complete_from_start=True)
+        if overdue is None and base["reason"] == "within_grace":
+            base.update(state="unverifiable", reason="grace_unknown")
+    return dict(base, trigger=trigger, grace_known=overdue is not None,
+                discovery_state=observation["state"] if observation else "not_requested",
+                discovery_source=observation["source"] if observation else None)
+
+
+def _heartbeat_cli(argv):
+    p = argparse.ArgumentParser(prog="ci_status.py --heartbeat",
+                                description="Classify a single main workflow using independently verified trigger facts.")
+    p.add_argument("repository", help="owner/repository")
+    p.add_argument("workflow_id", type=int, help="current numeric workflow ID")
+    p.add_argument("--head-sha", required=True, help="exact main head SHA")
+    p.add_argument("--event", choices=("push", "schedule", "workflow_dispatch"), default="push")
+    p.add_argument("--trigger-facts", type=json.loads, default="{}", help="JSON object of independently verified facts")
+    p.add_argument("--elapsed-seconds", type=float)
+    p.add_argument("--grace-seconds", required=True, type=float)
+    a = p.parse_args(argv)
+    try:
+        out = observe_heartbeat(a.repository, a.workflow_id, a.head_sha, trigger_facts=a.trigger_facts,
+                                elapsed_seconds=a.elapsed_seconds, grace_seconds=a.grace_seconds, event=a.event)
+    except ValueError as exc:
+        p.error(str(exc))
+    print(json.dumps(out, ensure_ascii=False))
+    return 2 if out["state"] == "unverifiable" else 1 if out["state"] in ("failure", "not_collected") else 0
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     if argv and argv[0] == "--verify-workflow":
         return _verify_workflow_cli(argv[1:])
+    if argv and argv[0] == "--heartbeat":
+        return _heartbeat_cli(argv[1:])
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("repository", nargs="?",help="OWNER/REPO or REPO#PR (default: the all-repositories view of --repos)")
     target = p.add_mutually_exclusive_group()

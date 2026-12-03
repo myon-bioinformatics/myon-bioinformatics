@@ -186,3 +186,22 @@ Real data, 2026-11-09 (all 24 public checkouts at main, parent at this branch):
 A CVE lookup, a coordinate system or a rendering setting is not modelled: those repositories keep no record
 of that kind yet, and an empty lookup must not read as "no vulnerability". Add an adapter here when a record
 appears, not before.
+
+### Observe one actual main workflow
+
+`ci_status.py --heartbeat OWNER/REPO WORKFLOW_ID --head-sha FULL_SHA --event push
+--trigger-facts '{"event_enabled":true,"filters_match":true,"automatic_event_delivered":true}'
+--elapsed-seconds 180 --grace-seconds 120` is read-only. Use the **current numeric workflow ID**
+and assert only independently verified facts. Omitted/non-Boolean facts are unknown.
+OnTautoLogy evaluates whether the event, filters and delivery all require a run;
+PythDRagoras compares the elapsed time with the declared grace; QueRyu acquires only
+needed observations; gh_identity observes GitHub; fleet_records keeps evidence and
+classifies it. For schedules, separately establish the actual occurrence, not just
+the current head. If elapsed time is unknown, an absent run is not a confirmed gap.
+
+When a verified follow-main push used GitHub's `GITHUB_TOKEN`, automatic push CI
+is not expected: record `automatic_event_delivered: false` *only* after checking the
+originating workflow/run/attempt and exact final commit/tree. A bot commit author
+is not proof. A validated follow-main candidate is separate evidence and is not
+classified as independent main CI success. No new scheduler, network client or
+diagnosis path is added.
