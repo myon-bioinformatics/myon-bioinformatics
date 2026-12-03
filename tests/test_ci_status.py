@@ -11,6 +11,27 @@ class StatusTests(unittest.TestCase):
             self.assertEqual(hashlib.sha256(actual).hexdigest(), item["sha256"])
         self.assertIsNotNone(ci.ghi)
 
+    def test_parallel_review_cli_uses_local_report_only(self):
+        import tempfile
+        report = {"schema": "fleet-ci-timing/1", "repository": "myon-bioinformatics/Aoi",
+                  "head_sha": "a" * 40, "event": "push", "run_id": 7, "attempt": 1,
+                  "state": "observed", "complete_job_timing": True,
+                  "complete_step_timing": True, "complete_created_to_start_timing": True, "jobs": [
+                      {"job_id": 8, "name": "test", "status": "completed",
+                       "conclusion": "success", "execution_seconds": 100,
+                       "steps": [{"number": 1, "name": "test step", "status": "completed",
+                                  "conclusion": "success", "execution_seconds": 80}]}]}
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "timing.json"
+            path.write_text(json.dumps(report), encoding="utf-8")
+            output = io.StringIO()
+            with patch.object(ci, "get", side_effect=AssertionError("network forbidden")), redirect_stdout(output):
+                self.assertEqual(ci.main(["--parallel-review", str(path), "--min-seconds", "90"]), 0)
+            data = json.loads(output.getvalue())
+            self.assertEqual(data["job_candidates"][0]["job_id"], 8)
+            self.assertEqual(data["step_candidates"], [])
+            self.assertTrue(data["complete_supplied_reports"])
+
     def test_repository_normalization(self):
         self.assertEqual(ci.repository("Ironmate"), "myon-bioinformatics/Ironmate")
         for name in ("../../x", "..", "a/..", "./x", "a/."):
@@ -569,3 +590,161 @@ class IntegrationExplanationTests(unittest.TestCase):
         self.assertEqual(row['reference_state'], 'different')
         self.assertFalse(row['evidence'][0]['current'])
         self.assertIn('更新', row['next'])
+
+
+class HeartbeatIntegrationTests(unittest.TestCase):
+    repository = "myon-bioinformatics/QueRyu"
+    head = "e" * 40
+    facts = dict(event_enabled=True, filters_match=True, automatic_event_delivered=True)
+
+    def discovery(self, *rows, complete=True):
+        return {"schema": "gh-identity-workflow-runs/1", "repository": self.repository,
+                "workflow_id": 42, "filters": {"branch": "main", "head_sha": self.head, "event": "push"},
+                "runs": list(rows), "count": len(rows), "complete": complete, "truncated": not complete}
+
+    def heartbeat(self, facts=None, elapsed=60):
+        return ci.observe_heartbeat(self.repository, 42, self.head,
+                                    trigger_facts=self.facts if facts is None else facts,
+                                    elapsed_seconds=elapsed, grace_seconds=60)
+
+    def test_proven_automatic_push_suppression_does_not_fetch(self):
+        with patch.object(ci.ghi, "workflow_run_discovery") as query:
+            # Verified GITHUB_TOKEN push: path filters are immaterial.
+            no_trigger = self.heartbeat(dict(event_enabled=True, automatic_event_delivered=False))
+            unknown = self.heartbeat(dict(event_enabled=True, filters_match=True))
+        query.assert_not_called()
+        self.assertEqual((no_trigger["state"], no_trigger["discovery_state"]),
+                         ("not_applicable", "not_requested"))
+        self.assertEqual(unknown["reason"], "expectation_unknown")
+
+    def test_exact_exhaustive_query_uses_strict_grace_boundary(self):
+        with patch.object(ci.ghi, "workflow_run_discovery", return_value=self.discovery()) as query:
+            self.assertEqual(self.heartbeat(elapsed=59.9)["reason"], "within_grace")
+            self.assertEqual(self.heartbeat(elapsed=60)["priority"], "critical")
+            self.assertEqual(self.heartbeat(elapsed=None)["reason"], "grace_unknown")
+        query.assert_called_with(self.repository, 42, branch="main", head_sha=self.head,
+                                 event="push", start_page=1, start_offset=0)
+        with patch.object(ci.ghi, "workflow_run_discovery", return_value=self.discovery(complete=False)):
+            self.assertEqual(self.heartbeat()["reason"], "observation_incomplete")
+
+    def test_unavailable_and_invalid_facts_do_not_become_missing(self):
+        with patch.object(ci.ghi, "workflow_run_discovery", side_effect=ci.ghi.Error("provider")):
+            self.assertEqual(self.heartbeat()["discovery_state"], "unavailable")
+        with patch.object(ci.ghi, "workflow_run_discovery") as query:
+            self.assertEqual(self.heartbeat(dict(self.facts, filters_match=1))["state"], "unverifiable")
+            with self.assertRaises(ValueError):
+                self.heartbeat(elapsed=-1)
+        query.assert_not_called()
+
+    def test_existing_cli_reports_only_exact_main_evidence(self):
+        row = dict(run_id=77, attempt=1, head_branch="main", head_sha=self.head, event="push",
+                   workflow_id=42, status="completed", conclusion="success")
+        cmd = ["--heartbeat", self.repository, "42", "--head-sha", self.head,
+               "--trigger-facts", json.dumps(self.facts), "--grace-seconds", "60"]
+        with patch.object(ci.ghi, "workflow_run_discovery", return_value=self.discovery(row)):
+            stdout = io.StringIO()
+            with redirect_stdout(stdout):
+                self.assertEqual(ci.main(cmd), 0)
+        self.assertEqual(json.loads(stdout.getvalue())["state"], "success")
+        with patch.object(ci.ghi, "workflow_run_discovery",
+                          return_value=self.discovery(dict(row, event="pull_request"))):
+            self.assertEqual(self.heartbeat()["reason"], "run_identity_unverified")
+
+    def test_schedule_and_dispatch_do_not_borrow_other_run_ids(self):
+        for event in ("schedule", "workflow_dispatch"):
+            with self.subTest(event=event):
+                old = dict(run_id=700, attempt=2, head_branch="main", head_sha=self.head, event=event,
+                           workflow_id=42, status="completed", conclusion="success")
+                latest = dict(old, run_id=701, attempt=1)
+                scope = dict(self.discovery(old), filters={"branch": "main", "head_sha": self.head, "event": event})
+                def run(occurrence):
+                    return ci.observe_heartbeat(self.repository, 42, self.head, trigger_facts=self.facts,
+                                                elapsed_seconds=120, grace_seconds=60, event=event,
+                                                occurrence_run_id=occurrence)
+                with patch.object(ci.ghi, "workflow_run_discovery", return_value=scope) as query:
+                    self.assertEqual(run(None)["reason"], "occurrence_unverified")
+                    query.assert_not_called()
+                    missing = run(701)
+                    self.assertEqual((missing["state"], missing["reason"], missing["attempts"]),
+                                     ("unverifiable", "occurrence_run_unverified", []))
+                scope.update(runs=[dict(old, conclusion="failure"), latest], count=2)
+                with patch.object(ci.ghi, "workflow_run_discovery", return_value=scope):
+                    out = run(701)
+                    self.assertEqual(out["state"], "success")
+                    self.assertEqual([r["run_id"] for r in out["attempts"]], [701])
+
+
+class AutomaticScheduleOccurrenceTests(unittest.TestCase):
+    repository = "myon-bioinformatics/QueRyu"
+    head = "e" * 40
+    facts = dict(event_enabled=True, filters_match=True, automatic_event_delivered=True)
+    window = dict(scheduled_at="2026-12-03T06:00:00Z", window_end="2026-12-03T08:00:00Z",
+                  previous_window_end="2026-12-03T05:00:00Z",
+                  next_scheduled_at="2026-12-03T09:00:00Z")
+    now = datetime.fromisoformat("2026-12-03T08:01:00+00:00")
+
+    def row(self, rid=77, **kwargs):
+        return dict(dict(run_id=rid, attempt=1, head_branch="main", head_sha=self.head,
+                         event="schedule", workflow_id=42, status="completed", conclusion="success",
+                         created_at="2026-12-03T06:20:00Z"), **kwargs)
+
+    def discovery(self, rows, *, head=None, complete=True):
+        return dict(schema="gh-identity-workflow-runs/1", repository=self.repository,
+                    workflow_id=42, filters=dict(branch="main", head_sha=head, event="schedule"),
+                    runs=rows, count=len(rows), complete=complete, truncated=not complete)
+
+    def observe(self, **options):
+        return ci.observe_scheduled_heartbeat(self.repository, 42, self.head, **dict(
+            dict(trigger_facts=self.facts, occurrence_window=self.window, grace_seconds=7200, now=self.now),
+            **options))
+
+    def test_exact_occurrence_uses_existing_classifier_and_not_old_run(self):
+        old = self.row(70, created_at="2026-12-03T04:20:00Z", conclusion="failure")
+        current = self.row(77)
+        retry = self.row(77, attempt=2)
+        with patch.object(ci.ghi, "workflow_run_discovery", side_effect=[
+                self.discovery([old, current, retry]),
+                self.discovery([old, current, retry], head=self.head)]) as query:
+            out = self.observe()
+        self.assertEqual(out["state"], "success")
+        self.assertEqual(out["occurrence_run_id"], 77)
+        self.assertEqual({r["run_id"] for r in out["attempts"]}, {77})
+        self.assertEqual(query.call_args_list[0].kwargs["event"], "schedule")
+        self.assertNotIn("head_sha", query.call_args_list[0].kwargs)
+        self.assertEqual(query.call_args_list[1].kwargs["head_sha"], self.head)
+
+    def test_partial_ambiguous_wrong_head_and_no_run_are_never_success_or_missing(self):
+        scenarios = [
+            (self.discovery([], complete=False), "occurrence_observation_incomplete"),
+            (self.discovery([]), "occurrence_run_unverified"),
+            (self.discovery([self.row(70, created_at="2026-12-03T05:59:59Z")]), "occurrence_run_unverified"),
+            (self.discovery([self.row(77), self.row(78, head_sha="a" * 40)]), "occurrence_ambiguous"),
+            (self.discovery([self.row(77, head_sha="a" * 40)]), "occurrence_head_mismatch"),
+            (self.discovery([self.row(77, event="pull_request")]), "occurrence_identity_unverified"),
+            (self.discovery([self.row(77, created_at="2026-12-03T06:20:00")]), "occurrence_time_unverified"),
+            (self.discovery([self.row(77), self.row(77)]), "occurrence_identity_unverified"),
+            (self.discovery([self.row(77), self.row(77, attempt=2, created_at="2026-12-03T06:21:00Z")]), "occurrence_identity_unverified"),
+        ]
+        for observation, reason in scenarios:
+            with self.subTest(reason=reason), patch.object(ci.ghi, "workflow_run_discovery", return_value=observation) as query:
+                out = self.observe()
+                self.assertEqual((out["state"], out["reason"], out["occurrence_run_id"]),
+                                 ("unverifiable", reason, None))
+                self.assertEqual(query.call_count, 1)
+
+    def test_overlap_open_window_and_unknown_trigger_do_not_fetch(self):
+        with patch.object(ci.ghi, "workflow_run_discovery") as query:
+            self.assertEqual(self.observe(occurrence_window=dict(self.window,
+                previous_window_end="2026-12-03T06:01:00Z"))["reason"], "occurrence_windows_overlap")
+            self.assertEqual(self.observe(occurrence_window=dict(self.window,
+                next_scheduled_at="2026-12-03T07:59:00Z"))["reason"], "occurrence_windows_overlap")
+            self.assertEqual(self.observe(now=datetime.fromisoformat("2026-12-03T07:59:59+00:00"))["reason"],
+                             "occurrence_window_open")
+            self.assertEqual(self.observe(trigger_facts={})["reason"], "expectation_unknown")
+            with self.assertRaises(ValueError):
+                self.observe(occurrence_window=dict(self.window, scheduled_at="2026-12-03T06:00:00"))
+        query.assert_not_called()
+
+    def test_api_failure_is_unverifiable(self):
+        with patch.object(ci.ghi, "workflow_run_discovery", side_effect=ci.ghi.Error("provider")):
+            self.assertEqual(self.observe()["reason"], "occurrence_observation_unavailable")

@@ -9,7 +9,7 @@ parent audit dashboard.
 Exit codes: 0 = observation succeeded (with --ci-check, all states are COMPLETE or
 NO CHECKS); 1 = --ci-check observed a non-passing state; 2 = observation or usage error.
 Observation errors take precedence over --ci-check failures. --json uses the same codes.
-Use --verify-workflow as the first argument for exact Actions workflow evidence.
+Use --verify-workflow for exact Actions attempt evidence or --heartbeat for one main workflow.
 Both output formats include the UTC observation timestamp. Exception text is omitted
 unless ``--explain`` is set; that flag adds detail (token values removed) and hint.
 """
@@ -18,18 +18,18 @@ from html import escape
 from pathlib import Path; from urllib.parse import quote
 
 
-def _load_ghi():
-    source = Path(__file__).resolve().parent / "vendor" / "gh_identity.py"
+def _load_vendor_module(name):
+    source = Path(__file__).resolve().parent / "vendor" / (name + ".py")
     if not source.is_file():
-        raise RuntimeError("canonical gh_identity.py is not present")
-    spec = importlib.util.spec_from_file_location("ci_status_ghi", source)
+        raise RuntimeError(f"canonical {name}.py is not present")
+    spec = importlib.util.spec_from_file_location("ci_status_" + name, source)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
 try:
-    ghi = _load_ghi()
+    ghi = _load_vendor_module("gh_identity")
 except RuntimeError:
     ghi = None
 
@@ -1009,10 +1009,236 @@ def _verify_workflow_cli(argv):
     return {"success": 0, "failed": 1, "unknown": 2}[report["state"]]
 
 
+_HEARTBEAT_TRIGGER = ["AND", "event_enabled", "filters_match", "automatic_event_delivered"]
+
+
+def observe_heartbeat(name, workflow_id, head_sha, *, trigger_facts, elapsed_seconds,
+                      grace_seconds, event="push", occurrence_run_id=None):
+    """Read one exact workflow only when its trigger is supported by the supplied facts."""
+    from fleet_records import ci_heartbeat
+    evaluate_facts = _load_vendor_module("ontautology").evaluate_facts
+    compare_condition = _load_vendor_module("pythdragoras_conditions").compare_condition
+    acquire_required = _load_vendor_module("queryu").acquire_required
+
+    name = repository(name)
+    trigger = evaluate_facts(_HEARTBEAT_TRIGGER, trigger_facts)
+    expected = {"holds": True, "violated": False, "unknown": None}[trigger["verdict"]]
+    if compare_condition({"seconds": grace_seconds}, {"col": "seconds", "op": ">=", "value": 0}) is not True:
+        raise ValueError("grace_seconds must be nonnegative")
+    nonnegative = compare_condition({"seconds": elapsed_seconds}, {"col": "seconds", "op": ">=", "value": 0})
+    if nonnegative is False:
+        raise ValueError("elapsed_seconds must be nonnegative")
+    overdue = compare_condition({"seconds": elapsed_seconds}, {"col": "seconds", "op": ">=", "value": grace_seconds})
+
+    # Validate the exact observation scope before making any external read.
+    base = ci_heartbeat(name, workflow_id, head_sha, None, expected=expected,
+                        overdue=overdue is True, event=event, occurrence_run_id=occurrence_run_id)
+    key = "workflow_runs"
+    source = f"https://github.com/{name}/actions/workflows/{workflow_id}"
+
+    def select(_observations):
+        return [key] if expected is True and base["reason"] != "occurrence_unverified" else []
+
+    def fetch(_key):
+        if ghi is None:
+            return {"state": "unavailable", "reason": "provider_unavailable", "source": source}
+        try:
+            value = ghi.workflow_run_discovery(name, workflow_id, branch="main", head_sha=head_sha,
+                                               event=event, start_page=1, start_offset=0)
+        except (ghi.Error, OSError):
+            return {"state": "unavailable", "reason": "workflow_query_failed", "source": source}
+        return {"state": "observed", "value": value, "source": source}
+
+    acquired = acquire_required(select, fetch, max_requests=1)
+    observation = acquired["observations"].get(key)
+    if observation and observation["state"] == "observed":
+        base = ci_heartbeat(name, workflow_id, head_sha, observation["value"], expected=expected,
+                            overdue=overdue is True, event=event, complete_from_start=True,
+                            occurrence_run_id=occurrence_run_id)
+        if overdue is None and base["reason"] == "within_grace":
+            base.update(state="unverifiable", reason="grace_unknown")
+    return dict(base, trigger=trigger, grace_known=overdue is not None,
+                discovery_state=observation["state"] if observation else "not_requested",
+                discovery_source=observation["source"] if observation else None)
+
+
+def _occurrence_time(value):
+    """Require explicit offset-aware evidence, never the runner's local time."""
+    if not isinstance(value, str):
+        raise ValueError("occurrence time must be an ISO-8601 string")
+    parsed = datetime.datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise ValueError("occurrence time requires an offset")
+    return parsed.astimezone(datetime.timezone.utc)
+
+
+def observe_scheduled_heartbeat(name, workflow_id, head_sha, *, trigger_facts,
+                                occurrence_window, grace_seconds, now=None):
+    """Resolve one independently established schedule window before exact classification.
+
+    The caller supplies the actual declared occurrence and proven bounds on delivery
+    delay, including adjacent occurrences. This does not infer cron, invent a run,
+    or treat the grace interval itself as proof of a maximum delivery delay.
+    """
+    required = {"scheduled_at", "window_end", "previous_window_end", "next_scheduled_at"}
+    if not isinstance(occurrence_window, dict) or set(occurrence_window) != required:
+        raise ValueError("schedule window requires scheduled_at, window_end and adjacent bounds")
+    start, end, previous, following = (_occurrence_time(occurrence_window[key]) for key in
+                                       ("scheduled_at", "window_end", "previous_window_end", "next_scheduled_at"))
+    if end <= start:
+        raise ValueError("schedule window must have positive duration")
+    current = datetime.datetime.now(datetime.timezone.utc) if now is None else now
+    if not isinstance(current, datetime.datetime) or current.tzinfo is None or current.utcoffset() is None:
+        raise ValueError("observation time requires an offset")
+    elapsed = max(0.0, (current - start).total_seconds())
+    name = repository(name)
+    base = observe_heartbeat(name, workflow_id, head_sha, trigger_facts=trigger_facts,
+                             elapsed_seconds=elapsed, grace_seconds=grace_seconds, event="schedule")
+    base["schedule_window"] = dict(occurrence_window)
+    if base["reason"] != "occurrence_unverified":
+        return base
+    if previous > start or following < end:
+        return dict(base, reason="occurrence_windows_overlap")
+    if current < end:
+        return dict(base, reason="occurrence_window_open")
+    if ghi is None:
+        return dict(base, reason="occurrence_observation_unavailable")
+    try:
+        # Search across all main SHAs: a competing occurrence on a different
+        # head must not disappear behind a head_sha server filter.
+        history = ghi.workflow_run_discovery(name, workflow_id, branch="main", event="schedule",
+                                             start_page=1, start_offset=0, max_items=1000, max_pages=10)
+    except (ghi.Error, OSError):
+        return dict(base, reason="occurrence_observation_unavailable")
+    scope = {"branch": "main", "head_sha": None, "event": "schedule"}
+    if (not isinstance(history, dict) or history.get("schema") != "gh-identity-workflow-runs/1"
+            or history.get("repository") != name or history.get("workflow_id") != workflow_id
+            or history.get("filters") != scope or not isinstance(history.get("runs"), list)):
+        return dict(base, reason="occurrence_scope_unverified")
+    rows = history["runs"]
+    if (history.get("complete") is not True or history.get("truncated") is not False
+            or type(history.get("count")) is not int or history["count"] != len(rows)):
+        return dict(base, reason="occurrence_observation_incomplete")
+    identities, attempts = {}, set()
+    for row in rows:
+        if (not isinstance(row, dict) or row.get("head_branch") != "main"
+                or row.get("workflow_id") != workflow_id or row.get("event") != "schedule"
+                or not isinstance(row.get("head_sha"), str)
+                or not re.fullmatch(r"[0-9a-f]{40}", row["head_sha"])
+                or type(row.get("run_id")) is not int or row["run_id"] < 1
+                or type(row.get("attempt")) is not int or row["attempt"] < 1):
+            return dict(base, reason="occurrence_identity_unverified")
+        try:
+            created = _occurrence_time(row.get("created_at"))
+        except ValueError:
+            return dict(base, reason="occurrence_time_unverified")
+        key = (row["run_id"], row["attempt"])
+        identity = (created, row["head_sha"])
+        if key in attempts or identities.get(row["run_id"], identity) != identity:
+            return dict(base, reason="occurrence_identity_unverified")
+        attempts.add(key)
+        identities[row["run_id"]] = identity
+    candidates = {rid: sha for rid, (created, sha) in identities.items() if start <= created < end}
+    if len(candidates) != 1:
+        return dict(base, reason="occurrence_ambiguous" if candidates else "occurrence_run_unverified")
+    run_id, sha = next(iter(candidates.items()))
+    if sha != head_sha:
+        return dict(base, reason="occurrence_head_mismatch")
+    result = observe_heartbeat(name, workflow_id, head_sha, trigger_facts=trigger_facts,
+                               elapsed_seconds=elapsed, grace_seconds=grace_seconds, event="schedule",
+                               occurrence_run_id=run_id)
+    return dict(result, schedule_window=dict(occurrence_window))
+
+
+def _heartbeat_cli(argv):
+    p = argparse.ArgumentParser(prog="ci_status.py --heartbeat",
+                                description="Classify a single main workflow using independently verified trigger facts.")
+    p.add_argument("repository", help="owner/repository")
+    p.add_argument("workflow_id", type=int, help="current numeric workflow ID")
+    p.add_argument("--head-sha", required=True, help="exact main head SHA")
+    p.add_argument("--event", choices=("push", "schedule", "workflow_dispatch"), default="push")
+    p.add_argument("--run-id", type=int, help="independently matched run ID for a scheduled or dispatched occurrence")
+    p.add_argument("--schedule-window", type=json.loads, help="independently verified non-overlapping occurrence bounds as JSON; automatically match a schedule run")
+    p.add_argument("--trigger-facts", type=json.loads, default="{}", help="JSON object of independently verified facts")
+    p.add_argument("--elapsed-seconds", type=float)
+    p.add_argument("--grace-seconds", required=True, type=float)
+    a = p.parse_args(argv)
+    try:
+        if a.schedule_window is not None:
+            if a.event != "schedule" or a.run_id is not None or a.elapsed_seconds is not None:
+                raise ValueError("--schedule-window requires schedule, without --run-id or --elapsed-seconds")
+            out = observe_scheduled_heartbeat(a.repository, a.workflow_id, a.head_sha,
+                                              trigger_facts=a.trigger_facts, occurrence_window=a.schedule_window,
+                                              grace_seconds=a.grace_seconds)
+        else:
+            out = observe_heartbeat(a.repository, a.workflow_id, a.head_sha, trigger_facts=a.trigger_facts,
+                                    elapsed_seconds=a.elapsed_seconds, grace_seconds=a.grace_seconds, event=a.event,
+                                    occurrence_run_id=a.run_id)
+    except ValueError as exc:
+        p.error(str(exc))
+    print(json.dumps(out, ensure_ascii=False))
+    return 2 if out["state"] == "unverifiable" else 1 if out["state"] in ("failure", "not_collected") else 0
+
+
+def _timing_cli(argv):
+    from fleet_records import ci_timing
+    p = argparse.ArgumentParser(prog="ci_status.py --timing",
+                                description="Read exact Actions attempt job/step timing, without modifying CI.")
+    p.add_argument("repository")
+    p.add_argument("--head-sha", required=True)
+    p.add_argument("--event", required=True)
+    p.add_argument("--run-id", required=True, type=int)
+    p.add_argument("--attempt", required=True, type=int)
+    a = p.parse_args(argv)
+    name = repository(a.repository)
+    # Validate the expected identity before any network read.
+    try:
+        ci_timing(name, a.head_sha, a.event, a.run_id, a.attempt, None, None)
+    except ValueError as exc:
+        p.error(str(exc))
+    try:
+        if ghi is None:
+            raise RuntimeError("observer_unavailable")
+        run = ghi.run(name, a.run_id, attempt=a.attempt)
+        jobs = ghi.jobs(name, a.run_id, attempt=a.attempt)
+        out = ci_timing(name, a.head_sha, a.event, a.run_id, a.attempt, run, jobs)
+    except (RuntimeError, ValueError, OSError, AttributeError, TypeError):
+        out = ci_timing(name, a.head_sha, a.event, a.run_id, a.attempt, None, None)
+        out["reason"] = "observation_error"
+    print(json.dumps(out, ensure_ascii=False))
+    return 0 if out["state"] == "observed" else 2
+
+
+def _parallel_review_cli(argv):
+    from fleet_records import parallel_review
+    p = argparse.ArgumentParser(prog="ci_status.py --parallel-review",
+                                description="Rank existing local timing reports, not a parallel-safety verdict.")
+    p.add_argument("reports", nargs="+", type=Path)
+    p.add_argument("--min-seconds", type=float, default=60)
+    a = p.parse_args(argv)
+    try:
+        # Use the parent's existing recorded public inventory, not a new
+        # registry or a visibility inference from supplied report names.
+        registry = json.loads(Path(__file__).with_name("child-heads.json").read_text(encoding="utf-8"))
+        allowed = set(registry["heads"]) | {OWNER + "/" + OWNER}
+        out = parallel_review((json.loads(path.read_text(encoding="utf-8")) for path in a.reports),
+                              allowed_repositories=allowed, min_seconds=a.min_seconds)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        p.error("invalid or unreadable timing input: " + type(exc).__name__)
+    print(json.dumps(out, ensure_ascii=False))
+    return 0 if out["complete_supplied_reports"] else 2
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     if argv and argv[0] == "--verify-workflow":
         return _verify_workflow_cli(argv[1:])
+    if argv and argv[0] == "--heartbeat":
+        return _heartbeat_cli(argv[1:])
+    if argv and argv[0] == "--timing":
+        return _timing_cli(argv[1:])
+    if argv and argv[0] == "--parallel-review":
+        return _parallel_review_cli(argv[1:])
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("repository", nargs="?",help="OWNER/REPO or REPO#PR (default: the all-repositories view of --repos)")
     target = p.add_mutually_exclusive_group()

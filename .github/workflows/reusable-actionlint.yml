@@ -9,21 +9,36 @@ on:
         type: string
         default: ""
 
+      enforce-rfp:
+        description: "Fail on RFP findings after the selected workflows have migrated; otherwise explicitly audit."
+        type: boolean
+        default: false
+
 permissions:
   contents: read
 
 jobs:
   actionlint:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
+      - name: Checkout workflow adapter at the calling workflow revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .rfp-deps/parent
+          persist-credentials: false
+          sparse-checkout: |
+            /scripts/ci_actionlint.py
+            /vendor/cli_args.py
+          sparse-checkout-cone-mode: false
       - name: Select workflow files
         id: files
-        shell: bash
         env:
           EXPLICIT_PATHS: ${{ inputs.paths }}
           EVENT_NAME: ${{ github.event_name }}
@@ -31,69 +46,76 @@ jobs:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PUSH_BEFORE_SHA: ${{ github.event.before }}
           PUSH_HEAD_SHA: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          : > /tmp/actionlint-files
-
-          if [[ -n "$EXPLICIT_PATHS" ]]; then
-            printf '%s\n' "$EXPLICIT_PATHS" | tr ' ' '\n' | sed '/^$/d' > /tmp/actionlint-files
-          elif [[ "$EVENT_NAME" == "pull_request" ]]; then
-            git diff --name-only "$PR_BASE_SHA" "$PR_HEAD_SHA" -- '.github/workflows/*.yml' '.github/workflows/*.yaml' > /tmp/actionlint-files
-          elif [[ "$EVENT_NAME" == "push" ]]; then
-            if [[ "$PUSH_BEFORE_SHA" =~ ^0+$ ]]; then
-              echo "New ref push has no diff base; inspect the pushed commit, including merge parents, for workflow changes."
-              git diff-tree --root -m --no-commit-id --name-only -r "$PUSH_HEAD_SHA" -- '.github/workflows/*.yml' '.github/workflows/*.yaml' \
-                | sort -u > /tmp/actionlint-files
-            elif ! git cat-file -e "${PUSH_BEFORE_SHA}^{commit}" 2>/dev/null; then
-              # A rewritten branch can leave the old push SHA outside fetched history.
-              # Lint all checked-out workflows: head-only changes can miss older edits.
-              git cat-file -e "${PUSH_HEAD_SHA}^{commit}"
-              echo "::warning::Push diff base is unavailable; validating all tracked workflows in this checkout."
-              git ls-files -- '.github/workflows/*.yml' '.github/workflows/*.yaml' > /tmp/actionlint-files
-            else
-              git diff --name-only "$PUSH_BEFORE_SHA" "$PUSH_HEAD_SHA" -- '.github/workflows/*.yml' '.github/workflows/*.yaml' > /tmp/actionlint-files
-            fi
-          else
-            echo "No automatic diff strategy for event '$EVENT_NAME'; pass inputs.paths to lint explicit files."
-            exit 0
-          fi
-
-          selected=$(mktemp)
-          while IFS= read -r file; do
-            [[ -z "$file" ]] && continue
-            if [[ -f "$file" ]]; then
-              printf '%s\n' "$file" >> "$selected"
-            else
-              echo "Skipping deleted or missing workflow: $file"
-            fi
-          done < /tmp/actionlint-files
-          mv "$selected" /tmp/actionlint-files
-
-          echo "count=$(wc -l < /tmp/actionlint-files | tr -d ' ')" >> "$GITHUB_OUTPUT"
-          echo "Selected workflow files:"
-          cat /tmp/actionlint-files
-
+          PYTHONPATH: ${{ github.workspace }}/.rfp-deps/parent
+        run: >-
+          python3 -S -P .rfp-deps/parent/scripts/ci_actionlint.py select
+          --paths-file "${{ runner.temp }}/actionlint-files"
+      - name: Checkout reviewed NagoyAction RFP checker
+        if: steps.files.outputs.count != '0'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: myon-bioinformatics/NagoyAction
+          ref: f860ee8898ac868271a4b54cf0d5dc6b6d4f5fe8
+          path: .rfp-deps/nagoyaction
+          persist-credentials: false
+          sparse-checkout: /nagoyaction.py
+          sparse-checkout-cone-mode: false
+      - name: Download pinned native actionlint archive
+        if: steps.files.outputs.count != '0'
+        run: >-
+          curl --fail --location --silent --show-error --retry 3
+          https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          --output "${{ runner.temp }}/actionlint_1.7.12_linux_amd64.tar.gz"
       - name: Validate changed workflow syntax
         if: steps.files.outputs.count != '0'
-        shell: bash
-        run: |
-          set -euo pipefail
-          mapfile -t files < /tmp/actionlint-files
-          # Official release archive, pinned by version and published SHA-256.
-          version=1.7.12
-          archive="actionlint_${version}_linux_amd64.tar.gz"
-          sha256=8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
-          tmpdir=$(mktemp -d)
-          trap 'rm -rf "$tmpdir"' EXIT
-          curl --fail --location --silent --show-error --retry 3 \
-            "https://github.com/rhysd/actionlint/releases/download/v${version}/${archive}" \
-            --output "$tmpdir/$archive"
-          printf '%s  %s\n' "$sha256" "$tmpdir/$archive" | sha256sum --check --status
-          tar -xzf "$tmpdir/$archive" -C "$tmpdir" actionlint
-          chmod +x "$tmpdir/actionlint"
-          # actionlint 1.7.12's job context predates GitHub.com job.workflow_* (Contexts reference),
-          # and its runner labels predate ubuntu-26.04 (generally available since 2026-09-17).
-          "$tmpdir/actionlint" -color \
-            -ignore 'property "workflow_(repository|sha|ref|file_path)" is not defined in object type' \
-            -ignore 'label "ubuntu-26\.04(-arm)?" is unknown' \
-            "${files[@]}"
+        env:
+          PYTHONPATH: ${{ github.workspace }}/.rfp-deps/parent:${{ github.workspace }}/.rfp-deps/nagoyaction
+        run: >-
+          python3 -S -P .rfp-deps/parent/scripts/ci_actionlint.py native-syntax
+          --paths-file "${{ runner.temp }}/actionlint-files"
+          --archive "${{ runner.temp }}/actionlint_1.7.12_linux_amd64.tar.gz"
+          --sha256 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+      - name: Checkout reviewed xprobe YAML reader
+        if: steps.files.outputs.count != '0'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: myon-bioinformatics/xprobe
+          ref: e1f2601e3bfd0abce3f22a26f2facf7ed06aa364
+          path: .rfp-deps/xprobe
+          persist-credentials: false
+          sparse-checkout: |
+            /xprobe.py
+            /vendor/
+            /tests/js/
+          sparse-checkout-cone-mode: false
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        if: steps.files.outputs.count != '0'
+        with:
+          version: latest
+          python-version: "3.15"
+          activate-environment: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.files.outputs.count != '0'
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: .rfp-deps/xprobe/tests/js/package-lock.json
+      - name: Restore xprobe's existing locked reader tools
+        if: steps.files.outputs.count != '0'
+        run: npm ci --prefix .rfp-deps/xprobe/tests/js --no-audit --no-fund
+      - name: Inspect changed workflows for declarative RFP
+        id: rfp
+        if: steps.files.outputs.count != '0'
+        # Audit is an explicit temporary migration state, not a policy pass.
+        continue-on-error: ${{ !inputs.enforce-rfp }}
+        env:
+          NODE_PATH: ${{ github.workspace }}/.rfp-deps/xprobe/tests/js/node_modules
+        run: >-
+          python -S .rfp-deps/nagoyaction/nagoyaction.py actionlint --rfp
+          --root .
+          --xprobe-source .rfp-deps/xprobe/xprobe.py
+          --paths-file "${{ runner.temp }}/actionlint-files"
+      - name: Report RFP migration finding
+        if: ${{ !cancelled() && steps.rfp.outcome == 'failure' && !inputs.enforce-rfp }}
+        run: echo "::warning title=RFP audit findings::Declarative CI violations or unverified evidence; inspect the RFP step. Not enforced yet."
+

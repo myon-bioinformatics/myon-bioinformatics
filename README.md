@@ -444,7 +444,7 @@ directly. When a standalone copy is what you want, copy the file from the GitHub
 where uv does not apply, such as `python -S` or Python 3.9, are skipped with a
 reason. See [the migration note](docs/uv-git-source-migration.md).
 
-The parent's [Python tests workflow](.github/workflows/python-tests.yml) collects
+The parent's [Python tests workflow](.github/workflows/ci.yml) collects
 JUnit from the Python 3.15 regression suite on Linux and two
 vendor-portability jobs (Windows 3.15 and macOS 3.15). The
 [parity workflow](.github/workflows/python-result-parity.yml) checks the runtime

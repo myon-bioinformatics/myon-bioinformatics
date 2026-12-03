@@ -59,7 +59,8 @@ COMMIT_KEY = re.compile(r"(?:^|_)(commit|revision|head|code_version)$")
 FAILED = {"failure", "cancelled", "timed_out", "action_required", "startup_failure", "stale"}
 PASSED = {"success", "skipped", "neutral"}
 __all__ = ["STATES", "COMPARE", "BASIS", "Relations", "collect", "tests_for", "receipt_layers", "ci_state",
-           "compare_runs", "pr_relations", "canonical_names", "relation_cycles", "key_report", "LIMIT"]
+           "compare_runs", "ci_timing", "ci_junit_timing_receipt", "ci_heartbeat", "follow_main_tree_matches", "pr_relations", "canonical_names",
+           "relation_cycles", "key_report", "LIMIT"]
 
 
 def short(name):
@@ -716,6 +717,349 @@ def _run_of(row):
     return run_id, attempt
 
 
+def ci_timing(repository, head_sha, event, run_id, attempt, run, observation):
+    """Derive elapsed durations only from one complete, exact attempt.
+
+    Job created-to-start includes any scheduling/dependency delay before
+    start; without dependency-ready timestamps it is not pure runner queue
+    time. Job and step sums are workload, not workflow elapsed time. The
+    first-job to last-job span is reported separately and only when complete.
+    """
+    from datetime import datetime
+
+    if (not isinstance(repository, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository)
+            or not isinstance(head_sha, str) or not HEX40.fullmatch(head_sha)
+            or not isinstance(event, str) or not re.fullmatch(r"[a-z_]+", event)
+            or type(run_id) is not int or run_id < 1 or type(attempt) is not int or attempt < 1):
+        raise ValueError("invalid timing observation identity")
+    report = {"schema": "fleet-ci-timing/1", "repository": repository, "head_sha": head_sha,
+              "event": event, "run_id": run_id, "attempt": attempt,
+              "state": "unverifiable", "reason": None, "jobs": [],
+              "job_span_seconds": None, "sum_measured_job_seconds": None,
+              "complete_job_timing": False, "complete_step_timing": False,
+              "complete_created_to_start_timing": False}
+    def fail(reason):
+        return dict(report, reason=reason)
+    def identity(row):
+        return (row.get("repository"), row.get("head_sha"), row.get("event"),
+                row.get("run_id"), row.get("attempt"))
+    # A positively observed exact attempt in a bounded discovery result is
+    # usable without fetching the same run again. Its coverage is not proof
+    # that no other runs exist. Validate the envelope, filter and row.
+    if isinstance(run, dict) and run.get("schema") == "gh-identity-workflow-runs/1":
+        discovery = run
+        rows = discovery.get("runs")
+        filters = discovery.get("filters")
+        wid = discovery.get("workflow_id")
+        if (discovery.get("repository") != repository or type(wid) is not int or wid < 1
+                or not isinstance(filters, dict) or filters.get("head_sha") != head_sha
+                or filters.get("event") != event or not isinstance(rows, list)
+                or type(discovery.get("count")) is not int or discovery["count"] != len(rows)
+                or type(discovery.get("complete")) is not bool):
+            return fail("discovery_identity_mismatch")
+        if any(not isinstance(row, dict) or row.get("workflow_id") != wid
+               or row.get("head_sha") != head_sha or row.get("event") != event
+               or (filters.get("branch") is not None and row.get("head_branch") != filters["branch"])
+               for row in rows):
+            return fail("discovery_identity_mismatch")
+        matches = [row for row in rows if type(row.get("run_id")) is int and row["run_id"] == run_id
+                   and type(row.get("attempt")) is int and row["attempt"] == attempt]
+        if len(matches) != 1:
+            return fail("discovery_attempt_unverified")
+        run = matches[0]
+        report.update(run_source="workflow_run_discovery", discovery_complete=discovery["complete"],
+                      workflow_id=wid)
+    elif (not isinstance(run, dict) or run.get("schema") != "gh-identity-run/1"
+            or identity(run) != (repository, head_sha, event, run_id, attempt)):
+        return fail("run_identity_mismatch")
+    else:
+        report["run_source"] = "exact_run"
+    if (not isinstance(observation, dict) or observation.get("schema") != "gh-identity-jobs/1"
+            or (observation.get("repository"), observation.get("run_id"), observation.get("attempt"))
+            != (repository, run_id, attempt) or observation.get("complete") is not True):
+        return fail("incomplete_or_wrong_attempt")
+    rows = observation.get("jobs")
+    if not isinstance(rows, list) or not rows or type(observation.get("count")) is not int or observation["count"] != len(rows):
+        return fail("incomplete_jobs")
+    seen = set()
+    for row in rows:
+        if (not isinstance(row, dict) or type(row.get("job_id")) is not int or row["job_id"] < 1
+                or row["job_id"] in seen or (row.get("head_sha"), row.get("run_id"), row.get("attempt"))
+                != (head_sha, run_id, attempt)):
+            return fail("job_identity_mismatch")
+        seen.add(row["job_id"])
+        steps = row.get("steps")
+        if not isinstance(steps, list):
+            return fail("invalid_steps")
+        numbers = set()
+        for step in steps:
+            if (not isinstance(step, dict) or type(step.get("number")) is not int
+                    or step["number"] < 1 or step["number"] in numbers):
+                return fail("step_identity_mismatch")
+            numbers.add(step["number"])
+
+    def timestamp(value):
+        if not isinstance(value, str):
+            return None
+        try:
+            stamp = datetime.fromisoformat(value)
+            return stamp if stamp.tzinfo is not None and stamp.utcoffset() is not None else None
+        except (ValueError, OverflowError):
+            return None
+    def difference(start, end):
+        first, last = timestamp(start), timestamp(end)
+        if first is None or last is None or last < first:
+            return None
+        return (last - first).total_seconds()
+
+    starts, ends, measured, actual = [], [], [], 0
+    step_complete = created_complete = True
+    for row in rows:
+        skipped = row.get("conclusion") == "skipped"
+        finished = row.get("status") == "completed"
+        start, end = row.get("started_at"), row.get("completed_at")
+        duration = difference(start, end) if finished and not skipped else None
+        wait = difference(row.get("created_at"), start) if not skipped else None
+        job = {key: row.get(key) for key in ("job_id", "name", "status", "conclusion", "url")}
+        job.update(execution_seconds=duration, created_to_start_seconds=wait, steps=[])
+        if not skipped:
+            actual += 1
+            if duration is not None:
+                measured.append(duration)
+                starts.append(timestamp(start))
+                ends.append(timestamp(end))
+            created_complete = created_complete and wait is not None
+            step_complete = step_complete and bool(row["steps"])
+        for step in row["steps"]:
+            inactive = skipped or step.get("conclusion") == "skipped"
+            sec = difference(step.get("started_at"), step.get("completed_at")) if (
+                not inactive and step.get("status") == "completed") else None
+            if not inactive:
+                step_complete = step_complete and sec is not None
+            job["steps"].append(dict(number=step["number"], name=step.get("name"),
+                                     status=step.get("status"), conclusion=step.get("conclusion"),
+                                     execution_seconds=sec))
+        report["jobs"].append(job)
+    full_jobs = run.get("status") == "completed" and actual > 0 and len(measured) == actual
+    report.update(state="observed" if full_jobs and step_complete and created_complete else "partial",
+                  reason=None if full_jobs and step_complete and created_complete else "timing_incomplete",
+                  run_status=run.get("status"), run_conclusion=run.get("conclusion"),
+                  actual_jobs=actual, measured_jobs=len(measured),
+                  sum_measured_job_seconds=sum(measured) if measured else None,
+                  job_span_seconds=(max(ends) - min(starts)).total_seconds() if full_jobs else None,
+                  complete_job_timing=full_jobs, complete_step_timing=actual > 0 and step_complete,
+                  complete_created_to_start_timing=actual > 0 and created_complete)
+    return report
+
+
+def ci_junit_timing_receipt(artifact, *, repository, head_sha, run_id, attempt):
+    """Select measured totals and anonymous case durations from an exact collector artifact.
+
+    gh_identity owns artifact acquisition and Err-o-RoadRunner owns testcase
+    aggregation. This reader verifies the actual collector envelope and keeps
+    only bounded counts/seconds and identity. The run-scoped archive alone
+    cannot establish the producing attempt of individual JUnit documents.
+    """
+    import math
+
+    def integer(value):
+        return type(value) is int and value >= 0
+    def seconds(value):
+        return type(value) in (int, float) and 0 <= value <= 1e17 and math.isfinite(value)
+    if (not isinstance(repository, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository)
+            or not isinstance(head_sha, str) or not HEX40.fullmatch(head_sha)
+            or type(run_id) is not int or run_id < 1 or type(attempt) is not int or attempt < 1):
+        raise ValueError("invalid timing receipt scope")
+    if (not isinstance(artifact, dict) or artifact.get("complete") is not True
+            or artifact.get("repository") != repository or artifact.get("head_sha") != head_sha
+            or type(artifact.get("run_id")) is not int or artifact["run_id"] != run_id
+            or artifact.get("member") != "timing.json" or type(artifact.get("artifact_id")) is not int
+            or artifact["artifact_id"] < 1):
+        raise ValueError("unverified timing artifact")
+    text = artifact.get("text")
+    if (not isinstance(text, str) or len(text.encode("utf-8")) > 1_000_000
+            or hashlib.sha256(text.encode("utf-8")).hexdigest() != artifact.get("sha256")):
+        raise ValueError("timing artifact digest mismatch")
+    doc = json.loads(text)
+    if (not isinstance(doc, dict) or doc.get("schema") != "erroroadrunner-junit-timing/1"
+            or doc.get("scope") != "reported_testcase_durations_not_wall_clock"
+            or doc.get("unit") != "seconds" or doc.get("repository") != repository
+            or doc.get("commit_sha") != head_sha or doc.get("run_id") != str(run_id)
+            or doc.get("collection_attempt") != str(attempt)):
+        raise ValueError("timing receipt identity mismatch")
+    flags = ("complete", "provider_available", "collection_complete", "producer_attempts_verified")
+    if any(type(doc.get(key)) is not bool for key in flags):
+        raise ValueError("invalid timing receipt flags")
+    errors, missing, rows = (doc.get(k) for k in ("errors", "missing_reports", "reports"))
+    if (not all(isinstance(v, list) for v in (errors, missing, rows))
+            or any(len(v) > 100 for v in (errors, missing, rows))):
+        raise ValueError("invalid timing receipt coverage")
+    reports, seen = [], set()
+    for row in rows:
+        if not isinstance(row, dict):
+            raise ValueError("invalid timing row")
+        rid = row.get("report_id")
+        if not isinstance(rid, str) or not re.fullmatch(r"junit-[0-9a-f]{64}", rid) or rid in seen:
+            raise ValueError("invalid or duplicate report identity")
+        seen.add(rid)
+        keys = ("cases", "timed_cases", "missing_duration", "invalid_duration", "under_10ms")
+        if not all(integer(row.get(k)) for k in keys) or type(row.get("complete")) is not bool:
+            raise ValueError("invalid timing counts")
+        total, timed, absent, invalid, fast = (row[k] for k in keys)
+        if (timed + absent + invalid != total or fast > timed
+                or row["complete"] != (total > 0 and timed == total)):
+            raise ValueError("inconsistent timing counts")
+        elapsed = row.get("case_seconds")
+        if (timed and not seconds(elapsed)) or (not timed and elapsed is not None):
+            raise ValueError("invalid measured case seconds")
+        # Err-o-RoadRunner already ranks the slow cases (default 20); keep
+        # only durations, in the original order, never names or their hashes.
+        # Ranking evidence can be absent/invalid independently of valid totals.
+        ranked = row.get("slow_cases")
+        rank_state, durations = "not_collected", None
+        if "slow_cases" in row:
+            rank_state = "unverifiable"
+            if isinstance(ranked, list) and len(ranked) == min(timed, 20) and all(
+                    isinstance(case, dict) and seconds(case.get("seconds"))
+                    and case["seconds"] <= 1e12 for case in ranked):
+                values = [case["seconds"] for case in ranked]
+                subtotal = math.fsum(values)
+                sum_matches = bool(values) and math.isclose(
+                    subtotal, elapsed, rel_tol=1e-12, abs_tol=1e-12)
+                ranked_fast = sum(value < 0.01 for value in values)
+                # A full ranking must account for the entire measured sum;
+                # a bounded subset must not exceed either aggregate count.
+                totals_match = (not timed or (sum_matches and ranked_fast == fast)
+                                if timed <= 20 else
+                                (subtotal <= elapsed or sum_matches)
+                                and ranked_fast <= fast <= ranked_fast + timed - len(values))
+                if all(left >= right for left, right in zip(values, values[1:])) and totals_match:
+                    rank_state, durations = "recorded", values
+        reports.append({**{k: row[k] for k in (*keys, "case_seconds", "complete", "report_id")},
+                        "slow_case_timing_state": rank_state, "slow_case_seconds": durations})
+    complete = bool(reports) and doc["provider_available"] and doc["collection_complete"] and not errors and not missing and all(r["complete"] for r in reports)
+    if doc["complete"] != complete:
+        raise ValueError("inconsistent timing receipt completeness")
+    return {"schema": "fleet-junit-timing/1", "repository": repository, "head_sha": head_sha,
+            "run_id": run_id, "collection_attempt": attempt, "artifact_id": artifact["artifact_id"],
+            "sha256": artifact["sha256"], "state": "recorded" if complete else "partial",
+            "provider_available": doc["provider_available"], "collection_complete": doc["collection_complete"],
+            "producer_attempts_verified": False, "producer_verification_claimed": doc["producer_attempts_verified"],
+            "errors_count": len(errors), "missing_reports_count": len(missing),
+            "reports": reports, "observed_at": artifact.get("observed_at")}
+
+
+def parallel_review(reports, *, allowed_repositories, min_seconds=60):
+    """Rank measured long jobs/steps from existing timing reports for review.
+
+    This is not a parallel-safety assessment, current visibility lookup, or
+    critical-path calculation. Caller supplies the reviewed public inventory.
+    Keep report identity, conclusion and incomplete coverage; no source/log
+    contents or out-of-inventory identities leave the report.
+    """
+    import math
+
+    if (type(min_seconds) not in (int, float) or not math.isfinite(min_seconds)
+            or min_seconds <= 0):
+        raise ValueError("min_seconds must be finite and positive")
+    allowed = set(allowed_repositories)
+    coverage, jobs, steps = [], [], []
+    seen, excluded = set(), 0
+
+    def positive(value):
+        return type(value) is int and value > 0
+
+    def measured(row, parent_skipped=False):
+        sec = row.get("execution_seconds")
+        if sec is not None and (type(sec) not in (int, float) or
+                                not math.isfinite(sec) or sec < 0):
+            raise ValueError("invalid execution seconds")
+        if parent_skipped or row.get("conclusion") == "skipped":
+            return None, False
+        if row.get("status") != "completed" or sec is None:
+            return None, True
+        return sec, False
+
+    def label(row):
+        name = row.get("name")
+        return name if isinstance(name, str) else None
+
+    for report in reports:
+        if not isinstance(report, dict) or report.get("schema") != "fleet-ci-timing/1":
+            raise ValueError("expected fleet-ci-timing/1")
+        repo = report.get("repository")
+        if not isinstance(repo, str):
+            raise ValueError("invalid repository identity")
+        if repo not in allowed:
+            excluded += 1
+            continue
+        sha, event, run, attempt = (report.get(k) for k in
+                                    ("head_sha", "event", "run_id", "attempt"))
+        if (not isinstance(sha, str) or not HEX40.fullmatch(sha)
+                or not isinstance(event, str) or not re.fullmatch(r"[a-z_]+", event)
+                or not positive(run) or not positive(attempt)):
+            raise ValueError("invalid timing identity")
+        identity = (repo, run, attempt)
+        if identity in seen:
+            raise ValueError("duplicate timing attempt")
+        seen.add(identity)
+        state = report.get("state")
+        if state not in ("observed", "partial", "unverifiable"):
+            raise ValueError("invalid timing state")
+        scope = dict(repository=repo, head_sha=sha, event=event, run_id=run, attempt=attempt)
+        summary = dict(scope, state=state, unknown_jobs=0, unknown_steps=0,
+                       jobs_without_step_listing=0)
+        coverage.append(summary)
+        if state == "unverifiable":
+            continue
+        rows = report.get("jobs")
+        if not isinstance(rows, list) or not rows:
+            raise ValueError("invalid jobs")
+        if state == "observed" and not all(report.get(k) is True for k in (
+                "complete_job_timing", "complete_step_timing", "complete_created_to_start_timing")):
+            raise ValueError("observed timing report lacks completeness flags")
+        ids = set()
+        for row in rows:
+            if (not isinstance(row, dict) or not positive(row.get("job_id"))
+                    or row["job_id"] in ids):
+                raise ValueError("invalid or duplicate job")
+            job_id = row["job_id"]
+            ids.add(job_id)
+            sec, unknown = measured(row)
+            summary["unknown_jobs"] += int(unknown)
+            job = dict(scope, job_id=job_id, job_name=label(row))
+            if sec is not None and sec >= min_seconds:
+                jobs.append(dict(job, execution_seconds=sec, conclusion=row.get("conclusion")))
+            members = row.get("steps")
+            if not isinstance(members, list):
+                raise ValueError("invalid steps")
+            if not members and row.get("conclusion") != "skipped":
+                summary["jobs_without_step_listing"] += 1
+            numbers = set()
+            for step in members:
+                if (not isinstance(step, dict) or not positive(step.get("number"))
+                        or step["number"] in numbers):
+                    raise ValueError("invalid or duplicate step")
+                number = step["number"]
+                numbers.add(number)
+                sec, unknown = measured(step, row.get("conclusion") == "skipped")
+                summary["unknown_steps"] += int(unknown)
+                if sec is not None and sec >= min_seconds:
+                    steps.append(dict(job, step_number=number, step_name=label(step),
+                                      execution_seconds=sec, conclusion=step.get("conclusion")))
+    coverage.sort(key=lambda r: (r["repository"], r["run_id"], r["attempt"]))
+    def rank(row):
+        return (-row["execution_seconds"], row["repository"], row["run_id"],
+                row["attempt"], row["job_id"], row.get("step_number", 0))
+    complete = bool(coverage) and not excluded and all(
+        r["state"] == "observed" and not r["unknown_jobs"] and not r["unknown_steps"]
+        and not r["jobs_without_step_listing"] for r in coverage)
+    return {"schema": "fleet-parallel-review/1", "min_seconds": min_seconds,
+            "basis": "supplied_timing_reports", "complete_supplied_reports": complete,
+            "excluded_count": excluded, "coverage": coverage,
+            "job_candidates": sorted(jobs, key=rank), "step_candidates": sorted(steps, key=rank)}
+
+
 def ci_state(head_sha, runs):
     """CI of one head: only rows observed for that head count; every attempt is kept; a retry hides no failure.
 
@@ -759,6 +1103,113 @@ def compare_runs(expected, observed):
     return {"matched": sorted(x for x in expected if x in seen),
             "missing": [{"id": x, "state": "not_collected"} for x in sorted(expected) if x not in seen],
             "unexpected": sorted(x for x in seen if x not in set(expected))}
+
+
+def follow_main_tree_matches(head_sha, tree_sha, receipt):
+    """Check the existing follow-main/1 receipt's exact pushed-tree identity.
+
+    This proves only the receipt's recorded tree relationship, not its origin,
+    successful run/job association, actual check scope or another workflow's
+    success. The caller must independently establish these from the artifact,
+    run/attempt and check definition. No new receipt is created here.
+    """
+    return (
+        isinstance(head_sha, str) and HEX40.fullmatch(head_sha) is not None
+        and isinstance(tree_sha, str) and HEX40.fullmatch(tree_sha) is not None
+        and isinstance(receipt, dict)
+        and receipt.get("schema") == "follow-main/1"
+        and receipt.get("status") == "pushed"
+        and receipt.get("pushed") is True
+        and type(receipt.get("check_runs")) is int and receipt["check_runs"] > 0
+        and receipt.get("final_commit_sha") == head_sha
+        and receipt.get("validated_tree_sha") == receipt.get("final_tree_sha") == tree_sha
+    )
+
+
+def ci_heartbeat(repository, workflow_id, head_sha, discovery, *,
+                 expected, overdue, event="push", complete_from_start=False, occurrence_run_id=None):
+    """Classify one expected main workflow's observation, not an entire repository.
+
+    Reuse gh_identity.workflow_run_discovery and ci_state. The caller establishes
+    expected (True/False/None) from the declared trigger, filters, required scope
+    and grace window; overdue is a real boolean. For recurring schedules the
+    caller must additionally establish the occurrence/time window before using
+    this head-scoped check. Schedule and dispatch require an independently
+    matched run ID; absence of that ID does not establish a missed occurrence.
+    This is not a scheduler or GitHub client.
+
+    Only an exhaustive exact query from its first page can establish absence.
+    A resumed tail, unavailable query, PR-only check or another workflow cannot
+    count as verification. A follow-main candidate proof is a separate
+    observation, never converted into a direct CI success by this function.
+    """
+    if (not isinstance(repository, str) or not repository or type(workflow_id) is not int
+            or workflow_id < 1 or not isinstance(head_sha, str) or not HEX40.fullmatch(head_sha)
+            or event not in ("push", "schedule", "workflow_dispatch")
+            or (expected is not None and type(expected) is not bool)
+            or type(overdue) is not bool or type(complete_from_start) is not bool
+            or (occurrence_run_id is not None and (type(occurrence_run_id) is not int
+                or occurrence_run_id < 1 or event == "push"))):
+        raise ValueError("invalid CI heartbeat identity or expectation")
+    result = {"repository": repository, "workflow_id": workflow_id, "head_sha": head_sha,
+              "event": event, "occurrence_run_id": occurrence_run_id, "expected": expected, "overdue": overdue,
+              "state": "unverifiable", "reason": "observation_unavailable",
+              "priority": None, "attempts": [], "retried_after_failure": False}
+    if expected is False:
+        return dict(result, state="not_applicable", reason="trigger_not_expected")
+    if expected is None:
+        return dict(result, reason="expectation_unknown")
+    if event != "push" and occurrence_run_id is None:
+        return dict(result, reason="occurrence_unverified")
+    scope = {"branch": "main", "head_sha": head_sha, "event": event}
+    if (not isinstance(discovery, dict) or discovery.get("schema") != "gh-identity-workflow-runs/1"
+            or discovery.get("repository") != repository or discovery.get("workflow_id") != workflow_id
+            or discovery.get("filters") != scope or not isinstance(discovery.get("runs"), list)):
+        return dict(result, reason="observation_scope_unverified")
+    rows = discovery["runs"]
+    # Even a complete provider response must agree with its own request.
+    seen = set()
+    for row in rows:
+        if (not isinstance(row, dict) or row.get("workflow_id") != workflow_id
+                or row.get("head_branch") != "main" or row.get("head_sha") != head_sha
+                or row.get("event") != event or type(row.get("run_id")) is not int
+                or row["run_id"] < 1 or type(row.get("attempt")) is not int or row["attempt"] < 1):
+            return dict(result, reason="run_identity_unverified")
+        key = (row["run_id"], row["attempt"])
+        if key in seen:
+            return dict(result, reason="duplicate_run_identity")
+        seen.add(key)
+    scoped_rows = rows if occurrence_run_id is None else [row for row in rows if row["run_id"] == occurrence_run_id]
+    observed = ci_state(head_sha, scoped_rows)
+    result.update(attempts=observed["attempts"],
+                  retried_after_failure=observed["retried_after_failure"])
+    if (not complete_from_start or discovery.get("complete") is not True
+            or discovery.get("truncated") is not False
+            or type(discovery.get("count")) is not int or discovery["count"] != len(rows)):
+        return dict(result, reason="observation_incomplete")
+    if occurrence_run_id is not None and not scoped_rows:
+        return dict(result, reason="occurrence_run_unverified")
+    if not rows:
+        return dict(result, state="not_collected" if overdue else "pending",
+                    reason="expected_run_missing" if overdue else "within_grace",
+                    priority="critical" if overdue else None)
+    latest = {}
+    for row in observed["attempts"]:
+        key = (row["name"], row["run_id"])
+        if key not in latest or latest[key]["attempt"] < row["attempt"]:
+            latest[key] = row
+    finals = list(latest.values())
+    if all(row["status"] == "completed" and row["conclusion"] in ("cancelled", "skipped", "neutral")
+           for row in finals):
+        return dict(result, state="not_collected" if overdue else "pending",
+                    reason="required_verification_missing" if overdue else "within_grace",
+                    priority="critical" if overdue else None)
+    state = observed["state"]
+    if state == "success" and not any(row["status"] == "completed" and row["conclusion"] == "success"
+                                      for row in finals):
+        return dict(result, reason="successful_verification_unverified")
+    return dict(result, state=state, reason="main_run_observed",
+                priority="urgent" if state == "failure" else None)
 
 
 # ---------------------------------------------------------------- walking the relations

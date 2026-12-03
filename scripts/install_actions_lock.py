@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Install the reviewed official Actions lock generator from one shared manifest."""
-import hashlib, json, os, platform, re, subprocess
+import argparse, hashlib, json, os, platform, re, subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -43,5 +43,27 @@ def install(manifest=ROOT / 'actions-lock-tool.json', run=subprocess.run):
         raise ValueError('generator binary checksum mismatch; refusing execution')
 
 
+def verify(root=ROOT, run=subprocess.run):
+    """Validate lock paths with the existing parser, install and run the official verifier."""
+    from scripts.check_action_uses import action_lock
+    root = Path(root).resolve()
+    workflows = list(action_lock(root)['workflows'])
+    if not workflows:
+        raise ValueError('no adopted workflows to verify')
+    install(root / 'actions-lock-tool.json', run)
+    run(['gh', 'actions-lock', '--verify', *workflows], cwd=root, check=True)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--verify', action='store_true',
+                        help='verify adopted workflows after installing (use python -m scripts.install_actions_lock)')
+    args = parser.parse_args(argv)
+    if args.verify:
+        verify()
+    else:
+        install()
+
+
 if __name__ == '__main__':
-    install()
+    main()

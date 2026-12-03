@@ -87,8 +87,8 @@ their conventional upper-case names.
 Rules of thumb: file names are lowercase with hyphens (no underscores);
 `name:` is a short title-case label; `workflow_run` triggers reference the
 `name:` value, so rename both together. Repository-specific lanes keep their
-own descriptive names. The parent itself is a hub with several test lanes
-(`python-tests.yml`, `njs-launch-tests.yml`, ...) and has no single `ci.yml`.
+own descriptive names. The parent uses `ci.yml` for its primary Python suite; specialist test lanes
+such as `njs-launch-tests.yml` remain separate.
 
 Canonical public data is maintained separately in `myon-bioinformatics/myon-bioinformatics.github.io`:
 

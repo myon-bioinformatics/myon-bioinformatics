@@ -3043,6 +3043,39 @@ def promote(manifest, root, *, get=_get):
     }
 
 
+# The parent owns the vendor-baseline scope; the generic Git operation stays
+# in the existing checked subprocess helper. Only the event's exact base SHA
+# is accepted, not a moving branch name or a user-supplied Git expression.
+_PARENT_CI_PATHS = frozenset({
+    "child-heads.json", "vendor-observation-transitions.json", "vendor-consumers.json",
+    "vendor-catalog.json", "vendor_sync.py", "vendor.lock.json",
+    "templates/vendor-child-ci.workflow.yml", "templates/parent-pr.ref.json",
+    "tests/test_parent_ci_api_recovery.py", "tests/test_vendor_public_fetch_retry.py",
+    "tests/test_vendor_child_heads.py", "tests/test_vendor_child_bootstrap.py",
+    "tests/test_vendor_parent_evidence.py",
+})
+
+
+def _parent_ci_base(root, sha):
+    if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise ValueError("parent CI requires the exact PR base SHA")
+    return ["git", "-C", str(Path(root).resolve())], sha
+
+
+def parent_child_ci_scope(root, sha):
+    argv, sha = _parent_ci_base(root, sha)
+    changed = _git_run(argv + ["diff", "--name-only", "-z", "--no-renames", sha + "...HEAD", "--"])
+    if changed and not changed.endswith(b"\0"):
+        raise ValueError("incomplete Git path observation")
+    paths = changed.decode("utf-8", "surrogateescape").split("\0")
+    return any(path in _PARENT_CI_PATHS or path.startswith("vendor/") for path in paths)
+
+
+def parent_ci_base_registry(root, sha):
+    argv, sha = _parent_ci_base(root, sha)
+    return json.loads(_git_run(argv + ["show", sha + ":vendor-consumers.json"]))
+
+
 def main(argv=None, *, get=_get):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -3059,6 +3092,7 @@ def main(argv=None, *, get=_get):
             "refresh-child-heads",
             "check-child-heads",
             "run-parent-child-ci",
+            "parent-child-ci-scope",
             "run-child-ci",
             "resolve-parent-pr",
             "follow-main",
@@ -3084,6 +3118,8 @@ def main(argv=None, *, get=_get):
                         help="skip cross-repo branch diff scan (pull request validation only)")
     parser.add_argument("--pr-validation", action="store_true",
                         help="pull request mode: SHA drift is report-only; only repository id mismatch fails")
+    parser.add_argument("--pr-base-sha", help="Exact PR event base commit for scope and registry")
+    parser.add_argument("--scope-output", help="GitHub step output for parent-child-ci-scope")
     parser.add_argument("--base-registry",
                         help="PR base vendor-consumers.json; entries this PR only adds to an "
                              "existing locked child are reported as pending enrollment")
@@ -3128,7 +3164,16 @@ def main(argv=None, *, get=_get):
             )
             print(json.dumps(result, ensure_ascii=False))
             return 0
+        if args.mode == "parent-child-ci-scope":
+            if not args.scope_output:
+                raise ValueError("--scope-output is required")
+            applies = parent_child_ci_scope(args.root, args.pr_base_sha)
+            with Path(args.scope_output).open("a", encoding="utf-8") as output:
+                output.write("run=" + str(applies).lower() + "\n")
+            return 0
         if args.mode == "run-parent-child-ci":
+            if args.pr_base_sha and (not args.pr_validation or args.base_registry):
+                raise ValueError("--pr-base-sha requires PR validation and no separate --base-registry")
             registry = json.loads(Path(args.registry).read_text(encoding="utf-8"))
             document = json.loads(Path(args.heads).read_text(encoding="utf-8"))
             token = None
@@ -3143,7 +3188,9 @@ def main(argv=None, *, get=_get):
                 parent_repository=args.parent,
                 skip_source_diff=args.skip_source_diff,
                 pr_validation=args.pr_validation,
-                base_registry=(json.loads(Path(args.base_registry).read_text(encoding="utf-8"))
+                base_registry=(parent_ci_base_registry(args.root, args.pr_base_sha)
+                               if args.pr_base_sha else
+                               json.loads(Path(args.base_registry).read_text(encoding="utf-8"))
                                if args.base_registry else None),
             )
             if args.summary:

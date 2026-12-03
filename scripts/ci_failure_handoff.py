@@ -1,0 +1,458 @@
+"""Dispatch shared CI evidence/handoff phases using only existing owners.
+
+This script is fetched by the parent reusable workflow, without a caller checkout.
+xprobe owns JUnit identity, Err-o-RoadRunner diagnosis, and cli_args command execution.
+"""
+
+import sys
+
+def select_layout():
+    import json
+    import os
+    import re
+    if os.environ.get("LOG_ONLY") == "true":
+        try:
+            empty = json.loads(os.environ.get("EXPECTED_REPORTS", "")) == []
+        except (TypeError, ValueError):
+            empty = False
+        if not empty:
+            raise SystemExit("log-only requires an explicit empty expected-reports array")
+        return
+    try:
+        paths = json.loads(os.environ.get("EXPECTED_REPORTS", ""))
+        if not isinstance(paths, list) or not 1 <= len(paths) <= 100:
+            raise ValueError("invalid expectation")
+        names = {path.split("/")[0] for path in paths if isinstance(path, str)}
+        name = next(iter(names)) if len(names) == 1 else ""
+        if name in (".", "..") or not re.fullmatch(r"[A-Za-z0-9_.-]*", name):
+            name = ""
+    except (ValueError, TypeError):
+        name = ""
+    with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+        output.write("single_artifact=" + name + "\n")
+
+
+def import_reports():
+    import hashlib
+    import itertools
+    import json
+    import os
+    from pathlib import Path
+    import re
+    import sys
+    import xml.etree.ElementTree as ET
+
+    # 🔁 The importer is xprobe main, checked out by this workflow (own repository). Caller checkout is never executed.
+    import xprobe
+
+    # Optional performance evidence uses the same trusted Err checkout as
+    # failure diagnosis. Unavailable timing never changes failure identity.
+    try:
+        from errlib.triage import junit_timing
+    except ImportError:
+        junit_timing = None
+    timing_rows = []
+    timing_errors = []
+
+    def contains_failure(text):
+        # This only selects evidence for Err; xprobe still owns identities
+        # and completeness. Include namespaced and suite-level errors.
+        if re.search(r'<!\s*(?:DOCTYPE|ENTITY)\b', text, re.I):
+            raise ValueError("unsafe XML")
+        root = ET.fromstring(text)
+        if root.tag.split("}")[-1] not in ("testsuite", "testsuites"):
+            raise ValueError("not JUnit")
+        failed = False
+        for count, element in enumerate(root.iter(), 1):
+            if count > 100_000:
+                raise ValueError("XML tag limit")
+            tag = element.tag.split("}")[-1]
+            kinds = {child.tag.split("}")[-1] for child in element}
+            if tag == "testcase" and kinds & {"failure", "error"}:
+                failed = True
+            elif tag == "testsuite" and "error" in kinds:
+                failed = True
+        return failed, root
+
+    output = Path("identity")
+    output.mkdir(exist_ok=True)
+    summary = {"reports": [], "complete": True, "commit_sha": None}
+    # The caller states which checkout it tested; nothing is guessed here.
+    commit_sha = os.environ.get("COMMIT_SHA", "") or None
+    if commit_sha is not None and not re.fullmatch(r"[0-9a-fA-F]{40}|[0-9a-fA-F]{64}", commit_sha):
+        commit_sha = None
+        summary.update(complete=False, error="invalid_commit_sha")
+    elif commit_sha is not None:
+        commit_sha = commit_sha.lower()
+    summary["commit_sha"] = commit_sha
+    expected = []
+    try:
+        expected = json.loads(os.environ.get("EXPECTED_REPORTS", ""))
+        if not isinstance(expected, list) or not 1 <= len(expected) <= 100:
+            raise ValueError("expected report list required")
+        if any(not isinstance(name, str) or len(name) > 240 or
+               not re.fullmatch(r"[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+\.xml", name) or
+               any(part in (".", "..") for part in name.split("/")) for name in expected):
+            raise ValueError("invalid expected report path")
+        if len(set(expected)) != len(expected):
+            raise ValueError("duplicate expected report path")
+    except (ValueError, TypeError):
+        expected = []
+        summary.update(complete=False, error="invalid_expected_reports")
+    valid = set()
+    unexpected = []
+    cases = []
+    count = 0
+    total_bytes = 0
+    investigation_reports = []
+    has_failures = False
+    report_root = Path("reports").absolute()
+    for path in itertools.islice(Path("reports").rglob("*.xml"), 101):
+        count += 1
+        if count > 100:
+            summary["complete"] = False
+            summary["limit"] = "report_count"
+            break
+        # Hash paths rather than publishing arbitrary artifact/file names.
+        relative = path.relative_to("reports").as_posix()
+        report_id = "junit-" + hashlib.sha256(relative.encode()).hexdigest()
+        if relative not in expected:
+            unexpected.append(report_id)
+            summary["complete"] = False
+        item = {"report_id": report_id, "measured": False}
+        diagnostic_text = None
+        try:
+            if path.is_symlink() or not path.is_file():
+                raise ValueError("non_regular")
+            with path.open("rb") as stream:
+                raw = stream.read(1_000_001)
+            total_bytes += len(raw)
+            if total_bytes > 20_000_000 or len(raw) > 1_000_000:
+                raise ValueError("byte_limit")
+            diagnostic_text = raw.decode("utf-8")
+            report = xprobe.cases_from_junit(
+                diagnostic_text, repository=os.environ["SOURCE_REPOSITORY"],
+                commit_sha=commit_sha, report_id=report_id,
+            )
+            item.update(measured=True, truncated=report["truncated"], failures=len(report["cases"]))
+            cases.extend(report["cases"])
+            if report["truncated"]:
+                summary["complete"] = False
+            elif relative in expected:
+                valid.add(relative)
+        except (OSError, ValueError, UnicodeError) as error:
+            item["error"] = type(error).__name__
+            summary["complete"] = False
+        if relative in expected and diagnostic_text is not None and not item.get("truncated"):
+            try:
+                if not path.resolve().is_relative_to(report_root):
+                    raise ValueError("report outside input directory")
+                failed, parsed_root = contains_failure(diagnostic_text)
+            except (ET.ParseError, OSError, RuntimeError, ValueError):
+                pass
+            else:
+                investigation_reports.append(relative)
+                has_failures = has_failures or failed
+                if junit_timing is not None and relative in valid:
+                    try:
+                        # Run-level artifact selection may include reports from
+                        # earlier producer attempts after a partial rerun.
+                        timing_rows.append({"report_id": report_id, **junit_timing(parsed_root),
+                                            "producer_attempt": None})
+                    except (ValueError, TypeError, OverflowError, RuntimeError) as exc:
+                        timing_errors.append({"report_id": report_id, "error": type(exc).__name__})
+        summary["reports"].append(item)
+        if total_bytes > 20_000_000:
+            break
+    if not count:
+        summary.update(complete=False, error="no_reports")
+    summary["missing_reports"] = sorted(set(expected) - valid)
+    summary["unexpected_reports"] = unexpected
+    if summary["missing_reports"]:
+        summary["complete"] = False
+    (output / "failure-identity.jsonl").write_text(xprobe.corpus_to_json(cases, jsonl=True), encoding="utf-8")
+    (output / "collection.json").write_text(json.dumps(summary, sort_keys=True, indent=2), encoding="utf-8")
+    # Preserve performance evidence even when provider or report timing is
+    # unavailable. It is observational, not an alternative success gate.
+    timing_complete = (junit_timing is not None and summary["complete"] and bool(timing_rows)
+                       and len(timing_rows) == len(expected) and not timing_errors
+                       and all(row["complete"] for row in timing_rows))
+    timing = {"schema": "erroroadrunner-junit-timing/1", "unit": "seconds",
+              "scope": "reported_testcase_durations_not_wall_clock",
+              "repository": os.environ["SOURCE_REPOSITORY"], "commit_sha": commit_sha,
+              "run_id": os.environ.get("SOURCE_RUN_ID") or None,
+              "collection_attempt": os.environ.get("SOURCE_RUN_ATTEMPT") or None,
+              "producer_attempts_verified": False,
+              "complete": timing_complete, "provider_available": junit_timing is not None,
+              "collection_complete": summary["complete"], "reports": timing_rows,
+              "errors": timing_errors, "missing_reports": summary["missing_reports"]}
+    (output / "timing.json").write_text(json.dumps(timing, sort_keys=True, indent=2, allow_nan=False),
+                                        encoding="utf-8")
+    if os.environ.get("GITHUB_OUTPUT"):
+        try:
+            with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as handle:
+                handle.write("has_failures=" + str(has_failures).lower() + "\n")
+                handle.write("investigation_reports=" + json.dumps(sorted(investigation_reports)) + "\n")
+        except OSError:
+            print("Optional investigation dispatch unavailable; collection evidence is preserved.", file=sys.stderr)
+    sys.exit(0 if summary["complete"] else 1)
+
+
+def investigate_junit():
+    import json
+    import os
+    from pathlib import Path
+    import subprocess
+    import sys
+    import tempfile
+
+    paths = json.loads(os.environ["INVESTIGATION_REPORTS"])
+    entry = Path("shared-erroroadrunner/erroroadrunner.py").resolve()
+    output = Path("investigation").resolve()
+    output.mkdir(exist_ok=True)
+    command = [sys.executable, "-S", str(entry), "squad", "--offline", "--squads", "none",
+               "--format", "short", "--summary", "--report-json", str(output / "report.json")]
+    for path in paths:
+        command.extend(["--junit", str((Path("reports") / path).resolve())])
+    # No caller source is available: never treat the provider checkout as
+    # the failing project. Err only reads the supplied JUnit evidence.
+    with tempfile.TemporaryDirectory(prefix="erroroadrunner-project-") as project:
+        command.extend(["--project-root", project])
+        with (output / "summary.txt").open("w", encoding="utf-8") as log:
+            try:
+                result = subprocess.run(command, cwd=project, stdout=log,
+                                        stderr=subprocess.STDOUT, timeout=90, check=False)
+                code = result.returncode
+            except subprocess.TimeoutExpired:
+                log.write("Err-o-RoadRunner investigation timed out after 90 seconds.\n")
+                code = 124
+    print((output / "summary.txt").read_text(encoding="utf-8"))
+    sys.exit(code)
+
+
+def investigate_setup():
+    import json
+    import os
+    from pathlib import Path
+    import re
+    import sys
+    import tempfile
+
+    from cli_args import Command, run_command
+
+    repo = os.environ["SOURCE_REPOSITORY"]
+    run_id = os.environ["SOURCE_RUN_ID"]
+    attempt = os.environ["SOURCE_RUN_ATTEMPT"]
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo) or not (
+            run_id.isdecimal() and attempt.isdecimal()):
+        raise SystemExit("Invalid run identity")
+    output = Path("investigation").resolve()
+    output.mkdir(exist_ok=True)
+    entry = Path("shared-erroroadrunner/erroroadrunner.py").resolve()
+    recovery = {"jobs": [], "complete": False, "reason": None, "ticket_errors": []}
+    writer = Path("shared-erroroadrunner/scripts/ci_setup_junit.py").resolve()
+    tickets = Path("recovery-junit").resolve()
+    suite = f"ci.recovery.run-{run_id}.attempt-{attempt}"
+
+    def invoke(argv, timeout=15, cwd=None, env=None):
+        try:
+            result = run_command(Command(tuple(argv)), timeout=timeout, cwd=cwd, env=env,
+                                 max_output_bytes=2_000_000)
+        except OSError:
+            return None
+        if result.returncode != 0 or result.timed_out or result.output_limited:
+            return None
+        return result.stdout
+
+    def ticket(name, error_type, observations):
+        # Only known CI job/collection outcomes; never fabricate product-test results.
+        if not observations:
+            return
+        target = tickets / name
+        result = invoke([sys.executable, "-S", str(writer), "recovery", str(target),
+                         "--suite-name", suite, "--error-type", error_type],
+                        env={**os.environ, "SETUP_OUTCOMES": "\n".join(observations)})
+        if result is None or not target.is_file():
+            target.unlink(missing_ok=True)
+            recovery["ticket_errors"].append(name)
+
+    # A collection failure is itself an observed failure, not proof of a failed test.
+    log_only = os.environ.get("LOG_ONLY") == "true"
+    if not log_only and os.environ["COLLECTION_OUTCOME"] != "success":
+        ticket("evidence.xml", "EvidenceMissing", ["collect expected JUnit evidence=failure"])
+
+    # Exact attempt, not the latest run, previous retry, or another runner's logs.
+    try:
+        text = invoke(["gh", "api", f"repos/{repo}/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100"])
+        payload = json.loads(text) if text is not None else None
+        if not isinstance(payload, dict) or not isinstance(payload.get("jobs"), list):
+            raise ValueError("job listing unavailable")
+        jobs = payload["jobs"]
+        total = payload.get("total_count")
+        if type(total) is not int or total < len(jobs) or len(jobs) > 100:
+            raise ValueError("invalid job listing")
+        recovery["complete"] = total == len(jobs)
+        if not recovery["complete"]:
+            recovery["reason"] = "job_list_limit"
+        failed = {job["id"]: job["conclusion"] for job in jobs if isinstance(job, dict)
+                  and type(job.get("id")) is int and job["id"] > 0
+                  and job.get("status") == "completed"
+                  and job.get("conclusion") in ("failure", "timed_out", "startup_failure")}
+        # Record even jobs whose logs are unavailable or outside the diagnosis budget.
+        ticket("jobs.xml", "CIJobError",
+               [f"job-{job_id} ({conclusion})=failure" for job_id, conclusion in sorted(failed.items())])
+        # Inspect a bounded number; all remaining failed job links are still handed off.
+        with tempfile.TemporaryDirectory(prefix="erroroadrunner-logs-") as folder:
+            for index, job_id in enumerate(sorted(failed)):
+                row = {"job_id": job_id, "status": "not_investigated_limit"}
+                recovery["jobs"].append(row)
+                if index >= 3:
+                    continue
+                log = invoke(["gh", "api", f"repos/{repo}/actions/jobs/{job_id}/logs"])
+                if not log or not log.strip():
+                    row["status"] = "log_unavailable"
+                    continue
+                path = Path(folder) / f"{job_id}.log"
+                path.write_text(log, encoding="utf-8")
+                report = output / f"setup-{job_id}.json"
+                result = invoke([sys.executable, "-S", str(entry), "squad", "--offline",
+                                 "--squads", "none", "--format", "short", "--project-root", folder,
+                                 "--actions-log", str(path), "--report-json", str(report)],
+                                timeout=20, cwd=folder)
+                if result is not None and report.is_file() and report.stat().st_size <= 2_000_000:
+                    try:
+                        doc = json.loads(report.read_text(encoding="utf-8"))
+                        if (doc.get("schema") != "sentinel-report/v1" or doc.get("mode") != "evidence"
+                                or doc.get("command", {}).get("argv") != []
+                                or not doc.get("evidence", {}).get("actions_log_path")):
+                            raise ValueError("invalid investigation")
+                    except (OSError, ValueError, TypeError, AttributeError):
+                        pass
+                    else:
+                        row.update(status="investigated", report=report.name)
+                        continue
+                report.unlink(missing_ok=True)
+                row["status"] = "investigation_unavailable"
+    except (OSError, ValueError, TypeError, AttributeError):
+        recovery.update(complete=False, reason="job_listing_unavailable")
+    if (os.environ.get("PRODUCER_FAILED") == "true" and not recovery["jobs"]
+            and (log_only or os.environ["COLLECTION_OUTCOME"] == "success")):
+        ticket("evidence.xml", "EvidenceMissing", ["locate confirmed producer failure=failure"])
+    # No raw logs or untrusted stderr are published.
+    (output / "recovery.json").write_text(json.dumps(recovery, indent=2, sort_keys=True), encoding="utf-8")
+
+
+def prepare_handoff():
+    import json
+    import os
+    from pathlib import Path
+    import re
+
+    def read(path):
+        try:
+            p = Path(path)
+            if not p.is_file() or p.is_symlink():
+                return {}
+            with p.open("rb") as stream:
+                raw = stream.read(2_000_001)
+            if len(raw) > 2_000_000:
+                return {}
+            obj = json.loads(raw)
+            return obj if isinstance(obj, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    repo = os.environ["SOURCE_REPOSITORY"]
+    run = os.environ["SOURCE_RUN_ID"]
+    attempt = os.environ["SOURCE_RUN_ATTEMPT"]
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo) or not (run.isdecimal() and attempt.isdecimal()):
+        raise SystemExit("Invalid run identity")
+    url = f"https://github.com/{repo}/actions/runs/{run}/attempts/{attempt}"
+    log_only = os.environ.get("LOG_ONLY") == "true"
+    collection = {} if log_only else read("identity/collection.json")
+    complete = collection.get("complete") is True and os.environ["COLLECTION_OUTCOME"] == "success"
+    recovery = read("investigation/recovery.json")
+    reports = []
+    jobs = []
+    paths = [] if log_only else [(Path("investigation/report.json"), None)]
+    recovery_jobs = recovery.get("jobs", [])
+    for row in (recovery_jobs[:100] if isinstance(recovery_jobs, list) else []):
+        if not isinstance(row, dict) or type(row.get("job_id")) is not int or row["job_id"] <= 0:
+            continue
+        job_id = row["job_id"]
+        status = row.get("status")
+        if status not in ("investigated", "log_unavailable", "investigation_unavailable", "not_investigated_limit"):
+            status = "unknown"
+        jobs.append({"job_id": job_id, "status": status,
+                     "url": f"https://github.com/{repo}/actions/runs/{run}/job/{job_id}"})
+        if status == "investigated":
+            paths.append((Path(f"investigation/setup-{job_id}.json"), job_id))
+    for path, job_id in paths:
+        doc = read(path)
+        if (doc.get("schema") == "sentinel-report/v1" and doc.get("mode") == "evidence"
+                and isinstance(doc.get("triage"), dict)
+                and isinstance(doc.get("next_investigation_steps"), list)
+                and (job_id is not None or os.environ["INVESTIGATION_OUTCOME"] == "success")):
+            reports.append({"file": path.name, "job_id": job_id})
+    missing = collection.get("missing_reports", [])
+    missing = [name for name in missing[:100] if isinstance(name, str)
+               and re.fullmatch(r"[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+\.xml", name)
+               and len(name) <= 240] if isinstance(missing, list) else []
+    recovered = recovery.get("complete") is True and (bool(jobs) or not log_only) and all(row["status"] == "investigated" for row in jobs)
+    required_recovery = os.environ.get("PRODUCER_FAILED") == "true" or not complete
+    ready = recovered if log_only else complete and (not required_recovery or recovered)
+    status = "ready" if reports and ready else "partial" if reports else "needs_evidence"
+    artifact = os.environ["OUTPUT_ARTIFACT"]
+    ticket_files = [name for name in ("evidence.xml", "jobs.xml")
+                    if (Path("recovery-junit") / name).is_file()
+                    and os.environ.get("RECOVERY_UPLOAD_OUTCOME") == "success"]
+    # The report is owned by Err-o-RoadRunner; this receipt only routes it.
+    doc = {"schema": "ci-failure-handoff/1", "repository": repo, "run_id": run, "attempt": attempt,
+           "run_url": url, "event_sha": os.environ["SOURCE_EVENT_SHA"],
+           "tested_commit_sha": collection.get("commit_sha"), "status": status,
+           "collection_complete": complete, "missing_reports": missing,
+           "producer_failed": os.environ.get("PRODUCER_FAILED") == "true",
+           "investigation_artifact": artifact + "-investigation" if reports else None,
+           "identity_artifact": None if log_only else artifact, "diagnoses": reports, "failed_jobs": jobs,
+           "recovery_junit_artifact": artifact + "-recovery-junit" if ticket_files else None,
+           "recovery_junit_files": ticket_files,
+           "job_listing_complete": recovery.get("complete"),
+           "next_action": ("Review the Err-o-RoadRunner report, then repair and re-test the original checkout."
+                           if reports else "Recover the failed step logs and producer environment from the original run; do not treat missing reports as passing tests.")}
+    if log_only:
+        doc["evidence_mode"] = "logs_only"
+    output = Path("handoff")
+    output.mkdir(exist_ok=True)
+    (output / "handoff.json").write_text(json.dumps(doc, sort_keys=True, indent=2), encoding="utf-8")
+    summary = ["## 🚑 CI failure handoff", f"- Status: **{status}**",
+               f"- [Original run / attempt]({url})", ("- Product JUnit: not expected" if log_only else f"- Collection complete: {complete}"),
+               f"- Missing report count: {len(missing)}", f"- Diagnosis count: {len(reports)}",
+               f"- Recovery JUnit intake tickets: {len(ticket_files)} (not product-test results)",
+               f"- Next: {doc['next_action']}"]
+    summary.extend(f"- [Failed job {row['job_id']}]({row['url']}): {row['status']}" for row in jobs)
+    if reports:
+        summary.append("- Use the investigation artifact attached to this run for findings, hypotheses and fix candidates.")
+    with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
+        handle.write("\n" + "\n".join(summary) + "\n")
+    print(f"::warning title=CI failure handoff::{status}; original run {url}")
+
+
+COMMANDS = {
+    "select-layout": select_layout,
+    "import-reports": import_reports,
+    "investigate-junit": investigate_junit,
+    "investigate-setup": investigate_setup,
+    "prepare-handoff": prepare_handoff,
+}
+
+
+def main():
+    if len(sys.argv) != 2 or sys.argv[1] not in COMMANDS:
+        print("Expected one of: " + ", ".join(COMMANDS), file=sys.stderr)
+        return 2
+    COMMANDS[sys.argv[1]]()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
