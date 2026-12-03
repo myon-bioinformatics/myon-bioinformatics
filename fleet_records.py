@@ -611,6 +611,10 @@ def collect(fleet, discovery, edges, *, registry=None, snapshot=None, limit=LIMI
     rel = Relations(limit)
     names = canonical_names(discovery)
     readable = {r["repository"]: r for r in discovery["repositories"] if r["category"] in ("target", "insufficient") and r["revision"]}
+    # Missing acquisition is not evidence of an absent root entry.
+    for r in discovery["repositories"]:
+        if r["category"] == "insufficient" and not r["revision"]:
+            rel.cover(r["repository"], "entry_points", {"state": "not_collected", "entries": []})
 
     def files_of(repo):
         r = readable.get(repo)
@@ -672,7 +676,8 @@ def collect(fleet, discovery, edges, *, registry=None, snapshot=None, limit=LIMI
                           for source, target, method in found if source == path]
             declared_consumers = [
                 {"repository": split(e["target"])[0], "path": split(e["target"])[1],
-                 "kind": e["kind"], "pin": e.get("pin"), "registered": e.get("registered")}
+                 "kind": e["kind"], "pin": e.get("pin"), "registered": e.get("registered"),
+                 "lock": e["lock"], "revision": readable[split(e["target"])[0]]["revision"]}
                 for e in edges if e["source"] == f"{repo}:{path}"
                 and e["kind"] in ("vendor", "launcher", "shared-tools")
                 and split(e["target"])[0] != repo

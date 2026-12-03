@@ -133,7 +133,9 @@ REFRESHED_FIXTURES.update(LATEST_FIXTURES)
 REFRESH_20261119 = json.loads((ROOT / "tests/fixtures/parent-child-refresh-20261119.json").read_text())
 # Reviewed observations newer than that refresh (child_reobservations.json "refreshed", same shape as its
 # adopted rows) supersede its snapshot for the same child; the 11/19 snapshots themselves stay unchanged.
-LATEST_REFRESH = {**REFRESH_20261119["adopted"], **REOBSERVED.get("refreshed", {})}
+# New reviewed records; the earlier observation fixtures remain unchanged.
+ENTRY_ADOPTIONS = json.loads((ROOT / "tests/fixtures/cli-args-entry-adoptions-20261204.json").read_text())
+LATEST_REFRESH = {**REFRESH_20261119["adopted"], **REOBSERVED.get("refreshed", {}), **ENTRY_ADOPTIONS}
 
 
 def assert_reviewed_or_advanced(heads, name, reviewed_sha):
@@ -422,7 +424,7 @@ def test_observation_does_not_enroll_new_repositories():
     baseline = set(FIXTURES) - {"myon-bioinformatics/flutter_navigation_basic",
         # renamed to SciSeqInfSuites 2026-12-01; the new name is re-observed under refreshed fixtures.
         "myon-bioinformatics/search_seq_including_spaces"}
-    later = set(REOBSERVED.get("refreshed", {})) | set(REOBSERVED.get("adopted", {})) | set(LATEST_FIXTURES)
+    later = set(REOBSERVED.get("refreshed", {})) | set(REOBSERVED.get("adopted", {})) | set(LATEST_FIXTURES) | set(ENTRY_ADOPTIONS)
     assert baseline <= locked
     # New locked consumers (SakAnalytics, PythDRagoras, BlueProbe,
     # FluidFullSpeedSimulation, OnTautoLogy, NagoyAction) must have a reviewed

@@ -17,7 +17,7 @@ __all__ = [
     "select_keys", "require_when",
     "named_path", "int_range", "positive_seconds", "requested_format", "write_error",
     "EXIT_OK", "EXIT_FAILURE", "EXIT_USAGE", "EXIT_PARTIAL",
-    "Command", "CommandResult", "run_command", "CliResult", "run_cli",
+    "Command", "CommandResult", "run_command", "CliResult", "run_cli", "uv_python_command",
     "render_output", "write_output", "pytest_command", "trim_output",
     "pytest_summary", "build_env", "NodeNotFoundError", "is_node_target",
     "resolve_node", "node_command", "run_node", "node_or_command",
@@ -558,8 +558,8 @@ def run_command(command: Command, *, cwd: str | os.PathLike[str] | None = None,
                 env: Mapping[str, str] | None = None,
                 stdin: str | bytes | None = None,
                 max_output_bytes: int | None = None,
-                encoding: str = "utf-8") -> CommandResult:
-    """Capture text decoded with ``encoding`` (replacement on invalid bytes), never use a shell.
+                encoding: str = "utf-8", capture: bool = True) -> CommandResult:
+    """Run a command without a shell; capture text by default.
 
     Nonzero exits are results. Launch failures raise OSError. Timeout returns
     partial output and no exit code. env, if provided, replaces the environment.
@@ -567,11 +567,13 @@ def run_command(command: Command, *, cwd: str | os.PathLike[str] | None = None,
     records). No newline is appended. Output is buffered; streaming, binary
     output and process-tree cleanup are outside this contract. When
     max_output_bytes is set, stdout/stderr share a byte cap and the child is
-    stopped on overflow.
+    stopped on overflow. With capture=False, inherit all three process streams
+    instead (for a live CLI); stdout/stderr in the result are empty, and stdin
+    payloads and output caps are not allowed. Exit and timeout reporting is the same.
     """
     result, _, _ = _run_command_with_bytes(
         command, cwd=cwd, timeout=timeout, dry_run=dry_run, env=env,
-        stdin=stdin, max_output_bytes=max_output_bytes, encoding=encoding,
+        stdin=stdin, max_output_bytes=max_output_bytes, encoding=encoding, capture=capture,
     )
     return result
 
@@ -581,10 +583,14 @@ def _run_command_with_bytes(command: Command, *, cwd: str | os.PathLike[str] | N
                             env: Mapping[str, str] | None = None,
                             stdin: str | bytes | None = None,
                             max_output_bytes: int | None = None,
-                            encoding: str = "utf-8") -> tuple[CommandResult, bytes, bytes]:
+                            encoding: str = "utf-8", capture: bool = True) -> tuple[CommandResult, bytes, bytes]:
     """Like run_command, but also return captured stdout/stderr as raw bytes for the CLI."""
     if type(dry_run) is not bool:
         raise TypeError("dry_run must be bool")
+    if type(capture) is not bool:
+        raise TypeError("capture must be bool")
+    if not capture and (stdin is not None or max_output_bytes is not None):
+        raise ValueError("inherited streams cannot use stdin payload or max_output_bytes")
     if timeout is not None and (not math.isfinite(timeout) or timeout <= 0):
         raise ValueError("timeout must be positive and finite")
     if stdin is not None and not isinstance(stdin, (str, bytes)):
@@ -604,7 +610,7 @@ def _run_command_with_bytes(command: Command, *, cwd: str | os.PathLike[str] | N
         )
     try:
         completed = subprocess.run(command.argv, cwd=cwd, timeout=timeout, env=env,
-                                   input=data, capture_output=True, shell=False, check=False)
+                                   input=data, capture_output=capture, shell=False, check=False)
     except subprocess.TimeoutExpired as exc:
         return _command_result_with_bytes(command, None, exc.stdout, exc.stderr, True,
                                           timed_out=True, encoding=encoding)
@@ -716,7 +722,6 @@ class NodeNotFoundError(FileNotFoundError):
     """Raised when Node.js cannot be located or does not meet the minimum version."""
 
 
-_NODE_PROBE_CACHE: dict[str, str] = {}
 _NODE_MIN_MAJOR = 26
 _NODE_VERSION = re.compile(r"(?:^|\s)v?(?P<major>\d+)(?:\.\d+)*", re.IGNORECASE)
 
@@ -733,10 +738,8 @@ def _reject_windows_batch_wrapper(path: str) -> None:
                                 + path)
 
 
-def _probe_node_once(path: str) -> str:
-    cached = _NODE_PROBE_CACHE.get(path)
-    if cached is not None:
-        return cached
+def _probe_node(path: str) -> str:
+    # A path/token is not a runtime identity: PATH or its executable may change.
     _reject_windows_batch_wrapper(path)
     try:
         completed = subprocess.run(
@@ -756,7 +759,6 @@ def _probe_node_once(path: str) -> str:
     if major < _NODE_MIN_MAJOR:
         raise NodeNotFoundError(
             f"cli_args: node version must be {_NODE_MIN_MAJOR} or newer (found {major}): " + path)
-    _NODE_PROBE_CACHE[path] = path
     return path
 
 
@@ -768,7 +770,7 @@ def _node_executable(node: str | os.PathLike[str] | None, *, probe: bool) -> str
         explicit = True
     if explicit:
         path = _token(node)
-        return _probe_node_once(path) if probe else path
+        return _probe_node(path) if probe else path
 
     if not probe:
         env_node = os.environ.get("NODE")
@@ -790,7 +792,7 @@ def _node_executable(node: str | os.PathLike[str] | None, *, probe: bool) -> str
             continue
         seen.add(candidate)
         try:
-            return _probe_node_once(candidate)
+            return _probe_node(candidate)
         except NodeNotFoundError:
             continue
     raise NodeNotFoundError("cli_args: node executable not found")
@@ -842,6 +844,25 @@ def node_or_command(argv: Sequence[str | os.PathLike[str]], *,
         return node_command(tokens[0], *tokens[1:], node=node, node_flags=node_flags,
                             probe=probe)
     return Command(tokens)
+
+
+def uv_python_command(version: str, *args: str | os.PathLike[str],
+                      locked: bool = False, uv: str | os.PathLike[str] = "uv") -> Command:
+    """Build an explicit uv-managed Python invocation, without executing it.
+
+    version is an explicit Python 3 minor (e.g. "3.12"), not a floating selector.
+    By default use no project, suitable for stdlib-only checks with -S.
+    locked=True instead uses the caller's existing project and uv.lock.
+    The external uv command owns interpreter discovery, installation and sync;
+    callers use run_command for execution and check the actual child result.
+    """
+    if not isinstance(version, str) or not re.fullmatch(r"3\.(?:0|[1-9][0-9]*)", version):
+        raise ValueError("expected an explicit Python 3 minor version")
+    if type(locked) is not bool:
+        raise TypeError("locked must be bool")
+    return (Command((_token(uv), "run", "--locked" if locked else "--no-project",
+                     "--managed-python", "--python", version, "--", "python"))
+            .positional(*args))
 
 
 def pytest_command(paths: Sequence[str] = (), *, quiet: bool = False,

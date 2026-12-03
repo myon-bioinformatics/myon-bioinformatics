@@ -348,10 +348,10 @@ def check_ci(root, workflow="*.y*ml", allow=()) -> list:
 def workflow_job(root, job, workflow="ci.yml", node_floor=None, setup=None, inputs=(), dispatch_lock=None) -> str:
     """Body of one top-level job of ``.github/workflows/<workflow>``.
 
-    With ``node_floor`` the job must set up that Node major and carry the bash
-    guard ``if [[ "$node_major" -lt FLOOR ]]; then … fi``; the guard is run in
-    ``bash`` around the floor and must reject every older major only (the run
-    is left to the POSIX lanes; on Windows the text of the guard is still checked).
+    With ``node_floor`` the job must declaratively provision Node via
+    ``actions/setup-node@`` with an unconditional, non-ignored literal ``node-version`` at or above that integer major
+    (runtime verification stays in ``fleet_check.node(minimum=...)``; an
+    imperative bash ``node_major`` guard is no longer required).
     With ``setup`` (such as ``"astral-sh/setup-uv@"``) the job has exactly one
     ``uses: SETUP…`` step, it comes before the first ``python``/``python3``/``uv``
     command, and that step holds every string of ``inputs``.
@@ -384,12 +384,30 @@ def workflow_job(root, job, workflow="ci.yml", node_floor=None, setup=None, inpu
             assert re.search(r"--manifest\s+\S*" + re.escape(dispatch_lock), line), f"{where}: no --manifest {dispatch_lock}: {line}"
         assert "--record" not in code and not any(re.search(r"\s-S\s", line) for line in runs), f"{where}: verify only, without --record or -S"
     if node_floor is not None:
-        assert re.search(r"(?m)^\s*node-version:\s*['\"]?%d['\"]?\s*$" % node_floor, match[1]), f"{where}: no setup of Node {node_floor}"
-        guard = re.search(r'(?ms)^([ \t]*)if \[\[ "\$node_major" -lt (\d+) \]\]; then\n.*?^\1fi$', match[1])
-        assert guard and int(guard[2]) == node_floor, f"{where}: no node_major guard at {node_floor}"
-        for major in range(node_floor - 2, node_floor + 2) if os.name != "nt" else ():
-            done = subprocess.run(["bash", "-c", f"node_major={major}\n{guard[0]}"], capture_output=True, text=True, timeout=30)
-            assert done.returncode == (major < node_floor), (where, major, done.stdout, done.stderr)
+        message = f"{where}: no setup of Node {node_floor}"
+        # Read only the job's steps sequence, including the indentless form.
+        section = re.search(r"(?m)^    steps:[ \t]*(?:#.*)?$", match[1])
+        assert section, message
+        steps = re.split(r"(?m)^    [^\s#-]", match[1][section.end():], maxsplit=1)[0]
+        first = re.search(r"(?m)^( {4,})- ", steps)
+        assert first, message
+        indent = len(first[1])
+        setups = 0
+        for step in re.split(r"(?m)^" + " " * indent + r"- ", steps)[1:]:
+            fields = _blocks(" " * (indent + 2) + step, indent + 2)
+            uses = fields.get("uses", [""])[0].strip()
+            if not re.fullmatch(r"""uses:\s*(['"]?)actions/setup-node@[^\s#'"]+\1\s*(?:#.*)?""", uses):
+                continue
+            # Unknown conditions/ignored failures cannot establish a runtime floor.
+            assert "if" not in fields and "continue-on-error" not in fields, message
+            inputs_block = fields.get("with", [])
+            assert inputs_block and re.fullmatch(r"with:\s*(?:#.*)?", inputs_block[0].strip()), message
+            arguments = _blocks("\n".join(inputs_block[1:]), indent + 4)
+            version = arguments.get("node-version", [""])[0].strip()
+            literal = re.fullmatch(r"""node-version:\s*(['"]?)(\d+)(?:\.\d+)*\1\s*(?:#.*)?""", version)
+            assert literal and int(literal[2]) >= node_floor, message
+            setups += 1
+        assert setups, message
     return match[1]
 
 

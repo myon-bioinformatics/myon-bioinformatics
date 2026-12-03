@@ -159,7 +159,9 @@ class ImpactAndBasis(EvidenceFixture):
         self.assertIn(("app:app.py", "app:tests/test_app.py"),
                       {(e["source"], e["target"]) for e in graph["evidence"]["relations"]})
         tool, = coverage["tool"]["entry_points"]["entries"]
-        self.assertIn("app", {r["repository"] for r in tool["declared_consumers"]})
+        consumer, = [r for r in tool["declared_consumers"] if r["repository"] == "app"]
+        self.assertEqual((consumer["lock"], consumer["revision"], consumer["pin"]),
+                         ("app:vendor.lock.json", revision, self.tool_v1))
         self.assertEqual(tool["execution"], "not_checked")
 
     def test_root_entry_review_distinguishes_missing_reference_and_mention(self):
@@ -173,6 +175,16 @@ class ImpactAndBasis(EvidenceFixture):
         row, = graph["evidence"]["coverage"]["app"]["entry_points"]["entries"]
         self.assertEqual(row["state"], "mention_only")
         self.assertEqual(row["execution"], "not_checked")
+
+    def test_entry_review_preserves_unavailable_repository_state(self):
+        discovery = {"repositories": [
+            {"repository": "unfetched", "category": "insufficient", "revision": None},
+            {"repository": "excluded", "category": "excluded", "revision": None},
+        ]}
+        coverage = records.collect(None, discovery, [])["coverage"]
+        self.assertEqual(coverage["unfetched"]["entry_points"],
+                         {"state": "not_collected", "entries": []})
+        self.assertNotIn("excluded", coverage)
 
     def test_direct_and_indirect_consumers_carry_their_lock_pin_and_registration(self):
         _f, _d, graph = self.graph()

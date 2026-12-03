@@ -65,30 +65,25 @@ jobs:
           prune-cache: true
       - name: Unit regressions
         run: uv run pytest -q tests/test_vendor_lock_reconcile.py tests/test_vendor_consumers.py tests/test_vendor_catalog.py tests/test_vendor_fleet_plan.py tests/test_duplicate_files_report.py
-      - name: Fetch real consumer locks (read only)
-        run: |
-          set -euo pipefail
-          mkdir -p reports
-          args=(
-            --consumer myon-bioinformatics/mcp-toolcall-lab
-            --review docs/vendor-registration-review.json
-            --output reports/vendor-lock-reconciliation.json
-          )
-          # PRs validate the proposed parent baseline, including coordinated
-          # child relocations. Main and scheduled runs still observe actual live main.
-          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
-            args+=(--heads child-heads.json)
-          fi
-          python -S vendor_lock_reconcile.py "${args[@]}"
-      - name: Summarize separate lock drift and registration review
-        run: |
-          python - <<'PY'
-          import json
-          from pathlib import Path
-          report = json.loads(Path("reports/vendor-lock-reconciliation.json").read_text(encoding="utf-8"))
-          for row in report["results"]:
-              print(row["consumer"], row.get("counts"), row.get("lock_provenance", {}).get("commit"))
-          PY
+      # PRs validate the proposed parent baseline, including coordinated
+      # child relocations. Main and scheduled runs still observe actual live main.
+      - name: Fetch recorded consumer locks for PR baseline (read only)
+        if: github.event_name == 'pull_request'
+        run: >-
+          python -S vendor_lock_reconcile.py
+          --consumer myon-bioinformatics/mcp-toolcall-lab
+          --review docs/vendor-registration-review.json
+          --heads child-heads.json
+          --output reports/vendor-lock-reconciliation.json
+          --print-summary
+      - name: Fetch live consumer locks (read only)
+        if: github.event_name != 'pull_request'
+        run: >-
+          python -S vendor_lock_reconcile.py
+          --consumer myon-bioinformatics/mcp-toolcall-lab
+          --review docs/vendor-registration-review.json
+          --output reports/vendor-lock-reconciliation.json
+          --print-summary
       - name: Upload machine-readable evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

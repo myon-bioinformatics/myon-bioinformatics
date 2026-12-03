@@ -1,0 +1,2 @@
+# Japanese glyph coverage for headless browser capture evidence.
+fonts-noto-cjk

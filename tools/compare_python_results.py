@@ -2,12 +2,48 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
+import importlib.util
 import json
 import os
+import re
 from pathlib import Path
 import stat
 import subprocess
+import sys
 import tempfile
+
+# The enrolled provider owns command construction and uv invocation.
+_spec = importlib.util.spec_from_file_location(
+    "_parent_compare_cli_args", Path(__file__).resolve().parents[1] / "vendor/cli_args.py")
+_cli_args = importlib.util.module_from_spec(_spec)
+sys.modules[_spec.name] = _cli_args
+_spec.loader.exec_module(_cli_args)
+Command = _cli_args.Command
+run_command = _cli_args.run_command
+uv_python_command = _cli_args.uv_python_command
+
+
+def managed_commands(versions):
+    """Resolve the declared candidates in one uv install; never infer versions."""
+    if not isinstance(versions, str) or "\n" in versions or "\r" in versions:
+        raise ValueError("expected space-separated Python candidate versions")
+    candidates = versions.split()
+    if not candidates or any(not re.fullmatch(r"3\.(9|1[0-4])", v) for v in candidates):
+        raise ValueError("expected Python candidates from 3.9 through 3.14")
+    if len(set(candidates)) != len(candidates):
+        raise ValueError("duplicate Python candidate version")
+    if sys.version_info[:2] != (3, 15):
+        raise ValueError("managed comparison requires a Python 3.15 driver")
+    installed = run_command(Command(("uv", "python", "install", *candidates)),
+                            timeout=300, max_output_bytes=2_000_000)
+    if installed.stdout:
+        sys.stderr.write(installed.stdout)
+    if installed.stderr:
+        sys.stderr.write(installed.stderr)
+    if installed.returncode != 0 or installed.timed_out or installed.output_limited:
+        raise ValueError("managed Python installation failed")
+    # The driver itself was started with the explicit managed 3.15 selector.
+    return Command((sys.executable,)), tuple(uv_python_command(v) for v in candidates)
 
 
 def digest(path):
@@ -47,9 +83,13 @@ def exercise(case, executable, work, timeout):
                PYTHONHASHSEED="0", PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
     entry = "-c" if case["script"] == "-c" else str(Path(case["script"]).resolve())
     stdout = work / "stdout"
+    command = executable if isinstance(executable, Command) else Command((executable,))
+    command = command.positional("-B", "-S", entry, *args)
+    # Exact binary comparison streams to files, rather than decoding/copying
+    # stdout into memory. Keep this specialized sink at the evidence boundary.
     with stdout.open("wb") as out, (work / "stderr").open("w+b") as err:
         result = subprocess.run(
-            [executable, "-B", "-S", entry, *args],
+            command.argv,
             input=case.get("stdin", "").encode("utf-8"), stdout=out, stderr=err,
             env=env, timeout=timeout,
         )
@@ -96,8 +136,9 @@ def compare(case, reference, candidate, timeout, *, additional_candidates=()):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("case_json", help="JSON object with script, args and optional stdin/output_tree")
-    parser.add_argument("--reference", default="python3.15")
+    parser.add_argument("--reference", help="explicit reference interpreter (default: python3.15)")
     parser.add_argument("--candidate", action="append", help="older interpreter to compare (repeatable; default: python3.12)")
+    parser.add_argument("--managed-versions", help="space-separated uv-managed candidates; driver must be Python 3.15")
     parser.add_argument("--timeout", type=int, default=120, help="seconds per command")
     args = parser.parse_args(argv)
     try:
@@ -112,8 +153,15 @@ def main(argv=None):
             raise ValueError("output_tree requires a matching {output} argument")
         if args.timeout <= 0:
             raise ValueError("--timeout must be positive")
-        candidate, *others = args.candidate or ["python3.12"]
-        print(json.dumps(compare(case, args.reference, candidate, args.timeout, additional_candidates=others)))
+        if args.managed_versions is not None:
+            if args.reference is not None or args.candidate is not None:
+                raise ValueError("managed versions cannot be mixed with explicit interpreters")
+            reference, candidates = managed_commands(args.managed_versions)
+            candidate, *others = candidates
+        else:
+            reference = args.reference or "python3.15"
+            candidate, *others = args.candidate or ["python3.12"]
+        print(json.dumps(compare(case, reference, candidate, args.timeout, additional_candidates=others)))
     except (OSError, ValueError) as exc:
         parser.exit(1, f"comparison failed: {exc}\n")
     return 0

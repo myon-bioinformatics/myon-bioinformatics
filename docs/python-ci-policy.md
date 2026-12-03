@@ -89,7 +89,11 @@ same checkout on 3.15 and the supported older interpreters. The shared
 `.github/actions/compare-python-results` action runs a case once under Python
 3.15 and once per candidate on Linux, with separate temporary directories. Set
 `candidate-versions` to a space-separated list such as `"3.11 3.12 3.13 3.14"`.
-The default candidate is 3.12. Each command must exit successfully. Every
+The default candidate is 3.12. The existing shared action delegates managed Python
+command construction to the enrolled cli_args API (`uv_python_command`) and
+installs the candidate versions in one uv call. The 3.15 driver remains the
+reference; stdout is compared as exact bytes, without decoding. Each command
+must exit successfully. Every
 candidate is compared with the same reference length and SHA-256. For a file-producing command, give it an
 `{output}` directory and set `output_tree` to true to compare relative filenames
 and contents. Each command must produce evidence. A shared bug can pass this
