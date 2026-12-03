@@ -53,9 +53,9 @@
       "optional": {
         "repository_created_at": "2026-10-17T15:52:21Z"
       },
-      "pull_number": 107,
+      "pull_number": 113,
       "repository_id": 1423491480,
-      "sha": "50c40004b602ef6cf3f04294883dcf6430141cc0"
+      "sha": "635103e01514dae010ed76e0111f56f6ce0abeae"
     },
     "myon-bioinformatics/OnTautoLogy": {
       "optional": {
@@ -101,6 +101,22 @@
       "pull_number": 136,
       "repository_id": 537015703,
       "sha": "72b6bdb3b258e7cddf6e3002ea1cd70b6b4c3003"
+    },
+    "myon-bioinformatics/TaxOntOy": {
+      "optional": {
+        "repository_created_at": "2026-11-19T13:41:16Z"
+      },
+      "pull_number": 58,
+      "repository_id": 1464197658,
+      "sha": "0ab4a0748a19d97fca60add86a87f2f69ce2c540"
+    },
+    "myon-bioinformatics/TopOntoLogy": {
+      "optional": {
+        "repository_created_at": "2026-11-19T14:05:22Z"
+      },
+      "pull_number": 58,
+      "repository_id": 1464226390,
+      "sha": "25c36dac5d5217a6fd33c59740296f790b0c2a84"
     },
     "myon-bioinformatics/ascii_artist": {
       "optional": {
