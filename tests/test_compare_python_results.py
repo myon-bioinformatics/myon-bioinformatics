@@ -3,7 +3,9 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
+from tools import compare_python_results as parity
 from tools.compare_python_results import compare, main
 
 
@@ -77,3 +79,37 @@ class ResultComparisonTests(unittest.TestCase):
         for body in ('(out / role).touch()', '(out / "data").write_text(role)'):
             with self.subTest(body=body), self.assertRaisesRegex(ValueError, "output file .* differs"):
                 self.run_case(setup + body, args=["{output}"], output_tree=True)
+
+    def test_managed_candidates_use_one_install_and_canonical_commands(self):
+        result = parity._cli_args.CommandResult(("uv",), 0, "", "", True)
+        with patch.object(parity.sys, "version_info", (3, 15)), patch.object(
+                parity, "run_command", return_value=result) as run:
+            reference, candidates = parity.managed_commands("3.11 3.12 3.13 3.14")
+            run.assert_called_once()
+            self.assertEqual(run.call_args.args[0].argv,
+                             ("uv", "python", "install", "3.11", "3.12", "3.13", "3.14"))
+            self.assertEqual(reference.argv, (sys.executable,))
+            self.assertEqual([cmd.argv for cmd in candidates],
+                             [parity.uv_python_command(v).argv for v in ("3.11", "3.12", "3.13", "3.14")])
+
+    def test_managed_candidates_fail_closed(self):
+        with patch.object(parity.sys, "version_info", (3, 15)), patch.object(parity, "run_command") as run:
+            for bad in ("", "3.x", "3.15", "3.12 3.12", "3.12\n3.13", "--python"):
+                with self.subTest(bad=bad), self.assertRaises(ValueError):
+                    parity.managed_commands(bad)
+            run.assert_not_called()
+        with patch.object(parity.sys, "version_info", (3, 12)), patch.object(parity, "run_command") as run:
+            with self.assertRaisesRegex(ValueError, "3.15 driver"):
+                parity.managed_commands("3.12")
+            run.assert_not_called()
+        result = parity._cli_args.CommandResult(("uv",), 1, "", "", True)
+        with patch.object(parity.sys, "version_info", (3, 15)), patch.object(parity, "run_command", return_value=result):
+            with self.assertRaisesRegex(ValueError, "installation failed"):
+                parity.managed_commands("3.12")
+
+    def test_command_comparison_preserves_non_utf8_output(self):
+        executable = parity.Command((sys.executable,))
+        case = {"script": "-c", "args": ["import sys; sys.stdout.buffer.write(bytes([255, 0, 10]))"]}
+        result = compare(case, executable, executable, 10)
+        self.assertEqual(result["stdout_bytes"], 3)
+        self.assertEqual(result["stdout_sha256"], __import__("hashlib").sha256(bytes([255, 0, 10])).hexdigest())
