@@ -587,6 +587,46 @@ class CITimingTests(unittest.TestCase):
         obs["jobs"][0]["status"] = "in_progress"
         self.assertIsNone(self.timing(run, obs)["sum_measured_job_seconds"])
 
+    def test_parallel_review_preserves_identity_and_partial_coverage(self):
+        run, obs = self.inputs()
+        first = self.timing(run, obs)
+        run2, obs2 = self.inputs()
+        run2["run_id"], obs2["run_id"] = 8, 8
+        for row in obs2["jobs"]:
+            row["run_id"] = 8
+        del obs2["jobs"][0]["steps"][0]["started_at"]
+        second = records.ci_timing("o/r", "a" * 40, "push", 8, 2, run2, obs2)
+        missing = dict(first, repository="o/other", run_id=9, state="unverifiable",
+                       jobs=[])
+        excluded = dict(first, repository="o/outside", run_id=10)
+        out = records.parallel_review([second, excluded, first, missing],
+            allowed_repositories={"o/r", "o/other"}, min_seconds=15)
+        self.assertEqual(out["excluded_count"], 1)
+        self.assertNotIn("outside", json.dumps(out))
+        self.assertFalse(out["complete_supplied_reports"])
+        self.assertEqual([(r["run_id"], r["job_id"], r["execution_seconds"])
+                          for r in out["job_candidates"]],
+                         [(7, 2, 20), (8, 2, 20), (7, 1, 15), (8, 1, 15)])
+        self.assertEqual([(r["run_id"], r["job_id"]) for r in out["step_candidates"]],
+                         [(7, 2), (8, 2), (7, 1)])
+        self.assertEqual(next(r for r in out["coverage"] if r["run_id"] == 8)["unknown_steps"], 1)
+        self.assertEqual(next(r for r in out["coverage"] if r["run_id"] == 9)["state"], "unverifiable")
+        only = records.parallel_review([first], allowed_repositories={"o/r"}, min_seconds=15)
+        self.assertTrue(only["complete_supplied_reports"])
+        self.assertEqual(only["job_candidates"][0]["head_sha"], "a" * 40)
+
+    def test_parallel_review_rejects_ambiguous_and_invalid_inputs(self):
+        run, obs = self.inputs()
+        first = self.timing(run, obs)
+        with self.assertRaisesRegex(ValueError, "duplicate timing"):
+            records.parallel_review([first, first], allowed_repositories={"o/r"})
+        first["jobs"][0]["execution_seconds"] = float("nan")
+        with self.assertRaisesRegex(ValueError, "execution seconds"):
+            records.parallel_review([first], allowed_repositories={"o/r"})
+        with self.assertRaises(ValueError):
+            records.parallel_review([], allowed_repositories={"o/r"}, min_seconds=0)
+        self.assertFalse(records.parallel_review([], allowed_repositories={"o/r"})["complete_supplied_reports"])
+
     def test_wrong_attempt_head_partial_page_and_duplicate_id_are_unverifiable(self):
         for defect in ("attempt", "head", "page", "duplicate"):
             with self.subTest(defect=defect):
@@ -596,6 +636,137 @@ class CITimingTests(unittest.TestCase):
                 if defect == "page": obs["count"] = 4
                 if defect == "duplicate": obs["jobs"][1]["job_id"] = 1
                 self.assertEqual(self.timing(run, obs)["state"], "unverifiable")
+
+    def test_existing_positive_discovery_row_avoids_another_run_read(self):
+        run, obs = self.inputs()
+        row = {k: v for k, v in run.items() if k not in ("schema", "repository")}
+        row.update(workflow_id=11, head_branch="main")
+        discovery = {"schema": "gh-identity-workflow-runs/1", "repository": "o/r",
+                     "workflow_id": 11, "count": 1, "complete": False, "runs": [row],
+                     "filters": {"head_sha": "a" * 40, "event": "push", "branch": "main"}}
+        out = self.timing(discovery, obs)
+        self.assertEqual(out["state"], "observed")
+        self.assertEqual(out["run_source"], "workflow_run_discovery")
+        self.assertFalse(out["discovery_complete"])
+        self.assertEqual(out["job_span_seconds"], self.timing(run, obs)["job_span_seconds"])
+        for defect in ("filter", "branch", "duplicate", "count", "attempt"):
+            with self.subTest(defect=defect):
+                bad = json.loads(json.dumps(discovery))
+                if defect == "filter": bad["filters"]["event"] = "pull_request"
+                if defect == "branch": bad["runs"][0]["head_branch"] = "topic"
+                if defect == "duplicate":
+                    bad["runs"].append(dict(bad["runs"][0]))
+                    bad["count"] = 2
+                if defect == "count": bad["count"] = 2
+                if defect == "attempt": bad["runs"][0]["attempt"] = 1
+                self.assertEqual(self.timing(bad, obs)["state"], "unverifiable")
+
+
+class JUnitTimingReceiptTests(unittest.TestCase):
+    def fixture(self):
+        row = {"report_id": "junit-" + "f" * 64, "cases": 573, "timed_cases": 573,
+               "missing_duration": 0, "invalid_duration": 0, "under_10ms": 507,
+               "case_seconds": 19.627, "complete": True, "producer_attempt": None,
+               "slow_cases": [{"case": "PRIVATE INPUT LABEL", "seconds": 1.96}] +
+                             [{"case": f"PRIVATE CASE {i}", "seconds": 0.1} for i in range(19)]}
+        return {"schema": "erroroadrunner-junit-timing/1", "unit": "seconds",
+                "scope": "reported_testcase_durations_not_wall_clock", "repository": "o/r",
+                "commit_sha": "a" * 40, "run_id": "7", "collection_attempt": "2",
+                "complete": True, "provider_available": True, "collection_complete": True,
+                "producer_attempts_verified": False, "errors": [], "missing_reports": [],
+                "reports": [row]}
+
+    def receipt(self, doc, **updates):
+        text = json.dumps(doc)
+        return {"repository": "o/r", "head_sha": "a" * 40, "run_id": 7,
+                "artifact_id": 17, "member": "timing.json", "complete": True,
+                "text": text, "sha256": hashlib.sha256(text.encode()).hexdigest(), **updates}
+
+    def observe(self, artifact):
+        return records.ci_junit_timing_receipt(artifact, repository="o/r", head_sha="a" * 40,
+                                               run_id=7, attempt=2)
+
+    def test_real_shape_retains_counts_without_claiming_producer_attempt(self):
+        out = self.observe(self.receipt(self.fixture()))
+        self.assertEqual(out["state"], "recorded")
+        self.assertEqual(out["collection_attempt"], 2)
+        self.assertFalse(out["producer_attempts_verified"])
+        self.assertEqual(out["reports"][0]["case_seconds"], 19.627)
+        self.assertEqual(out["reports"][0]["slow_case_timing_state"], "recorded")
+        self.assertEqual(out["reports"][0]["slow_case_seconds"], [1.96] + [0.1] * 19)
+        self.assertNotIn("PRIVATE", json.dumps(out))
+
+    def test_partial_collection_is_not_success_and_missing_is_not_zero(self):
+        doc = self.fixture()
+        doc.update(complete=False, collection_complete=False, missing_reports=["private/path"])
+        row = doc["reports"][0]
+        row.update(cases=1, timed_cases=0, missing_duration=1, under_10ms=0, case_seconds=None,
+                   complete=False, slow_cases=[])
+        out = self.observe(self.receipt(doc))
+        self.assertEqual(out["state"], "partial")
+        self.assertEqual(out["missing_reports_count"], 1)
+        self.assertIsNone(out["reports"][0]["case_seconds"])
+        self.assertEqual(out["reports"][0]["slow_case_timing_state"], "recorded")
+        self.assertEqual(out["reports"][0]["slow_case_seconds"], [])
+        self.assertNotIn("private/path", json.dumps(out))
+
+    def test_rank_absence_and_invalid_rank_do_not_claim_measured_cases(self):
+        for defect in ("absent", "null", "short", "long", "reversed", "negative", "nan",
+                       "boolean", "missing_seconds", "sum_exceeds_total"):
+            with self.subTest(defect=defect):
+                doc = self.fixture()
+                row = doc["reports"][0]
+                ranked = row["slow_cases"]
+                if defect == "absent": row.pop("slow_cases")
+                if defect == "null": row["slow_cases"] = None
+                if defect == "short": ranked.pop()
+                if defect == "long": ranked.append(dict(ranked[-1]))
+                if defect == "reversed": ranked.reverse()
+                if defect == "negative": ranked[-1]["seconds"] = -1
+                if defect == "nan": ranked[0]["seconds"] = float("nan")
+                if defect == "boolean": ranked[0]["seconds"] = True
+                if defect == "missing_seconds": ranked[0].pop("seconds")
+                if defect == "sum_exceeds_total": ranked[0]["seconds"] = 20
+                result = self.observe(self.receipt(doc))["reports"][0]
+                self.assertEqual(result["case_seconds"], 19.627)
+                self.assertIsNone(result["slow_case_seconds"])
+                self.assertEqual(result["slow_case_timing_state"],
+                                 "not_collected" if defect == "absent" else "unverifiable")
+
+    def test_full_rank_must_account_for_measured_sum_and_fast_count(self):
+        for seconds, fast in ((2.0, 0), (3.0, 1)):
+            with self.subTest(seconds=seconds, fast=fast):
+                doc = self.fixture()
+                doc["reports"][0].update(cases=2, timed_cases=2, under_10ms=fast, case_seconds=3,
+                    slow_cases=[{"seconds": seconds - 1}, {"seconds": 1}])
+                row = self.observe(self.receipt(doc))["reports"][0]
+                self.assertEqual(row["slow_case_timing_state"], "unverifiable")
+                self.assertIsNone(row["slow_case_seconds"])
+
+    def test_rank_retains_measured_zero_and_ties_without_case_labels(self):
+        doc = self.fixture()
+        doc["reports"][0].update(cases=3, timed_cases=3, under_10ms=3, case_seconds=0,
+                                 slow_cases=[{"case": "PRIVATE", "seconds": 0}] * 3)
+        result = self.observe(self.receipt(doc))["reports"][0]
+        self.assertEqual(result["slow_case_timing_state"], "recorded")
+        self.assertEqual(result["slow_case_seconds"], [0, 0, 0])
+        self.assertNotIn("PRIVATE", json.dumps(result))
+
+    def test_mismatched_and_malformed_receipts_fail_closed(self):
+        for defect in ("digest", "attempt", "commit", "artifact", "count", "duplicate", "nan", "flags"):
+            with self.subTest(defect=defect):
+                doc = self.fixture()
+                fields = {}
+                if defect == "digest": fields["sha256"] = "0" * 64
+                if defect == "attempt": doc["collection_attempt"] = "1"
+                if defect == "commit": doc["commit_sha"] = "b" * 40
+                if defect == "artifact": fields["run_id"] = 8
+                if defect == "count": doc["reports"][0]["timed_cases"] = 572
+                if defect == "duplicate": doc["reports"].append(dict(doc["reports"][0]))
+                if defect == "nan": doc["reports"][0]["case_seconds"] = float("nan")
+                if defect == "flags": doc["complete"] = False
+                with self.assertRaises(ValueError): self.observe(self.receipt(doc, **fields))
+
 
 if __name__ == "__main__":
     unittest.main()

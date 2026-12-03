@@ -108,7 +108,7 @@ def test_reusable_actionlint_delegates_rfp_to_reviewed_nagoyaction():
     nagoya = next(s for s in steps if s.get("name") == "Checkout reviewed NagoyAction RFP checker")
     xprobe = next(s for s in steps if s.get("name") == "Checkout reviewed xprobe YAML reader")
     assert nagoya["with"]["repository"] == "myon-bioinformatics/NagoyAction"
-    assert nagoya["with"]["ref"] == "99766d087f9d77e26f5c8b1db628a867212547d8"
+    assert nagoya["with"]["ref"] == "f860ee8898ac868271a4b54cf0d5dc6b6d4f5fe8"
     assert xprobe["with"]["repository"] == "myon-bioinformatics/xprobe"
     assert xprobe["with"]["ref"] == "e1f2601e3bfd0abce3f22a26f2facf7ed06aa364"
     assert nagoya["with"]["persist-credentials"] == xprobe["with"]["persist-credentials"] == "false"
@@ -1927,3 +1927,25 @@ def test_official_lock_verification_reuses_validated_paths_and_install(manifest,
     with pytest.raises(ValueError, match="no adopted workflows"):
         verify(tmp_path, run)
     run.assert_not_called()
+
+
+def test_parent_child_audit_automatically_hands_off_failed_non_junit_lanes():
+    root = Path(__file__).resolve().parents[1]
+    workflow = yaml.load(
+        (root / ".github/workflows/vendor-parent-child-ci.yml").read_text(),
+        Loader=yaml.BaseLoader,
+    )
+    jobs = workflow["jobs"]
+    handoff = jobs["failure-handoff"]
+    assert set(handoff["needs"]) == set(jobs) - {"failure-handoff"}
+    assert handoff["if"] == "${{ !cancelled() && contains(needs.*.result, 'failure') }}"
+    assert handoff["uses"] == "./.github/workflows/reusable-junit-identity.yml"
+    assert handoff["permissions"] == {"contents": "read", "actions": "read"}
+    assert handoff["with"] == {
+        "log-only": "true", "expected-reports": "[]",
+        "output-artifact": "parent-child-audit-failure",
+        "producer-failed": "${{ contains(needs.*.result, 'failure') }}",
+        "commit-sha": "${{ github.sha }}",
+    }
+    assert workflow["on"]["schedule"] == [{"cron": "0 7 * * *"}]
+    assert jobs["autofix"]["permissions"] == {"contents": "write"}

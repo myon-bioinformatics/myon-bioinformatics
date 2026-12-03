@@ -843,11 +843,40 @@ def test_base_registry_requires_pr_validation(monkeypatch, tmp_path):
 
 def test_workflow_passes_base_registry_only_for_pull_requests():
     from pathlib import Path
-    text = (Path(__file__).resolve().parents[1] / ".github/workflows/vendor-parent-child-ci.yml").read_text()
-    block = text.split('if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then', 1)[1].split("fi\n", 1)[0]
-    assert "--base-registry" in block
-    assert 'git show "$PR_BASE_SHA:vendor-consumers.json"' in block
-    assert text.count("--base-registry") == 1
+    import yaml
+    workflow = yaml.load((Path(__file__).resolve().parents[1] /
+                          ".github/workflows/vendor-parent-child-ci.yml").read_text(),
+                         Loader=yaml.BaseLoader)
+    jobs = workflow["jobs"]
+    assert jobs["validate"]["if"] == "github.event_name == 'pull_request'"
+    step = next(s for s in jobs["validate"]["steps"] if "--pr-validation" in s.get("run", ""))
+    assert step["env"]["PR_BASE_SHA"] == "${{ github.event.pull_request.base.sha }}"
+    assert '--pr-base-sha "$PR_BASE_SHA"' in step["run"]
+    assert "--pr-base-sha" not in jobs["autofix"]["steps"][-1]["run"]
+
+
+def test_parent_ci_scope_and_base_registry_are_exact(monkeypatch, tmp_path):
+    import vendor_sync as sync
+    sha = "a" * 40
+    calls = []
+    def git(argv, **kwargs):
+        calls.append(argv)
+        return b'{"consumers":[]}' if "show" in argv else b'docs/a.md\0vendor/x.py\0'
+    monkeypatch.setattr(sync, "_git_run", git)
+    assert sync.parent_child_ci_scope(tmp_path, sha)
+    assert sync.parent_ci_base_registry(tmp_path, sha) == {"consumers": []}
+    assert sha + "...HEAD" in calls[0] and "--no-renames" in calls[0]
+    assert sha + ":vendor-consumers.json" in calls[1]
+    with pytest.raises(ValueError):
+        sync.parent_child_ci_scope(tmp_path, "main")
+    monkeypatch.setattr(sync, "_git_run", lambda *a, **k: b"docs/readme.md\0")
+    output = tmp_path / "output"
+    assert sync.main(["parent-child-ci-scope", "--root", str(tmp_path),
+                      "--pr-base-sha", sha, "--scope-output", str(output)]) == 0
+    assert output.read_text() == "run=false\n"
+    monkeypatch.setattr(sync, "_git_run", lambda *a, **k: b"vendor/x.py")
+    with pytest.raises(ValueError):
+        sync.parent_child_ci_scope(tmp_path, sha)
 
 
 def test_pr_addition_already_in_recorded_lock_remains_audited(monkeypatch, tmp_path):
