@@ -52,6 +52,12 @@ def prepare() -> bool:
     return git("diff", "--cached", "--quiet", check=False).returncode != 0
 
 
+def junit_report() -> Path | None:
+    if os.environ.get("FOLLOW_MAIN_JUNIT_ENABLED") != "true":
+        return None
+    return Path(os.environ["RUNNER_TEMP"]) / "follow-main-junit.xml"
+
+
 def run_check(command: str, audit: dict) -> None:
     if not command.strip():
         raise GuardError("check is required for an automatic push")
@@ -59,11 +65,25 @@ def run_check(command: str, audit: dict) -> None:
         raise GuardError("working tree is dirty before check")
     tree = sha("HEAD^{tree}")
     commit = sha("HEAD")
+    # Reports are for the last actual check, not the event SHA or an earlier retry.
+    audit["last_check_commit_sha"] = commit
+    audit["last_check_tree_sha"] = tree
+    audit["last_check_exit_code"] = None
+    audit["junit_commit_sha"] = None
+    report = junit_report()
+    if report is not None:
+        report.unlink(missing_ok=True)
     result = subprocess.run(["bash", "-euo", "pipefail", "-c", command])
     audit["check_runs"] += 1
+    audit["last_check_exit_code"] = result.returncode
+    unchanged = not dirty() and sha("HEAD") == commit and sha("HEAD^{tree}") == tree
+    if report is not None and report.is_symlink():
+        report.unlink()
+    if unchanged and report is not None and report.is_file():
+        audit["junit_commit_sha"] = commit
     if result.returncode:
         raise GuardError("check failed (exit " + str(result.returncode) + ")")
-    if dirty() or sha("HEAD") != commit or sha("HEAD^{tree}") != tree:
+    if not unchanged:
         raise GuardError("check changed repository contents or HEAD")
     audit["validated_commit_sha"] = commit
     audit["validated_tree_sha"] = tree
@@ -103,6 +123,8 @@ def main(argv: list[str] | None = None) -> int:
         "validated_tree_sha": None, "final_commit_sha": None,
         "final_tree_sha": None, "check_runs": 0, "retry_count": 0,
         "elapsed_ms": None,
+        "last_check_commit_sha": None, "last_check_tree_sha": None,
+        "last_check_exit_code": None, "junit_commit_sha": None,
     }
     try:
         if args.max_attempts < 1 or args.max_attempts > 10:
@@ -172,6 +194,9 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         record["elapsed_ms"] = int((time.monotonic() - started) * 1000)
         audit_write(args.audit, record)
+        if junit_report() is not None and os.environ.get("GITHUB_OUTPUT"):
+            with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                output.write("tested_commit_sha=" + (record["junit_commit_sha"] or "") + "\n")
 
 
 if __name__ == "__main__":

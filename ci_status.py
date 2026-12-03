@@ -712,7 +712,7 @@ def render_audit_html(snapshot, *, asset_base=".", title="Repository audit — m
     notice = "読み取り専用の公開 API 観測（gh_identity 経由、親の ci_status.py --audit が生成）。状態・メモはこのブラウザの下書きで、JSON 書き出しを site/records.jsonl に取り込むと次回の生成に反映されます。"
     errors = "".join(f"<li>{escape(e['repository'])}: {escape(e['error'])}</li>" for e in snapshot.get("errors", []))
     head = (f'<header class="ui-panel"><h1>{escape(title)}</h1><p class="ui-muted">生成 {escape(snapshot["generated_at"])} · '
-            f'{escape(snapshot["owner"])}</p>{ui.view_tabs(views, default_view="queue")}</header>'
+            f'{escape(snapshot["owner"])}</p>{ui.view_tabs(views)}</header>'
             f'<p class="ui-muted">{escape(notice)}</p>{tiles}'
             + (f'<details class="ui-panel"><summary>取得できなかったリポジトリ</summary><ul>{errors}</ul></details>' if errors else ""))
     bar = (f'<div class="ui-records-bar">{ui.filter_input("table-queue", id="filter-queue", label="絞り込み", count_id="count-queue")}'
@@ -730,7 +730,7 @@ def render_audit_html(snapshot, *, asset_base=".", title="Repository audit — m
     done = f'<section id="done" data-ui-view="done" hidden>{table("done", lambda r: r["state"] == "done", "完了記録")}</section>'
     body = ui.records_board(head + queue + compare + weekly + rules + render_fleet_section(ui, fleet) + done, id="audit")
     return ui.render_document(trusted_html=f'<main class="ui-page">{body}</main>', title=title, css=ui.bundled_css(),
-                              scripts=ui.shared_scripts(asset_base, names=("navigation.js", "records.js")))
+                              scripts=ui.shared_scripts(asset_base, names=("views.js", "records.js")))
 
 
 FLEET_LABEL = {"success": "✅ 成功", "failure": "❌ 失敗", "updated": "🔄 内容相違（更新候補）", "skipped": "⏭️ スキップ",
@@ -839,9 +839,9 @@ def write_audit_site(snapshot, directory):
     (out / "index.html").write_text(render_audit_html(snapshot), encoding="utf-8")
     ui = _load_pysaiyanweboo()
     (out / "js").mkdir(exist_ok=True)
-    for name in ("navigation.js", "records.js"):
+    for name in ("views.js", "records.js"):
         (out / "js" / name).write_text(ui.js_source(name), encoding="utf-8", newline="\n")
-    return ["data.json", "index.html", "js/navigation.js", "js/records.js"]
+    return ["data.json", "index.html", "js/views.js", "js/records.js"]
 
 def _detail(exc):
     """Exception text for callers, with token values removed."""

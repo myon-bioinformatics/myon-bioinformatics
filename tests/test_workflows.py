@@ -1918,6 +1918,30 @@ def test_scheduled_cache_observation_is_evidence_only_and_uses_existing_artifact
     assert gate["permissions"] == {"contents": "read"}
 
 
+def test_follow_main_failure_routes_attempt_scoped_candidate_evidence_to_shared_collector():
+    caller = yaml.safe_load((ROOT / ".github/workflows/update-readme-stats.yml").read_text())
+    shared = yaml.safe_load((ROOT / ".github/workflows/reusable-follow-main.yml").read_text())
+    producer = caller["jobs"]["follow-main"]
+    collector = caller["jobs"]["failure-identity"]
+    assert producer["uses"] == "./.github/workflows/reusable-follow-main.yml"
+    assert producer["with"]["junit-report"] is True
+    assert '--junitxml="$RUNNER_TEMP/follow-main-junit.xml"' in producer["with"]["check"]
+    assert collector["needs"] == ["follow-main"]
+    failed = "${{ contains(needs.*.result, 'failure') }}"
+    assert collector["if"] == "${{ !cancelled() && contains(needs.*.result, 'failure') }}"
+    assert collector["uses"] == "./.github/workflows/reusable-junit-identity.yml"
+    assert collector["permissions"] == {"contents": "read", "actions": "read"}
+    assert collector["with"]["producer-failed"] == failed
+    assert collector["with"]["commit-sha"] == "${{ needs.follow-main.outputs.tested-commit-sha }}"
+    assert "github.run_attempt" in collector["with"]["expected-reports"]
+    assert "github.run_attempt" in collector["with"]["output-artifact"]
+    job = shared["jobs"]["follow-main"]
+    assert job["outputs"]["tested_commit_sha"] == "${{ steps.gate.outputs.tested_commit_sha }}"
+    upload = next(s for s in job["steps"] if s.get("name") == "Preserve candidate JUnit on failure")
+    assert upload["if"] == "${{ !cancelled() && inputs.junit-report && failure() }}"
+    assert upload["with"]["name"] == "junit-follow-main-${{ github.run_attempt }}"
+    assert upload["with"]["path"] == "${{ runner.temp }}/follow-main-junit.xml"
+    assert upload["with"]["if-no-files-found"] == "warn"
 
 @pytest.mark.usefixtures("supported_platform")
 def test_official_lock_verification_reuses_validated_paths_and_install(manifest, tmp_path, monkeypatch):

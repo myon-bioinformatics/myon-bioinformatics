@@ -220,6 +220,18 @@ class PublicationTests(unittest.TestCase):
                             self.assertEqual(p.locator(f'{door} option').count(), len(SITE_PAGES) + 2, name)   # 🏠 🐙 the way back, then the site's pages
                             self.assertLessEqual(p.evaluate('document.documentElement.scrollWidth'), 392, name)
                             cam.hold(500)
+                        # Exercise actual PSWB views.js on the published audit report.
+                        p.goto(base + 'report.html')
+                        p.wait_for_selector('[data-ui-nav="queue"][aria-current="page"]')
+                        self.assertTrue(p.locator('#queue').is_visible())
+                        self.assertTrue(p.locator('#compare').is_hidden())
+                        p.locator('[data-ui-nav="compare"]').click()
+                        p.wait_for_selector('[data-ui-nav="compare"][aria-current="page"]')
+                        self.assertTrue(p.locator('#compare').is_visible())
+                        self.assertTrue(p.locator('#queue').is_hidden())
+                        p.goto(base + 'report.html#weekly')
+                        p.wait_for_selector('[data-ui-nav="weekly"][aria-current="page"]')
+                        self.assertTrue(p.locator('#weekly').is_visible())
                         p.goto(base + 'tools/format-lab/index.html')                                      # from two folders down …
                         p.wait_for_selector('.ui-chrome[data-js]')
                         p.select_option(door, value='../../nano-environment-benchmarks.html')            # 🚪 → 📏 the ledger
