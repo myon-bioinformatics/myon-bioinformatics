@@ -237,6 +237,31 @@ def test_real_timing_provider_reuses_bounded_reports(tmp_path):
     assert timing["reports"][0]["case_seconds"] == 2.5
 
 
+def test_partial_rerun_does_not_attest_producer_attempt(tmp_path, monkeypatch):
+    # Simulate the run-level download: matrix A was not rerun, B was.
+    # Untrusted XML must not make either report authoritative for an attempt.
+    provider = tmp_path / "shared-erroroadrunner" / "errlib"
+    provider.mkdir(parents=True)
+    (provider / "triage.py").write_text(
+        "def junit_timing(root):\n"
+        "    return {'complete': True, 'case_seconds': float(root[0].attrib['time'])}\n"
+    )
+    monkeypatch.setenv("SOURCE_RUN_ID", "77")
+    monkeypatch.setenv("SOURCE_RUN_ATTEMPT", "2")
+    proc, collection, _ = run_collection(tmp_path, {
+        "matrix-a/junit.xml": b'<testsuite><testcase name="old" time="1" attempt="1"/></testsuite>',
+        "matrix-b/junit.xml": b'<testsuite><testcase name="rerun" time="2" attempt="2"/></testsuite>',
+    })
+    assert proc.returncode == 0 and collection["complete"]
+    timing = json.loads((tmp_path / "identity/timing.json").read_text())
+    assert timing["run_id"] == "77" and timing["collection_attempt"] == "2"
+    assert timing["complete"] and timing["producer_attempts_verified"] is False
+    assert "attempt" not in timing
+    assert sorted((row["case_seconds"], row["producer_attempt"]) for row in timing["reports"]) == [
+        (1.0, None), (2.0, None),
+    ]
+
+
 def test_failure_investigation_keeps_passing_matrix_legs(tmp_path):
     reports = {
         'junit-py3.11/junit.xml': b'<testsuite><testcase name="a"><failure/></testcase></testsuite>',

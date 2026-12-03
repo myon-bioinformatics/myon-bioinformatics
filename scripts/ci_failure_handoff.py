@@ -147,7 +147,10 @@ def import_reports():
                 has_failures = has_failures or failed
                 if junit_timing is not None and relative in valid:
                     try:
-                        timing_rows.append({"report_id": report_id, **junit_timing(parsed_root)})
+                        # Run-level artifact selection may include reports from
+                        # earlier producer attempts after a partial rerun.
+                        timing_rows.append({"report_id": report_id, **junit_timing(parsed_root),
+                                            "producer_attempt": None})
                     except (ValueError, TypeError, OverflowError, RuntimeError) as exc:
                         timing_errors.append({"report_id": report_id, "error": type(exc).__name__})
         summary["reports"].append(item)
@@ -170,7 +173,8 @@ def import_reports():
               "scope": "reported_testcase_durations_not_wall_clock",
               "repository": os.environ["SOURCE_REPOSITORY"], "commit_sha": commit_sha,
               "run_id": os.environ.get("SOURCE_RUN_ID") or None,
-              "attempt": os.environ.get("SOURCE_RUN_ATTEMPT") or None,
+              "collection_attempt": os.environ.get("SOURCE_RUN_ATTEMPT") or None,
+              "producer_attempts_verified": False,
               "complete": timing_complete, "provider_available": junit_timing is not None,
               "collection_complete": summary["complete"], "reports": timing_rows,
               "errors": timing_errors, "missing_reports": summary["missing_reports"]}
