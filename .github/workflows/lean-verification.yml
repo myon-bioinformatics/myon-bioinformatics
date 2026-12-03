@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - "lean_verify.py"
+      - "scripts/lean_ci.py"
+      - "scripts/install_lean_elan.sh"
       - "tests/test_lean_verify*.py"
       - "tests/test_lean_workflows.py"
       - "tests/fixtures/lean/**"
@@ -13,12 +15,13 @@ on:
     branches: [main]
     paths:
       - "lean_verify.py"
+      - "scripts/lean_ci.py"
+      - "scripts/install_lean_elan.sh"
       - "tests/test_lean_verify*.py"
       - "tests/test_lean_workflows.py"
       - "tests/fixtures/lean/**"
       - ".github/workflows/lean-verification.yml"
       - ".github/workflows/reusable-lean-verify.yml"
-  workflow_dispatch:
 
 permissions:
   contents: read

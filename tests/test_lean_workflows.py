@@ -39,10 +39,17 @@ class LeanWorkflowTests(unittest.TestCase):
         return next(step for step in self.steps if step.get("name") == name)
 
     def run_python_step(self, name, **env):
-        script = self.step(name)["run"]
-        source = script.split("<<'PY'\n", 1)[1].rsplit("\nPY", 1)[0]
-        return subprocess.run([sys.executable, "-S", "-c", source], env=dict(self.env, **env),
-                              capture_output=True, text=True, timeout=20)
+        stages = {
+            "Initialize verification report": "init",
+            "Validate proof inputs and pinned toolchain": "validate",
+            "Install project Lean toolchain": "install-toolchain",
+            "Verify selected theorems": "verify",
+            "Exercise verifier with actual Lean": "self-test",
+        }
+        stage = stages[name]
+        self.assertIn(" -S .lean-verifier/scripts/lean_ci.py " + stage, self.step(name)["run"])
+        return subprocess.run([sys.executable, "-S", str(ROOT / "scripts/lean_ci.py"), stage],
+                              env=dict(self.env, **env), capture_output=True, text=True, timeout=20)
 
     def validate(self, **env):
         return self.run_python_step("Validate proof inputs and pinned toolchain", **env)
@@ -98,7 +105,9 @@ class LeanWorkflowTests(unittest.TestCase):
         upload = self.step("Preserve verification report")
         self.assertEqual(upload["if"], "always()")
         self.assertEqual(upload["with"]["if-no-files-found"], "error")
-        self.assertFalse(any(step.get("continue-on-error") for step in self.steps))
+        original = self.steps[:self.steps.index(upload) + 1]
+        self.assertFalse(any(step.get("continue-on-error") for step in original))
+        self.assertEqual(upload["with"]["path"], "${{ runner.temp }}/lean-verification/report.json")
 
     def test_wrapper_arguments_and_failure_exit_survive_subprocess_boundary(self):
         self.assertEqual(self.validate(LEAN_USE_LAKE="true").returncode, 0)
@@ -143,7 +152,8 @@ class LeanWorkflowTests(unittest.TestCase):
         checkout = self.step("Checkout verifier at reusable workflow SHA")["with"]
         self.assertEqual(checkout["repository"], "${{ job.workflow_repository }}")
         self.assertEqual(checkout["ref"], "${{ job.workflow_sha }}")
-        install = self.step("Install pinned Elan")["run"]
+        self.assertEqual(self.step("Install pinned Elan")["run"], "bash .lean-verifier/scripts/install_lean_elan.sh")
+        install = (ROOT / "scripts/install_lean_elan.sh").read_text(encoding="utf-8")
         self.assertIn("releases/download/v4.4.0/", install)
         self.assertIn("0e8250aa2be86c7af929ade68db617af9edc8b9ccf6eaf5ece228250d0d032e2", install)
         self.assertLess(install.index("sha256sum --check --status"), install.index("tar -xzf"))
@@ -152,12 +162,39 @@ class LeanWorkflowTests(unittest.TestCase):
         self.assertEqual(call["uses"], "./.github/workflows/reusable-lean-verify.yml")
         self.assertTrue(call["with"]["verifier-self-test"])
         self.assertEqual(call["with"]["theorems"], "VerificationFixture.identity")
+        self.assertNotIn("workflow_dispatch:", (ROOT / ".github/workflows/lean-verification.yml").read_text())
         if shutil.which("bash"):
+            checked = subprocess.run(["bash", "-n", str(ROOT / "scripts/install_lean_elan.sh")],
+                                     capture_output=True, text=True, timeout=10)
+            self.assertEqual(checked.returncode, 0, checked.stderr)
             for step in self.steps:
                 if "run" in step:
                     result = subprocess.run(["bash", "-n"], input=step["run"], text=True,
                                             capture_output=True, timeout=10)
                     self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_transport_is_optional_after_original_report_and_uses_pinned_public_entry(self):
+        original = self.step("Preserve verification report")
+        fetch = self.step("Checkout pinned TalkCompress public entry")
+        pack = self.step("Pack optional verified Lean report transport")
+        upload = self.step("Preserve optional Lean report transport")
+        self.assertLess(self.steps.index(original), self.steps.index(fetch))
+        self.assertEqual(fetch["with"]["ref"], "8f8cf582e6853071d37723277e05fd5ec09c45ca")
+        self.assertEqual(fetch["with"]["repository"], "myon-bioinformatics/TalkCompress")
+        self.assertEqual(fetch["with"]["sparse-checkout"].splitlines(), [
+            "talkcompress.py", "RulePeerCodec/snapshot_delta.py",
+            "RulePeerCodec/json_lexicon.py", "RulePeerCodec/json_packet.py"])
+        self.assertIn("steps.report_upload.outcome == 'success'", fetch["if"])
+        self.assertIn("talkcompress.py pack-json --mode encode", pack["run"])
+        self.assertIn('--input "${{ runner.temp }}/lean-verification/report.json"', pack["run"])
+        self.assertIn("--require-zlib-saving", pack["run"])
+        self.assertIn("hashFiles('lean-verification.packet.json') != ''", upload["if"])
+        self.assertEqual(upload["with"]["name"], "lean-verification-transport")
+        for step in (fetch, pack, upload):
+            self.assertTrue(step["continue-on-error"])
+            self.assertEqual(step["timeout-minutes"], 1)
+        self.assertNotIn("<<'PY'", WORKFLOW.read_text())
+        self.assertNotIn("workflow_dispatch:", WORKFLOW.read_text())
 
 
 if __name__ == "__main__":
