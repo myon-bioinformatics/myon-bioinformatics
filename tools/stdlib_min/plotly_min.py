@@ -7,9 +7,9 @@ standard library, in plotly's default look (colorway, #E5ECF6 plot area, white g
 
 Covered: ``Figure`` (``add_trace`` / ``update_layout`` / ``add_shape`` / ``add_annotation`` /
 ``add_vline`` / ``add_hline`` / ``to_dict`` / ``to_json`` / ``to_html`` / ``write_html`` / ``to_image`` /
-``write_image``) and the traces ``Scatter`` / ``Bar`` / ``Waterfall`` / ``Sankey`` / ``Heatmap``, with
+``write_image``) and the traces ``Scatter`` / ``Bar`` / ``Waterfall`` / ``Sankey`` / ``Heatmap`` / ``Pie``, with
 plotly's "magic underscore" keywords (``line_color=...``). One cartesian plot area (``xaxis`` /
-``yaxis``) or one Sankey per figure; no subplots, 3D, geo, polar, templates or animation. Text uses
+``yaxis``), one Sankey or one Pie per figure; no subplots, 3D, geo, polar, templates or animation. Text uses
 ``FONT`` (Meiryo first) unless ``layout.font.family`` says otherwise. Scope and differences:
 ``docs/plotly-min.md``.
 """
@@ -20,7 +20,7 @@ from html import escape, unescape
 from pathlib import Path
 from types import SimpleNamespace
 
-__all__ = ['Figure', 'Scatter', 'Bar', 'Waterfall', 'Sankey', 'Heatmap', 'graph_objects', 'FONT', 'COLORWAY',
+__all__ = ['Figure', 'Scatter', 'Bar', 'Waterfall', 'Sankey', 'Heatmap', 'Pie', 'graph_objects', 'FONT', 'COLORWAY',
            'PLOTLY_JS']
 
 PLOTLY_JS = '4.1.2'  # plotly.js on the CDN for write_html (v2+ needs an exact version)
@@ -105,7 +105,11 @@ class Heatmap(_Trace):
     kind = 'heatmap'
 
 
-_TRACES = {c.kind: c for c in (Scatter, Bar, Waterfall, Sankey, Heatmap)}
+class Pie(_Trace):
+    kind = 'pie'
+
+
+_TRACES = {c.kind: c for c in (Scatter, Bar, Waterfall, Sankey, Heatmap, Pie)}
 
 
 class Figure:
@@ -185,7 +189,7 @@ class Figure:
 
 
 graph_objects = SimpleNamespace(Figure=Figure, Scatter=Scatter, Bar=Bar, Waterfall=Waterfall, Sankey=Sankey,
-                                Heatmap=Heatmap)
+                                Heatmap=Heatmap, Pie=Pie)
 
 
 # --- SVG ---------------------------------------------------------------------------------------------
@@ -318,14 +322,111 @@ def _legend_items(fig: Figure) -> list:
     return [t for t in fig.data if t.get('name') and t.get('showlegend', True) and t['type'] != 'sankey']
 
 
+def _pie_parts(trace: dict, theme: dict) -> list:
+    """Normalize positive weights without overflowing the total; never change the input JSON."""
+    values = trace.get('values', [])
+    labels = trace.get('labels', [])
+    if (not isinstance(values, (list, tuple)) or not isinstance(labels, (list, tuple))
+            or not values or len(labels) != len(values)
+            or any(not isinstance(label, str) for label in labels)
+            or len(set(labels)) != len(labels)):
+        raise ValueError('pie requires nonempty aligned values and unique string labels')
+    try:
+        valid = all(type(v) in (int, float) and math.isfinite(v) and v >= 0 for v in values)
+    except OverflowError:
+        valid = False
+    if not valid or max(values) <= 0:
+        raise ValueError('pie values must be finite, nonnegative and have a positive total')
+    scale = max(values)
+    weights = [v / scale for v in values]
+    total = math.fsum(weights)
+    order = list(range(len(values)))
+    if trace.get('sort', True):
+        order.sort(key=values.__getitem__, reverse=True)
+    colors = trace.get('marker', {}).get('colors', [])
+    if (not isinstance(colors, (list, tuple))
+            or any(not isinstance(color, str) for color in colors)):
+        raise ValueError('pie marker.colors must be an array of strings')
+    way = theme['colorway']
+    return [(labels[i], values[i], weights[i] / total,
+             colors[i] if i < len(colors) else way[k % len(way)])
+            for k, i in enumerate(order)]
+
+
+def _pie(svg: _Svg, trace: dict, box, parts: list) -> None:
+    """One static pie/donut, using true SVG arcs and the shared text renderer."""
+    hole = trace.get('hole', 0)
+    rotation = trace.get('rotation', 0)
+    direction = trace.get('direction', 'clockwise')
+    try:
+        valid = (type(hole) in (int, float) and math.isfinite(hole) and 0 <= hole < 1
+                 and type(rotation) in (int, float) and math.isfinite(rotation))
+    except OverflowError:
+        valid = False
+    if not valid or direction not in ('clockwise', 'counterclockwise'):
+        raise ValueError('invalid pie hole, rotation or direction')
+    info = trace.get('textinfo', 'percent')
+    if not isinstance(info, str):
+        raise ValueError('invalid pie textinfo')
+    fields = info.split('+')
+    if info != 'none' and (not set(fields) <= {'label', 'value', 'percent'}
+                           or len(fields) != len(set(fields))):
+        raise ValueError('pie textinfo supports label, value, percent or none')
+    x, y, width, height = box
+    r = min(width, height) / 2
+    if r <= 0:
+        raise ValueError('pie needs a positive drawing area')
+    cx, cy = x + width / 2, y + height / 2
+    inner = r * hole
+    sign = 1 if direction == 'clockwise' else -1
+    start = math.radians(rotation % 360) - math.pi / 2
+
+    def point(radius, angle):
+        return f'{_n(cx + radius * math.cos(angle))} {_n(cy + radius * math.sin(angle))}'
+
+    def arc(radius, a, b):
+        # Split half/full circles so identical endpoints never discard a 100% slice.
+        steps = max(1, math.ceil(abs(b - a) / math.pi))
+        sweep = int(b > a)
+        return ''.join(f' A{_n(radius)} {_n(radius)} 0 0 {sweep} '
+                       + point(radius, a + (b - a) * j / steps)
+                       for j in range(1, steps + 1))
+
+    for label, value, fraction, color in parts:
+        if not fraction:
+            continue
+        end = start + sign * math.tau * fraction
+        d = 'M' + point(r, start) + arc(r, start, end)
+        if inner:
+            d += ' L' + point(inner, end) + arc(inner, end, start)
+        else:
+            d += f' L{_n(cx)} {_n(cy)}'
+        svg.raw(f'<path d="{d} Z" fill="{escape(color)}"/>')
+        if info != 'none':
+            text = {'label': escape(label), 'value': str(value), 'percent': f'{fraction:.1%}'}
+            angle = (start + end) / 2
+            radius = (r + inner) / 2
+            svg.text(cx + radius * math.cos(angle), cy + radius * math.sin(angle),
+                     '<br>'.join(text[field] for field in fields))
+        start = end
+
+
 def _svg(fig: Figure, width=None, height=None) -> str:
     lay = fig.layout
     theme = _theme(lay)
     w, h = int(width or lay.get('width', 700)), int(height or lay.get('height', 500))
     svg = _Svg(w, h, {**{'family': FONT}, **lay.get('font', {})}, theme['ink'])
     m = {'l': 80, 'r': 80, 't': 100, 'b': 80, **lay.get('margin', {})}
-    legend = _legend_items(fig)
-    show_legend = lay.get('showlegend', len(legend) > 1) and bool(legend)
+    pies = [t for t in fig.data if t['type'] == 'pie']
+    if pies and len(fig.data) != 1:
+        raise ValueError('plotly_min supports one pie per figure, without other traces')
+    parts = _pie_parts(pies[0], theme) if pies else []
+    if pies:
+        legend = ([{'type': 'bar', 'name': label, 'marker': {'color': color}}
+                   for label, _, _, color in parts] if pies[0].get('showlegend', True) else [])
+    else:
+        legend = _legend_items(fig)
+    show_legend = lay.get('showlegend', bool(pies) or len(legend) > 1) and bool(legend)
     spec = lay.get('legend', {})
     size = spec.get('font', {}).get('size', svg.size)
     if show_legend and 'x' not in spec:  # plotly's default legend sits right of the plot and pushes the margin
@@ -344,7 +445,11 @@ def _svg(fig: Figure, width=None, height=None) -> str:
         anchor = {'center': 'middle', 'right': 'end'}.get(title.get('xanchor'), 'start')
         svg.text(max(x, 8) if anchor == 'start' else x, m['t'] / 2, title['text'], anchor=anchor,
                  size=title.get('font', {}).get('size', 17))
-    if any(t['type'] == 'sankey' for t in fig.data):
+    if pies:
+        _pie(svg, pies[0], box, parts)
+        for note in lay.get('annotations', []):
+            _annotation(svg, note, box, {})
+    elif any(t['type'] == 'sankey' for t in fig.data):
         for trace in fig.data:
             if trace['type'] == 'sankey':
                 _sankey(svg, trace, box, theme)
@@ -368,7 +473,7 @@ def _legend(svg: _Svg, fig: Figure, items: list, box, w: int, m: dict, size: flo
     ly -= {'bottom': row * len(items), 'middle': row * len(items) / 2}.get(spec.get('yanchor'), 0)
     for i, trace in enumerate(items):
         x, y = lx, ly + row * (i + 0.5)
-        color = _trace_color(trace, fig.data.index(trace), theme)
+        color = _trace_color(trace, fig.data.index(trace) if trace in fig.data else i, theme)
         mode = _mode(trace) if trace['type'] == 'scatter' else ''
         if 'lines' in mode:
             line = trace.get('line', {})
