@@ -215,30 +215,9 @@ def test_checked_in_registry_and_parent_lock():
         json.loads((root / "vendor-consumers.json").read_text(encoding="utf-8"))
     )
     by_repo = {row["repository"]: row for row in doc["consumers"]}
-    expected_locked = {
-        "myon-bioinformatics/myon-bioinformatics",
-        "myon-bioinformatics/yourself",
-        "myon-bioinformatics/nvd_nist_known_vulns",
-        "myon-bioinformatics/ascii_artist",
-        "myon-bioinformatics/markdown",
-        "myon-bioinformatics/mcp-toolcall-lab",
-        "myon-bioinformatics/Ironmate",
-        "myon-bioinformatics/BrowserTestKit",
-        "myon-bioinformatics/PySaiyanWeBoo",
-        "myon-bioinformatics/Aoi",
-        "myon-bioinformatics/Err-o-RoadRunner",
-        "myon-bioinformatics/cli_args",
-        "myon-bioinformatics/gh_identity",
-        "myon-bioinformatics/xprobe",
-        "myon-bioinformatics/myon-bioinformatics.github.io",
-        "myon-bioinformatics/SciSeqInfSuites",
-        "myon-bioinformatics/SakAnalytics",
-        "myon-bioinformatics/PythDRagoras",
-        "myon-bioinformatics/BlueProbe",
-        "myon-bioinformatics/FluidFullSpeedSimulation",
-        "myon-bioinformatics/OnTautoLogy",
-        "myon-bioinformatics/NagoyAction",
-    }
+    # The independently observed child-heads inventory is the exact locked scope.
+    # test_vendor_contracts also requires a reviewed adoption fixture for new consumers.
+    expected_locked = set(json.loads((root / "child-heads.json").read_text(encoding="utf-8"))["heads"])
     assert {repo for repo, row in by_repo.items() if row["state"] == "locked"} == expected_locked
     assert by_repo["myon-bioinformatics/convert_img_fmt_to_webp-CUI-"]["state"] == "legacy"
     # xprobe does not self-enroll xprobe.py; it consumes parent files and cli_args.
