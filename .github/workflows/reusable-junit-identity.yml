@@ -71,25 +71,9 @@ jobs:
           pattern: ${{ inputs.artifact-pattern }}
           path: reports/${{ steps.layout.outputs.single_artifact }}
           merge-multiple: false
-      - name: Import bounded reports
-        id: import_reports
-        if: always()
-        env:
-          PYTHONPATH: shared-xprobe
-          SOURCE_REPOSITORY: ${{ github.repository }}
-          EXPECTED_REPORTS: ${{ inputs.expected-reports }}
-          COMMIT_SHA: ${{ inputs.commit-sha }}
-        run: python -S shared-collector/scripts/ci_failure_handoff.py import-reports
-      - name: Preserve collection evidence
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ${{ inputs.output-artifact }}
-          path: identity/
-          if-no-files-found: error
       - name: Fetch failure investigator
         id: erroroadrunner
-        if: ${{ !cancelled() && (failure() || inputs.producer-failed || steps.import_reports.outputs.has_failures == 'true') }}
+        if: ${{ !cancelled() }}
         continue-on-error: true
         timeout-minutes: 1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -104,6 +88,24 @@ jobs:
             /errlib/
             /pyproject.toml
           sparse-checkout-cone-mode: false
+      - name: Import bounded reports
+        id: import_reports
+        if: always()
+        env:
+          PYTHONPATH: shared-xprobe:shared-erroroadrunner
+          SOURCE_REPOSITORY: ${{ github.repository }}
+          SOURCE_RUN_ID: ${{ github.run_id }}
+          SOURCE_RUN_ATTEMPT: ${{ github.run_attempt }}
+          EXPECTED_REPORTS: ${{ inputs.expected-reports }}
+          COMMIT_SHA: ${{ inputs.commit-sha }}
+        run: python -S shared-collector/scripts/ci_failure_handoff.py import-reports
+      - name: Preserve collection evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.output-artifact }}
+          path: identity/
+          if-no-files-found: error
       - name: Investigate failing reports
         id: investigation
         if: ${{ !cancelled() && steps.import_reports.outputs.has_failures == 'true' && steps.erroroadrunner.outcome == 'success' }}

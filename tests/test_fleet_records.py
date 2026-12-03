@@ -540,6 +540,63 @@ class RealCheckouts(unittest.TestCase):
         self.assertTrue({"tested_by", "derived_from"} <= set(kinds))
 
 
+
+class CITimingTests(unittest.TestCase):
+    def inputs(self):
+        identity = {"repository": "o/r", "run_id": 7, "attempt": 2}
+        run = dict(identity, schema="gh-identity-run/1", head_sha="a" * 40,
+                   event="push", status="completed", conclusion="success")
+        def job(job_id, start, end):
+            stamp = lambda sec: f"2026-12-03T00:00:{sec:02d}Z"
+            return {"job_id": job_id, "run_id": 7, "attempt": 2, "head_sha": "a" * 40,
+                    "created_at": stamp(0), "started_at": stamp(start), "completed_at": stamp(end),
+                    "status": "completed", "conclusion": "success",
+                    "steps": [{"number": 1, "status": "completed", "conclusion": "success",
+                               "started_at": stamp(start), "completed_at": stamp(end)}]}
+        obs = dict(identity, schema="gh-identity-jobs/1", complete=True, count=3,
+                   jobs=[job(1, 5, 20), job(2, 10, 30),
+                         dict(job(3, 0, 0), conclusion="skipped")])
+        return run, obs
+
+    def timing(self, run, obs):
+        return records.ci_timing("o/r", "a" * 40, "push", 7, 2, run, obs)
+
+    def test_parallel_jobs_are_not_wall_time_and_skipped_excluded(self):
+        run, obs = self.inputs()
+        out = self.timing(run, obs)
+        self.assertEqual(out["state"], "observed")
+        self.assertEqual(out["actual_jobs"], 2)
+        self.assertEqual(out["sum_measured_job_seconds"], 35)
+        self.assertEqual(out["job_span_seconds"], 25)
+        self.assertEqual(out["jobs"][0]["created_to_start_seconds"], 5)
+        self.assertEqual(out["jobs"][1]["steps"][0]["execution_seconds"], 20)
+        self.assertIsNone(out["jobs"][2]["execution_seconds"])
+
+    def test_missing_reversed_and_running_measurements_are_partial(self):
+        run, obs = self.inputs()
+        del obs["jobs"][0]["created_at"]
+        del obs["jobs"][0]["steps"][0]["started_at"]
+        obs["jobs"][1]["completed_at"] = "2026-12-03T00:00:01Z"
+        out = self.timing(run, obs)
+        self.assertEqual(out["state"], "partial")
+        self.assertIsNone(out["job_span_seconds"])
+        self.assertEqual(out["sum_measured_job_seconds"], 15)
+        self.assertFalse(out["complete_step_timing"])
+        self.assertFalse(out["complete_created_to_start_timing"])
+        run["status"] = "in_progress"
+        obs["jobs"][0]["status"] = "in_progress"
+        self.assertIsNone(self.timing(run, obs)["sum_measured_job_seconds"])
+
+    def test_wrong_attempt_head_partial_page_and_duplicate_id_are_unverifiable(self):
+        for defect in ("attempt", "head", "page", "duplicate"):
+            with self.subTest(defect=defect):
+                run, obs = self.inputs()
+                if defect == "attempt": obs["attempt"] = 1
+                if defect == "head": obs["jobs"][0]["head_sha"] = "b" * 40
+                if defect == "page": obs["count"] = 4
+                if defect == "duplicate": obs["jobs"][1]["job_id"] = 1
+                self.assertEqual(self.timing(run, obs)["state"], "unverifiable")
+
 if __name__ == "__main__":
     unittest.main()
 

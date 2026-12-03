@@ -25,10 +25,14 @@ to all workflows and child consumers, not just this repository.
 - Declare `needs`, `if`, `uses`, `with`, matrices, permissions, caches
   and evidence. Invoke canonical CLIs; no new embedded implementation.
   Move generic processing to its owner and remove the obsolete copy.
-- **NagoyAction** leads generic CI/pipeline orchestration and workflow
-  validation (`doctor/show/run`, `localci`, `actionlint`); extend it
-  upstream rather than build another runner or checker. Parent governance,
-  reusable workflow distribution and source-pin verification remain here.
+- **GitHub Actions** is the actual hosted execution backbone; retain its
+  native declarative scheduling, `needs`, `if`, matrices, permissions and
+  artifact transport. **NagoyAction** provides reusable pipeline execution,
+  workflow inspection and local preflight (`doctor/show/run`, `localci`,
+  `actionlint`), not a replacement runner or mandatory intermediary. Extend
+  that capability upstream when needed; GitHub-backed operations require
+  GitHub or verified cached evidence. Parent governance, workflow distribution
+  and source-pin verification remain here.
 - Check **olnm** (OneLaunchNumerousModules) for existing one-command
   invocations, **QueRyu** for verified acquisition/cache/provenance and
   **CCCC** (CaChereCyCle) for reusable verified assets/byte primitives and

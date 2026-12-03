@@ -1961,9 +1961,10 @@ def jobs(r, run_id, attempt=None, transport="auto", timeout=30):
   if not isinstance(steps,list) or any(not isinstance(step,dict) for step in steps):raise Error("invalid_json")
   out.append({"job_id":x.get("id"),"run_id":x.get("run_id"),"attempt":x.get("run_attempt"),"head_sha":x.get("head_sha"),
    "name":x.get("name"),"status":x.get("status"),"conclusion":x.get("conclusion"),
-   "started_at":x.get("started_at"),"completed_at":x.get("completed_at"),
+   "created_at":x.get("created_at"),"started_at":x.get("started_at"),"completed_at":x.get("completed_at"),
    "url":x.get("html_url"),"steps":[{"number":step.get("number"),"name":step.get("name"),
-   "status":step.get("status"),"conclusion":step.get("conclusion")} for step in (x.get("steps") or [])]})
+   "status":step.get("status"),"conclusion":step.get("conclusion"),
+   "started_at":step.get("started_at"),"completed_at":step.get("completed_at")} for step in (x.get("steps") or [])]})
  return {"schema":"gh-identity-jobs/1","repository":r,"run_id":run_id,"attempt":attempt,
   "complete":True,"count":len(out),"jobs":out,"observed_at":now()}
 

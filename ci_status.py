@@ -1084,12 +1084,43 @@ def _heartbeat_cli(argv):
     return 2 if out["state"] == "unverifiable" else 1 if out["state"] in ("failure", "not_collected") else 0
 
 
+def _timing_cli(argv):
+    from fleet_records import ci_timing
+    p = argparse.ArgumentParser(prog="ci_status.py --timing",
+                                description="Read exact Actions attempt job/step timing, without modifying CI.")
+    p.add_argument("repository")
+    p.add_argument("--head-sha", required=True)
+    p.add_argument("--event", required=True)
+    p.add_argument("--run-id", required=True, type=int)
+    p.add_argument("--attempt", required=True, type=int)
+    a = p.parse_args(argv)
+    name = repository(a.repository)
+    # Validate the expected identity before any network read.
+    try:
+        ci_timing(name, a.head_sha, a.event, a.run_id, a.attempt, None, None)
+    except ValueError as exc:
+        p.error(str(exc))
+    try:
+        if ghi is None:
+            raise RuntimeError("observer_unavailable")
+        run = ghi.run(name, a.run_id, attempt=a.attempt)
+        jobs = ghi.jobs(name, a.run_id, attempt=a.attempt)
+        out = ci_timing(name, a.head_sha, a.event, a.run_id, a.attempt, run, jobs)
+    except (RuntimeError, ValueError, OSError, AttributeError, TypeError):
+        out = ci_timing(name, a.head_sha, a.event, a.run_id, a.attempt, None, None)
+        out["reason"] = "observation_error"
+    print(json.dumps(out, ensure_ascii=False))
+    return 0 if out["state"] == "observed" else 2
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     if argv and argv[0] == "--verify-workflow":
         return _verify_workflow_cli(argv[1:])
     if argv and argv[0] == "--heartbeat":
         return _heartbeat_cli(argv[1:])
+    if argv and argv[0] == "--timing":
+        return _timing_cli(argv[1:])
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("repository", nargs="?",help="OWNER/REPO or REPO#PR (default: the all-repositories view of --repos)")
     target = p.add_mutually_exclusive_group()
