@@ -301,7 +301,7 @@
       "repository": "myon-bioinformatics/QueRyu",
       "commit": "cd654516ba86894e15b5f471683c8ffb58609daa",
       "source": "queryu.py",
-      "reason": "Heartbeat parent: pinned standalone condition, acquisition, or partial-logic API; optional upstream features are not used or enrolled across the fleet.",
+      "reason": "Heartbeat parent: pinned standalone condition, acquisition, or partial-logic API; optional upstream features are not used or enrolled across the fleet. Explicit NagoyAction consumer for required fixed-tree acquisition; no general fleet enrollment.",
       "default_enrollment": {
         "enrollment": "skipped",
         "reason": "requires_external_package"
@@ -310,6 +310,10 @@
         "myon-bioinformatics/myon-bioinformatics": {
           "enrollment": "enrolled",
           "reason": "locked_vendor_copy"
+        },
+        "myon-bioinformatics/NagoyAction": {
+          "enrollment": "enrolled",
+          "reason": "reviewed_consumer_use"
         }
       }
     },
