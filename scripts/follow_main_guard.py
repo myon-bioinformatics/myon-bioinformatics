@@ -194,9 +194,19 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         record["elapsed_ms"] = int((time.monotonic() - started) * 1000)
         audit_write(args.audit, record)
-        if junit_report() is not None and os.environ.get("GITHUB_OUTPUT"):
+        if os.environ.get("GITHUB_OUTPUT"):
             with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-                output.write("tested_commit_sha=" + (record["junit_commit_sha"] or "") + "\n")
+                if junit_report() is not None:
+                    output.write("tested_commit_sha=" + (record["junit_commit_sha"] or "") + "\n")
+                # A downstream checkout identity is not a claim of full CI coverage.
+                if record["status"] == "pushed":
+                    output.write("result_commit_sha=" + record["final_commit_sha"] + "\n")
+                    output.write("result_tree_sha=" + record["final_tree_sha"] + "\n")
+                elif (record["status"] == "unchanged"
+                      and os.environ.get("GITHUB_EVENT_NAME") == "schedule"
+                      and os.environ.get("GITHUB_REF", "refs/heads/main") == "refs/heads/main"):
+                    output.write("result_commit_sha=" + record["base_sha"] + "\n")
+                    output.write("result_tree_sha=" + sha("HEAD^{tree}") + "\n")
 
 
 if __name__ == "__main__":

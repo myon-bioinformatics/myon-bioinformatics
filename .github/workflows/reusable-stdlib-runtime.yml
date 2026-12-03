@@ -18,6 +18,14 @@ on:
       timeout-minutes:
         type: number
         default: 15
+      checkout-ref:
+        description: "Optional exact commit for downstream checks after a scheduled update"
+        type: string
+        default: ""
+      checkout-tree:
+        description: "Optional exact tree; if supplied, checkout-ref must also be an exact commit"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -39,6 +47,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ inputs.checkout-ref || github.sha }}
+      - name: Verify explicit checkout identity
+        if: inputs.checkout-ref != '' || inputs.checkout-tree != ''
+        env:
+          EXPECTED_COMMIT: ${{ inputs.checkout-ref }}
+          EXPECTED_TREE: ${{ inputs.checkout-tree }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT"
+          if [ -n "$EXPECTED_TREE" ]; then
+            test "$(git rev-parse HEAD^{tree})" = "$EXPECTED_TREE"
+          fi
       - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         # The latest lane must not reuse an older system Python before venv creation.
         env:

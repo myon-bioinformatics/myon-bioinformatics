@@ -10,6 +10,12 @@ on:
       tested-commit-sha:
         description: "Exact candidate commit for preserved JUnit, empty if not verified"
         value: ${{ jobs.follow-main.outputs.tested_commit_sha }}
+      result-commit-sha:
+        description: "Exact pushed commit, or unchanged schedule checkout; empty on failure/preview"
+        value: ${{ jobs.follow-main.outputs.result_commit_sha }}
+      result-tree-sha:
+        description: "Tree of result-commit-sha; checkout identity, not full CI coverage"
+        value: ${{ jobs.follow-main.outputs.result_tree_sha }}
     inputs:
       after:
         description: "Bash after follow-main and uv lock (regenerate files that depend on the new code)"
@@ -37,6 +43,8 @@ jobs:
     timeout-minutes: 34  # Existing safe-update budget plus four optional transport steps.
     outputs:
       tested_commit_sha: ${{ steps.gate.outputs.tested_commit_sha }}
+      result_commit_sha: ${{ steps.gate.outputs.result_commit_sha }}
+      result_tree_sha: ${{ steps.gate.outputs.result_tree_sha }}
     permissions:
       contents: write
     steps:
