@@ -546,6 +546,34 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(open_membership({'records': [stale], 'inventory': [], 'open_pr_inventory': [{'repository': 'o/r', 'complete': True, 'open_pr_numbers': []}]})['open'], [])
         self.assertIsNone(open_membership({'records': [], 'inventory': [{'repo': 'o/missing'}], 'open_pr_inventory': [{'repository': 'o/r', 'complete': True, 'open_pr_numbers': []}]})['count'])
 
+    def test_focus_view_uses_shared_plotly_svg_and_keeps_observed_fields(self):
+        import base64
+        import xml.etree.ElementTree as ET
+        from scripts.unified_operations import _focus_figure, _focus_graph
+        from tools.stdlib_min.plotly_min import Figure
+        from copy import deepcopy
+        item = {'label': '<script>label</script>', 'row': {'state': '調査中'}}
+        facts = [('Job', 'hasJob', '<script>unsafe</script>', None)] * 15
+        original = deepcopy((item, facts))
+        spec = _focus_figure(item, facts)
+        self.assertEqual(len(spec['layout']['annotations']), 30)
+        self.assertEqual(len(spec['layout']['shapes']), 29)
+        self.assertEqual((item, facts), original)
+        html = _focus_graph(item, facts)
+        self.assertNotIn('<svg', html)
+        self.assertNotIn('<script', html)
+        payload = html.split('base64,', 1)[1].split('"', 1)[0]
+        raw = base64.b64decode(payload, validate=True)
+        self.assertEqual(raw, Figure(spec).to_image('svg'))
+        root = ET.fromstring(raw)
+        ns = '{http://www.w3.org/2000/svg}'
+        self.assertEqual(len(list(root.iter(ns + 'script'))), 0)
+        texts = [node.text for node in root.iter(ns + 'text')]
+        self.assertIn('Job / hasJob', texts)
+        self.assertIn('<script>unsafe</script>', texts)
+        self.assertIn('Observation / 調査中', texts)
+        self.assertEqual(len(_focus_figure(item, [])['layout']['shapes']), 1)
+
     def test_convergence_uses_authoritative_membership_instead_of_missing_detail_records(self):
         from scripts.unified_operations import _convergence
         for row, count, missing in (({'complete': True, 'open_pr_numbers': []}, '0', False), ({'complete': False, 'open_pr_numbers': None}, '未確認', False),
