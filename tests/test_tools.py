@@ -1868,6 +1868,68 @@ def test_plotly_min_svg_is_deterministic_and_meiryo(tmp_path):
     assert {t.get("font-family") for t in _svg_tree(fig).iter(_SVG + "text")} == {"serif"}
 
 
+def test_plotly_min_pie_and_donut_geometry():
+    pm = _plotly_min()
+    layout = {"width": 400, "height": 400, "margin": {"l": 0, "r": 0, "t": 0, "b": 0},
+              "showlegend": False}
+    trace = pm.Pie(labels=["A<&>", "B", "zero"], values=[1, 3, 0], sort=False,
+                   marker_colors=["#123456", "#abcdef", "#000000"], textinfo="label+percent")
+    fig = pm.Figure(trace, layout)
+    original = fig.to_dict()
+    assert pm.Figure(json.loads(fig.to_json())).to_dict() == original
+    root = _svg_tree(fig)
+    paths = list(root.iter(_SVG + "path"))
+    assert len(paths) == 2
+    assert paths[0].get("d") == "M200 0 A200 200 0 0 1 400 200 L200 200 Z"
+    assert [p.get("fill") for p in paths] == ["#123456", "#abcdef"]
+    texts = [t.text for t in root.iter(_SVG + "text")]
+    assert "A<&>" in texts and "25.0%" in texts and "75.0%" in texts and "zero" not in texts
+    assert fig.to_dict() == original and fig.to_image() == fig.to_image()
+
+    full = pm.Figure(pm.Pie(labels=["all"], values=[1], hole=0.5, textinfo="none"), layout)
+    path = next(_svg_tree(full).iter(_SVG + "path")).get("d")
+    assert path == ("M200 0 A200 200 0 0 1 200 400 A200 200 0 0 1 200 0 "
+                    "L200 100 A100 100 0 0 0 200 300 A100 100 0 0 0 200 100 Z")
+    reverse = pm.Figure(pm.Pie(labels=["A", "B"], values=[1, 3], sort=False,
+                              direction="counterclockwise", rotation=90, textinfo="none"), layout)
+    assert next(_svg_tree(reverse).iter(_SVG + "path")).get("d") == (
+        "M400 200 A200 200 0 0 0 200 0 L200 200 Z")
+
+    # Overflow-safe normalization, default sorting, legend colors and labels.
+    big = pm.Figure(pm.Pie(labels=["small", "big"], values=[1e308, 1.5e308],
+                           marker_colors=["red", "blue"]))
+    root = _svg_tree(big)
+    assert [p.get("fill") for p in root.iter(_SVG + "path")] == ["blue", "red"]
+    texts = [t.text for t in root.iter(_SVG + "text")]
+    assert all(label in texts for label in ("small", "big", "40.0%", "60.0%"))
+
+
+@pytest.mark.parametrize("args", [
+    {"labels": [], "values": []},
+    {"labels": ["a"], "values": [0]},
+    {"labels": ["a"], "values": [-1]},
+    {"labels": ["a"], "values": [float("nan")]},
+    {"labels": ["a"], "values": [float("inf")]},
+    {"labels": ["a"], "values": [True]},
+    {"labels": ["a"], "values": [1, 2]},
+    {"labels": ["a", "a"], "values": [1, 2]},
+    {"labels": ["a"], "values": [1], "hole": 1},
+    {"labels": ["a"], "values": [1], "hole": -0.1},
+    {"labels": ["a"], "values": [1], "rotation": float("inf")},
+    {"labels": ["a"], "values": [1], "direction": "other"},
+])
+def test_plotly_min_pie_rejects_invalid_geometry(args):
+    pm = _plotly_min()
+    with pytest.raises(ValueError):
+        pm.Figure(pm.Pie(**args)).to_image()
+
+
+def test_plotly_min_pie_rejects_mixed_traces():
+    pm = _plotly_min()
+    with pytest.raises(ValueError, match="one pie"):
+        pm.Figure([pm.Pie(labels=["a"], values=[1]), pm.Bar(x=[1], y=[2])]).to_image()
+
+
 def test_plotly_min_scatter_is_linear_in_the_data():
     pm = _plotly_min()
     go = pm.graph_objects
