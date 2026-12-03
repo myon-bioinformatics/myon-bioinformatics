@@ -637,6 +637,89 @@ class CITimingTests(unittest.TestCase):
                 if defect == "duplicate": obs["jobs"][1]["job_id"] = 1
                 self.assertEqual(self.timing(run, obs)["state"], "unverifiable")
 
+    def test_existing_positive_discovery_row_avoids_another_run_read(self):
+        run, obs = self.inputs()
+        row = {k: v for k, v in run.items() if k not in ("schema", "repository")}
+        row.update(workflow_id=11, head_branch="main")
+        discovery = {"schema": "gh-identity-workflow-runs/1", "repository": "o/r",
+                     "workflow_id": 11, "count": 1, "complete": False, "runs": [row],
+                     "filters": {"head_sha": "a" * 40, "event": "push", "branch": "main"}}
+        out = self.timing(discovery, obs)
+        self.assertEqual(out["state"], "observed")
+        self.assertEqual(out["run_source"], "workflow_run_discovery")
+        self.assertFalse(out["discovery_complete"])
+        self.assertEqual(out["job_span_seconds"], self.timing(run, obs)["job_span_seconds"])
+        for defect in ("filter", "branch", "duplicate", "count", "attempt"):
+            with self.subTest(defect=defect):
+                bad = json.loads(json.dumps(discovery))
+                if defect == "filter": bad["filters"]["event"] = "pull_request"
+                if defect == "branch": bad["runs"][0]["head_branch"] = "topic"
+                if defect == "duplicate":
+                    bad["runs"].append(dict(bad["runs"][0]))
+                    bad["count"] = 2
+                if defect == "count": bad["count"] = 2
+                if defect == "attempt": bad["runs"][0]["attempt"] = 1
+                self.assertEqual(self.timing(bad, obs)["state"], "unverifiable")
+
+
+class JUnitTimingReceiptTests(unittest.TestCase):
+    def fixture(self):
+        row = {"report_id": "junit-" + "f" * 64, "cases": 573, "timed_cases": 573,
+               "missing_duration": 0, "invalid_duration": 0, "under_10ms": 507,
+               "case_seconds": 19.627, "complete": True, "producer_attempt": None,
+               "slow_cases": [{"case": "PRIVATE INPUT LABEL", "seconds": 1.96}]}
+        return {"schema": "erroroadrunner-junit-timing/1", "unit": "seconds",
+                "scope": "reported_testcase_durations_not_wall_clock", "repository": "o/r",
+                "commit_sha": "a" * 40, "run_id": "7", "collection_attempt": "2",
+                "complete": True, "provider_available": True, "collection_complete": True,
+                "producer_attempts_verified": False, "errors": [], "missing_reports": [],
+                "reports": [row]}
+
+    def receipt(self, doc, **updates):
+        text = json.dumps(doc)
+        return {"repository": "o/r", "head_sha": "a" * 40, "run_id": 7,
+                "artifact_id": 17, "member": "timing.json", "complete": True,
+                "text": text, "sha256": hashlib.sha256(text.encode()).hexdigest(), **updates}
+
+    def observe(self, artifact):
+        return records.ci_junit_timing_receipt(artifact, repository="o/r", head_sha="a" * 40,
+                                               run_id=7, attempt=2)
+
+    def test_real_shape_retains_counts_without_claiming_producer_attempt(self):
+        out = self.observe(self.receipt(self.fixture()))
+        self.assertEqual(out["state"], "recorded")
+        self.assertEqual(out["collection_attempt"], 2)
+        self.assertFalse(out["producer_attempts_verified"])
+        self.assertEqual(out["reports"][0]["case_seconds"], 19.627)
+        self.assertNotIn("PRIVATE INPUT", json.dumps(out))
+
+    def test_partial_collection_is_not_success_and_missing_is_not_zero(self):
+        doc = self.fixture()
+        doc.update(complete=False, collection_complete=False, missing_reports=["private/path"])
+        row = doc["reports"][0]
+        row.update(cases=1, timed_cases=0, missing_duration=1, under_10ms=0, case_seconds=None, complete=False)
+        out = self.observe(self.receipt(doc))
+        self.assertEqual(out["state"], "partial")
+        self.assertEqual(out["missing_reports_count"], 1)
+        self.assertIsNone(out["reports"][0]["case_seconds"])
+        self.assertNotIn("private/path", json.dumps(out))
+
+    def test_mismatched_and_malformed_receipts_fail_closed(self):
+        for defect in ("digest", "attempt", "commit", "artifact", "count", "duplicate", "nan", "flags"):
+            with self.subTest(defect=defect):
+                doc = self.fixture()
+                fields = {}
+                if defect == "digest": fields["sha256"] = "0" * 64
+                if defect == "attempt": doc["collection_attempt"] = "1"
+                if defect == "commit": doc["commit_sha"] = "b" * 40
+                if defect == "artifact": fields["run_id"] = 8
+                if defect == "count": doc["reports"][0]["timed_cases"] = 572
+                if defect == "duplicate": doc["reports"].append(dict(doc["reports"][0]))
+                if defect == "nan": doc["reports"][0]["case_seconds"] = float("nan")
+                if defect == "flags": doc["complete"] = False
+                with self.assertRaises(ValueError): self.observe(self.receipt(doc, **fields))
+
+
 if __name__ == "__main__":
     unittest.main()
 
