@@ -27,8 +27,10 @@ they deliberately update that pin.
 
 The reusable workflow now declares the five local orchestration stages as
 `python -S shared-collector/scripts/ci_failure_handoff.py <stage>`.
-The parent owns the dispatch module; it is sparse-checked out from parent
-`main` with `persist-credentials: false`. The stage names are
+The parent owns the dispatch module; children sparse-check it out from parent
+`main` with `persist-credentials: false`. For a pull request whose head is in the
+parent repository itself, CI verifies the exact PR head SHA; forks cannot select
+untrusted dispatcher code. The stage names are
 `select-layout`, `import-reports`, `investigate-junit`,
 `investigate-setup` and `prepare-handoff`. Their existing contracts,
 artifact identities, bounds, failure states, and step conditions are unchanged.
