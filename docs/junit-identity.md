@@ -25,6 +25,21 @@ they deliberately update that pin.
       commit-sha: ${{ github.sha }}
 ```
 
+The reusable workflow now declares the five local orchestration stages as
+`python -S shared-collector/scripts/ci_failure_handoff.py <stage>`.
+The parent owns the dispatch module. The workflow sparse-checks it out from
+`job.workflow_repository` at `job.workflow_sha` with `persist-credentials: false`.
+A new `@main` invocation still follows `main`; a partial re-run that reuses old
+workflow YAML also reuses its dispatcher. Caller event data does not select the
+script revision. The stage names are
+`select-layout`, `import-reports`, `investigate-junit`,
+`investigate-setup` and `prepare-handoff`. Their existing contracts,
+artifact identities, bounds, failure states, and step conditions are unchanged.
+The parent module only routes evidence: xprobe still imports JUnit, Err-o-RoadRunner
+still investigates failure evidence, and cli_args still executes bounded
+setup commands. The tests execute the actual module under the same CLI stage
+selection, rather than evaluating a copied YAML heredoc.
+
 The calling job still collects reports after producer failures, while cancelled
 runs can stop. Keep step-level `if: always()` on raw XML and collected-evidence
 uploads.
@@ -172,3 +187,15 @@ files in the handoff. Missing originals remain missing. Do not add ticket case
 counts to product-test statistics. No raw logs, fabricated product testcases,
 or new JUnit writer. If the provider/runner is unavailable, the existing JSON
 handoff still records the evidence gap.
+
+
+### Lanes that do not produce JUnit
+
+An intentionally non-JUnit lane may pass `log-only: true` and
+`expected-reports: '[]'`, with `producer-failed` derived from failed `needs`.
+The reusable job does not run for successful, skipped or cancelled producers.
+It does not download product JUnit, emit product identities or report that a
+JUnit file is missing. Existing Err-o-RoadRunner log investigation and recovery
+tickets apply to confirmed failed jobs in the exact attempt. If the jobs or
+logs cannot be retrieved, the handoff records that evidence gap. A log-only
+receipt does not certify product tests.

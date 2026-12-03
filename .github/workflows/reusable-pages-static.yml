@@ -129,6 +129,7 @@ jobs:
           PAGES_INPUTS_JSON: ${{ toJSON(inputs) }}
           PAGES_WORKFLOW_SHA: ${{ job.workflow_sha }}
           PAGES_WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          GUIDE_MANAGED_CHROMIUM: ${{ github.event_name == 'pull_request' && github.repository == job.workflow_repository && '1' || '0' }}
         run: >-
           python3 -S .pages-verifier/scripts/pages_guide_cache.py plan
           --workspace . --tool-root .pages-verifier --output "$RUNNER_TEMP/guide-plan.json"
@@ -362,9 +363,14 @@ jobs:
               # A uv overlay can include packages from the base interpreter. Use the
               # same isolated environment construction as the measured generation.
               if runtime=$(cd .pages-verifier/scripts && python3 -B -S -c \
-                'import sys; from pages_guide_cache import prepare_runtime; print(prepare_runtime(sys.argv[1:]))' \
-                playwright "$BTK" "$pinned_pswb"); then
-                verifier=("$runtime")
+                'import sys; from pages_guide_cache import prepare_verification_runtime; print(*prepare_verification_runtime(*sys.argv[1:]), sep=chr(10))' \
+                "$GUIDE_RECORDED_PLAN" "$BTK" "$pinned_pswb"); then
+                mapfile -t prepared <<< "$runtime"
+                verifier=("${prepared[0]}")
+                if [ -n "${prepared[1]:-}" ]; then
+                  PSWB_CHROME="${prepared[1]}"
+                  export PSWB_CHROME
+                fi
               fi
             fi
             "${verifier[@]}" .pages-verifier/scripts/verify_pages_artifact.py .downloaded-pages/artifact.tar \

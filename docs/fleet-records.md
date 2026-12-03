@@ -115,6 +115,8 @@ Dependency edges additionally carry `registered`: whether `vendor-consumers.json
   (last 8 inline, all counted) and `rows_with_counterexamples`, so a newer Supported never hides an older Refuted.
 - CI per head (`ci_state`): only rows for the current head count; every attempt is kept; a retry that passed
   sets `retried_after_failure`; separate jobs (environments) stay separate.
+- CI生存確認: `ci_heartbeat(repository, workflow_id, head_sha, discovery, expected=…, overdue=…, complete_from_start=…)` は既存 `gh_identity.workflow_run_discovery` の厳密な main・SHA・event・workflow ID 検索結果を `ci_state` に渡す。期待した実行で猶予を過ぎ、先頭から完全に取得してもrunが無い場合のみ `not_collected / expected_run_missing / critical` とする。全attemptが取消・skip・neutralのまま猶予を過ぎた場合は `required_verification_missing` と区別する。発火条件が不明、途中ページ・取得不能・別SHA/PR専用CIは `unverifiable` であり成功や停止確定ではない。呼出元が workflow 定義と差分から期待条件・猶予を決める。定期実行の時刻・回次の検証は呼出元の責務で、このhead限定APIはcronを評価しない。
+- 自動更新後の `follow-main/1` 証跡については `follow_main_tree_matches(head_sha, tree_sha, receipt)` で既存のpush/検証済みtreeの同一性を照合できる。ただし元Artifact、run/attempt/job、成功した検査範囲との照合が別途必要であり、独立CI成功には置き換えない。新しい監視・記録形式や診断エンジンは作らない。
 - Evidence graphs need not be DAGs: `relation_cycles` reports cycles and the walk continues for the rest;
   `graphlib` orders only the update plan.
 
@@ -184,3 +186,78 @@ Real data, 2026-11-09 (all 24 public checkouts at main, parent at this branch):
 A CVE lookup, a coordinate system or a rendering setting is not modelled: those repositories keep no record
 of that kind yet, and an empty lookup must not read as "no vulnerability". Add an adapter here when a record
 appears, not before.
+
+### Observe one actual main workflow
+
+`ci_status.py --heartbeat OWNER/REPO WORKFLOW_ID --head-sha FULL_SHA --event push
+--trigger-facts '{"event_enabled":true,"filters_match":true,"automatic_event_delivered":true}'
+--elapsed-seconds 180 --grace-seconds 120` is read-only. Use the **current numeric workflow ID**
+and assert only independently verified facts. Omitted/non-Boolean facts are unknown.
+OnTautoLogy evaluates whether the event, filters and delivery all require a run;
+PythDRagoras compares the elapsed time with the declared grace; QueRyu acquires only
+needed observations; gh_identity observes GitHub; fleet_records keeps evidence and
+classifies it. For schedules and manual dispatch, pass `--run-id` only after independently tying
+that ID to the actual occurrence. On an unchanged head, other run IDs and retries
+are not evidence for this occurrence. Without the ID or observable matching run,
+the CLI reports unverifiable; it does not prove a schedule was missed. If elapsed
+time is unknown, an absent push run is not a confirmed gap.
+
+For the automatic caller, `observe_scheduled_heartbeat()` (or the existing
+`--heartbeat --event schedule --schedule-window JSON` entry) resolves an
+independently established, non-overlapping occurrence automatically. The JSON
+contains offset-aware `scheduled_at`, exclusive `window_end`,
+`previous_window_end`, and `next_scheduled_at`. Adjacent bounds must be proven
+from the actual schedule and a justified delivery-delay bound; the two-hour
+grace alone is not such proof. The window must have closed. The existing
+gh_identity workflow query searches all main SHAs to detect competing run IDs,
+and passes the uniquely matched ID to the unchanged exact-head heartbeat
+classifier. Missing, ambiguous, partial, unavailable, or wrong-head results
+stay unverifiable. The bounded history may be incomplete for frequent
+schedules. This API does not evaluate cron, establish its own trigger facts,
+or prove a scheduled occurrence was missed. It is for automatic callers and
+tests, not an operator procedure; full scheduled caller integration remains
+tracked in #502.
+
+When a verified follow-main push used GitHub's `GITHUB_TOKEN`, automatic push CI
+is not expected: record `automatic_event_delivered: false` *only* after checking the
+originating workflow/run/attempt and exact final commit/tree. A bot commit author
+is not proof. A validated follow-main candidate is separate evidence and is not
+classified as independent main CI success. No new scheduler, network client or
+diagnosis path is added.
+
+
+### Observe exact CI timing
+
+`python -S ci_status.py --timing OWNER/REPO --head-sha FULL_SHA --event push --run-id RUN_ID --attempt ATTEMPT` reads the existing gh_identity run and paginated jobs observation. `fleet_records.ci_timing` returns `fleet-ci-timing/1`: separate job execution, created-to-start delay (not pure runner queue time), step durations, measured workload sum and complete first-job-to-last-job span. Skip rows are excluded from execution sums. No dependency critical path is inferred from display names or timing alone. Partial pages, mismatched SHA/attempt, running jobs and missing/reversed timestamps are never reported as complete. The job span is not the entire workflow lifecycle; parallel durations are not summed as wall clock. Older gh_identity vendor revisions leave step/creation times unknown until the reviewed provider update is installed.
+
+
+### Review long-running work across supplied CI attempts
+
+Save exact `ci_status.py --timing` outputs, then run locally:
+
+```sh
+python -S ci_status.py --parallel-review reports/*.json --min-seconds 60
+```
+
+This uses the existing parent public child-heads inventory (plus the parent),
+not a fresh visibility query, and drops outside-inventory input identities
+with a count. Supply only reviewed public, non-archived records. It ranks
+measured jobs and measured steps separately, descending by duration, retaining
+repository, head SHA, event, run, attempt, job/step IDs and conclusion.
+Duplicate attempts, malformed or nonfinite durations and ambiguous IDs are
+rejected. Running or missing measurements remain unknown; skipped rows are
+not counted as work. Partial/unverifiable reports retain coverage; exit 2
+indicates incomplete supplied observations. No new GitHub reads, background
+monitor, log publication or scheduler. This is a local review result only.
+The input reports must already be trusted; this command does not independently
+reverify their origin or freshness. Completeness refers to supplied reports,
+not the whole fleet. Long duration alone does not show independence,
+critical-path contribution or achievable speedup. Review actual prerequisites,
+resource limits, repeated work and serial/parallel equivalence before changes.
+
+
+### Reuse timing in the existing operation view
+
+For a positive exact attempt already returned by `gh_identity.workflow_run_discovery()`, pass that actual envelope to `ci_timing` with the existing complete jobs observation. This avoids a duplicate run API read. Partial discovery is explicitly recorded; it proves the matching observed row only, never complete fleet coverage. The existing exact-run input remains valid.
+
+`ci_junit_timing_receipt(artifact, repository=..., head_sha=..., run_id=..., attempt=...)` reads the existing `timing.json` member returned by gh_identity.artifact_file. It checks member/digest, repository/SHA/run/collection-attempt, counts and completeness. It publishes only measured counts and seconds with original artifact identity, never case names, error paths or raw logs. The existing Err-o-RoadRunner `slow_cases` ranking is projected per report as `slow_case_seconds` (at most 20 measured values in original descending order), with `slow_case_timing_state` (`recorded`, `not_collected`, or `unverifiable`). Missing or invalid ranking evidence is null independently of valid aggregate counts/seconds; measured zero and an empty measured-case ranking remain distinct from missing evidence. The ordinal within that artifact/report is not a stable testcase ID across attempts. Producer attempt provenance is not inferred from the collection attempt. No additional XML aggregation or network client is introduced.

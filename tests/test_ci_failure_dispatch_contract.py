@@ -1,0 +1,119 @@
+"""Stdlib contract checks for declarative reusable CI failure handoff."""
+
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+WORKFLOW = ROOT / ".github/workflows/reusable-junit-identity.yml"
+DISPATCHER = ROOT / "scripts/ci_failure_handoff.py"
+COMMANDS = {
+    "Select single-artifact layout": "select-layout",
+    "Import bounded reports": "import-reports",
+    "Investigate failing reports": "investigate-junit",
+    "Investigate incomplete CI evidence": "investigate-setup",
+    "Prepare repair handoff": "prepare-handoff",
+}
+
+
+class SharedHandoffContract(unittest.TestCase):
+    def test_workflow_declares_dispatch_instead_of_embedding_processing(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        for name, command in COMMANDS.items():
+            marker = "      - name: " + name + "\n"
+            self.assertEqual(workflow.count(marker), 1, name)
+            lane = workflow.split(marker, 1)[1].split("\n      - name: ", 1)[0]
+            self.assertIn("run: python -S shared-collector/scripts/ci_failure_handoff.py " + command, lane)
+            self.assertNotIn("python - <<'PY'", lane)
+        self.assertEqual(workflow.count("run: python -S shared-collector/scripts/ci_failure_handoff.py"), 5)
+        checkout = workflow.split("      - name: Checkout shared CI handoff dispatcher\n", 1)[1]
+        checkout = checkout.split("\n      - name: ", 1)[0]
+        self.assertIn("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", checkout)
+        self.assertIn("repository: ${{ job.workflow_repository }}", checkout)
+        self.assertIn("ref: ${{ job.workflow_sha }}", checkout)
+        self.assertNotIn("github.event", checkout)
+        self.assertNotIn("ref: main", checkout)
+        self.assertIn("sparse-checkout: scripts/ci_failure_handoff.py", checkout)
+        self.assertIn("persist-credentials: false", checkout)
+        self.assertIn("sparse-checkout-cone-mode: false", checkout)
+        permissions = workflow.split("\npermissions:\n", 1)[1].split("\n\n", 1)[0]
+        self.assertEqual(permissions.splitlines(), ["  contents: read", "  actions: read"])
+
+    def test_dedicated_collector_covers_dispatcher_and_contract_changes(self):
+        lane = (ROOT / ".github/workflows/junit-collector-test.yml").read_text(encoding="utf-8")
+        pull, push = lane.split("\n  pull_request:\n", 1)[1].split("\n  push:\n", 1)
+        push = push.split("\npermissions:\n", 1)[0]
+        contract = "tests/test_ci_failure_dispatch_contract.py"
+        for trigger in (pull, push):
+            self.assertIn('- "scripts/ci_failure_handoff.py"', trigger)
+            self.assertIn(f'- "{contract}"', trigger)
+        self.assertIn(f"tests/test_junit_collection.py {contract} --junitxml=", lane)
+
+    def test_dispatcher_has_no_implicit_fallback_for_unknown_command(self):
+        result = subprocess.run(
+            [sys.executable, "-S", str(DISPATCHER), "unexpected-operation"],
+            capture_output=True, text=True, check=False, timeout=10,
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("Expected one of:", result.stderr)
+
+    def test_artifact_layout_preserves_single_name_and_invalid_fallback(self):
+        cases = (
+            ('["junit-python/report.xml"]', "junit-python"),
+            ('["one/a.xml","two/b.xml"]', ""),
+            ("not-json", ""),
+            ('["../escape.xml"]', ""),
+        )
+        for value, expected in cases:
+            with self.subTest(value=value), tempfile.TemporaryDirectory() as folder:
+                output = Path(folder) / "outputs"
+                env = {**os.environ, "EXPECTED_REPORTS": value, "GITHUB_OUTPUT": str(output)}
+                result = subprocess.run(
+                    [sys.executable, "-S", str(DISPATCHER), "select-layout"],
+                    cwd=folder, env=env, capture_output=True, text=True, check=False, timeout=10,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(output.read_text(encoding="utf-8"), "single_artifact=" + expected + "\n")
+
+    def test_log_only_requires_no_expected_xml_and_an_actual_failed_producer(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("if: ${{ !cancelled() && (!inputs.log-only || inputs.producer-failed) }}", workflow)
+        self.assertIn("inputs.log-only && steps.layout.outcome == 'success' && inputs.producer-failed", workflow)
+        for raw, valid in (("[]", True), ('["job/junit.xml"]', False), ("null", False), ("", False)):
+            with self.subTest(raw=raw), tempfile.TemporaryDirectory() as folder:
+                output = Path(folder) / "outputs"
+                env = {**os.environ, "LOG_ONLY": "true", "EXPECTED_REPORTS": raw, "GITHUB_OUTPUT": str(output)}
+                result = subprocess.run(
+                    [sys.executable, "-S", str(DISPATCHER), "select-layout"],
+                    cwd=folder, env=env, capture_output=True, text=True, check=False, timeout=10,
+                )
+                self.assertEqual(result.returncode == 0, valid, result.stderr)
+                self.assertFalse(output.exists())
+
+
+    def test_timing_reuses_the_same_provider_checkout_before_import(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertEqual(workflow.count("repository: myon-bioinformatics/Err-o-RoadRunner"), 1)
+        self.assertLess(workflow.index("name: Fetch failure investigator"),
+                        workflow.index("name: Import bounded reports"))
+        self.assertIn("PYTHONPATH: shared-xprobe:shared-erroroadrunner", workflow)
+        self.assertIn("path: identity/", workflow)
+        self.assertIn("junit_timing(parsed_root)", DISPATCHER.read_text(encoding="utf-8"))
+
+    def test_existing_error_and_evidence_ownership_remain_declared(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("repository: myon-bioinformatics/xprobe", workflow)
+        self.assertIn("repository: myon-bioinformatics/Err-o-RoadRunner", workflow)
+        self.assertIn("repository: myon-bioinformatics/cli_args", workflow)
+        self.assertIn("ref: 3490b9c696bb515994474ea0de31b59c40cb47ff", workflow)
+        self.assertIn("producer-failed:", workflow)
+        self.assertIn("actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9", workflow)
+        self.assertIn("actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333", workflow)
+
+
+if __name__ == "__main__":
+    unittest.main()

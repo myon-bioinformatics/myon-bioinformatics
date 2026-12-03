@@ -25,10 +25,29 @@ if 'XPROBE_SOURCE' not in os.environ:
 SOURCE = Path(os.environ['XPROBE_SOURCE'])
 
 
+DISPATCHER = WORKFLOW.parents[2] / 'scripts/ci_failure_handoff.py'
+WORKFLOW_COMMANDS = {
+    'Select single-artifact layout': 'select-layout',
+    'Import bounded reports': 'import-reports',
+    'Investigate failing reports': 'investigate-junit',
+    'Investigate incomplete CI evidence': 'investigate-setup',
+    'Prepare repair handoff': 'prepare-handoff',
+}
+
+
 def workflow_python(step):
-    text = WORKFLOW.read_text().split('      - name: ' + step, 1)[1]
-    code = text.split("          python - <<'PY'\n", 1)[1].split('\n          PY', 1)[0]
-    return '\n'.join(line[10:] for line in code.splitlines())
+    # Exercise the production dispatcher rather than a copied inline Python body.
+    command = WORKFLOW_COMMANDS[step]
+    workflow = WORKFLOW.read_text(encoding='utf-8')
+    name = '      - name: ' + step + '\n'
+    lane = workflow.split(name, 1)[1].split('\n      - name: ', 1)[0]
+    expected = 'run: python -S shared-collector/scripts/ci_failure_handoff.py ' + command
+    assert expected in lane, f'{step}: detached from the shared dispatcher'
+    return (
+        'import runpy, sys\n'
+        f'sys.argv = [{str(DISPATCHER)!r}, {command!r}]\n'
+        f'runpy.run_path({str(DISPATCHER)!r}, run_name="__main__")\n'
+    )
 
 
 def investigation_outputs(tmp_path):
@@ -47,7 +66,7 @@ def run_collection(tmp_path, reports, expected=None, commit_sha=None):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
     code = workflow_python('Import bounded reports')
-    env = dict(os.environ, PYTHONPATH=str(importer), SOURCE_REPOSITORY='owner/repo',
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join((str(importer), str(tmp_path / 'shared-erroroadrunner'))), SOURCE_REPOSITORY='owner/repo',
                EXPECTED_REPORTS=json.dumps(expected), GITHUB_OUTPUT=str(tmp_path / 'collection-output'))
     env.pop('COMMIT_SHA', None)
     if commit_sha is not None:
@@ -173,9 +192,7 @@ def test_invalid_or_truncated_report_does_not_fill_slot(tmp_path, xml):
 
 @pytest.mark.parametrize('expected,name', [(['one/a.xml'], 'one'), (['one/a.xml', 'one/b.xml'], 'one'), (['one/a.xml', 'two/a.xml'], '')])
 def test_artifact_layout_uses_exact_name_only_for_one_artifact(tmp_path, expected, name):
-    text = WORKFLOW.read_text().split('      - name: Select single-artifact layout', 1)[1]
-    code = text.split("          python - <<'PY'\n", 1)[1].split('\n          PY', 1)[0]
-    code = '\n'.join(line[10:] for line in code.splitlines())
+    code = workflow_python('Select single-artifact layout')
     output = tmp_path / 'output'
     env = dict(os.environ, EXPECTED_REPORTS=json.dumps(expected), GITHUB_OUTPUT=str(output))
     result = run_command(Command([sys.executable, '-c', code]), env=env)
@@ -188,6 +205,61 @@ def test_successful_reports_do_not_request_investigator(tmp_path):
     outputs = investigation_outputs(tmp_path)
     assert result.returncode == 0 and summary['complete']
     assert outputs['has_failures'] == 'false'
+
+
+def test_timing_provider_unavailable_does_not_change_failure_identity(tmp_path):
+    result, summary, cases = run_collection(tmp_path, {
+        "job/a.xml": b'<testsuite><testcase name="ok" time="2.5"/></testsuite>',
+    })
+    timing = json.loads((tmp_path / "identity/timing.json").read_text())
+    assert result.returncode == 0 and summary["complete"] and cases == []
+    assert not timing["provider_available"] and not timing["complete"]
+    assert timing["reports"] == []
+
+
+def test_real_timing_provider_reuses_bounded_reports(tmp_path):
+    if not os.environ.get("ERROROADRUNNER_SOURCE"):
+        pytest.skip("Set ERROROADRUNNER_SOURCE to the provider Err checkout")
+    source = Path(os.environ["ERROROADRUNNER_SOURCE"]).resolve()
+    if "def junit_timing(" not in (source / "errlib/triage.py").read_text():
+        pytest.skip("Provider revision does not yet support timing evidence")
+    provider = tmp_path / "shared-erroroadrunner"
+    provider.mkdir()
+    shutil.copytree(source / "errlib", provider / "errlib", ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copyfile(source / "pyproject.toml", provider / "pyproject.toml")
+    result, summary, cases = run_collection(tmp_path, {
+        "job/a.xml": b'<testsuite><testcase classname="a.B" name="slow" time="2.5"/></testsuite>',
+    })
+    timing = json.loads((tmp_path / "identity/timing.json").read_text())
+    assert result.returncode == 0 and summary["complete"] and cases == []
+    assert timing["provider_available"] and timing["complete"]
+    assert timing["reports"][0]["report_id"] == summary["reports"][0]["report_id"]
+    assert timing["reports"][0]["case_seconds"] == 2.5
+
+
+def test_partial_rerun_does_not_attest_producer_attempt(tmp_path, monkeypatch):
+    # Simulate the run-level download: matrix A was not rerun, B was.
+    # Untrusted XML must not make either report authoritative for an attempt.
+    provider = tmp_path / "shared-erroroadrunner" / "errlib"
+    provider.mkdir(parents=True)
+    (provider / "triage.py").write_text(
+        "def junit_timing(root):\n"
+        "    return {'complete': True, 'case_seconds': float(root[0].attrib['time'])}\n"
+    )
+    monkeypatch.setenv("SOURCE_RUN_ID", "77")
+    monkeypatch.setenv("SOURCE_RUN_ATTEMPT", "2")
+    proc, collection, _ = run_collection(tmp_path, {
+        "matrix-a/junit.xml": b'<testsuite><testcase name="old" time="1" attempt="1"/></testsuite>',
+        "matrix-b/junit.xml": b'<testsuite><testcase name="rerun" time="2" attempt="2"/></testsuite>',
+    })
+    assert proc.returncode == 0 and collection["complete"]
+    timing = json.loads((tmp_path / "identity/timing.json").read_text())
+    assert timing["run_id"] == "77" and timing["collection_attempt"] == "2"
+    assert timing["complete"] and timing["producer_attempts_verified"] is False
+    assert "attempt" not in timing
+    assert sorted((row["case_seconds"], row["producer_attempt"]) for row in timing["reports"]) == [
+        (1.0, None), (2.0, None),
+    ]
 
 
 def test_failure_investigation_keeps_passing_matrix_legs(tmp_path):
@@ -316,11 +388,12 @@ def test_real_err_entry_receives_saved_matrix_without_caller_checkout(tmp_path):
     assert (tmp_path / 'step-summary').is_file()
 
 
-def run_handoff(tmp_path, *, collection_outcome="failure", investigation_outcome="skipped", recovery_upload_outcome="skipped"):
+def run_handoff(tmp_path, *, collection_outcome="failure", investigation_outcome="skipped", recovery_upload_outcome="skipped", log_only=False):
     env = dict(os.environ, SOURCE_REPOSITORY="owner/repo", SOURCE_RUN_ID="123",
                SOURCE_RUN_ATTEMPT="2", SOURCE_EVENT_SHA="a" * 40,
                COLLECTION_OUTCOME=collection_outcome, INVESTIGATION_OUTCOME=investigation_outcome,
-               PRODUCER_FAILED="false", RECOVERY_UPLOAD_OUTCOME=recovery_upload_outcome,
+               PRODUCER_FAILED=str(log_only).lower(), LOG_ONLY=str(log_only).lower(),
+               RECOVERY_UPLOAD_OUTCOME=recovery_upload_outcome,
                OUTPUT_ARTIFACT="failure-identity", GITHUB_STEP_SUMMARY=str(tmp_path / "step-summary"))
     result = run_command(Command([sys.executable, "-c", workflow_python("Prepare repair handoff")]),
                          cwd=tmp_path, env=env)
@@ -368,8 +441,9 @@ def test_failed_investigator_cannot_pass_off_stale_report(tmp_path):
     assert receipt["status"] == "needs_evidence" and receipt["diagnoses"] == []
 
 
+@pytest.mark.parametrize("log_only", [False, True])
 @pytest.mark.parametrize("jobs_available", [True, False])
-def test_setup_log_recovery_uses_exact_attempt_and_real_investigator(tmp_path, jobs_available):
+def test_setup_log_recovery_uses_exact_attempt_and_real_investigator(tmp_path, jobs_available, log_only):
     if "ERROROADRUNNER_SOURCE" not in os.environ:
         pytest.skip("Set ERROROADRUNNER_SOURCE to the provider Err checkout")
     source = Path(os.environ["ERROROADRUNNER_SOURCE"]).resolve()
@@ -407,10 +481,12 @@ else:
     sys.exit(9)
 ''', encoding="utf-8")
     gh.chmod(0o755)
-    run_collection(tmp_path, {})
+    if not log_only:
+        run_collection(tmp_path, {})
     env = dict(os.environ, PATH=str(commands) + os.pathsep + os.environ["PATH"],
                PYTHONPATH=str(cli), SOURCE_REPOSITORY="owner/repo", SOURCE_RUN_ID="123",
-               SOURCE_RUN_ATTEMPT="2", COLLECTION_OUTCOME="failure", PRODUCER_FAILED="true",
+               SOURCE_RUN_ATTEMPT="2", COLLECTION_OUTCOME="skipped" if log_only else "failure",
+               PRODUCER_FAILED="true", LOG_ONLY=str(log_only).lower(),
                JOBS_AVAILABLE=str(jobs_available).lower())
     result = run_command(Command([sys.executable, "-c", workflow_python("Investigate incomplete CI evidence")]),
                          cwd=tmp_path, env=env)
@@ -418,13 +494,22 @@ else:
     recovery = json.loads((tmp_path / "investigation/recovery.json").read_text())
     from xml.etree import ElementTree as ET
     assert recovery["ticket_errors"] == []
-    evidence = ET.parse(tmp_path / "recovery-junit/evidence.xml").getroot()
-    assert evidence.attrib["name"] == "ci.recovery.run-123.attempt-2"
-    assert evidence.find("./testcase/error").get("type") == "EvidenceMissing"
-    original = json.loads((tmp_path / "identity/collection.json").read_text())
-    assert not original["complete"] and original["missing_reports"] == ["fixture/report.xml"]
+    if not log_only or not jobs_available:
+        evidence = ET.parse(tmp_path / "recovery-junit/evidence.xml").getroot()
+        assert evidence.attrib["name"] == "ci.recovery.run-123.attempt-2"
+        assert evidence.find("./testcase/error").get("type") == "EvidenceMissing"
+    if not log_only:
+        original = json.loads((tmp_path / "identity/collection.json").read_text())
+        assert not original["complete"] and original["missing_reports"] == ["fixture/report.xml"]
+    else:
+        assert not (tmp_path / "identity").exists()
+        if jobs_available:
+            assert not (tmp_path / "recovery-junit/evidence.xml").exists()
     assert not (tmp_path / "reports/fixture/report.xml").exists()
-    receipt = run_handoff(tmp_path, recovery_upload_outcome="success")
+    receipt = run_handoff(tmp_path, recovery_upload_outcome="success", log_only=log_only)
+    if log_only:
+        assert receipt["evidence_mode"] == "logs_only" and not receipt["collection_complete"]
+        assert receipt["missing_reports"] == [] and receipt["identity_artifact"] is None
     assert receipt["recovery_junit_artifact"] == "failure-identity-recovery-junit"
     if not jobs_available:
         assert not recovery["complete"] and recovery["jobs"] == []
@@ -436,7 +521,7 @@ else:
     assert [case.get("name") for case in jobs.findall("./testcase")] == ["job-456 (timed_out)", "job-789 (failure)"]
     assert all(error.get("type") == "CIJobError" for error in jobs.findall("./testcase/error"))
     assert jobs.get("errors") == "2" and jobs.get("failures") == "0"
-    assert receipt["recovery_junit_files"] == ["evidence.xml", "jobs.xml"]
+    assert receipt["recovery_junit_files"] == (["jobs.xml"] if log_only else ["evidence.xml", "jobs.xml"])
     assert recovery["complete"]
     assert recovery["jobs"] == [
         {"job_id": 456, "status": "investigated", "report": "setup-456.json"},

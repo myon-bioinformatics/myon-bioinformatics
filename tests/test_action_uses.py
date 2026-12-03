@@ -240,14 +240,19 @@ def test_workflow_lint_lane_checks_hashes_strict_on_main_and_schedule():
     assert "schedule" in workflow["on"]
     assert workflow["permissions"] == {"contents": "read"}
     job = workflow["jobs"]["action-uses"]
-    step = next(s for s in job["steps"] if s.get("name") == "Check action pins and release hashes")
-    run = step["run"]
-    assert run.index("python3 -S scripts/check_action_uses.py\n") < run.index("--check-hashes")
-    assert "python3 -S scripts/check_action_uses.py --check-hashes --warn" in run
-    assert "python3 -S scripts/check_action_uses.py --check-hashes\n" in run
-    assert '"$GITHUB_EVENT_NAME" == "schedule"' in run
-    assert '"$GITHUB_REF" == "refs/heads/main"' in run
-    assert step["env"]["GITHUB_TOKEN"] == "${{ github.token }}"
+    steps = {s["name"]: s for s in job["steps"] if "name" in s}
+    style = steps["Check action pin style"]
+    strict = steps["Verify release hashes on main and schedule"]
+    warn = steps["Report release hash drift before integration"]
+    assert style["run"] == "python3 -S scripts/check_action_uses.py" and "if" not in style
+    assert strict["run"] == style["run"] + " --check-hashes"
+    assert warn["run"] == strict["run"] + " --warn"
+    assert strict["if"] == "${{ github.event_name == 'schedule' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}"
+    assert warn["if"] == "${{ github.event_name != 'schedule' && (github.event_name != 'push' || github.ref != 'refs/heads/main') }}"
+    assert strict["env"] == warn["env"] == {"GITHUB_TOKEN": "${{ github.token }}"}
+    assert list(steps).index("Check action pin style") < list(steps).index("Verify release hashes on main and schedule")
+    assert steps["Verify adopted action lockfile with official generator"]["run"] == "python3 -S -m scripts.install_actions_lock --verify"
+    assert workflow["jobs"]["actionlint"]["with"]["enforce-rfp"] == "${{ github.event_name == 'pull_request' || github.event_name == 'push' }}"
     assert job["steps"][0]["with"]["persist-credentials"] == "false"
     assert "env" not in job and "permissions" not in job
 
@@ -267,7 +272,7 @@ def test_pr_workflow_does_not_warn_away_style_failure(tmp_path):
     import yaml
     workflow = yaml.load((ROOT / ".github/workflows/actionlint.yml").read_text(),
                          Loader=yaml.BaseLoader)
-    run = next(s["run"] for s in workflow["jobs"]["action-uses"]["steps"] if s.get("name") == "Check action pins and release hashes")
+    run = next(s["run"] for s in workflow["jobs"]["action-uses"]["steps"] if s.get("name") == "Check action pin style")
     _write(tmp_path, "steps:\n  - uses: anthropics/claude-code-action@v1\n")
     script = tmp_path / "scripts/check_action_uses.py"
     script.parent.mkdir()
@@ -275,7 +280,7 @@ def test_pr_workflow_does_not_warn_away_style_failure(tmp_path):
     env = {key: value for key, value in os.environ.items()
            if key not in {"GITHUB_TOKEN", "GH_TOKEN"}}
     env.update(GITHUB_EVENT_NAME="pull_request", GITHUB_REF="refs/pull/187/merge")
-    result = subprocess.run(["bash", "-c", run], cwd=tmp_path, env=env,
+    result = subprocess.run(run.split(), cwd=tmp_path, env=env,
                             capture_output=True, text=True, timeout=20)
     assert result.returncode == 1
     assert "action は 40 桁 SHA" in result.stderr
