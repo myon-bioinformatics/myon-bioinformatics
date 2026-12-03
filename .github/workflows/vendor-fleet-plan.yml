@@ -65,7 +65,7 @@ jobs:
           print("Registration statuses:", report["counts"])
           PY
       # Offline consistency: the parent's records alone (no clone, no network). pytest coverage of the
-      # planner stays in python-tests.yml; this lane proves the stdlib-only (-S) entry point and graph.
+      # planner stays in ci.yml; this lane proves the stdlib-only (-S) entry point and graph.
       - name: Offline fleet graph from the parent records
         run: |
           python -S vendor_fleet_plan.py graph --check --format markdown --out reports/vendor-fleet-graph.json >> "$GITHUB_STEP_SUMMARY"
