@@ -59,7 +59,8 @@ COMMIT_KEY = re.compile(r"(?:^|_)(commit|revision|head|code_version)$")
 FAILED = {"failure", "cancelled", "timed_out", "action_required", "startup_failure", "stale"}
 PASSED = {"success", "skipped", "neutral"}
 __all__ = ["STATES", "COMPARE", "BASIS", "Relations", "collect", "tests_for", "receipt_layers", "ci_state",
-           "compare_runs", "pr_relations", "canonical_names", "relation_cycles", "key_report", "LIMIT"]
+           "compare_runs", "ci_heartbeat", "follow_main_tree_matches", "pr_relations", "canonical_names",
+           "relation_cycles", "key_report", "LIMIT"]
 
 
 def short(name):
@@ -759,6 +760,104 @@ def compare_runs(expected, observed):
     return {"matched": sorted(x for x in expected if x in seen),
             "missing": [{"id": x, "state": "not_collected"} for x in sorted(expected) if x not in seen],
             "unexpected": sorted(x for x in seen if x not in set(expected))}
+
+
+def follow_main_tree_matches(head_sha, tree_sha, receipt):
+    """Check the existing follow-main/1 receipt's exact pushed-tree identity.
+
+    This proves only the receipt's recorded tree relationship, not its origin,
+    successful run/job association, actual check scope or another workflow's
+    success. The caller must independently establish these from the artifact,
+    run/attempt and check definition. No new receipt is created here.
+    """
+    return (
+        isinstance(head_sha, str) and HEX40.fullmatch(head_sha) is not None
+        and isinstance(tree_sha, str) and HEX40.fullmatch(tree_sha) is not None
+        and isinstance(receipt, dict)
+        and receipt.get("schema") == "follow-main/1"
+        and receipt.get("status") == "pushed"
+        and receipt.get("pushed") is True
+        and type(receipt.get("check_runs")) is int and receipt["check_runs"] > 0
+        and receipt.get("final_commit_sha") == head_sha
+        and receipt.get("validated_tree_sha") == receipt.get("final_tree_sha") == tree_sha
+    )
+
+
+def ci_heartbeat(repository, workflow_id, head_sha, discovery, *,
+                 expected, overdue, event="push", complete_from_start=False):
+    """Classify one expected main workflow's observation, not an entire repository.
+
+    Reuse gh_identity.workflow_run_discovery and ci_state. The caller establishes
+    expected (True/False/None) from the declared trigger, filters, required scope
+    and grace window; overdue is a real boolean. For recurring schedules the
+    caller must additionally establish the occurrence/time window before using
+    this head-scoped check. This is not a scheduler or GitHub client.
+
+    Only an exhaustive exact query from its first page can establish absence.
+    A resumed tail, unavailable query, PR-only check or another workflow cannot
+    count as verification. A follow-main candidate proof is a separate
+    observation, never converted into a direct CI success by this function.
+    """
+    if (not isinstance(repository, str) or not repository or type(workflow_id) is not int
+            or workflow_id < 1 or not isinstance(head_sha, str) or not HEX40.fullmatch(head_sha)
+            or event not in ("push", "schedule", "workflow_dispatch")
+            or (expected is not None and type(expected) is not bool)
+            or type(overdue) is not bool or type(complete_from_start) is not bool):
+        raise ValueError("invalid CI heartbeat identity or expectation")
+    result = {"repository": repository, "workflow_id": workflow_id, "head_sha": head_sha,
+              "event": event, "expected": expected, "overdue": overdue,
+              "state": "unverifiable", "reason": "observation_unavailable",
+              "priority": None, "attempts": [], "retried_after_failure": False}
+    if expected is False:
+        return dict(result, state="not_applicable", reason="trigger_not_expected")
+    if expected is None:
+        return dict(result, reason="expectation_unknown")
+    scope = {"branch": "main", "head_sha": head_sha, "event": event}
+    if (not isinstance(discovery, dict) or discovery.get("schema") != "gh-identity-workflow-runs/1"
+            or discovery.get("repository") != repository or discovery.get("workflow_id") != workflow_id
+            or discovery.get("filters") != scope or not isinstance(discovery.get("runs"), list)):
+        return dict(result, reason="observation_scope_unverified")
+    rows = discovery["runs"]
+    # Even a complete provider response must agree with its own request.
+    seen = set()
+    for row in rows:
+        if (not isinstance(row, dict) or row.get("workflow_id") != workflow_id
+                or row.get("head_branch") != "main" or row.get("head_sha") != head_sha
+                or row.get("event") != event or type(row.get("run_id")) is not int
+                or row["run_id"] < 1 or type(row.get("attempt")) is not int or row["attempt"] < 1):
+            return dict(result, reason="run_identity_unverified")
+        key = (row["run_id"], row["attempt"])
+        if key in seen:
+            return dict(result, reason="duplicate_run_identity")
+        seen.add(key)
+    observed = ci_state(head_sha, rows)
+    result.update(attempts=observed["attempts"],
+                  retried_after_failure=observed["retried_after_failure"])
+    if (not complete_from_start or discovery.get("complete") is not True
+            or discovery.get("truncated") is not False
+            or type(discovery.get("count")) is not int or discovery["count"] != len(rows)):
+        return dict(result, reason="observation_incomplete")
+    if not rows:
+        return dict(result, state="not_collected" if overdue else "pending",
+                    reason="expected_run_missing" if overdue else "within_grace",
+                    priority="critical" if overdue else None)
+    latest = {}
+    for row in observed["attempts"]:
+        key = (row["name"], row["run_id"])
+        if key not in latest or latest[key]["attempt"] < row["attempt"]:
+            latest[key] = row
+    finals = list(latest.values())
+    if all(row["status"] == "completed" and row["conclusion"] in ("cancelled", "skipped", "neutral")
+           for row in finals):
+        return dict(result, state="not_collected" if overdue else "pending",
+                    reason="required_verification_missing" if overdue else "within_grace",
+                    priority="critical" if overdue else None)
+    state = observed["state"]
+    if state == "success" and not any(row["status"] == "completed" and row["conclusion"] == "success"
+                                      for row in finals):
+        return dict(result, reason="successful_verification_unverified")
+    return dict(result, state=state, reason="main_run_observed",
+                priority="urgent" if state == "failure" else None)
 
 
 # ---------------------------------------------------------------- walking the relations

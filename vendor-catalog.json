@@ -299,12 +299,18 @@
     },
     {
       "repository": "myon-bioinformatics/QueRyu",
-      "commit": "35a08024dc0040566068ba513074e3d8326897d4",
+      "commit": "cd654516ba86894e15b5f471683c8ffb58609daa",
       "source": "queryu.py",
-      "reason": "Explicit baseline selected from the inspected default branch for organization-wide single-file coverage; not an automatic promotion.",
+      "reason": "Heartbeat parent: pinned standalone condition, acquisition, or partial-logic API; optional upstream features are not used or enrolled across the fleet.",
       "default_enrollment": {
         "enrollment": "skipped",
         "reason": "requires_external_package"
+      },
+      "consumers": {
+        "myon-bioinformatics/myon-bioinformatics": {
+          "enrollment": "enrolled",
+          "reason": "locked_vendor_copy"
+        }
       }
     },
     {
@@ -530,6 +536,38 @@
       "default_enrollment": {
         "enrollment": "skipped",
         "reason": "explicit_consumer_only"
+      }
+    },
+    {
+      "repository": "myon-bioinformatics/OnTautoLogy",
+      "commit": "efc703c058ae8009772557dc14bed8a9825a0243",
+      "source": "ontautology.py",
+      "default_enrollment": {
+        "enrollment": "skipped",
+        "reason": "explicit_consumer_only"
+      },
+      "reason": "Heartbeat parent: pinned standalone condition, acquisition, or partial-logic API; optional upstream features are not used or enrolled across the fleet.",
+      "consumers": {
+        "myon-bioinformatics/myon-bioinformatics": {
+          "enrollment": "enrolled",
+          "reason": "locked_vendor_copy"
+        }
+      }
+    },
+    {
+      "repository": "myon-bioinformatics/PythDRagoras",
+      "commit": "5dda3a96dc4053210504665f596b9a09411553ef",
+      "source": "pythlib/conditions.py",
+      "default_enrollment": {
+        "enrollment": "skipped",
+        "reason": "explicit_consumer_only"
+      },
+      "reason": "Heartbeat parent: pinned standalone condition, acquisition, or partial-logic API; optional upstream features are not used or enrolled across the fleet.",
+      "consumers": {
+        "myon-bioinformatics/myon-bioinformatics": {
+          "enrollment": "enrolled",
+          "reason": "locked_vendor_copy"
+        }
       }
     }
   ]

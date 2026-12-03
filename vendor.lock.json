@@ -54,6 +54,60 @@
       "destination": "vendor/markdown-LICENSE",
       "blob_sha": "4ec4989b801bf1a3df6184d21f79e6e7ed5931f6",
       "sha256": "15f66204c4a6a1ce0c94f0ed4319ff9400f872e85fd32c95f21695c2f231af59"
+    },
+    {
+      "repository": "myon-bioinformatics/QueRyu",
+      "ref": "main",
+      "commit": "cd654516ba86894e15b5f471683c8ffb58609daa",
+      "source": "queryu.py",
+      "destination": "vendor/queryu.py",
+      "blob_sha": "69be677d2657b0e796f02207a17c4bcfa4b25d55",
+      "sha256": "6ba98195d017578f4282e38e9ed06ee2b89a43fe59e637bcc33f347210d9c370"
+    },
+    {
+      "repository": "myon-bioinformatics/QueRyu",
+      "ref": "main",
+      "commit": "cd654516ba86894e15b5f471683c8ffb58609daa",
+      "source": "LICENSE",
+      "destination": "vendor/QueRyu-LICENSE",
+      "blob_sha": "4ec4989b801bf1a3df6184d21f79e6e7ed5931f6",
+      "sha256": "15f66204c4a6a1ce0c94f0ed4319ff9400f872e85fd32c95f21695c2f231af59"
+    },
+    {
+      "repository": "myon-bioinformatics/OnTautoLogy",
+      "ref": "main",
+      "commit": "efc703c058ae8009772557dc14bed8a9825a0243",
+      "source": "ontautology.py",
+      "destination": "vendor/ontautology.py",
+      "blob_sha": "2526615de5e9147ce7200a5f29775206e9d424fe",
+      "sha256": "6759271102c636a5cda17e9e2ed0e2f0c58276fed436b98d853db4418ee83104"
+    },
+    {
+      "repository": "myon-bioinformatics/OnTautoLogy",
+      "ref": "main",
+      "commit": "efc703c058ae8009772557dc14bed8a9825a0243",
+      "source": "LICENSE",
+      "destination": "vendor/OnTautoLogy-LICENSE",
+      "blob_sha": "4ec4989b801bf1a3df6184d21f79e6e7ed5931f6",
+      "sha256": "15f66204c4a6a1ce0c94f0ed4319ff9400f872e85fd32c95f21695c2f231af59"
+    },
+    {
+      "repository": "myon-bioinformatics/PythDRagoras",
+      "ref": "main",
+      "commit": "5dda3a96dc4053210504665f596b9a09411553ef",
+      "source": "pythlib/conditions.py",
+      "destination": "vendor/pythdragoras_conditions.py",
+      "blob_sha": "555a79eb9a2b63ce7b111ac8aeeccdcd3eee7ac2",
+      "sha256": "b9767b0c82722c75dd9960bd86e6c062d833f06b256104d7959e2861e4f0e5f0"
+    },
+    {
+      "repository": "myon-bioinformatics/PythDRagoras",
+      "ref": "main",
+      "commit": "5dda3a96dc4053210504665f596b9a09411553ef",
+      "source": "LICENSE",
+      "destination": "vendor/PythDRagoras-LICENSE",
+      "blob_sha": "4ec4989b801bf1a3df6184d21f79e6e7ed5931f6",
+      "sha256": "15f66204c4a6a1ce0c94f0ed4319ff9400f872e85fd32c95f21695c2f231af59"
     }
   ]
 }

@@ -966,3 +966,20 @@ def test_weekly_observation_refuses_to_count_inventory_match_as_browser_reuse(tm
     assert row["cache"]["final_inventory_matched"] is True
     assert row["cache"]["browser_evidence_reused"] is False
     assert row["mode"] == "generated-browser-checked"
+
+
+def test_verifier_installs_the_measured_playwright_chromium_revision(monkeypatch):
+    runtime = {"packages": [{"name": "playwright", "version": "1.65.3"}]}
+    deps = {"BTK": {"requirement": "pinned-btk"}, "PSWB": {"requirement": "pinned-pswb"}}
+    plan = {"manifest": {"runtime": runtime, "dependencies": deps},
+            "execution": {"managed_chromium": "/build/chrome"}}
+    calls = []
+    monkeypatch.setattr(cache, "recorded_plan", lambda path: plan)
+    monkeypatch.setattr(cache, "prepare_runtime", lambda requirements: calls.append(requirements) or "/verify/python")
+    monkeypatch.setattr(cache, "managed_chromium", lambda python: "/verify/chrome")
+    assert cache.prepare_verification_runtime("plan", "pinned-btk", "pinned-pswb") == (
+        "/verify/python", "/verify/chrome")
+    assert calls == [["playwright==1.65.3", "pinned-btk", "pinned-pswb"]]
+    with pytest.raises(ValueError, match="expected package pins"):
+        cache.prepare_verification_runtime("plan", "different-btk", "pinned-pswb")
+    assert len(calls) == 1

@@ -307,16 +307,32 @@ def git_blob_sha(data):
     return hashlib.sha1(b"blob " + str(len(data)).encode("ascii") + b"\0" + data).hexdigest()
 
 
-def fetch_bytes(repository, ref, source, opener):
+def source_commit(repository, ref, opener):
     if re.fullmatch(r"[0-9a-f]{40}", ref):
-        sha = ref
-    else:
-        status, body = opener(commit_url(repository, ref))
-        if status != 200:
-            raise RuntimeError("commit lookup failed with status " + str(status))
-        sha = json.loads(body.decode("utf-8")).get("sha")
-        if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
-            raise RuntimeError("commit lookup did not return a sha")
+        return ref
+    status, body = opener(commit_url(repository, ref))
+    if status in (403, 429) and ref == "main":
+        # The public API budget is shared by the whole runner. Reuse the
+        # existing exact Git branch lookup, not an unverified moving raw URL.
+        root = str(ROOT)
+        if root not in sys.path:
+            sys.path.insert(0, root)
+        import vendor_sync
+        try:
+            return vendor_sync._git_branch_tip(vendor_sync._repository_remote(repository), "refs/heads/main")
+        except (ValueError, OSError, subprocess.TimeoutExpired) as exc:
+            raise RuntimeError("commit lookup failed with status " + str(status)
+                               + "; public Git branch lookup failed") from exc
+    if status != 200:
+        raise RuntimeError("commit lookup failed with status " + str(status))
+    sha = json.loads(body.decode("utf-8")).get("sha")
+    if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise RuntimeError("commit lookup did not return a sha")
+    return sha
+
+
+def fetch_bytes(repository, ref, source, opener):
+    sha = source_commit(repository, ref, opener)
     status, body = opener(raw_url(repository, sha, source))
     if status == 404:
         raise SourceMissing("fetch failed with status 404")
@@ -326,15 +342,7 @@ def fetch_bytes(repository, ref, source, opener):
 
 
 def fetch_source(repository, ref, source, opener):
-    if re.fullmatch(r"[0-9a-f]{40}", ref):
-        sha = ref
-    else:
-        status, body = opener(commit_url(repository, ref))
-        if status != 200:
-            raise RuntimeError("commit lookup failed with status " + str(status))
-        sha = json.loads(body.decode("utf-8")).get("sha")
-        if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
-            raise RuntimeError("commit lookup did not return a sha")
+    sha = source_commit(repository, ref, opener)
     status, body = opener(raw_url(repository, sha, source))
     if status == 404:
         raise SourceMissing("fetch failed with status 404")
