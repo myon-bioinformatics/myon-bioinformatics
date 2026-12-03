@@ -23,6 +23,24 @@
           "source": "markdown.py",
           "destination": "vendor/markdown.py",
           "license": "vendor/markdown-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/QueRyu",
+          "source": "queryu.py",
+          "destination": "vendor/queryu.py",
+          "license": "vendor/QueRyu-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/OnTautoLogy",
+          "source": "ontautology.py",
+          "destination": "vendor/ontautology.py",
+          "license": "vendor/OnTautoLogy-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/PythDRagoras",
+          "source": "pythlib/conditions.py",
+          "destination": "vendor/pythdragoras_conditions.py",
+          "license": "vendor/PythDRagoras-LICENSE"
         }
       ]
     },

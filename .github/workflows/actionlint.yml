@@ -9,6 +9,8 @@ on:
       - "tests/test_action_uses.py"
       - "actions-lock-tool.json"
       - "scripts/install_actions_lock.py"
+      - "scripts/ci_actionlint.py"
+      - "tests/test_workflows.py"
   push:
     paths:
       - ".github/workflows/**"
@@ -17,6 +19,8 @@ on:
       - "tests/test_action_uses.py"
       - "actions-lock-tool.json"
       - "scripts/install_actions_lock.py"
+      - "scripts/ci_actionlint.py"
+      - "tests/test_workflows.py"
   # タグと SHA の照合は、タグの付け替えを拾うため毎日も回す（07:00 UTC）。
   schedule:
     - cron: "0 7 * * *"
@@ -32,42 +36,30 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Check action pins and release hashes
-        # Release-hash mismatches may warn on PR/non-main pushes; style errors
-        # and API validation failures remain errors. Main/schedule are strict.
+      - name: Check action pin style
+        run: python3 -S scripts/check_action_uses.py
+      - name: Verify release hashes on main and schedule
+        if: ${{ github.event_name == 'schedule' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          # Syntax/pinning policy is always strict; only observed release-hash
-          # mismatches may be report-only before main integration.
-          python3 -S scripts/check_action_uses.py
-          strict=0
-          if [[ "$GITHUB_EVENT_NAME" == "schedule" ]]; then
-            strict=1
-          elif [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF" == "refs/heads/main" ]]; then
-            strict=1
-          fi
-          if [[ "$strict" == "1" ]]; then
-            python3 -S scripts/check_action_uses.py --check-hashes
-          else
-            python3 -S scripts/check_action_uses.py --check-hashes --warn
-          fi
+        run: python3 -S scripts/check_action_uses.py --check-hashes
+      - name: Report release hash drift before integration
+        if: ${{ github.event_name != 'schedule' && (github.event_name != 'push' || github.ref != 'refs/heads/main') }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -S scripts/check_action_uses.py --check-hashes --warn
 
       - name: Verify adopted action lockfile with official generator
         if: hashFiles('.github/workflows/actions.lock') != ''
         env:
           GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 -S scripts/install_actions_lock.py
-          python3 -S scripts/check_action_uses.py --list-locked-workflows > "$RUNNER_TEMP/locked-workflows"
-          mapfile -t workflows < "$RUNNER_TEMP/locked-workflows"
-          gh actions-lock --verify "${workflows[@]}"
+        run: python3 -S -m scripts.install_actions_lock --verify
 
   actionlint:
     uses: ./.github/workflows/reusable-actionlint.yml
+    with:
+      # Changed workflows must pass; scheduled full parent migration inventory is audit-only.
+      enforce-rfp: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 
   child-template-actionlint:
     uses: ./.github/workflows/reusable-actionlint.yml

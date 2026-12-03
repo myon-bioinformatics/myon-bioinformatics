@@ -59,7 +59,8 @@ COMMIT_KEY = re.compile(r"(?:^|_)(commit|revision|head|code_version)$")
 FAILED = {"failure", "cancelled", "timed_out", "action_required", "startup_failure", "stale"}
 PASSED = {"success", "skipped", "neutral"}
 __all__ = ["STATES", "COMPARE", "BASIS", "Relations", "collect", "tests_for", "receipt_layers", "ci_state",
-           "compare_runs", "pr_relations", "canonical_names", "relation_cycles", "key_report", "LIMIT"]
+           "compare_runs", "ci_timing", "ci_heartbeat", "follow_main_tree_matches", "pr_relations", "canonical_names",
+           "relation_cycles", "key_report", "LIMIT"]
 
 
 def short(name):
@@ -716,6 +717,113 @@ def _run_of(row):
     return run_id, attempt
 
 
+def ci_timing(repository, head_sha, event, run_id, attempt, run, observation):
+    """Derive elapsed durations only from one complete, exact attempt.
+
+    Job created-to-start includes any scheduling/dependency delay before
+    start; without dependency-ready timestamps it is not pure runner queue
+    time. Job and step sums are workload, not workflow elapsed time. The
+    first-job to last-job span is reported separately and only when complete.
+    """
+    from datetime import datetime
+
+    if (not isinstance(repository, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository)
+            or not isinstance(head_sha, str) or not HEX40.fullmatch(head_sha)
+            or not isinstance(event, str) or not re.fullmatch(r"[a-z_]+", event)
+            or type(run_id) is not int or run_id < 1 or type(attempt) is not int or attempt < 1):
+        raise ValueError("invalid timing observation identity")
+    report = {"schema": "fleet-ci-timing/1", "repository": repository, "head_sha": head_sha,
+              "event": event, "run_id": run_id, "attempt": attempt,
+              "state": "unverifiable", "reason": None, "jobs": [],
+              "job_span_seconds": None, "sum_measured_job_seconds": None,
+              "complete_job_timing": False, "complete_step_timing": False,
+              "complete_created_to_start_timing": False}
+    def fail(reason):
+        return dict(report, reason=reason)
+    def identity(row):
+        return (row.get("repository"), row.get("head_sha"), row.get("event"),
+                row.get("run_id"), row.get("attempt"))
+    if (not isinstance(run, dict) or run.get("schema") != "gh-identity-run/1"
+            or identity(run) != (repository, head_sha, event, run_id, attempt)):
+        return fail("run_identity_mismatch")
+    if (not isinstance(observation, dict) or observation.get("schema") != "gh-identity-jobs/1"
+            or (observation.get("repository"), observation.get("run_id"), observation.get("attempt"))
+            != (repository, run_id, attempt) or observation.get("complete") is not True):
+        return fail("incomplete_or_wrong_attempt")
+    rows = observation.get("jobs")
+    if not isinstance(rows, list) or not rows or type(observation.get("count")) is not int or observation["count"] != len(rows):
+        return fail("incomplete_jobs")
+    seen = set()
+    for row in rows:
+        if (not isinstance(row, dict) or type(row.get("job_id")) is not int or row["job_id"] < 1
+                or row["job_id"] in seen or (row.get("head_sha"), row.get("run_id"), row.get("attempt"))
+                != (head_sha, run_id, attempt)):
+            return fail("job_identity_mismatch")
+        seen.add(row["job_id"])
+        steps = row.get("steps")
+        if not isinstance(steps, list):
+            return fail("invalid_steps")
+        numbers = set()
+        for step in steps:
+            if (not isinstance(step, dict) or type(step.get("number")) is not int
+                    or step["number"] < 1 or step["number"] in numbers):
+                return fail("step_identity_mismatch")
+            numbers.add(step["number"])
+
+    def timestamp(value):
+        if not isinstance(value, str):
+            return None
+        try:
+            stamp = datetime.fromisoformat(value)
+            return stamp if stamp.tzinfo is not None and stamp.utcoffset() is not None else None
+        except (ValueError, OverflowError):
+            return None
+    def difference(start, end):
+        first, last = timestamp(start), timestamp(end)
+        if first is None or last is None or last < first:
+            return None
+        return (last - first).total_seconds()
+
+    starts, ends, measured, actual = [], [], [], 0
+    step_complete = created_complete = True
+    for row in rows:
+        skipped = row.get("conclusion") == "skipped"
+        finished = row.get("status") == "completed"
+        start, end = row.get("started_at"), row.get("completed_at")
+        duration = difference(start, end) if finished and not skipped else None
+        wait = difference(row.get("created_at"), start) if not skipped else None
+        job = {key: row.get(key) for key in ("job_id", "name", "status", "conclusion", "url")}
+        job.update(execution_seconds=duration, created_to_start_seconds=wait, steps=[])
+        if not skipped:
+            actual += 1
+            if duration is not None:
+                measured.append(duration)
+                starts.append(timestamp(start))
+                ends.append(timestamp(end))
+            created_complete = created_complete and wait is not None
+            step_complete = step_complete and bool(row["steps"])
+        for step in row["steps"]:
+            inactive = skipped or step.get("conclusion") == "skipped"
+            sec = difference(step.get("started_at"), step.get("completed_at")) if (
+                not inactive and step.get("status") == "completed") else None
+            if not inactive:
+                step_complete = step_complete and sec is not None
+            job["steps"].append(dict(number=step["number"], name=step.get("name"),
+                                     status=step.get("status"), conclusion=step.get("conclusion"),
+                                     execution_seconds=sec))
+        report["jobs"].append(job)
+    full_jobs = run.get("status") == "completed" and actual > 0 and len(measured) == actual
+    report.update(state="observed" if full_jobs and step_complete and created_complete else "partial",
+                  reason=None if full_jobs and step_complete and created_complete else "timing_incomplete",
+                  run_status=run.get("status"), run_conclusion=run.get("conclusion"),
+                  actual_jobs=actual, measured_jobs=len(measured),
+                  sum_measured_job_seconds=sum(measured) if measured else None,
+                  job_span_seconds=(max(ends) - min(starts)).total_seconds() if full_jobs else None,
+                  complete_job_timing=full_jobs, complete_step_timing=actual > 0 and step_complete,
+                  complete_created_to_start_timing=actual > 0 and created_complete)
+    return report
+
+
 def ci_state(head_sha, runs):
     """CI of one head: only rows observed for that head count; every attempt is kept; a retry hides no failure.
 
@@ -759,6 +867,113 @@ def compare_runs(expected, observed):
     return {"matched": sorted(x for x in expected if x in seen),
             "missing": [{"id": x, "state": "not_collected"} for x in sorted(expected) if x not in seen],
             "unexpected": sorted(x for x in seen if x not in set(expected))}
+
+
+def follow_main_tree_matches(head_sha, tree_sha, receipt):
+    """Check the existing follow-main/1 receipt's exact pushed-tree identity.
+
+    This proves only the receipt's recorded tree relationship, not its origin,
+    successful run/job association, actual check scope or another workflow's
+    success. The caller must independently establish these from the artifact,
+    run/attempt and check definition. No new receipt is created here.
+    """
+    return (
+        isinstance(head_sha, str) and HEX40.fullmatch(head_sha) is not None
+        and isinstance(tree_sha, str) and HEX40.fullmatch(tree_sha) is not None
+        and isinstance(receipt, dict)
+        and receipt.get("schema") == "follow-main/1"
+        and receipt.get("status") == "pushed"
+        and receipt.get("pushed") is True
+        and type(receipt.get("check_runs")) is int and receipt["check_runs"] > 0
+        and receipt.get("final_commit_sha") == head_sha
+        and receipt.get("validated_tree_sha") == receipt.get("final_tree_sha") == tree_sha
+    )
+
+
+def ci_heartbeat(repository, workflow_id, head_sha, discovery, *,
+                 expected, overdue, event="push", complete_from_start=False, occurrence_run_id=None):
+    """Classify one expected main workflow's observation, not an entire repository.
+
+    Reuse gh_identity.workflow_run_discovery and ci_state. The caller establishes
+    expected (True/False/None) from the declared trigger, filters, required scope
+    and grace window; overdue is a real boolean. For recurring schedules the
+    caller must additionally establish the occurrence/time window before using
+    this head-scoped check. Schedule and dispatch require an independently
+    matched run ID; absence of that ID does not establish a missed occurrence.
+    This is not a scheduler or GitHub client.
+
+    Only an exhaustive exact query from its first page can establish absence.
+    A resumed tail, unavailable query, PR-only check or another workflow cannot
+    count as verification. A follow-main candidate proof is a separate
+    observation, never converted into a direct CI success by this function.
+    """
+    if (not isinstance(repository, str) or not repository or type(workflow_id) is not int
+            or workflow_id < 1 or not isinstance(head_sha, str) or not HEX40.fullmatch(head_sha)
+            or event not in ("push", "schedule", "workflow_dispatch")
+            or (expected is not None and type(expected) is not bool)
+            or type(overdue) is not bool or type(complete_from_start) is not bool
+            or (occurrence_run_id is not None and (type(occurrence_run_id) is not int
+                or occurrence_run_id < 1 or event == "push"))):
+        raise ValueError("invalid CI heartbeat identity or expectation")
+    result = {"repository": repository, "workflow_id": workflow_id, "head_sha": head_sha,
+              "event": event, "occurrence_run_id": occurrence_run_id, "expected": expected, "overdue": overdue,
+              "state": "unverifiable", "reason": "observation_unavailable",
+              "priority": None, "attempts": [], "retried_after_failure": False}
+    if expected is False:
+        return dict(result, state="not_applicable", reason="trigger_not_expected")
+    if expected is None:
+        return dict(result, reason="expectation_unknown")
+    if event != "push" and occurrence_run_id is None:
+        return dict(result, reason="occurrence_unverified")
+    scope = {"branch": "main", "head_sha": head_sha, "event": event}
+    if (not isinstance(discovery, dict) or discovery.get("schema") != "gh-identity-workflow-runs/1"
+            or discovery.get("repository") != repository or discovery.get("workflow_id") != workflow_id
+            or discovery.get("filters") != scope or not isinstance(discovery.get("runs"), list)):
+        return dict(result, reason="observation_scope_unverified")
+    rows = discovery["runs"]
+    # Even a complete provider response must agree with its own request.
+    seen = set()
+    for row in rows:
+        if (not isinstance(row, dict) or row.get("workflow_id") != workflow_id
+                or row.get("head_branch") != "main" or row.get("head_sha") != head_sha
+                or row.get("event") != event or type(row.get("run_id")) is not int
+                or row["run_id"] < 1 or type(row.get("attempt")) is not int or row["attempt"] < 1):
+            return dict(result, reason="run_identity_unverified")
+        key = (row["run_id"], row["attempt"])
+        if key in seen:
+            return dict(result, reason="duplicate_run_identity")
+        seen.add(key)
+    scoped_rows = rows if occurrence_run_id is None else [row for row in rows if row["run_id"] == occurrence_run_id]
+    observed = ci_state(head_sha, scoped_rows)
+    result.update(attempts=observed["attempts"],
+                  retried_after_failure=observed["retried_after_failure"])
+    if (not complete_from_start or discovery.get("complete") is not True
+            or discovery.get("truncated") is not False
+            or type(discovery.get("count")) is not int or discovery["count"] != len(rows)):
+        return dict(result, reason="observation_incomplete")
+    if occurrence_run_id is not None and not scoped_rows:
+        return dict(result, reason="occurrence_run_unverified")
+    if not rows:
+        return dict(result, state="not_collected" if overdue else "pending",
+                    reason="expected_run_missing" if overdue else "within_grace",
+                    priority="critical" if overdue else None)
+    latest = {}
+    for row in observed["attempts"]:
+        key = (row["name"], row["run_id"])
+        if key not in latest or latest[key]["attempt"] < row["attempt"]:
+            latest[key] = row
+    finals = list(latest.values())
+    if all(row["status"] == "completed" and row["conclusion"] in ("cancelled", "skipped", "neutral")
+           for row in finals):
+        return dict(result, state="not_collected" if overdue else "pending",
+                    reason="required_verification_missing" if overdue else "within_grace",
+                    priority="critical" if overdue else None)
+    state = observed["state"]
+    if state == "success" and not any(row["status"] == "completed" and row["conclusion"] == "success"
+                                      for row in finals):
+        return dict(result, reason="successful_verification_unverified")
+    return dict(result, state=state, reason="main_run_observed",
+                priority="urgent" if state == "failure" else None)
 
 
 # ---------------------------------------------------------------- walking the relations

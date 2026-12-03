@@ -870,7 +870,7 @@ Issues, one per fact, matched by the key ([details](gh-ops.md#fleet-facts-as-iss
 CI keeps the two kinds apart. `vendor-fleet-plan.yml` (pull request / push of the
 records or the planner) runs the offline graph of the parent's records with
 `--check` and the synthetic-repository tests under `python -S -m unittest`; the
-planner's pytest coverage stays in `python-tests.yml`. The latest-source audit is
+planner's pytest coverage stays in `ci.yml`. The latest-source audit is
 part of the daily Pages build (`pages.yml`): `scripts/build_audit_pages.py` adds the
 report for the public inventory to `data.json`, shown as **🔗 依存・更新** in
 `report.html` and per repository in the workbench. A failed analysis is published

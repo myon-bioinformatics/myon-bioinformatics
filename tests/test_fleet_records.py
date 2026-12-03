@@ -326,6 +326,69 @@ class RunsAndPullRequests(unittest.TestCase):
         self.assertEqual(compared["unexpected"], ["extra"])
 
 
+    def test_heartbeat_distinguishes_missing_due_from_not_expected_or_unavailable(self):
+        head = "d" * 40
+        discovery = {"schema": "gh-identity-workflow-runs/1", "repository": "owner/repo",
+                     "workflow_id": 42, "filters": {"branch": "main", "head_sha": head, "event": "push"},
+                     "runs": [], "count": 0, "complete": True, "truncated": False}
+        def check(doc=discovery, **kwargs):
+            options = dict(expected=True, overdue=True, complete_from_start=True)
+            options.update(kwargs)
+            return records.ci_heartbeat("owner/repo", 42, head, doc, **options)
+        self.assertEqual(check()["reason"], "expected_run_missing")
+        self.assertEqual(check()["priority"], "critical")
+        self.assertEqual(check(overdue=False)["state"], "pending")
+        self.assertEqual(check(expected=False)["state"], "not_applicable")
+        self.assertEqual(check(expected=None)["reason"], "expectation_unknown")
+        for doc in (None, dict(discovery, complete=False, truncated=True),
+                    dict(discovery, repository="owner/other"), dict(discovery, workflow_id=43),
+                    dict(discovery, filters=dict(discovery["filters"], head_sha="a" * 40))):
+            self.assertEqual(check(doc)["state"], "unverifiable")
+            self.assertIsNone(check(doc)["priority"])
+        self.assertEqual(check(complete_from_start=False)["reason"], "observation_incomplete")
+
+    def test_heartbeat_never_uses_pr_other_workflow_or_old_head(self):
+        head = "d" * 40
+        row = {"workflow_id": 42, "run_id": 7, "attempt": 1, "head_branch": "main",
+               "head_sha": head, "event": "push", "status": "completed", "conclusion": "success"}
+        discovery = {"schema": "gh-identity-workflow-runs/1", "repository": "owner/repo",
+                     "workflow_id": 42, "filters": {"branch": "main", "head_sha": head, "event": "push"},
+                     "count": 1, "complete": True, "truncated": False}
+        def check(*rows):
+            return records.ci_heartbeat("owner/repo", 42, head,
+                       dict(discovery, runs=list(rows), count=len(rows)),
+                       expected=True, overdue=True, complete_from_start=True)
+        self.assertEqual(check(row)["state"], "success")
+        for invalid in (dict(row, event="pull_request"), dict(row, workflow_id=43),
+                        dict(row, head_sha="a"*40), dict(row, head_branch="other"),
+                        dict(row, attempt=None)):
+            self.assertEqual(check(invalid)["reason"], "run_identity_unverified")
+        self.assertEqual(check(row, row)["reason"], "duplicate_run_identity")
+        self.assertEqual(check(dict(row, status="in_progress", conclusion=None))["state"], "running")
+        self.assertEqual(check(dict(row, conclusion="failure"))["priority"], "urgent")
+        for conclusion in ("cancelled", "neutral", "skipped"):
+            out = check(dict(row, conclusion=conclusion))
+            self.assertEqual((out["reason"], out["priority"]), ("required_verification_missing", "critical"))
+        retried = check(dict(row, conclusion="failure"), dict(row, attempt=2))
+        self.assertEqual(retried["state"], "success")
+        self.assertTrue(retried["retried_after_failure"])
+        self.assertEqual(len(retried["attempts"]), 2)
+
+    def test_follow_main_tree_identity_is_not_a_direct_ci_success(self):
+        head, tree = "d" * 40, "e" * 40
+        proof = {"schema": "follow-main/1", "status": "pushed", "pushed": True,
+                 "check_runs": 1, "final_commit_sha": head, "validated_tree_sha": tree,
+                 "final_tree_sha": tree}
+        self.assertTrue(records.follow_main_tree_matches(head, tree, proof))
+        for key, value in (("schema", "other/1"), ("status", "unchanged"), ("pushed", 1),
+                           ("check_runs", 0), ("check_runs", True), ("final_commit_sha", "c"*40),
+                           ("validated_tree_sha", "f"*40), ("final_tree_sha", None)):
+            self.assertFalse(records.follow_main_tree_matches(head, tree, dict(proof, **{key: value})))
+        self.assertFalse(records.follow_main_tree_matches(head, tree, None))
+        self.assertFalse(records.follow_main_tree_matches(head, "bad", proof))
+        self.assertEqual(records.ci_state(head, [])["state"], "not_collected")
+
+
 class ShapesCyclesLimits(unittest.TestCase):
     def test_duplicate_and_missing_references_and_wrong_shapes_are_findings(self):
         class Tree:  # the minimum Fleet surface the corpus adapter reads
@@ -476,6 +539,63 @@ class RealCheckouts(unittest.TestCase):
         kinds = graph["evidence"]["kinds"]
         self.assertTrue({"tested_by", "derived_from"} <= set(kinds))
 
+
+
+class CITimingTests(unittest.TestCase):
+    def inputs(self):
+        identity = {"repository": "o/r", "run_id": 7, "attempt": 2}
+        run = dict(identity, schema="gh-identity-run/1", head_sha="a" * 40,
+                   event="push", status="completed", conclusion="success")
+        def job(job_id, start, end):
+            stamp = lambda sec: f"2026-12-03T00:00:{sec:02d}Z"
+            return {"job_id": job_id, "run_id": 7, "attempt": 2, "head_sha": "a" * 40,
+                    "created_at": stamp(0), "started_at": stamp(start), "completed_at": stamp(end),
+                    "status": "completed", "conclusion": "success",
+                    "steps": [{"number": 1, "status": "completed", "conclusion": "success",
+                               "started_at": stamp(start), "completed_at": stamp(end)}]}
+        obs = dict(identity, schema="gh-identity-jobs/1", complete=True, count=3,
+                   jobs=[job(1, 5, 20), job(2, 10, 30),
+                         dict(job(3, 0, 0), conclusion="skipped")])
+        return run, obs
+
+    def timing(self, run, obs):
+        return records.ci_timing("o/r", "a" * 40, "push", 7, 2, run, obs)
+
+    def test_parallel_jobs_are_not_wall_time_and_skipped_excluded(self):
+        run, obs = self.inputs()
+        out = self.timing(run, obs)
+        self.assertEqual(out["state"], "observed")
+        self.assertEqual(out["actual_jobs"], 2)
+        self.assertEqual(out["sum_measured_job_seconds"], 35)
+        self.assertEqual(out["job_span_seconds"], 25)
+        self.assertEqual(out["jobs"][0]["created_to_start_seconds"], 5)
+        self.assertEqual(out["jobs"][1]["steps"][0]["execution_seconds"], 20)
+        self.assertIsNone(out["jobs"][2]["execution_seconds"])
+
+    def test_missing_reversed_and_running_measurements_are_partial(self):
+        run, obs = self.inputs()
+        del obs["jobs"][0]["created_at"]
+        del obs["jobs"][0]["steps"][0]["started_at"]
+        obs["jobs"][1]["completed_at"] = "2026-12-03T00:00:01Z"
+        out = self.timing(run, obs)
+        self.assertEqual(out["state"], "partial")
+        self.assertIsNone(out["job_span_seconds"])
+        self.assertEqual(out["sum_measured_job_seconds"], 15)
+        self.assertFalse(out["complete_step_timing"])
+        self.assertFalse(out["complete_created_to_start_timing"])
+        run["status"] = "in_progress"
+        obs["jobs"][0]["status"] = "in_progress"
+        self.assertIsNone(self.timing(run, obs)["sum_measured_job_seconds"])
+
+    def test_wrong_attempt_head_partial_page_and_duplicate_id_are_unverifiable(self):
+        for defect in ("attempt", "head", "page", "duplicate"):
+            with self.subTest(defect=defect):
+                run, obs = self.inputs()
+                if defect == "attempt": obs["attempt"] = 1
+                if defect == "head": obs["jobs"][0]["head_sha"] = "b" * 40
+                if defect == "page": obs["count"] = 4
+                if defect == "duplicate": obs["jobs"][1]["job_id"] = 1
+                self.assertEqual(self.timing(run, obs)["state"], "unverifiable")
 
 if __name__ == "__main__":
     unittest.main()

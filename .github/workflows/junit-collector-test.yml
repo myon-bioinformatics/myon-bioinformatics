@@ -4,12 +4,16 @@ on:
     paths:
       - ".github/workflows/*junit*"
       - "tests/test_junit_collection.py"
+      - "scripts/ci_failure_handoff.py"
+      - "tests/test_ci_failure_dispatch_contract.py"
       - "pyproject.toml"
       - "uv.lock"
   push:
     paths:
       - ".github/workflows/*junit*"
       - "tests/test_junit_collection.py"
+      - "scripts/ci_failure_handoff.py"
+      - "tests/test_ci_failure_dispatch_contract.py"
       - "pyproject.toml"
       - "uv.lock"
 permissions:
@@ -49,7 +53,7 @@ jobs:
           # Pull requests restore the cache and never write it; only main saves it.
           save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           prune-cache: true
-      - run: uv run --only-group pytest-only pytest -q tests/test_junit_collection.py --junitxml=build/collector-tests.xml
+      - run: uv run --only-group pytest-only pytest -q tests/test_junit_collection.py tests/test_ci_failure_dispatch_contract.py --junitxml=build/collector-tests.xml
         env:
           XPROBE_SOURCE: shared-xprobe/xprobe.py
           ERROROADRUNNER_SOURCE: shared-erroroadrunner
