@@ -1004,9 +1004,26 @@ def test_fleet_check_workflow_job_checks_declarative_node_floor(tmp_path):
     assert body == fleet_check.workflow_job(tmp_path, "vendor-dispatch")
     path.write_text(good.replace('node-version: "26"', "node-version: '28'"), encoding="utf-8")
     assert "node-version: '28'" in fleet_check.workflow_job(tmp_path, "vendor-dispatch", node_floor=26)
+    # The indentless steps list used by some children is also valid.
+    indentless = "\n".join(line[2:] if line.startswith("      ") else line for line in good.split("\n"))
+    path.write_text(indentless, encoding="utf-8")
+    assert fleet_check.workflow_job(tmp_path, "vendor-dispatch", node_floor=26)
+    named = good.replace("      - uses:", "      - name: Setup Node\n        uses:", 1)
+    path.write_text(named.replace('node-version: "26"', 'node-version: "26.1.0" # minimum'), encoding="utf-8")
+    assert fleet_check.workflow_job(tmp_path, "vendor-dispatch", node_floor=26)
     for broken in (
         good.replace('node-version: "26"', "node-version: '24'"),
         good.replace("uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0", "uses: actions/checkout@v7"),
+        # A different step's input cannot satisfy setup-node.
+        good.replace('          node-version: "26"\n', '')
+            .replace("      - run: python", '      - uses: other/action@v1\n        with:\n          node-version: "28"\n      - run: python'),
+        # A string inside a run block is not an action or its inputs.
+        good.replace('      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0\n        with:\n          node-version: "26"\n',
+                     '      - run: |\n          uses: actions/setup-node@v7\n          node-version: "28"\n'),
+        good.replace('          node-version: "26"', '          # node-version: "28"'),
+        good.replace('        with:\n', '        if: false\n        with:\n'),
+        good.replace('        with:\n', '        continue-on-error: true\n        with:\n'),
+        good.replace("      - run: python", '      - uses: actions/setup-node@v7\n        with:\n          node-version: "24"\n      - run: python'),
     ):
         assert broken != good
         path.write_text(broken, encoding="utf-8")
