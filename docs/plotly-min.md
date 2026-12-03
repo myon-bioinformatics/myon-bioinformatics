@@ -9,7 +9,7 @@ The figure is plotly's own JSON, so `to_dict` / `to_json` / `write_html` feed pl
 | Category | API |
 |---|---|
 | Figure | `Figure(data, layout)` (also `Figure(dict)`), `add_trace`, `update_layout`, `add_shape`, `add_annotation`, `add_vline`, `add_hline`, `to_dict` / `to_plotly_json`, `to_json` |
-| Traces | `Scatter` (`mode` lines / markers / text, `line`, `marker`, `fill` `tozeroy` / `toself`), `Bar` (`orientation`, `base`, `marker.color`, `marker.line`, `text`), `Waterfall` (`measure` absolute / relative / total), `Sankey` (`node.label` / `color` / `pad` / `thickness`, `link.source` / `target` / `value` / `color`), `Heatmap` (`z`, `x`, `y` on numeric or category axes, `zmin` / `zmax`, `colorscale` name or list, `xgap` / `ygap`, `texttemplate` `%{z}` / `%{text}` with a contrasting colour, colour bar) |
+| Traces | `Scatter` (`mode` lines / markers / text, `line`, `marker`, `fill` `tozeroy` / `toself`), `Bar` (`orientation`, `base`, `marker.color`, `marker.line`, `text`), `Waterfall` (`measure` absolute / relative / total), `Sankey` (`node.label` / `color` / `pad` / `thickness`, `link.source` / `target` / `value` / `color`), `Heatmap` (`z`, `x`, `y` on numeric or category axes, `zmin` / `zmax`, `colorscale` name or list, `xgap` / `ygap`, `texttemplate` `%{z}` / `%{text}` with a contrasting colour, colour bar), `Pie` (see static pie / donut below) |
 | Keywords | plotly's magic underscores (`line_color=...` → `{"line": {"color": ...}}`), bare string titles (→ `{"text": ...}`) |
 | Layout | Subplots: every (`xaxis`, `yaxis`) pair the traces name (`xaxis="x2"` → `layout.xaxis2`, as plotly.js; `x2axis` is not read) is a plot area placed by the axes' `domain`; `scaleanchor` / `scaleratio`; `barmode` group / overlay / stack / relative, `bargap`; `legend` `x` / `y` / `xanchor` / `yanchor` / `font`; `template={}` or `"none"` gives plotly.js's own look (white, `#eee` grid, d3 colours), otherwise plotly.py's default |
 | Text | plotly's markup in titles, names, ticks and annotations: `<br>` lines, `<b>` bold, the other markup tags (`<i>`, `<sup>`, `<span>`, …) keep their text, HTML entities decode |
@@ -17,6 +17,10 @@ The figure is plotly's own JSON, so `to_dict` / `to_json` / `write_html` feed pl
 | Namespace | `graph_objects` (`go = plotly_min.graph_objects`) |
 
 Text uses `FONT` (`Meiryo, メイリオ, sans-serif`, the same stack as DRAgoWing) unless `layout.font.family` is set. `write_html` also puts `FONT` into the layout when the figure sets no font, so the browser view matches the SVG. Meiryo cannot be bundled; other systems fall back to their sans-serif.
+
+### Static pie / donut
+
+`Pie(labels=[...], values=[...], hole=0.5, sort=False)` accepts one pie trace per figure, with unique string labels, finite nonnegative values and a positive total. Set `hole=0` for a pie. Static SVG uses circular arcs (including a single 100% slice), normalized weights, optional `marker.colors`, `sort`, `rotation`, `direction`, and `textinfo` (label, value, percent, combinations, or none). The existing legend and font renderer are reused. SVG draws labels inside the sectors; domain subplots, automatic outside label placement, pull, and interactive selection are outside this static subset. HTML keeps the original Plotly JSON. Gauge/indicator traces are not covered.
 
 ## Intentional differences from plotly
 
@@ -30,6 +34,8 @@ Text uses `FONT` (`Meiryo, メイリオ, sans-serif`, the same stack as DRAgoWin
 | Not covered | — | 3D / geo / polar, templates other than the two looks above, animation, hover (`hovertemplate` and `customdata` are kept in the JSON only), legend groups, `tonexty` fills, other trace types (they raise `ValueError` when added as dicts) |
 
 ## Verification
+
+- `test_plotly_min_pie_*`: exact arc geometry for quarter/full slices, donut holes, direction/rotation, zero weights, large finite weights, deterministic SVG, unchanged JSON, escaping, legend labels and invalid inputs.
 
 - `tests/test_tools.py` (`test_plotly_min_*`): figure JSON (magic underscores, titles, shapes, `Figure(dict)` round trip); SVG is byte-stable, escaped, and every text node carries the font; scatter paths are linear in the data and unchanged when the data and ranges are scaled by random A×10^-N factors; bar `base` and waterfall running totals map to the expected rectangles and colours; Sankey node heights are max(in, out), each band keeps its width end to end, and the picture is unchanged when all values are scaled by A×10^-N; heatmap colours reach both ends of the colour scale; HTML loads the pinned CDN build and cannot be closed by a `</script>` in the data.
 - `test_plotly_min_matches_plotly_figure_json` compares `to_dict()["data"]` with plotly.py for each trace type when plotly is installed. plotly is a reference only and is not installed by default, so the test is skipped there.
