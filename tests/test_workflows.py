@@ -51,6 +51,22 @@ def test_native_actionlint_is_pinned_and_fails_closed():
     assert "docker run" not in step["run"]
 
 
+def test_actionlint_adapter_loads_only_its_reviewed_cli_args(tmp_path):
+    from scripts import ci_actionlint
+    assert Path(ci_actionlint._cli.__file__).resolve() == ROOT / "vendor/cli_args.py"
+    assert ci_actionlint.Command is ci_actionlint._cli.Command
+    # Exercise the real adapter from a caller directory with a conflicting vendor package.
+    wrong = tmp_path / "vendor"
+    wrong.mkdir()
+    (wrong / "__init__.py").write_text("raise AssertionError('ambient vendor imported')\\n")
+    (wrong / "cli_args.py").write_text("raise AssertionError('ambient cli_args imported')\\n")
+    env = dict(os.environ, PYTHONPATH=str(tmp_path))
+    result = subprocess.run([sys.executable, "-S", "-P", str(ROOT / "scripts/ci_actionlint.py"), "--help"],
+                            cwd=tmp_path, env=env, capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stderr
+    assert "native-syntax" in result.stdout
+
+
 def test_native_actionlint_reuses_verifier_before_running(tmp_path, monkeypatch):
     from types import SimpleNamespace
     from scripts import ci_actionlint
