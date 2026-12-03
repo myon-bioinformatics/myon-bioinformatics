@@ -265,6 +265,84 @@ implemented and enabled, review is required and enforcement is **not**
 automated. Preserve external Action SHA pins, reviewed source identities,
 subtree topology and artifact provenance throughout.
 
+### CI composition and responsibility boundaries (RFP)
+
+**Centralize reusable contracts, not all implementations or all workflows.**
+The parent supplies the smallest useful GitHub Actions integration surface
+and fleet governance. GitHub Actions remains the actual hosted scheduler
+and permission/artifact boundary. NagoyAction owns reusable pipeline
+execution, inspection and local preflight, not a second hosted runner or a
+mandatory intermediary for native `uses`, `needs`, `if` or matrices.
+Specialist repositories own their reusable processing. Each consumer owns
+its domain-specific checks, inputs and acceptance criteria.
+
+Review every proposed new shared workflow, consolidation, or delegation:
+
+1. **Combine** repeated declarations or preparation when their trigger and
+   lifecycle, trust context, permissions, runner/runtime, failure and
+   cancellation semantics, outputs and retry requirements are compatible.
+   Reuse an existing job-level workflow for a real job boundary, a
+   composite action for steps sharing a job, or a canonical CLI for reusable
+   processing. Prefer the smallest of those surfaces that preserves the
+   contract; do not force a single giant workflow or a second wrapper.
+2. **Keep separate** when a workflow/job is independently triggered, needs
+   a distinct permission or deployment environment, isolates an optional
+   runtime, fans out across independent runners, or must still execute
+   when its producer fails before setup/JUnit. In particular, do not
+   collapse post-failure collection into a test step that cannot run after
+   runner/setup failure. Read-only PR checks must not inherit write or
+   deployment rights. Keep independent schedules, concurrency groups and
+   required check identities unless a reviewed migration proves equivalence.
+3. **Delegate** generic processing to the real owner, even if the parent
+   currently implements it: NagoyAction for reusable orchestration and
+   inspection; gh_identity for GitHub identity/log retrieval; cli_args for
+   commands; yourself for current environment facts; QueRyu for verified
+   acquisition and provenance; CCCC for reusable assets, bytes and nano_apt;
+   xprobe for test/JUnit evidence; Err-o-RoadRunner for diagnosis and
+   recovery tickets; PSWB and BrowserTestKit for their respective web
+   generation and browser-verification contracts. Use the existing olnm
+   entry point where useful. Preserve native Actions artifact/cache
+   transport; do not route platform-native operations through an extra
+   framework just to standardize calls. Parent fleet governance, vendor
+   source pins and reviewed promotion remain parent-owned.
+4. **Prove and retire**: inventory actual callers and source revisions,
+   compare triggers, rights, job graph, artifact paths, real checkout SHA,
+   failures and required checks before/after. Exercise successful, failed,
+   skipped, cancelled, setup-failure/no-JUnit and stale/corrupt-evidence
+   paths as applicable, with actual consumers and supported runtimes.
+   A skipped or inaccessible check is not a pass. Migrate using existing
+   pin/subtree contracts, then remove obsolete duplicate implementations and
+   wrappers; no compatibility shim or new runtime dependency solely for
+   this reorganization. Measure runner setup/time or maintenance reduction
+   if claiming gains. Never merge incompatible jobs just to reduce YAML
+   count.
+
+#### Initial workflow triage (observed 2026-12-03)
+
+The following eight parent `reusable-*.yml` files were inspected at
+[`3620e382`](https://github.com/myon-bioinformatics/myon-bioinformatics/tree/3620e382f584b0929ae094c54a032984206296d8/.github/workflows).
+This is an initial review, not authorization to remove files or proof of
+all caller compatibility. Use existing fleet records and actual caller
+sources for a migration; do not maintain another dependency registry.
+
+| Existing workflow | Initial decision / next boundary to verify |
+| --- | --- |
+| `reusable-change-detection.yml` | Keep the early job/output contract. It already calls the shared classify-changes action; consolidate repeated step preparation only if callers keep the same suite selection, full-run fallback and downstream gates. |
+| `reusable-actionlint.yml` | Keep native syntax checks and read-only job; reuse NagoyAction inspection, not another RFP checker. Coordinate with [#490](https://github.com/myon-bioinformatics/myon-bioinformatics/pull/490). |
+| `reusable-junit-identity.yml` | Keep independent downstream collection with exact expected reports and producer failure gate. Move generic evidence and log processing to xprobe/gh_identity, diagnosis to Err-o-RoadRunner; retain the common GitHub transport. Coordinate with [#488](https://github.com/myon-bioinformatics/myon-bioinformatics/pull/488), not another collector. |
+| `reusable-stdlib-runtime.yml` | Candidate for shared runtime/test preparation with compatible Python jobs; preserve isolated `-S` contracts, platform matrix and independent check identities. Do not assume arbitrary shell command strings are the desired final declarative API. |
+| `reusable-parent-pin-check.yml` | Keep source pin policy and verification under parent governance; reuse verified generic acquisition/identity and command helpers rather than duplicating those implementations. |
+| `reusable-follow-main.yml` | Keep write-capable source adoption separate from ordinary read-only validation. Delegate generic execution/acquisition; preserve reviewed candidate checks, provenance and safe push conditions. |
+| `reusable-pages-static.yml` | Keep build/verify/deploy job and permission boundaries, including protected deployment environment. Reuse PSWB generation, BrowserTestKit verification and verified CCCC/cache primitives; remove duplicate logic only after exact artifact/deployment evidence is verified. |
+| `reusable-lean-verify.yml` | Keep the opt-in pinned Lean runtime and theorem-evidence contract separate from general Python CI. Inspect the existing `lean_verify.py` and actual formal consumers before deciding whether a specialist owner should take additional reusable logic. |
+
+Record the merge/separate/delegate/retain decision and its reason in relevant
+RFP PRs. When ownership is unclear or multiple independent callers may be
+affected, request cross-owner review rather than creating a permanent
+exception or a speculative transfer. NagoyAction's existing inspection path
+may later enforce mechanically observable contracts; semantic placement
+still requires review and actual consumer evidence.
+
 ### Shared spine, independent branches
 
 The cross-repository architecture is a **responsibility-first graph**, not a

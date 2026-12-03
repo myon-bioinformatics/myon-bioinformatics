@@ -46,6 +46,20 @@ to all workflows and child consumers, not just this repository.
   not claim automatic enforcement. New exceptions/duplicate engines are
   not an alternative to upstream implementation.
 
+## CI composition and delegation (RFP)
+
+Apply [CI composition and responsibility boundaries](docs/small-runtime-principles.md#ci-composition-and-responsibility-boundaries-rfp)
+when adding or changing a shared workflow. Record whether to combine,
+keep separate, delegate or retain it and why. Reuse the smallest native
+job/step/canonical-CLI boundary that preserves triggers, permissions, failure
+and cancellation behavior, real execution SHA, artifact contracts and
+required checks. Do not concentrate generic processing in the parent,
+force every workflow through NagoyAction, or merge independently triggered,
+privileged, specialized-runtime or post-failure evidence jobs merely to
+reduce YAML count. Reuse existing specialist owners, migrate actual callers
+through verified pins, and remove obsolete copies only after their contracts
+are verified. Parent fleet governance and source-pin policy stay here.
+
 ## Parent-owned vendor CI (self-contained in this repository)
 
 All fleet governance lives in **this parent repository only** (`myon-bioinformatics/myon-bioinformatics`): `vendor_sync.py`, `child-heads.json`, parent CI workflows, the distributable child workflow template (`templates/vendor-child-ci.workflow.yml`), and `templates/parent-pr.ref.json`. Do not split tooling across other repositories.
