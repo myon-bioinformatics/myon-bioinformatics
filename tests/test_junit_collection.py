@@ -192,9 +192,7 @@ def test_invalid_or_truncated_report_does_not_fill_slot(tmp_path, xml):
 
 @pytest.mark.parametrize('expected,name', [(['one/a.xml'], 'one'), (['one/a.xml', 'one/b.xml'], 'one'), (['one/a.xml', 'two/a.xml'], '')])
 def test_artifact_layout_uses_exact_name_only_for_one_artifact(tmp_path, expected, name):
-    text = WORKFLOW.read_text().split('      - name: Select single-artifact layout', 1)[1]
-    code = text.split("          python - <<'PY'\n", 1)[1].split('\n          PY', 1)[0]
-    code = '\n'.join(line[10:] for line in code.splitlines())
+    code = workflow_python('Select single-artifact layout')
     output = tmp_path / 'output'
     env = dict(os.environ, EXPECTED_REPORTS=json.dumps(expected), GITHUB_OUTPUT=str(output))
     result = run_command(Command([sys.executable, '-c', code]), env=env)
