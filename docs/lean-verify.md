@@ -132,3 +132,23 @@ Elan の配布物を固定版と SHA-256 で検査してから、利用側の固
 
 一次資料: [Lean の証明検証と公理](https://lean-lang.org/doc/reference/latest/ValidatingProofs/)、
 [Elan によるツールチェーン管理](https://lean-lang.org/doc/reference/latest/Build-Tools-and-Distribution/Managing-Toolchains-with-Elan/)。
+
+## 検証結果の可逆な伝送
+
+共通 `reusable-lean-verify.yml` は検証結果の原本 `lean-verification/report.json` を
+必ず先に保存し、その保存が成功した場合のみ、統合済みTalkCompressの
+[公開CLI](https://github.com/myon-bioinformatics/TalkCompress/blob/8f8cf582e6853071d37723277e05fd5ec09c45ca/talkcompress.py) を固定SHAで取得する。
+`pack-json --mode encode --require-zlib-saving` で辞書・SHA-256・全封筒込みの容量を比較し、
+UTF-8とzlibの双方で有利かつバイト完全復元が成立する場合に限り
+`lean-verification-transport` を追加保存する。前版は不要で、証明の合否・公理・入力の同一性は
+変化しない。上限超過や小さな報告は原文を利用する。実トークン数やZIPサイズの削減は未計測。
+圧縮処理は任意であり、成功・失敗・未検証の判定や原本の保存を置換しない。
+
+RFP監査への適合のため、既存の埋め込みPythonを `scripts/lean_ci.py` の明示CLIへ移し、
+固定Elanインストール手順を `scripts/install_lean_elan.sh` へ移した。
+Leanの証明・公理監査は従来どおり `lean_verify.py` が担当し、argv実行には既存の
+vendored cli_argsを使う。定義元の固定SHA checkout直後に初期の未検証レポートを作るので、
+以降のcaller取得、入力検証、インストール失敗時にも原本が残る。
+定義元checkout自体が失敗した場合は初期レポートを生成できず、原本アップロードも失敗する。
+この場合を証明成功または検証済みとは扱わない。
+新規workflow、追加ライブラリ、手動実行なし。
