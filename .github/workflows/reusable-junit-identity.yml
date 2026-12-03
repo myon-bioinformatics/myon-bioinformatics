@@ -4,9 +4,13 @@ on:
   workflow_call:
     inputs:
       expected-reports:
-        description: "JSON array of exact artifact-name/report.xml paths (1–100)"
+        description: "Exact artifact-name/report.xml paths (1–100), or [] with log-only"
         type: string
         required: true
+      log-only:
+        description: "This lane intentionally has no product JUnit reports"
+        type: boolean
+        default: false
       artifact-pattern:
         description: "Raw JUnit artifacts from this workflow run"
         type: string
@@ -29,6 +33,7 @@ permissions:
 
 jobs:
   collect:
+    if: ${{ !cancelled() && (!inputs.log-only || inputs.producer-failed) }}
     runs-on: ubuntu-latest
     timeout-minutes: 12  # Collection plus bounded investigations and handoff.
     steps:
@@ -42,6 +47,7 @@ jobs:
           save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           prune-cache: true
       - name: Checkout pinned importer only
+        if: ${{ !inputs.log-only }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: myon-bioinformatics/xprobe
@@ -63,8 +69,10 @@ jobs:
         id: layout
         env:
           EXPECTED_REPORTS: ${{ inputs.expected-reports }}
+          LOG_ONLY: ${{ inputs.log-only }}
         run: python -S shared-collector/scripts/ci_failure_handoff.py select-layout
       - name: Download raw reports
+        if: ${{ !inputs.log-only }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ steps.layout.outputs.single_artifact }}
@@ -90,7 +98,7 @@ jobs:
           sparse-checkout-cone-mode: false
       - name: Import bounded reports
         id: import_reports
-        if: always()
+        if: ${{ !inputs.log-only && always() }}
         env:
           PYTHONPATH: shared-xprobe:shared-erroroadrunner
           SOURCE_REPOSITORY: ${{ github.repository }}
@@ -100,7 +108,7 @@ jobs:
           COMMIT_SHA: ${{ inputs.commit-sha }}
         run: python -S shared-collector/scripts/ci_failure_handoff.py import-reports
       - name: Preserve collection evidence
-        if: always()
+        if: ${{ !inputs.log-only && always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ inputs.output-artifact }}
@@ -117,7 +125,7 @@ jobs:
 
       - name: Fetch command runner for incomplete evidence
         id: command_runner
-        if: ${{ !cancelled() && (steps.import_reports.outcome != 'success' || inputs.producer-failed) && steps.erroroadrunner.outcome == 'success' }}
+        if: ${{ !cancelled() && ((!inputs.log-only && (steps.import_reports.outcome != 'success' || inputs.producer-failed)) || (inputs.log-only && steps.layout.outcome == 'success' && inputs.producer-failed)) && steps.erroroadrunner.outcome == 'success' }}
         continue-on-error: true
         timeout-minutes: 1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -130,7 +138,7 @@ jobs:
           sparse-checkout-cone-mode: false
       - name: Investigate incomplete CI evidence
         id: setup_investigation
-        if: ${{ !cancelled() && (steps.import_reports.outcome != 'success' || inputs.producer-failed) && steps.erroroadrunner.outcome == 'success' && steps.command_runner.outcome == 'success' }}
+        if: ${{ !cancelled() && ((!inputs.log-only && (steps.import_reports.outcome != 'success' || inputs.producer-failed)) || (inputs.log-only && steps.layout.outcome == 'success' && inputs.producer-failed)) && steps.erroroadrunner.outcome == 'success' && steps.command_runner.outcome == 'success' }}
         continue-on-error: true
         timeout-minutes: 3
         env:
@@ -139,6 +147,7 @@ jobs:
           SOURCE_REPOSITORY: ${{ github.repository }}
           SOURCE_RUN_ID: ${{ github.run_id }}
           SOURCE_RUN_ATTEMPT: ${{ github.run_attempt }}
+          LOG_ONLY: ${{ inputs.log-only }}
           COLLECTION_OUTCOME: ${{ steps.import_reports.outcome }}
           PRODUCER_FAILED: ${{ inputs.producer-failed }}
         run: python -S shared-collector/scripts/ci_failure_handoff.py investigate-setup
@@ -166,12 +175,13 @@ jobs:
 
       - name: Prepare repair handoff
         id: handoff
-        if: ${{ !cancelled() && (failure() || inputs.producer-failed || steps.import_reports.outputs.has_failures == 'true') }}
+        if: ${{ !cancelled() && ((!inputs.log-only && (failure() || inputs.producer-failed || steps.import_reports.outputs.has_failures == 'true')) || (inputs.log-only && steps.layout.outcome == 'success' && inputs.producer-failed)) }}
         env:
           SOURCE_REPOSITORY: ${{ github.repository }}
           SOURCE_RUN_ID: ${{ github.run_id }}
           SOURCE_RUN_ATTEMPT: ${{ github.run_attempt }}
           SOURCE_EVENT_SHA: ${{ github.sha }}
+          LOG_ONLY: ${{ inputs.log-only }}
           COLLECTION_OUTCOME: ${{ steps.import_reports.outcome }}
           PRODUCER_FAILED: ${{ inputs.producer-failed }}
           INVESTIGATION_OUTCOME: ${{ steps.investigation.outcome }}

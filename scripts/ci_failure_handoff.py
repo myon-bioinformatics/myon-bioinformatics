@@ -10,6 +10,14 @@ def select_layout():
     import json
     import os
     import re
+    if os.environ.get("LOG_ONLY") == "true":
+        try:
+            empty = json.loads(os.environ.get("EXPECTED_REPORTS", "")) == []
+        except (TypeError, ValueError):
+            empty = False
+        if not empty:
+            raise SystemExit("log-only requires an explicit empty expected-reports array")
+        return
     try:
         paths = json.loads(os.environ.get("EXPECTED_REPORTS", ""))
         if not isinstance(paths, list) or not 1 <= len(paths) <= 100:
@@ -269,7 +277,8 @@ def investigate_setup():
             recovery["ticket_errors"].append(name)
 
     # A collection failure is itself an observed failure, not proof of a failed test.
-    if os.environ["COLLECTION_OUTCOME"] != "success":
+    log_only = os.environ.get("LOG_ONLY") == "true"
+    if not log_only and os.environ["COLLECTION_OUTCOME"] != "success":
         ticket("evidence.xml", "EvidenceMissing", ["collect expected JUnit evidence=failure"])
 
     # Exact attempt, not the latest run, previous retry, or another runner's logs.
@@ -327,7 +336,7 @@ def investigate_setup():
     except (OSError, ValueError, TypeError, AttributeError):
         recovery.update(complete=False, reason="job_listing_unavailable")
     if (os.environ.get("PRODUCER_FAILED") == "true" and not recovery["jobs"]
-            and os.environ["COLLECTION_OUTCOME"] == "success"):
+            and (log_only or os.environ["COLLECTION_OUTCOME"] == "success")):
         ticket("evidence.xml", "EvidenceMissing", ["locate confirmed producer failure=failure"])
     # No raw logs or untrusted stderr are published.
     (output / "recovery.json").write_text(json.dumps(recovery, indent=2, sort_keys=True), encoding="utf-8")
@@ -359,12 +368,13 @@ def prepare_handoff():
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo) or not (run.isdecimal() and attempt.isdecimal()):
         raise SystemExit("Invalid run identity")
     url = f"https://github.com/{repo}/actions/runs/{run}/attempts/{attempt}"
-    collection = read("identity/collection.json")
+    log_only = os.environ.get("LOG_ONLY") == "true"
+    collection = {} if log_only else read("identity/collection.json")
     complete = collection.get("complete") is True and os.environ["COLLECTION_OUTCOME"] == "success"
     recovery = read("investigation/recovery.json")
     reports = []
     jobs = []
-    paths = [(Path("investigation/report.json"), None)]
+    paths = [] if log_only else [(Path("investigation/report.json"), None)]
     recovery_jobs = recovery.get("jobs", [])
     for row in (recovery_jobs[:100] if isinstance(recovery_jobs, list) else []):
         if not isinstance(row, dict) or type(row.get("job_id")) is not int or row["job_id"] <= 0:
@@ -388,10 +398,10 @@ def prepare_handoff():
     missing = [name for name in missing[:100] if isinstance(name, str)
                and re.fullmatch(r"[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+\.xml", name)
                and len(name) <= 240] if isinstance(missing, list) else []
-    recovered = recovery.get("complete") is True and all(row["status"] == "investigated" for row in jobs)
+    recovered = recovery.get("complete") is True and (bool(jobs) or not log_only) and all(row["status"] == "investigated" for row in jobs)
     required_recovery = os.environ.get("PRODUCER_FAILED") == "true" or not complete
-    status = ("ready" if complete and reports and (not required_recovery or recovered)
-              else "partial" if reports else "needs_evidence")
+    ready = recovered if log_only else complete and (not required_recovery or recovered)
+    status = "ready" if reports and ready else "partial" if reports else "needs_evidence"
     artifact = os.environ["OUTPUT_ARTIFACT"]
     ticket_files = [name for name in ("evidence.xml", "jobs.xml")
                     if (Path("recovery-junit") / name).is_file()
@@ -403,17 +413,19 @@ def prepare_handoff():
            "collection_complete": complete, "missing_reports": missing,
            "producer_failed": os.environ.get("PRODUCER_FAILED") == "true",
            "investigation_artifact": artifact + "-investigation" if reports else None,
-           "identity_artifact": artifact, "diagnoses": reports, "failed_jobs": jobs,
+           "identity_artifact": None if log_only else artifact, "diagnoses": reports, "failed_jobs": jobs,
            "recovery_junit_artifact": artifact + "-recovery-junit" if ticket_files else None,
            "recovery_junit_files": ticket_files,
            "job_listing_complete": recovery.get("complete"),
            "next_action": ("Review the Err-o-RoadRunner report, then repair and re-test the original checkout."
                            if reports else "Recover the failed step logs and producer environment from the original run; do not treat missing reports as passing tests.")}
+    if log_only:
+        doc["evidence_mode"] = "logs_only"
     output = Path("handoff")
     output.mkdir(exist_ok=True)
     (output / "handoff.json").write_text(json.dumps(doc, sort_keys=True, indent=2), encoding="utf-8")
     summary = ["## 🚑 CI failure handoff", f"- Status: **{status}**",
-               f"- [Original run / attempt]({url})", f"- Collection complete: {complete}",
+               f"- [Original run / attempt]({url})", ("- Product JUnit: not expected" if log_only else f"- Collection complete: {complete}"),
                f"- Missing report count: {len(missing)}", f"- Diagnosis count: {len(reports)}",
                f"- Recovery JUnit intake tickets: {len(ticket_files)} (not product-test results)",
                f"- Next: {doc['next_action']}"]

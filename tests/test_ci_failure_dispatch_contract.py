@@ -79,6 +79,22 @@ class SharedHandoffContract(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(output.read_text(encoding="utf-8"), "single_artifact=" + expected + "\n")
 
+    def test_log_only_requires_no_expected_xml_and_an_actual_failed_producer(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("if: ${{ !cancelled() && (!inputs.log-only || inputs.producer-failed) }}", workflow)
+        self.assertIn("inputs.log-only && steps.layout.outcome == 'success' && inputs.producer-failed", workflow)
+        for raw, valid in (("[]", True), ('["job/junit.xml"]', False), ("null", False), ("", False)):
+            with self.subTest(raw=raw), tempfile.TemporaryDirectory() as folder:
+                output = Path(folder) / "outputs"
+                env = {**os.environ, "LOG_ONLY": "true", "EXPECTED_REPORTS": raw, "GITHUB_OUTPUT": str(output)}
+                result = subprocess.run(
+                    [sys.executable, "-S", str(DISPATCHER), "select-layout"],
+                    cwd=folder, env=env, capture_output=True, text=True, check=False, timeout=10,
+                )
+                self.assertEqual(result.returncode == 0, valid, result.stderr)
+                self.assertFalse(output.exists())
+
+
     def test_timing_reuses_the_same_provider_checkout_before_import(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertEqual(workflow.count("repository: myon-bioinformatics/Err-o-RoadRunner"), 1)
