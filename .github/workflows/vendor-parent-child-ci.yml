@@ -197,3 +197,19 @@ jobs:
             --heads child-heads.json \
             --summary "$GITHUB_STEP_SUMMARY" \
             --autofix
+
+  # This audit intentionally emits no product JUnit. Failure recovery uses the
+  # existing exact-attempt log investigation, including failures before setup.
+  failure-handoff:
+    needs: [validate, child-parent-pin-freshness, autofix]
+    if: ${{ !cancelled() && contains(needs.*.result, 'failure') }}
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/reusable-junit-identity.yml
+    with:
+      log-only: true
+      expected-reports: '[]'
+      output-artifact: parent-child-audit-failure
+      producer-failed: ${{ contains(needs.*.result, 'failure') }}
+      commit-sha: ${{ github.sha }}
