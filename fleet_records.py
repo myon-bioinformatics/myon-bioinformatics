@@ -824,6 +824,111 @@ def ci_timing(repository, head_sha, event, run_id, attempt, run, observation):
     return report
 
 
+def parallel_review(reports, *, allowed_repositories, min_seconds=60):
+    """Rank measured long jobs/steps from existing timing reports for review.
+
+    This is not a parallel-safety assessment, current visibility lookup, or
+    critical-path calculation. Caller supplies the reviewed public inventory.
+    Keep report identity, conclusion and incomplete coverage; no source/log
+    contents or out-of-inventory identities leave the report.
+    """
+    import math
+
+    if (type(min_seconds) not in (int, float) or not math.isfinite(min_seconds)
+            or min_seconds <= 0):
+        raise ValueError("min_seconds must be finite and positive")
+    allowed = set(allowed_repositories)
+    coverage, jobs, steps = [], [], []
+    seen, excluded = set(), 0
+
+    def positive(value):
+        return type(value) is int and value > 0
+
+    def measured(row, parent_skipped=False):
+        sec = row.get("execution_seconds")
+        if sec is not None and (type(sec) not in (int, float) or
+                                not math.isfinite(sec) or sec < 0):
+            raise ValueError("invalid execution seconds")
+        if parent_skipped or row.get("conclusion") == "skipped":
+            return None, False
+        if row.get("status") != "completed" or sec is None:
+            return None, True
+        return sec, False
+
+    def label(row):
+        name = row.get("name")
+        return name if isinstance(name, str) else None
+
+    for report in reports:
+        if not isinstance(report, dict) or report.get("schema") != "fleet-ci-timing/1":
+            raise ValueError("expected fleet-ci-timing/1")
+        repo = report.get("repository")
+        if not isinstance(repo, str):
+            raise ValueError("invalid repository identity")
+        if repo not in allowed:
+            excluded += 1
+            continue
+        sha, event, run, attempt = (report.get(k) for k in
+                                    ("head_sha", "event", "run_id", "attempt"))
+        if (not isinstance(sha, str) or not HEX40.fullmatch(sha)
+                or not isinstance(event, str) or not re.fullmatch(r"[a-z_]+", event)
+                or not positive(run) or not positive(attempt)):
+            raise ValueError("invalid timing identity")
+        identity = (repo, run, attempt)
+        if identity in seen:
+            raise ValueError("duplicate timing attempt")
+        seen.add(identity)
+        state = report.get("state")
+        if state not in ("observed", "partial", "unverifiable"):
+            raise ValueError("invalid timing state")
+        scope = dict(repository=repo, head_sha=sha, event=event, run_id=run, attempt=attempt)
+        summary = dict(scope, state=state, unknown_jobs=0, unknown_steps=0)
+        coverage.append(summary)
+        if state == "unverifiable":
+            continue
+        rows = report.get("jobs")
+        if not isinstance(rows, list):
+            raise ValueError("invalid jobs")
+        ids = set()
+        for row in rows:
+            if (not isinstance(row, dict) or not positive(row.get("job_id"))
+                    or row["job_id"] in ids):
+                raise ValueError("invalid or duplicate job")
+            job_id = row["job_id"]
+            ids.add(job_id)
+            sec, unknown = measured(row)
+            summary["unknown_jobs"] += int(unknown)
+            job = dict(scope, job_id=job_id, job_name=label(row))
+            if sec is not None and sec >= min_seconds:
+                jobs.append(dict(job, execution_seconds=sec, conclusion=row.get("conclusion")))
+            members = row.get("steps")
+            if not isinstance(members, list):
+                raise ValueError("invalid steps")
+            numbers = set()
+            for step in members:
+                if (not isinstance(step, dict) or not positive(step.get("number"))
+                        or step["number"] in numbers):
+                    raise ValueError("invalid or duplicate step")
+                number = step["number"]
+                numbers.add(number)
+                sec, unknown = measured(step, row.get("conclusion") == "skipped")
+                summary["unknown_steps"] += int(unknown)
+                if sec is not None and sec >= min_seconds:
+                    steps.append(dict(job, step_number=number, step_name=label(step),
+                                      execution_seconds=sec, conclusion=step.get("conclusion")))
+    coverage.sort(key=lambda r: (r["repository"], r["run_id"], r["attempt"]))
+    def rank(row):
+        return (-row["execution_seconds"], row["repository"], row["run_id"],
+                row["attempt"], row["job_id"], row.get("step_number", 0))
+    complete = bool(coverage) and not excluded and all(
+        r["state"] == "observed" and not r["unknown_jobs"] and not r["unknown_steps"]
+        for r in coverage)
+    return {"schema": "fleet-parallel-review/1", "min_seconds": min_seconds,
+            "basis": "supplied_timing_reports", "complete_supplied_reports": complete,
+            "excluded_count": excluded, "coverage": coverage,
+            "job_candidates": sorted(jobs, key=rank), "step_candidates": sorted(steps, key=rank)}
+
+
 def ci_state(head_sha, runs):
     """CI of one head: only rows observed for that head count; every attempt is kept; a retry hides no failure.
 

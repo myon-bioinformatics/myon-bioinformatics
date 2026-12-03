@@ -587,6 +587,46 @@ class CITimingTests(unittest.TestCase):
         obs["jobs"][0]["status"] = "in_progress"
         self.assertIsNone(self.timing(run, obs)["sum_measured_job_seconds"])
 
+    def test_parallel_review_preserves_identity_and_partial_coverage(self):
+        run, obs = self.inputs()
+        first = self.timing(run, obs)
+        run2, obs2 = self.inputs()
+        run2["run_id"], obs2["run_id"] = 8, 8
+        for row in obs2["jobs"]:
+            row["run_id"] = 8
+        del obs2["jobs"][0]["steps"][0]["started_at"]
+        second = records.ci_timing("o/r", "a" * 40, "push", 8, 2, run2, obs2)
+        missing = dict(first, repository="o/other", run_id=9, state="unverifiable",
+                       jobs=[])
+        excluded = dict(first, repository="o/outside", run_id=10)
+        out = records.parallel_review([second, excluded, first, missing],
+            allowed_repositories={"o/r", "o/other"}, min_seconds=15)
+        self.assertEqual(out["excluded_count"], 1)
+        self.assertNotIn("outside", json.dumps(out))
+        self.assertFalse(out["complete_supplied_reports"])
+        self.assertEqual([(r["run_id"], r["job_id"], r["execution_seconds"])
+                          for r in out["job_candidates"]],
+                         [(7, 2, 20), (8, 2, 20), (7, 1, 15), (8, 1, 15)])
+        self.assertEqual([(r["run_id"], r["job_id"]) for r in out["step_candidates"]],
+                         [(7, 2), (8, 2), (7, 1)])
+        self.assertEqual(next(r for r in out["coverage"] if r["run_id"] == 8)["unknown_steps"], 1)
+        self.assertEqual(next(r for r in out["coverage"] if r["run_id"] == 9)["state"], "unverifiable")
+        only = records.parallel_review([first], allowed_repositories={"o/r"}, min_seconds=15)
+        self.assertTrue(only["complete_supplied_reports"])
+        self.assertEqual(only["job_candidates"][0]["head_sha"], "a" * 40)
+
+    def test_parallel_review_rejects_ambiguous_and_invalid_inputs(self):
+        run, obs = self.inputs()
+        first = self.timing(run, obs)
+        with self.assertRaisesRegex(ValueError, "duplicate timing"):
+            records.parallel_review([first, first], allowed_repositories={"o/r"})
+        first["jobs"][0]["execution_seconds"] = float("nan")
+        with self.assertRaisesRegex(ValueError, "execution seconds"):
+            records.parallel_review([first], allowed_repositories={"o/r"})
+        with self.assertRaises(ValueError):
+            records.parallel_review([], allowed_repositories={"o/r"}, min_seconds=0)
+        self.assertFalse(records.parallel_review([], allowed_repositories={"o/r"})["complete_supplied_reports"])
+
     def test_wrong_attempt_head_partial_page_and_duplicate_id_are_unverifiable(self):
         for defect in ("attempt", "head", "page", "duplicate"):
             with self.subTest(defect=defect):

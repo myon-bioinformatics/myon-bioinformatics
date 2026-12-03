@@ -1113,6 +1113,26 @@ def _timing_cli(argv):
     return 0 if out["state"] == "observed" else 2
 
 
+def _parallel_review_cli(argv):
+    from fleet_records import parallel_review
+    p = argparse.ArgumentParser(prog="ci_status.py --parallel-review",
+                                description="Rank existing local timing reports, not a parallel-safety verdict.")
+    p.add_argument("reports", nargs="+", type=Path)
+    p.add_argument("--min-seconds", type=float, default=60)
+    a = p.parse_args(argv)
+    try:
+        # Use the parent's existing recorded public inventory, not a new
+        # registry or a visibility inference from supplied report names.
+        registry = json.loads(Path(__file__).with_name("child-heads.json").read_text(encoding="utf-8"))
+        allowed = set(registry["heads"]) | {OWNER + "/" + OWNER}
+        out = parallel_review((json.loads(path.read_text(encoding="utf-8")) for path in a.reports),
+                              allowed_repositories=allowed, min_seconds=a.min_seconds)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        p.error("invalid or unreadable timing input: " + type(exc).__name__)
+    print(json.dumps(out, ensure_ascii=False))
+    return 0 if out["complete_supplied_reports"] else 2
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     if argv and argv[0] == "--verify-workflow":
@@ -1121,6 +1141,8 @@ def main(argv=None):
         return _heartbeat_cli(argv[1:])
     if argv and argv[0] == "--timing":
         return _timing_cli(argv[1:])
+    if argv and argv[0] == "--parallel-review":
+        return _parallel_review_cli(argv[1:])
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("repository", nargs="?",help="OWNER/REPO or REPO#PR (default: the all-repositories view of --repos)")
     target = p.add_mutually_exclusive_group()
