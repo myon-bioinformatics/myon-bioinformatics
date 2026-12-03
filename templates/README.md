@@ -65,7 +65,7 @@ is found under the same file name and `name:` in every repository
 | GitHub Pages build and deploy | `pages.yml` | `Pages` |
 | Optional `@claude` mention handler | `claude.yml` | `Claude` |
 | Published-platform matrix | `platform-matrix.yml` | `Platform matrix` |
-| Shared Python launcher tests | `py-launch-tests.yml` | `py_launch tests` |
+| Shared Python / Node launcher tests | `ci.yml` | Existing main and portability jobs |
 | Open WebUI Docker smoke | `openwebui-docker-smoke.yml` | `OpenWebUI Docker smoke` |
 
 Job ids inside the main lane follow the same rule (unified 2026-11-08):
@@ -87,8 +87,7 @@ their conventional upper-case names.
 Rules of thumb: file names are lowercase with hyphens (no underscores);
 `name:` is a short title-case label; `workflow_run` triggers reference the
 `name:` value, so rename both together. Repository-specific lanes keep their
-own descriptive names. The parent uses `ci.yml` for its primary Python suite; specialist test lanes
-such as `njs-launch-tests.yml` remain separate.
+own descriptive names. The parent uses `ci.yml` for the primary suite and both launchers; no separate launcher workflows are required.
 
 Canonical public data is maintained separately in `myon-bioinformatics/myon-bioinformatics.github.io`:
 
