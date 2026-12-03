@@ -184,6 +184,8 @@ def main(argv=None):
                         help="offline lock input; otherwise retrieve actual lock from GitHub")
     parser.add_argument("--ref", default="main", help="consumer revision to resolve (default: main)")
     parser.add_argument("--output", help="write stable JSON report, otherwise stdout")
+    parser.add_argument("--print-summary", action="store_true",
+                        help="print one-line drift/provenance summary per consumer to stdout")
     parser.add_argument("--fail-on-drift", action="store_true",help="exit 1 when a lock drifts from the registry")
     args = parser.parse_args(argv)
     try:
@@ -234,9 +236,14 @@ def main(argv=None):
                            metadata=metadata, evidence=evidence)
         encoded = json.dumps(report, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
         if args.output:
-            Path(args.output).write_text(encoded, encoding="utf-8")
+            out_path = Path(args.output)
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            out_path.write_text(encoded, encoding="utf-8")
         else:
             print(encoded, end="")
+        if args.print_summary:
+            for row in report["results"]:
+                print(row["consumer"], row.get("counts"), row.get("lock_provenance", {}).get("commit"))
         drift = any(r["state"] == "locked" and (
             not r["topology"]["matches"] or r["baseline_mismatches"])
             for r in report["results"])

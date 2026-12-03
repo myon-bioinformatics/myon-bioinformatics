@@ -126,6 +126,45 @@ def capture(engine: str, url: str, root: Path, *, run_id: str, ready: str | None
         shutil.rmtree(work, ignore_errors=True)
 
 
+def capture_and_verify_directory(
+    engine: str,
+    site_dir: Path,
+    root: Path,
+    *,
+    run_id: str,
+    expected_sha: str,
+    path_fragment: str = "/index.html#queue",
+    ready: str | None = "#queue-list > article:not([hidden])",
+) -> dict:
+    """Serve site_dir on localhost, capture a screenshot with engine, and verify evidence.json matches record()."""
+    import functools
+    from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+    import threading
+
+    class _QuietHandler(SimpleHTTPRequestHandler):
+        def log_message(self, format, *args):
+            return
+
+    bound = functools.partial(_QuietHandler, directory=str(Path(site_dir).resolve()))
+    server = ThreadingHTTPServer(("127.0.0.1", 0), bound)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        url = f"http://127.0.0.1:{port}{path_fragment}"
+        capture(engine, url, root, run_id=run_id, ready=ready, head_sha=expected_sha)
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+    out = Path(root) / engine
+    manifest = json.loads((out / "evidence.json").read_text(encoding="utf-8"))
+    expected = record(engine, out / "screenshot.png", out, run_id=run_id, head_sha=expected_sha)
+    if manifest != expected:
+        raise ValueError("recorded browser evidence manifest does not match recomputed record")
+    return expected
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="📸 Capture or record one engine's screenshot evidence")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -143,13 +182,28 @@ def main(argv=None) -> int:
     note.add_argument("--run-id", required=True, help="Actions run ID of the capture")
     note.add_argument("--head-sha", required=True, help="lowercase 40-hex commit SHA that was captured")
     note.add_argument("--output", type=Path, required=True, help="manifest JSON to write")
+    verify = commands.add_parser("capture-site", help="📸 serve a static site on localhost, capture, and verify manifest")
+    verify.add_argument("--engine", choices=sorted(ENGINES), required=True)
+    verify.add_argument("--site", type=Path, default=Path("evidence-site"))
+    verify.add_argument("--root", type=Path, default=Path("evidence"))
+    verify.add_argument("--run-id", required=True)
+    verify.add_argument("--head-sha", required=True)
+    verify.add_argument("--path", default="/index.html#queue")
+    verify.add_argument("--ready", default="#queue-list > article:not([hidden])")
     args = parser.parse_args(argv)
     try:
         if args.command == "capture":
             print(capture(args.engine, args.url, args.root, run_id=args.run_id, ready=args.ready, head_sha=args.head_sha))
             return 0
+        if args.command == "capture-site":
+            print(json.dumps(capture_and_verify_directory(
+                args.engine, args.site, args.root,
+                run_id=args.run_id, expected_sha=args.head_sha,
+                path_fragment=args.path, ready=args.ready,
+            )))
+            return 0
         result = record(args.engine, args.screenshot, args.root, run_id=args.run_id, head_sha=args.head_sha)
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, RuntimeError) as exc:
         parser.exit(2, "browser-evidence: " + str(exc) + "\n")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")

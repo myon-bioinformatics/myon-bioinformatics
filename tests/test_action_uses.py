@@ -254,7 +254,7 @@ def test_workflow_lint_lane_checks_hashes_strict_on_main_and_schedule():
     assert list(steps).index("Check action pin style") < list(steps).index("Verify release hashes on main and schedule")
     assert "Verify adopted action lockfile with official generator" not in steps
     assert not (ROOT / ".github/workflows/actions.lock").exists()
-    assert workflow["jobs"]["actionlint"]["with"]["enforce-rfp"] == "${{ github.event_name == 'pull_request' || github.event_name == 'push' }}"
+    assert workflow["jobs"]["actionlint"]["with"]["enforce-rfp"] == "true"
     assert job["steps"][0]["with"]["persist-credentials"] == "false"
     assert "env" not in job and "permissions" not in job
 
@@ -359,3 +359,69 @@ def test_reusable_workflow_cannot_be_exempted_by_lock(tmp_path):
     p = tmp_path / '.github/workflows/actions.lock'
     p.write_text(p.read_text().replace('actions/checkout@', 'actions/checkout/.github/workflows/ci.yml@'))
     assert uses.style_problems(tmp_path)
+
+
+def test_parent_workflows_use_shared_tools_without_legacy_setup_python_or_raw_apt():
+    live = (ROOT / ".github/workflows/live-pages-guide-smoke.yml").read_text(encoding="utf-8")
+    assert "actions/setup-python@" not in live
+    assert "pip install" not in live
+    assert "astral-sh/setup-uv@" in live
+    assert "uv run --no-project --with playwright==1.64.0" in live
+
+    browser = (ROOT / ".github/workflows/browser-evidence.yml").read_text(encoding="utf-8")
+    assert "sudo apt-get" not in browser
+    assert "myon-bioinformatics/CaChereCyCle" in browser
+    assert "nano_apt.py --list ci/apt-fonts.txt --install --strict" in browser
+    assert (ROOT / "ci/apt-fonts.txt").is_file()
+
+    pin = (ROOT / ".github/workflows/reusable-parent-pin-check.yml").read_text(encoding="utf-8")
+    assert "raw.githubusercontent.com" not in pin
+    assert "curl " not in pin
+    assert "--from-env --root-prefix consumer" in pin
+
+
+def test_parent_pin_check_from_env_and_vendor_fleet_plan_out(tmp_path, monkeypatch):
+    import json
+    import os
+    import subprocess
+    import sys
+
+    consumer = tmp_path / "consumer"
+    consumer.mkdir()
+    (consumer / "README.md").write_text("clean\n", encoding="utf-8")
+    env = dict(
+        os.environ,
+        PARENT_REPOSITORY="myon-bioinformatics/myon-bioinformatics",
+        CHECK_ROOT=".",
+        EXCLUDE_GLOBS="tests/**\n\ndocs/**",
+        SKIP_DEFAULT_EXCLUDES="false",
+        RUN_FLEET="false",
+    )
+    done = subprocess.run(
+        [sys.executable, "-S", str(ROOT / "tools/parent_pin_check.py"),
+         "--from-env", "--root-prefix", str(consumer), "--skip-api"],
+        cwd=tmp_path, env=env, capture_output=True, text=True, check=False,
+    )
+    assert done.returncode == 0, done.stderr
+
+    out_plan = tmp_path / "reports/plan.json"
+    done_plan = subprocess.run(
+        [sys.executable, "-S", str(ROOT / "vendor_fleet_plan.py"), "--out", str(out_plan)],
+        cwd=ROOT, capture_output=True, text=True, check=False,
+    )
+    assert done_plan.returncode == 0, done_plan.stderr
+    assert out_plan.is_file()
+    assert "Registration statuses:" in done_plan.stdout
+    assert json.loads(out_plan.read_text(encoding="utf-8"))["schema"] == "vendor-fleet-plan/1"
+
+    summary = tmp_path / "summary.md"
+    out_graph = tmp_path / "reports/graph.json"
+    done_graph = subprocess.run(
+        [sys.executable, "-S", str(ROOT / "vendor_fleet_plan.py"), "graph",
+         "--check", "--format", "markdown", "--out", str(out_graph), "--github-summary"],
+        cwd=ROOT, env={**os.environ, "GITHUB_STEP_SUMMARY": str(summary)},
+        capture_output=True, text=True, check=False,
+    )
+    assert done_graph.returncode == 0, done_graph.stderr
+    assert out_graph.is_file() and summary.is_file() and summary.read_text(encoding="utf-8").strip()
+
