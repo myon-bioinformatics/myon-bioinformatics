@@ -1181,6 +1181,30 @@ def _pages():
     return doc, doc["jobs"]["build"], doc["jobs"]["deploy"]
 
 
+PAGES_RUNNER = ROOT / "scripts/pages_workflow.sh"
+
+
+def _pages_stage(step):
+    import shlex
+    parts = shlex.split(step["run"])
+    assert len(parts) == 3 and parts[0] == "bash"
+    assert parts[1] in (".pages-verifier/scripts/pages_workflow.sh",
+                        ".pages-receipt/scripts/pages_workflow.sh", "scripts/pages_workflow.sh")
+    return parts[2]
+
+
+def _pages_source(step):
+    # Inspect the moved implementation, not a copied shell body in test data.
+    stage = _pages_stage(step)
+    return PAGES_RUNNER.read_text(encoding="utf-8").split(f"# BEGIN {stage}\n", 1)[1].split(f"\n# END {stage}", 1)[0]
+
+
+def _pages_command(step):
+    # Execute the actual checked-in script from the fixture's working directory.
+    import shlex
+    return shlex.join(("bash", str(PAGES_RUNNER), _pages_stage(step)))
+
+
 def test_pages_builds_on_pull_requests_only_for_a_guide_page():
     doc, build, deploy = _pages()
     deploys = f"{ON_DEFAULT_BRANCH} && (github.event_name == 'push' || inputs.build != '')"
@@ -1196,16 +1220,14 @@ def test_pages_artifact_must_pass_uploaded_tar_inspection_before_deployment():
     gate = doc["jobs"]["verify"]
     assert build["permissions"] == {"contents": "read"}
     assert gate["permissions"] == {"contents": "read"}
-    assert deploy["permissions"] == {"pages": "write", "id-token": "write"}
+    assert deploy["permissions"] == {"contents": "read", "pages": "write", "id-token": "write"}
     upload = next(step for step in build["steps"] if "upload-pages-artifact" in step.get("uses", ""))
     download = next(step for step in gate["steps"] if "download-artifact" in step.get("uses", ""))
     checkout = next(step for step in gate["steps"] if "checkout@" in step.get("uses", ""))
     verify = next(step for step in gate["steps"] if step.get("name") == "Verify uploaded Pages artifact")
     assert "if" not in upload
-    name = next(step for step in build["steps"] if step.get("id") == "artifact")
-    assert name["env"]["RUN_ATTEMPT"] == "${{ github.run_attempt }}"
-    assert "name=github-pages-%s" in name["run"]
-    assert upload["with"]["name"] == build["outputs"]["artifact_name"] == "${{ steps.artifact.outputs.name }}"
+    assert not any(step.get("id") == "artifact" for step in build["steps"])
+    assert upload["with"]["name"] == build["outputs"]["artifact_name"] == "${{ format('github-pages-{0}', github.run_attempt) }}"
     assert download["with"]["name"] == gate["outputs"]["artifact_name"] == "${{ needs.build.outputs.artifact_name }}"
     assert next(s for s in deploy["steps"] if s.get("id") == "deployment")["with"]["artifact_name"] == "${{ needs.verify.outputs.artifact_name }}"
     # The report has its own retry identity. The download and deploy still use the build output asserted above.
@@ -1213,50 +1235,50 @@ def test_pages_artifact_must_pass_uploaded_tar_inspection_before_deployment():
     assert report["with"]["name"] == "pages-inspection-${{ needs.build.outputs.artifact_name }}-${{ github.run_attempt }}"
     assert report["with"]["path"].splitlines() == ["pages-inspection.json", "guide-cache-observation.json"]
     assert (checkout["with"]["repository"], checkout["with"]["ref"]) == ("${{ job.workflow_repository }}", "${{ job.workflow_sha }}")
-    assert "scripts/verify_pages_artifact.py .downloaded-pages/artifact.tar" in verify["run"]
+    assert "scripts/verify_pages_artifact.py .downloaded-pages/artifact.tar" in _pages_source(verify)
     assert not any("deploy-pages" in step.get("uses", "") for step in build["steps"] + gate["steps"])
 
 
 def test_pages_guide_inputs_reach_the_shell_through_env_and_the_renderer_is_pinned_once():
     doc, build, _ = _pages()
     guide = next(s for s in build["steps"] if s.get("name") == "Build the guide")
-    assert guide["if"] == "inputs.guide_page != '' && steps.guide_restore.outputs.hit != 'true'" and "${{" not in guide["run"]
+    assert guide["if"] == "inputs.guide_page != '' && steps.guide_restore.outputs.hit != 'true'" and "${{" not in _pages_source(guide)
     assert guide["env"] == {"GUIDE_PAGE": "${{ inputs.guide_page }}", "GUIDE_ASSETS": "${{ inputs.guide_assets }}",
                             "GUIDE_BRAND": "${{ inputs.guide_brand }}", "GUIDE_FEATURES": "${{ inputs.guide_features }}",
                             "GUIDE_FEATURES_CONFIG": "${{ inputs.guide_features_config }}",
                             "GUIDE_DIR": "${{ inputs.guide_dir }}",
                             "ARTIFACT_PATH": "${{ inputs.artifact_path }}",
                             "GUIDE_REPOSITORY": "${{ github.repository }}"}
-    assert '"${renderer[@]}" -P -c' in guide["run"] and 'from pysaiyanweboo import main' in guide["run"]
-    assert '--page "$GUIDE_PAGE" --site "$site" "${features[@]}"' in guide["run"]   # 📘 guide_site decides the rest
-    assert guide["run"].count("uv run ") == 1
+    assert '"${renderer[@]}" -P -c' in _pages_source(guide) and 'from pysaiyanweboo import main' in _pages_source(guide)
+    assert '--page "$GUIDE_PAGE" --site "$site" "${features[@]}"' in _pages_source(guide)   # 📘 guide_site decides the rest
+    assert _pages_source(guide).count("uv run ") == 1
     # Rendering happens once; the existing verify job compares the final uploaded artifact after optional builds.
-    assert "--overlay" not in guide["run"] and "playwright" not in guide["run"] and "$BTK" not in guide["run"]
+    assert "--overlay" not in _pages_source(guide) and "playwright" not in _pages_source(guide) and "$BTK" not in _pages_source(guide)
     assert guide["id"] == "guide" and build["outputs"]["pswb_commit"] == "${{ steps.guide.outputs.pswb_commit || steps.guide_restore.outputs.pswb_commit }}"
-    assert 'read_text("direct_url.json")' in guide["run"]
+    assert 'read_text("direct_url.json")' in _pages_source(guide)
     assert doc["env"]["BTK"] == "browser-test-kit-tools @ git+https://github.com/myon-bioinformatics/BrowserTestKit@main"
     gate = doc["jobs"]["verify"]
     verify = next(s for s in gate["steps"] if s.get("name") == "Verify uploaded Pages artifact")
     assert verify["env"]["PSWB_COMMIT"] == "${{ needs.build.outputs.pswb_commit }}"
     assert verify["env"]["GUIDE_OVERLAY"] == "${{ github.event_name == 'pull_request' && 'strict' || 'report' }}"
     assert verify["env"]["GUIDE_DIR"] == "${{ inputs.guide_dir }}"
-    assert '--overlay "$GUIDE_OVERLAY" --output-dir "$RUNNER_TEMP/guide-overlay"' in verify["run"]
-    assert 'PySaiyanWeBoo@$PSWB_COMMIT' in verify["run"] and 'PySaiyanWeBoo@main' not in verify["run"]
-    assert 'PSWB_CHROME="$(command -v google-chrome || command -v chromium || true)"' in verify["run"]
+    assert '--overlay "$GUIDE_OVERLAY" --output-dir "$RUNNER_TEMP/guide-overlay"' in _pages_source(verify)
+    assert 'PySaiyanWeBoo@$PSWB_COMMIT' in _pages_source(verify) and 'PySaiyanWeBoo@main' not in _pages_source(verify)
+    assert 'PSWB_CHROME="$(command -v google-chrome || command -v chromium || true)"' in _pages_source(verify)
     setup = next(s for s in gate["steps"] if "setup-uv@" in s.get("uses", ""))
     assert setup["if"] == "inputs.guide_page != '' && steps.compare.outputs.match != 'true'" and setup["with"]["enable-cache"] is True
     at = gate["steps"].index(verify)
     report, pictures = gate["steps"][at + 1:at + 3]
     assert report["if"] == pictures["if"] == "always() && inputs.guide_page != ''"
-    assert report["env"] == {"OVERLAY_DIR": "${{ runner.temp }}/guide-overlay"} and '>> "$GITHUB_STEP_SUMMARY"' in report["run"]
+    assert report["env"] == {"OVERLAY_DIR": "${{ runner.temp }}/guide-overlay"} and '>> "$GITHUB_STEP_SUMMARY"' in _pages_source(report)
     assert pictures["uses"].startswith("actions/upload-artifact@") and pictures["with"]["path"] == "${{ runner.temp }}/guide-overlay"
     assert pictures["with"]["name"] == "guide-overlay-${{ needs.build.outputs.artifact_name }}-${{ github.run_attempt }}"
     assert not any("--overlay-root" in s.get("run", "") for s in build["steps"])
     extra = next(s for s in build["steps"] if s.get("name") == "Build")
     upload = next(s for s in build["steps"] if s.get("name") == "Upload Pages artifact")
     assert build["steps"].index(guide) < build["steps"].index(extra) < build["steps"].index(upload)
-    assert '--repository "$GUIDE_REPOSITORY"' in guide["run"]  # 🏠 the way back comes from the pinned renderer
-    assert "grep -qF 'data-ui-back' \"$site/index.html\"" in guide["run"]
+    assert '--repository "$GUIDE_REPOSITORY"' in _pages_source(guide)  # 🏠 the way back comes from the pinned renderer
+    assert "grep -qF 'data-ui-back' \"$site/index.html\"" in _pages_source(guide)
     assert re.fullmatch(r"pysaiyanweboo @ git\+https://github\.com/myon-bioinformatics/PySaiyanWeBoo@main", doc["env"]["PSWB"])  # 🔁 follows main
     # 📌 One PySaiyanWeBoo pin: the audit pages' pages group (pyproject.toml) holds the very string the guides use.
     pages = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["dependency-groups"]["pages"]
@@ -1274,7 +1296,7 @@ def test_pages_guide_records_only_the_installed_git_renderer_revision(tmp_path, 
     """PEP 610 comes from the rendering environment; mutable refs and unrelated packages cannot identify the model."""
     _, build, _ = _pages()
     guide = next(s for s in build["steps"] if s.get("name") == "Build the guide")
-    code = re.search(r"-P -c '([\s\S]+?)' --page", guide["run"])[1]
+    code = re.search(r"-P -c '([\s\S]+?)' --page", _pages_source(guide))[1]
     source = {"url": "https://github.com/myon-bioinformatics/PySaiyanWeBoo",
               "vcs_info": {"vcs": "git", "commit_id": "b" * 40, "requested_revision": "main"}}
     if change == "origin": source["url"] += "-other"
@@ -1310,7 +1332,7 @@ def test_pages_guide_uses_the_installed_renderer_without_checkout_shadowing(tmp_
     """PSWB's own checkout must not replace the installed main whose Git metadata identifies the guide."""
     _, build, _ = _pages()
     guide = next(s for s in build["steps"] if s.get("name") == "Build the guide")
-    command = re.search(r'"\$\{renderer\[@\]\}" ([^\n]*?)-c \'([\s\S]+?)\' --page', guide["run"])
+    command = re.search(r'"\$\{renderer\[@\]\}" ([^\n]*?)-c \'([\s\S]+?)\' --page', _pages_source(guide))
     installed, checkout = tmp_path / "installed", tmp_path / "checkout"
     installed.mkdir()
     checkout.mkdir()
@@ -1378,7 +1400,7 @@ def test_pages_overlay_checks_the_downloaded_artifact_once_and_preserves_failure
     env = {**os.environ, **doc["env"], "PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}",
            "GUIDE_PAGE": "guide.page.json", "GUIDE_DIR": guide_dir, "PSWB_COMMIT": "a" * 40,
            "GUIDE_OVERLAY": mode, "RUNNER_TEMP": str(runner_temp)}
-    result = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", verify["run"]], cwd=tmp_path,
+    result = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", _pages_command(verify)], cwd=tmp_path,
                             env=env, capture_output=True, text=True)
     assert result.returncode == expected_exit, result.stderr
     out = runner_temp / "guide-overlay"
@@ -1391,7 +1413,7 @@ def test_pages_overlay_checks_the_downloaded_artifact_once_and_preserves_failure
     assert (tmp_path / ".downloaded-pages/artifact.tar").read_bytes() == b"post-build artifact"
     report = next(s for s in gate["steps"] if s.get("name") == "Report the guide overlay")
     summary = tmp_path / "summary.md"
-    subprocess.run(["bash", "-e", "-o", "pipefail", "-c", report["run"]], cwd=tmp_path,
+    subprocess.run(["bash", "-e", "-o", "pipefail", "-c", _pages_command(report)], cwd=tmp_path,
                    env={**env, "OVERLAY_DIR": str(out), "GITHUB_STEP_SUMMARY": str(summary)}, check=True)
     assert summary.read_text(encoding="utf-8") == "asset failure from final artifact"
 
@@ -1410,7 +1432,7 @@ def test_pages_without_a_guide_keep_the_single_stdlib_gate(tmp_path, code):
     uv = tmp_path / "bin/uv"
     uv.write_text("#!/bin/sh\ntouch unexpected-browser-setup\nexit 93\n", encoding="utf-8")
     uv.chmod(0o755)
-    result = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", verify["run"]], cwd=tmp_path,
+    result = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", _pages_command(verify)], cwd=tmp_path,
                             env={**os.environ, "PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}",
                                  "GUIDE_PAGE": "", "PSWB_COMMIT": "not-needed"}, capture_output=True, text=True)
     assert result.returncode == code, result.stderr
@@ -1427,7 +1449,7 @@ def test_pages_overlay_refuses_a_missing_or_malformed_build_revision(tmp_path, c
     uv = tmp_path / "bin/uv"
     uv.write_text("#!/bin/sh\ntouch unexpected-browser-setup\nexit 93\n", encoding="utf-8")
     uv.chmod(0o755)
-    result = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", verify["run"]], cwd=tmp_path,
+    result = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", _pages_command(verify)], cwd=tmp_path,
                             env={**os.environ, "PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}",
                                  "GUIDE_PAGE": "page.json", "PSWB_COMMIT": commit}, capture_output=True, text=True)
     assert result.returncode == 1 and "Missing or invalid PSWB renderer revision" in result.stderr
@@ -1450,7 +1472,7 @@ def test_pages_guide_step_renders_the_spec_and_copies_named_assets(tmp_path):
            "GUIDE_PAGE": "docs/guide.page.json", "ARTIFACT_PATH": "_site",
            "GUIDE_ASSETS": "icon.png=favicon.png icon.png=assets/brand/icon.png docs/demos=demos",
            "GUIDE_REPOSITORY": "example/widget"}
-    subprocess.run(["bash", "-e", "-o", "pipefail", "-c", guide["run"]], cwd=tmp_path, env=env, check=True)
+    subprocess.run(["bash", "-e", "-o", "pipefail", "-c", _pages_command(guide)], cwd=tmp_path, env=env, check=True)
     html = (tmp_path / "_site/index.html").read_text(encoding="utf-8")
     # 📘 the renderer gets the spec and the site; it writes the guide, its spec and (with an icon) the home-screen files there
     assert "--with pinned python -P -c" in html
@@ -1458,9 +1480,9 @@ def test_pages_guide_step_renders_the_spec_and_copies_named_assets(tmp_path):
     assert (tmp_path / "_site/favicon.png").read_bytes() == b"icon"
     assert (tmp_path / "_site/assets/brand/icon.png").read_bytes() == b"icon"  # A nested NAME gets its folder.
     assert (tmp_path / "_site/demos/D01.gif").read_bytes() == b"gif"  # A folder SOURCE is copied whole.
-    subprocess.run(["bash", "-e", "-o", "pipefail", "-c", guide["run"]], cwd=tmp_path, env={**env, "GUIDE_ASSETS": ""}, check=True)
+    subprocess.run(["bash", "-e", "-o", "pipefail", "-c", _pages_command(guide)], cwd=tmp_path, env={**env, "GUIDE_ASSETS": ""}, check=True)
     (tmp_path / "bin/uv").write_text(_RENDERER.replace("<nav data-ui-back>%s</nav>", "%s"), encoding="utf-8")   # no way back: fails
-    assert subprocess.run(["bash", "-e", "-o", "pipefail", "-c", guide["run"]], cwd=tmp_path, env=env).returncode != 0
+    assert subprocess.run(["bash", "-e", "-o", "pipefail", "-c", _pages_command(guide)], cwd=tmp_path, env=env).returncode != 0
 
 
 def test_pages_guide_features_pass_the_given_files_or_none_and_the_renderer_guesses_the_rest(tmp_path):
@@ -1479,7 +1501,7 @@ def test_pages_guide_features_pass_the_given_files_or_none_and_the_renderer_gues
            "GUIDE_REPOSITORY": "example/Err-o-RoadRunner"}
 
     def args(**changes):
-        subprocess.run(["bash", "-e", "-o", "pipefail", "-c", guide["run"]], cwd=tmp_path, env={**env, **changes}, check=True)
+        subprocess.run(["bash", "-e", "-o", "pipefail", "-c", _pages_command(guide)], cwd=tmp_path, env={**env, **changes}, check=True)
         return (tmp_path / "_site/index.html").read_text(encoding="utf-8")
 
     assert "--site _site --repository" in args(GUIDE_FEATURES="")                          # the renderer finds err_o_roadrunner.py
@@ -1488,7 +1510,7 @@ def test_pages_guide_features_pass_the_given_files_or_none_and_the_renderer_gues
 
     assert "--features-config docs/guide.features.json --repository" in args(
         GUIDE_FEATURES="", GUIDE_FEATURES_CONFIG="docs/guide.features.json")
-    conflict = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", guide["run"]], cwd=tmp_path,
+    conflict = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", _pages_command(guide)], cwd=tmp_path,
                               env={**env, "GUIDE_FEATURES": "a.py", "GUIDE_FEATURES_CONFIG": "docs/guide.features.json"},
                               capture_output=True, text=True)
     assert conflict.returncode != 0
@@ -1510,13 +1532,13 @@ def test_pages_guide_dir_keeps_the_front_page_and_puts_the_guide_one_folder_down
            "GITHUB_OUTPUT": str(tmp_path / "github-output"),
            "GUIDE_PAGE": "docs/guide.page.json", "ARTIFACT_PATH": "docs", "GUIDE_ASSETS": "icon.png=icon.png", "GUIDE_BRAND": "",
            "GUIDE_FEATURES": "-", "GUIDE_DIR": "guide", "GUIDE_REPOSITORY": "example/widget"}
-    subprocess.run(["bash", "-e", "-o", "pipefail", "-c", guide["run"]], cwd=tmp_path, env=env, check=True)
+    subprocess.run(["bash", "-e", "-o", "pipefail", "-c", _pages_command(guide)], cwd=tmp_path, env=env, check=True)
     assert (tmp_path / "docs/index.html").read_text(encoding="utf-8") == "front"
     page = (tmp_path / "docs/guide/index.html").read_text(encoding="utf-8")
     assert "--page docs/guide.page.json --site docs/guide --features - --repository example/widget" in page
     assert (tmp_path / "docs/guide/icon.png").read_bytes() == b"icon"
     for bad in ("../out", "/tmp/out"):
-        assert subprocess.run(["bash", "-e", "-o", "pipefail", "-c", guide["run"]], cwd=tmp_path, env={**env, "GUIDE_DIR": bad},
+        assert subprocess.run(["bash", "-e", "-o", "pipefail", "-c", _pages_command(guide)], cwd=tmp_path, env={**env, "GUIDE_DIR": bad},
                               capture_output=True).returncode != 0
 
 
@@ -1541,7 +1563,7 @@ def test_pages_guide_brand_reads_the_pinned_store_and_leaves_no_index(tmp_path):
            "GITHUB_OUTPUT": str(tmp_path / "github-output"),
            "GUIDE_PAGE": "guide.page.json", "ARTIFACT_PATH": "_site", "GUIDE_ASSETS": "", "GUIDE_BRAND": "Err-o-RoadRunner",
            "GUIDE_REPOSITORY": "example/widget"}
-    subprocess.run(["bash", "-e", "-o", "pipefail", "-c", guide["run"]], cwd=tmp_path, env=env, check=True)
+    subprocess.run(["bash", "-e", "-o", "pipefail", "-c", _pages_command(guide)], cwd=tmp_path, env=env, check=True)
     site = tmp_path / "_site"
     assert (site / "icon.png").read_text() == "Err-o-RoadRunner.icon" and (site / "favicon.png").read_text() == "Err-o-RoadRunner.favicon"
     assert [(site / f"icon-{s}.png").read_text() for s in (180, 192, 512)] == [f"Err-o-RoadRunner.icon@{s}:opaque" for s in (180, 192, 512)]
@@ -1550,7 +1572,7 @@ def test_pages_guide_brand_reads_the_pinned_store_and_leaves_no_index(tmp_path):
     # The store repository itself must use the checked-out revision, not its old external pin.
     (tmp_path / "cacherecycle.py").write_text((tmp_path / ".cacherecycle/cacherecycle.py").read_text(encoding="utf-8"), encoding="utf-8")
     (tmp_path / ".cacherecycle/cacherecycle.py").unlink()
-    subprocess.run(["bash", "-e", "-o", "pipefail", "-c", guide["run"]], cwd=tmp_path,
+    subprocess.run(["bash", "-e", "-o", "pipefail", "-c", _pages_command(guide)], cwd=tmp_path,
                    env={**env, "GUIDE_BRAND": "CaChereCyCle", "GUIDE_REPOSITORY": "myon-bioinformatics/CaChereCyCle"}, check=True)
     assert (site / "icon.png").read_text() == "CaChereCyCle.icon"
     assert (site / "favicon.png").read_text() == "CaChereCyCle.favicon"
@@ -1565,7 +1587,7 @@ def test_pages_parent_checkout_is_only_for_the_cache_helper():
     assert parents[0]['with']['ref'] == '${{ job.workflow_sha }}'
     assert parents[0]['with']['persist-credentials'] is False
     guide = next(s for s in build['steps'] if s.get('name') == 'Build the guide')
-    assert 'add_back_nav' not in guide['run'] and '.reusable-pages-static' not in guide['run']
+    assert 'add_back_nav' not in _pages_source(guide) and '.reusable-pages-static' not in _pages_source(guide)
 
 
 def test_parent_audit_dashboard_does_not_render_a_guide_page():
@@ -1655,7 +1677,9 @@ def test_parent_cache_benchmark_is_limited_to_its_enabled_pr_fixture(changes, pl
         expression = expression.replace('&&', ' and ').replace('||', ' or ')
         return eval(expression, {'__builtins__': {}}, {})
 
-    plan_steps = ('Checkout guide cache helper at reusable workflow SHA', 'Resolve guide inputs and runtime')
+    checkout = next(s for s in build['steps'] if s.get('name') == 'Checkout guide cache helper at reusable workflow SHA')
+    assert checkout['if'] == "inputs.guide_page != ''"
+    plan_steps = ('Resolve guide inputs and runtime',)
     for name in plan_steps:
         assert applies(next(s for s in build['steps'] if s.get('name') == name)) is plan_expected, name
     measurement_steps = ('Checkout caller source for parent PR cache measurement',
@@ -1675,9 +1699,9 @@ def test_parent_pr_cache_measurement_restores_an_isolated_checkout_without_anoth
     measure = next(s for s in gate if s.get('name') == 'Measure verified guide restore on the parent PR')
     # Missing plan/save evidence must execute the measurement check and fail, not skip green.
     assert measure['if'] == PARENT_GUIDE_PR
-    assert 'continue-on-error' not in measure and '${{' not in measure['run']
-    assert 'cache.TOOL_FILES' in measure['run'] and "'--workspace', str(fixture)" in measure['run']
-    assert 'pysaiyanweboo' not in measure['run'] and 'playwright' not in measure['run']
+    assert 'continue-on-error' not in measure and '${{' not in _pages_source(measure)
+    assert 'cache.TOOL_FILES' in _pages_source(measure) and "'--workspace', str(fixture)" in _pages_source(measure)
+    assert 'pysaiyanweboo' not in _pages_source(measure) and 'playwright' not in _pages_source(measure)
     assert build['outputs']['guide_plan_seconds'] == '${{ steps.guide_plan.outputs.plan_seconds }}'
     assert build['outputs']['guide_plan_reason'] == '${{ steps.guide_plan.outputs.reason }}'
     artifact = next(s for s in gate if s.get('name') == 'Upload parent PR guide cache measurement')
@@ -1735,7 +1759,7 @@ def test_parent_pr_cache_measurement_fails_on_missing_evidence_and_records_real_
            'GUIDE_CACHE_SAVED': 'false' if failure == 'save' else 'true', 'SAVED_CACHE_KEY': 'measured-key',
            'PLAN_SECONDS': '2.0', 'SAVE_SECONDS': '0.5', 'PLAN_REASON': 'plan unavailable', 'SAVE_REASON': 'save unavailable',
            'RESTORE_HIT': 'false' if failure == 'restore' else 'true'}
-    result = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', measure['run']], cwd=tmp_path,
+    result = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', _pages_command(measure)], cwd=tmp_path,
                             env=env, capture_output=True, text=True, timeout=20)
     assert (result.returncode == 0) is (failure == ''), result.stderr
     report = json.loads((tmp_path / 'guide-cache-measurement.json').read_text())
@@ -1800,7 +1824,7 @@ def test_schedule_requires_receipt_and_final_inventory_before_browser_reuse():
     assert 'steps.guide_save.outputs.inventory_sha' in gate['bundle']['env']['SITE_SHA']
     assert deploy['needs'] == 'verify'
     assert deploy['steps'][-1]['with']['key'] == 'guide-published-v2-${{ github.run_id }}-${{ github.run_attempt }}'
-    assert deploy['steps'][-1]['if'] == "needs.verify.outputs.published_bundle != ''"
+    assert deploy['steps'][-1]['if'] == "needs.verify.outputs.published_bundle != '' && steps.receipt.outcome == 'success'"
 
 
 @pytest.mark.parametrize('event,reused,download,inventory,expected', [
@@ -1849,7 +1873,7 @@ def test_final_comparison_requires_valid_fresh_generation_evidence(tmp_path, cas
     assert compare['env']['PAGES_ARTIFACT_NAME'] == '${{ needs.build.outputs.artifact_name }}'
     assert compare['env']['INPUT_KEY'] == '${{ needs.build.outputs.guide_cache_key }}'
     assert compare['env']['GUIDE_REUSED'] == '${{ needs.build.outputs.guide_reused }}'
-    assert '${{' not in compare['run']
+    assert '${{' not in _pages_source(compare)
     write(tmp_path, '.pages-verifier/scripts/pages_guide_cache.py',
           (ROOT / 'scripts/pages_guide_cache.py').read_text(encoding='utf-8'))
     archive = tmp_path / '.downloaded-pages/artifact.tar'
@@ -1884,7 +1908,7 @@ def test_final_comparison_requires_valid_fresh_generation_evidence(tmp_path, cas
            'INVENTORY_SHA': '0' * 64 if case == 'changed_files' else inventory,
            'INPUT_KEY': cache.PREFIX + 'f' * 64 if case == 'wrong_input_key' else key,
            'GUIDE_REUSED': 'true' if case == 'static_without_plan' else 'false'}
-    result = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', compare['run']], cwd=tmp_path,
+    result = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', _pages_command(compare)], cwd=tmp_path,
                             env=env, capture_output=True, text=True, timeout=20)
     assert result.returncode == 0, result.stderr
     expected = case in ('valid_retry', 'static_without_plan')
@@ -1993,6 +2017,56 @@ def test_parent_child_audit_automatically_hands_off_failed_non_junit_lanes():
     }
     assert workflow["on"]["schedule"] == [{"cron": "0 7 * * *"}]
     assert jobs["autofix"]["permissions"] == {"contents": "write"}
+
+
+def test_pages_transport_uses_only_original_inspection_and_observation_after_upload():
+    doc, build, deploy = _pages()
+    gate = doc["jobs"]["verify"]["steps"]
+    by_id = {step.get("id"): step for step in gate}
+    raw, fetch = by_id["inspection_upload"], by_id["talkcompress"]
+    upload = next(step for step in gate if step.get("name") == "Preserve optional Pages evidence transport")
+    assert gate.index(raw) < gate.index(fetch)
+    assert raw["with"]["path"].splitlines() == ["pages-inspection.json", "guide-cache-observation.json"]
+    assert "steps.inspection_upload.outcome == 'success'" in fetch["if"]
+    assert fetch["with"]["ref"] == "8f8cf582e6853071d37723277e05fd5ec09c45ca"
+    assert fetch["with"]["persist-credentials"] is False
+    for name, source in (("inspection", "pages-inspection.json"), ("observation", "guide-cache-observation.json")):
+        step = by_id["pack_" + name]
+        assert f"hashFiles('{source}') != ''" in step["if"]
+        assert "steps.talkcompress.outcome == 'success'" in step["if"]
+        assert f"--input {source}" in step["run"] and "--require-zlib-saving" in step["run"]
+        assert step["continue-on-error"] is True and step["timeout-minutes"] == 1
+    assert upload["with"]["path"].splitlines() == [".pages-transport/inspection.packet.json", ".pages-transport/observation.packet.json"]
+    assert upload["with"]["name"] == "pages-inspection-transport-${{ needs.build.outputs.artifact_name }}-${{ github.run_attempt }}"
+    assert upload["with"]["include-hidden-files"] is True
+    assert fetch["continue-on-error"] is upload["continue-on-error"] is True
+    assert not any("talkcompress" in step.get("run", "").lower() for step in build["steps"] + deploy["steps"])
+    assert doc["jobs"]["verify"]["permissions"] == {"contents": "read"}
+
+
+def test_pages_moved_stages_are_direct_commands_and_cache_identity_includes_them():
+    from scripts import pages_guide_cache
+    doc, build, deploy = _pages()
+    assert "scripts/pages_workflow.sh" in pages_guide_cache.TOOL_FILES
+    expected = {"guide", "compare", "verify", "overlay", "save", "bundle", "measure", "receipt"}
+    stages = {_pages_stage(step) for job in doc["jobs"].values() for step in job["steps"]
+              if "pages_workflow.sh" in step.get("run", "")}
+    assert stages == expected
+    for stage in stages:
+        assert f"# BEGIN {stage}\n" in PAGES_RUNNER.read_text()
+    caller = (ROOT / ".github/workflows/pages.yml").read_text()
+    assert caller.count("- scripts/pages_workflow.sh") == 2
+    assert "bash scripts/pages_workflow.sh parent-tests" in caller
+    assert "bash scripts/pages_workflow.sh parent-smoke" in caller
+    receipt = next(step for step in deploy["steps"] if step.get("id") == "receipt")
+    assert "steps.receipt_tools.outcome == 'success'" in receipt["if"]
+    checkout = next(step for step in deploy["steps"] if step.get("id") == "receipt_tools")
+    assert checkout["with"]["ref"] == "${{ job.workflow_sha }}"
+    assert checkout["with"]["persist-credentials"] is False
+    assert checkout["with"]["sparse-checkout"] == "scripts/pages_workflow.sh"
+    assert deploy["steps"][-1]["if"].endswith("steps.receipt.outcome == 'success'")
+    result = subprocess.run(["bash", "-n", str(PAGES_RUNNER)], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
 
 
 def test_follow_main_optional_transport_preserves_the_safe_push_and_original_evidence():

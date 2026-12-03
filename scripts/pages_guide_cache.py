@@ -29,7 +29,7 @@ SCHEMA = "pages-guide-cache/2"
 PREFIX = "pages-guide-v2-"
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 TOOL_FILES = (".github/workflows/reusable-pages-static.yml", "scripts/pages_guide_cache.py",
-              "scripts/verify_pages_artifact.py")
+              "scripts/verify_pages_artifact.py", "scripts/pages_workflow.sh")
 PNG = b"\x89PNG\r\n\x1a\n"
 MAX_BYTES = 512 * 1024 * 1024
 PASSIVE_ASSET_SUFFIXES = frozenset((".png", ".gif", ".jpg", ".jpeg", ".webp", ".avif", ".ico"))

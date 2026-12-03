@@ -85,3 +85,10 @@ browser inspection and unequal artifact SHA remain hard failures.
 The cache key still includes the build-side `ImageVersion`: a build on a new
 image is not an unchanged-input cache hit. The cache receipt retains **both**
 images, and a real browser overlay is required on the final uploaded artifact.
+
+
+## Optional verified report transport
+
+After the original inspection report is uploaded, the existing verify job invokes the merged [TalkCompress public entry](https://github.com/myon-bioinformatics/TalkCompress/blob/8f8cf582e6853071d37723277e05fd5ec09c45ca/talkcompress.py) from a four-file, fixed-SHA checkout. Only `pages-inspection.json` and the existing scheduled `guide-cache-observation.json` are eligible. The full envelope must strictly reduce both raw UTF-8 and local zlib bytes, and restore the exact original bytes; otherwise no packet is emitted. The original report, Pages tar, overlay pictures, plan, cache bundle and receipt remain authoritative. Packets are optional attempt-scoped transport; they do not replace final verification or claim a deployment speedup. Each added transport step is limited to one minute and cannot convert an original failure into success.
+
+The existing embedded Pages shell bodies now live in the Pages-specific `scripts/pages_workflow.sh` (direct stage commands). Its bytes participate in the existing cache identity along with the shared workflow and verifier. Guide builds fetch the defining workflow's sparse helper checkout even if guide output caching is disabled; custom-only builds do not fetch the guide helper. Artifact naming is a build-job expression retained through downstream retries. A successful deployment fetches only the receipt writer at the defining SHA when a verified bundle exists; that job now declares contents read in addition to its existing Pages/OIDC permissions, with no persisted checkout credentials. Receipt failure means no reusable publication receipt, not a successful cache validation. The parent fixture and regression tests execute the moved script directly and still verify the final uploaded tar and cache identity.
