@@ -215,6 +215,31 @@ diagnosis path is added.
 `python -S ci_status.py --timing OWNER/REPO --head-sha FULL_SHA --event push --run-id RUN_ID --attempt ATTEMPT` reads the existing gh_identity run and paginated jobs observation. `fleet_records.ci_timing` returns `fleet-ci-timing/1`: separate job execution, created-to-start delay (not pure runner queue time), step durations, measured workload sum and complete first-job-to-last-job span. Skip rows are excluded from execution sums. No dependency critical path is inferred from display names or timing alone. Partial pages, mismatched SHA/attempt, running jobs and missing/reversed timestamps are never reported as complete. The job span is not the entire workflow lifecycle; parallel durations are not summed as wall clock. Older gh_identity vendor revisions leave step/creation times unknown until the reviewed provider update is installed.
 
 
+### Review long-running work across supplied CI attempts
+
+Save exact `ci_status.py --timing` outputs, then run locally:
+
+```sh
+python -S ci_status.py --parallel-review reports/*.json --min-seconds 60
+```
+
+This uses the existing parent public child-heads inventory (plus the parent),
+not a fresh visibility query, and drops outside-inventory input identities
+with a count. Supply only reviewed public, non-archived records. It ranks
+measured jobs and measured steps separately, descending by duration, retaining
+repository, head SHA, event, run, attempt, job/step IDs and conclusion.
+Duplicate attempts, malformed or nonfinite durations and ambiguous IDs are
+rejected. Running or missing measurements remain unknown; skipped rows are
+not counted as work. Partial/unverifiable reports retain coverage; exit 2
+indicates incomplete supplied observations. No new GitHub reads, background
+monitor, log publication or scheduler. This is a local review result only.
+The input reports must already be trusted; this command does not independently
+reverify their origin or freshness. Completeness refers to supplied reports,
+not the whole fleet. Long duration alone does not show independence,
+critical-path contribution or achievable speedup. Review actual prerequisites,
+resource limits, repeated work and serial/parallel equivalence before changes.
+
+
 ### Reuse timing in the existing operation view
 
 For a positive exact attempt already returned by `gh_identity.workflow_run_discovery()`, pass that actual envelope to `ci_timing` with the existing complete jobs observation. This avoids a duplicate run API read. Partial discovery is explicitly recorded; it proves the matching observed row only, never complete fleet coverage. The existing exact-run input remains valid.

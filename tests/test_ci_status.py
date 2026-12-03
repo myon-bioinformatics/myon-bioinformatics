@@ -11,6 +11,27 @@ class StatusTests(unittest.TestCase):
             self.assertEqual(hashlib.sha256(actual).hexdigest(), item["sha256"])
         self.assertIsNotNone(ci.ghi)
 
+    def test_parallel_review_cli_uses_local_report_only(self):
+        import tempfile
+        report = {"schema": "fleet-ci-timing/1", "repository": "myon-bioinformatics/Aoi",
+                  "head_sha": "a" * 40, "event": "push", "run_id": 7, "attempt": 1,
+                  "state": "observed", "complete_job_timing": True,
+                  "complete_step_timing": True, "complete_created_to_start_timing": True, "jobs": [
+                      {"job_id": 8, "name": "test", "status": "completed",
+                       "conclusion": "success", "execution_seconds": 100,
+                       "steps": [{"number": 1, "name": "test step", "status": "completed",
+                                  "conclusion": "success", "execution_seconds": 80}]}]}
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "timing.json"
+            path.write_text(json.dumps(report), encoding="utf-8")
+            output = io.StringIO()
+            with patch.object(ci, "get", side_effect=AssertionError("network forbidden")), redirect_stdout(output):
+                self.assertEqual(ci.main(["--parallel-review", str(path), "--min-seconds", "90"]), 0)
+            data = json.loads(output.getvalue())
+            self.assertEqual(data["job_candidates"][0]["job_id"], 8)
+            self.assertEqual(data["step_candidates"], [])
+            self.assertTrue(data["complete_supplied_reports"])
+
     def test_repository_normalization(self):
         self.assertEqual(ci.repository("Ironmate"), "myon-bioinformatics/Ironmate")
         for name in ("../../x", "..", "a/..", "./x", "a/."):
