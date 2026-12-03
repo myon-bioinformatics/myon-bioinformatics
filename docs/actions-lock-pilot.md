@@ -33,7 +33,10 @@ References:
 - https://docs.github.com/en/actions/concepts/security/workflow-dependency-lockfiles
 - https://github.com/github/gh-actions-lock/tree/04b7a1a4d00b339dd3ff903bb4d78d4066b2bac7
 
-## Adoption and audit integration
+## Historical adoption (retired)
+
+The separate wrapper test lane and its sole adopted lockfile were retired in favor of the primary `ci.yml` full pytest/JUnit lane. The official generator experiment below is historical; no live workflow currently adopts its generated lock. Full-SHA pin checking and the lock parser/generator regression tests remain available.
+
 
 The generated lockfile from successful pilot run 41441021443 is adopted for
 `workflow-wrapper-tests.yml` only. Its three action commits match the previously

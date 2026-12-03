@@ -102,7 +102,7 @@ jobs:
           # Pull requests restore the cache and never write it; only main saves it.
           save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           prune-cache: true
-      - run: python -m py_compile git_inspector.py gh_ops.py vendor_consumers.py tools/parent_pin_check.py
+      - run: python -m py_compile git_inspector.py gh_ops.py gh_workflow.py vendor_consumers.py tools/parent_pin_check.py
       - name: Verify enrolled GitHub identity dependency (offline)
         run: python -S vendor_sync.py check --manifest vendor.lock.json
       - name: Verify committed uv.lock matches pyproject.toml
@@ -153,24 +153,9 @@ jobs:
         continue-on-error: ${{ github.event_name == 'pull_request' }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          attempts=3
-          delay=20
-          for attempt in $(seq 1 "$attempts"); do
-            if uv run --only-group pytest-only pytest -q -m network tests/test_py_launch_catalog.py; then
-              echo "network catalog verification succeeded on attempt ${attempt}"
-              exit 0
-            fi
-            if [ "$attempt" -lt "$attempts" ]; then
-              echo "attempt ${attempt} failed; retrying in ${delay}s..."
-              sleep "$delay"
-              delay=$((delay * 2))
-            fi
-          done
-          echo "network catalog verification failed after ${attempts} attempts"
-          exit 1
+        # vendor_sync already retries transient public Git/HTTP failures. A second
+        # whole-suite retry repeats successful lookups and also retries real mismatches.
+        run: uv run --only-group pytest-only pytest -q -m network tests/test_py_launch_catalog.py
 
   vendor-portability:
     runs-on: ${{ matrix.os }}
