@@ -13,6 +13,27 @@
 - Quote YAML scalar values that contain `: ` or special characters.
 - Do not broaden workflow permissions or alter deployment settings without a clear need.
 
+## Declarative CI and responsibility-first workflow placement
+
+- GitHub Actions YAML should primarily declare triggers, job dependencies,
+  `if` predicates, `permissions`, fixed Action SHAs, `uses`/`with` inputs,
+  timeouts, outputs and evidence artifacts. It is acceptable for these
+  declarations to be numerous; avoid duplicating imperative implementations
+  inside each caller workflow.
+- Keep reusable orchestration/transport in the parent. Invoke the existing
+  canonical owner for each operation: xprobe for JUnit identity, Err-o-RoadRunner
+  for diagnosis, cli_args for bounded commands, BrowserTestKit for browser
+  evidence, and yourself for current runtime observations. Do not build a
+  second diagnostics engine or an extra monitoring service in workflow YAML.
+- For shared operations too large for a clear declarative step, put the
+  implementation in an existing owner-owned Python module using the supported
+  stdlib, and invoke a small explicit CLI command. Prefer upstream extensions
+  over copying logic or adding compatibility layers.
+- When extracting embedded workflow scripts, have regression tests execute the
+  **new production entry point**, not a duplicated script fixture. Preserve
+  every producer's exit result, missing-evidence failure, immutable pin,
+  read-only scope and artifact provenance.
+
 ## Parent-owned vendor CI (self-contained in this repository)
 
 All fleet governance lives in **this parent repository only** (`myon-bioinformatics/myon-bioinformatics`): `vendor_sync.py`, `child-heads.json`, parent CI workflows, the distributable child workflow template (`templates/vendor-child-ci.workflow.yml`), and `templates/parent-pr.ref.json`. Do not split tooling across other repositories.
