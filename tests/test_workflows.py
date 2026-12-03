@@ -2110,3 +2110,13 @@ def test_wrapper_coverage_is_in_primary_ci_without_retired_duplicate_lane():
     assert any(s.get("run") == "uv run pytest -q --junitxml=reports/junit.xml" for s in steps)
     assert (ROOT / "tests/test_gh_workflow.py").is_file()
     assert "Verify adopted action lockfile with official generator" not in (WORKFLOWS / "actionlint.yml").read_text()
+
+
+def test_launcher_catalog_network_lane_does_not_repeat_entire_suite():
+    primary = yaml.load((WORKFLOWS / "ci.yml").read_text(), Loader=yaml.BaseLoader)
+    lane = primary["jobs"]["py-launch-catalog-network"]
+    step = next(s for s in lane["steps"] if "Verify the py_launch" in s.get("name", ""))
+    assert step["run"] == "uv run --only-group pytest-only pytest -q -m network tests/test_py_launch_catalog.py"
+    assert step["continue-on-error"] == "${{ github.event_name == 'pull_request' }}"
+    assert "for attempt" not in step["run"]
+    assert "def _retry_transient_public_fetch(" in (ROOT / "vendor_sync.py").read_text()

@@ -252,7 +252,8 @@ def test_workflow_lint_lane_checks_hashes_strict_on_main_and_schedule():
     assert warn["if"] == "${{ github.event_name != 'schedule' && (github.event_name != 'push' || github.ref != 'refs/heads/main') }}"
     assert strict["env"] == warn["env"] == {"GITHUB_TOKEN": "${{ github.token }}"}
     assert list(steps).index("Check action pin style") < list(steps).index("Verify release hashes on main and schedule")
-    assert steps["Verify adopted action lockfile with official generator"]["run"] == "python3 -S -m scripts.install_actions_lock --verify"
+    assert "Verify adopted action lockfile with official generator" not in steps
+    assert not (ROOT / ".github/workflows/actions.lock").exists()
     assert workflow["jobs"]["actionlint"]["with"]["enforce-rfp"] == "${{ github.event_name == 'pull_request' || github.event_name == 'push' }}"
     assert job["steps"][0]["with"]["persist-credentials"] == "false"
     assert "env" not in job and "permissions" not in job
