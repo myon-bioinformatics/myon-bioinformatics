@@ -239,6 +239,7 @@ def investigate_setup():
     import tempfile
 
     from cli_args import Command, run_command
+    import gh_identity
 
     repo = os.environ["SOURCE_REPOSITORY"]
     run_id = os.environ["SOURCE_RUN_ID"]
@@ -281,23 +282,24 @@ def investigate_setup():
     if not log_only and os.environ["COLLECTION_OUTCOME"] != "success":
         ticket("evidence.xml", "EvidenceMissing", ["collect expected JUnit evidence=failure"])
 
+    def error_code(exc):
+        # Only a provider-defined identifier, never raw stderr or a signed URL.
+        code = getattr(exc, "code", "")
+        return code if isinstance(code, str) and re.fullmatch(r"[a-z][a-z0-9_]{0,63}", code) else "provider_error"
+
     # Exact attempt, not the latest run, previous retry, or another runner's logs.
+    # The enrolled provider owns authentication, pagination and job identity.
     try:
-        text = invoke(["gh", "api", f"repos/{repo}/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100"])
-        payload = json.loads(text) if text is not None else None
-        if not isinstance(payload, dict) or not isinstance(payload.get("jobs"), list):
-            raise ValueError("job listing unavailable")
-        jobs = payload["jobs"]
-        total = payload.get("total_count")
-        if type(total) is not int or total < len(jobs) or len(jobs) > 100:
-            raise ValueError("invalid job listing")
-        recovery["complete"] = total == len(jobs)
-        if not recovery["complete"]:
-            recovery["reason"] = "job_list_limit"
-        failed = {job["id"]: job["conclusion"] for job in jobs if isinstance(job, dict)
-                  and type(job.get("id")) is int and job["id"] > 0
-                  and job.get("status") == "completed"
-                  and job.get("conclusion") in ("failure", "timed_out", "startup_failure")}
+        with gh_identity.operation(max_pages=2, max_items=100, max_bytes=2_000_000, timeout=15):
+            observed = gh_identity.jobs(repo, int(run_id), attempt=int(attempt),
+                                        transport="urllib", timeout=15)
+        jobs = observed["jobs"]
+        if not observed["complete"] or len(jobs) > 100:
+            raise ValueError("incomplete job listing")
+        recovery["complete"] = True
+        failed = {job["job_id"]: job["conclusion"] for job in jobs
+                  if job["status"] == "completed"
+                  and job["conclusion"] in ("failure", "timed_out", "startup_failure")}
         # Record even jobs whose logs are unavailable or outside the diagnosis budget.
         ticket("jobs.xml", "CIJobError",
                [f"job-{job_id} ({conclusion})=failure" for job_id, conclusion in sorted(failed.items())])
@@ -308,9 +310,25 @@ def investigate_setup():
                 recovery["jobs"].append(row)
                 if index >= 3:
                     continue
-                log = invoke(["gh", "api", f"repos/{repo}/actions/jobs/{job_id}/logs"])
-                if not log or not log.strip():
-                    row["status"] = "log_unavailable"
+                try:
+                    receipt = gh_identity.job_log(repo, int(run_id), job_id, attempt=int(attempt),
+                                                  max_bytes=2_000_000, transport="urllib", timeout=15)
+                except gh_identity.Error as exc:
+                    row.update(status="log_unavailable", log_reason=error_code(exc))
+                    continue
+                log = receipt.get("text")
+                if (receipt.get("schema") != "gh-identity-job-log/1"
+                        or receipt.get("repository") != repo
+                        or receipt.get("run_id") != int(run_id)
+                        or receipt.get("job_id") != job_id
+                        or receipt.get("attempt") != int(attempt)):
+                    row.update(status="log_unavailable", log_reason="identity_mismatch")
+                    continue
+                if receipt.get("complete") is not True or receipt.get("truncated") is not False:
+                    row.update(status="log_unavailable", log_reason="incomplete_log")
+                    continue
+                if not isinstance(log, str) or not log.strip():
+                    row.update(status="log_unavailable", log_reason="empty_log")
                     continue
                 path = Path(folder) / f"{job_id}.log"
                 path.write_text(log, encoding="utf-8")
@@ -333,7 +351,9 @@ def investigate_setup():
                         continue
                 report.unlink(missing_ok=True)
                 row["status"] = "investigation_unavailable"
-    except (OSError, ValueError, TypeError, AttributeError):
+    except gh_identity.Error as exc:
+        recovery.update(complete=False, reason="job_listing_unavailable", job_listing_error=error_code(exc))
+    except (OSError, ValueError, TypeError, AttributeError, KeyError):
         recovery.update(complete=False, reason="job_listing_unavailable")
     if (os.environ.get("PRODUCER_FAILED") == "true" and not recovery["jobs"]
             and (log_only or os.environ["COLLECTION_OUTCOME"] == "success")):
@@ -383,8 +403,12 @@ def prepare_handoff():
         status = row.get("status")
         if status not in ("investigated", "log_unavailable", "investigation_unavailable", "not_investigated_limit"):
             status = "unknown"
-        jobs.append({"job_id": job_id, "status": status,
-                     "url": f"https://github.com/{repo}/actions/runs/{run}/job/{job_id}"})
+        job = {"job_id": job_id, "status": status,
+               "url": f"https://github.com/{repo}/actions/runs/{run}/job/{job_id}"}
+        log_reason = row.get("log_reason")
+        if status == "log_unavailable" and isinstance(log_reason, str) and re.fullmatch(r"[a-z][a-z0-9_]{0,63}", log_reason):
+            job["log_reason"] = log_reason
+        jobs.append(job)
         if status == "investigated":
             paths.append((Path(f"investigation/setup-{job_id}.json"), job_id))
     for path, job_id in paths:
