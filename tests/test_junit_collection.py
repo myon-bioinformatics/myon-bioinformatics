@@ -533,3 +533,68 @@ else:
     assert not list((tmp_path / "investigation").glob("*.log"))
     assert receipt["status"] == "partial"
     assert receipt["diagnoses"] == [{"file": "setup-456.json", "job_id": 456}]
+
+
+
+def _talkcompress_cli(tmp_path, mode, source, output):
+    provider = os.environ.get("TALKCOMPRESS_SOURCE")
+    if not provider:
+        pytest.skip("Set TALKCOMPRESS_SOURCE to the reviewed provider checkout")
+    entry = Path(provider).resolve() / "talkcompress.py"
+    args = [sys.executable, "-S", str(entry), "pack-json", "--mode", mode,
+            "--input", str(source), "--output", str(output)]
+    if mode == "encode":
+        args.append("--require-zlib-saving")
+    result = run_command(Command(args), cwd=tmp_path, timeout=25)
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+def test_transport_on_real_collector_output_preserves_original(tmp_path):
+    xml = b'<testsuite><testcase classname="suite" name="case[SECRET]"><failure>SECRET</failure></testcase></testsuite>'
+    result, summary, _ = run_collection(tmp_path, {"job/report.xml": xml})
+    assert result.returncode == 0, result.stderr
+    source = tmp_path / "identity/collection.json"
+    raw = source.read_bytes()
+    packet = tmp_path / "transport-collection.packet.json"
+    report = _talkcompress_cli(tmp_path, "encode", source, packet)
+    assert report["source_utf8_bytes"] == len(raw)
+    assert report["require_zlib_saving"]
+    assert "SECRET" not in json.dumps(report)
+    assert source.read_bytes() == raw
+    if packet.exists():
+        assert report["status"] == "verified_packet" and report["roundtrip_verified"]
+        restored = tmp_path / "restored.json"
+        _talkcompress_cli(tmp_path, "decode", packet, restored)
+        assert restored.read_bytes() == raw
+    else:
+        assert report["status"] == "no_saving"
+
+
+def test_transport_can_win_against_zlib_with_bounded_shared_lexemes(tmp_path):
+    # Synthetic long-distance repetitions exceed the DEFLATE window.
+    # This is a positive codec/transport test, not a production savings rate.
+    import random
+    import string
+    import zlib
+
+    rng = random.Random(42)
+    alphabet = string.ascii_letters + string.digits
+    def sample(n):
+        return "".join(rng.choices(alphabet, k=n))
+    term = sample(3200)
+    rows = [{"subject": term, "detail": sample(35000)} for _ in range(5)]
+    source = tmp_path / "timing.json"
+    raw = (json.dumps(rows, ensure_ascii=False, indent=2) + "\r\n").encode()
+    source.write_bytes(raw)
+    packet = tmp_path / "transport-timing.packet.json"
+    report = _talkcompress_cli(tmp_path, "encode", source, packet)
+    assert report["status"] == "verified_packet"
+    assert report["roundtrip_verified"] is True
+    wire = packet.read_bytes()
+    assert len(wire) < len(raw)
+    assert len(zlib.compress(wire)) < len(zlib.compress(raw))
+    restored = tmp_path / "restored.json"
+    _talkcompress_cli(tmp_path, "decode", packet, restored)
+    assert restored.read_bytes() == raw
+    assert source.read_bytes() == raw
