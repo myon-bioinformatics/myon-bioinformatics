@@ -1148,19 +1148,42 @@ def _overview_view(ui, data, verdicts):
             + _integrations(ui, data.get('integrations') or []))
 
 
-def _focus_graph(item, facts):
+def _focus_figure(item, facts):
+    """Project observed fields into a bounded display, not inferred graph edges."""
     shown = facts[:14]
     height = max(208, -(-len(shown) // 2) * 72 + 40)
     cy = height // 2
-    svg = (f'<svg viewBox="0 0 1000 {height}" role="img" aria-label="選択した観測の関係グラフ"><rect x="8" y="{cy - 32}" width="240" height="64" rx="8" fill="var(--ui-primary,#375944)"/>'
-           f'<text x="24" y="{cy - 8}" fill="white">Observation / {_e(item["row"].get("state"))}</text><text x="24" y="{cy + 16}" fill="white">{_e(item["label"][:25])}</text>')
-    for i, n in enumerate(shown):
+    shapes, annotations = [], []
+    def rect(x, y, w, h, fill, stroke):
+        shapes.append(dict(type='rect', x0=x, x1=x + w, y0=y, y1=y + h,
+                           fillcolor=fill, line=dict(color=stroke, width=1)))
+    def label(x, y, value, color):
+        annotations.append(dict(x=x, y=y, text=_e(value), showarrow=False,
+                                xanchor='left', font=dict(size=12, color=color)))
+    for i, (kind, relation, value, _url) in enumerate(shown):
         x, y = (712 if i % 2 else 400), 24 + (i // 2) * 72
-        svg += (f'<path d="M248 {cy} C320 {cy} {x - 48} {y + 24} {x} {y + 24}" fill="none" stroke="var(--ui-border,#c5cfc7)"/><g><title>{_e(n[1] + ": " + str(n[2]))}</title>'
-                f'<rect x="{x}" y="{y}" width="272" height="56" rx="8" fill="var(--ui-panel,#f3f8f3)" stroke="var(--ui-border,#c5cfc7)"/>'
-                f'<text x="{x + 8}" y="{y + 24}" fill="var(--ui-fg,#19211b)" font-size="12">{_e(n[0] + " / " + n[1])}</text>'
-                f'<text x="{x + 8}" y="{y + 48}" fill="var(--ui-fg,#19211b)" font-size="12">{_e(str(n[2])[:32])}</text></g>')
-    return svg + '</svg>'
+        shapes.append(dict(type='line', x0=248, y0=cy, x1=x, y1=y + 24,
+                           line=dict(color='#84958a', width=1)))
+        rect(x, y, 272, 56, '#f3f8f3', '#c5cfc7')
+        label(x + 8, y + 16, kind + ' / ' + relation, '#19211b')
+        label(x + 8, y + 40, str(value)[:32], '#19211b')
+    rect(8, cy - 32, 240, 64, '#375944', '#375944')
+    label(16, cy - 12, 'Observation / ' + str(item['row'].get('state') or '—'), '#ffffff')
+    label(16, cy + 12, item['label'][:25], '#ffffff')
+    return dict(data=[], layout=dict(width=1000, height=height, template={},
+                margin=dict(l=0, r=0, t=0, b=0), showlegend=False,
+                paper_bgcolor='#ffffff', plot_bgcolor='#ffffff',
+                xaxis=dict(range=[0, 1000], visible=False, showgrid=False, zeroline=False),
+                yaxis=dict(range=[height, 0], visible=False, showgrid=False, zeroline=False),
+                shapes=shapes, annotations=annotations))
+
+
+def _focus_graph(item, facts):
+    from base64 import b64encode
+    from tools.stdlib_min.plotly_min import Figure
+    svg = Figure(_focus_figure(item, facts)).to_image('svg')
+    return ('<img alt="選択した観測の関連項目" style="max-width:100%;height:auto" '
+            'src="data:image/svg+xml;base64,' + b64encode(svg).decode('ascii') + '">')
 
 
 def _focus_facts(item):
@@ -1280,7 +1303,7 @@ def _convergence(ui, data):
     for item in focus:
         facts = _focus_facts(item)
         html += (f'<details id="{item["anchor"]}"{" open" if item is chosen else ""}><summary>{_e(item["label"])} · {len(facts)}</summary>'
-                 + _focus_graph(item, facts) + f'<p><small>関連 {len(facts)}件中 {min(len(facts), 14)}件を表示。hasJobはrunを経由。</small></p>'
+                 + _focus_graph(item, facts) + f'<p><small>関連 {len(facts)}件中 {min(len(facts), 14)}件を表示。線は関連項目の表示上の接続であり、直接の依存関係ではありません。hasJobはrunを経由。</small></p>'
                  + _grid(ui, ('種別', '関係', '観測値 / 証跡'), [(_e(k), _e(rel), _link(url, label)) for k, rel, label, url in facts], label='関連する観測') + '</details>')
     return html
 
