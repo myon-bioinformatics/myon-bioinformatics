@@ -265,6 +265,56 @@ implemented and enabled, review is required and enforcement is **not**
 automated. Preserve external Action SHA pins, reviewed source identities,
 subtree topology and artifact provenance throughout.
 
+### Bounded parallelism and measured work reduction (RFP)
+
+For all applicable public, non-archived repositories, review long-running CI,
+tests and generation against their exact run/attempt and source revision.
+Independent work should not wait for unrelated work; this is a review rule,
+not a blanket requirement to create a pool in every module.
+
+- Start from the parent's existing [CI timing observations](fleet-records.md#observe-exact-ci-timing)
+  (`ci_status.py --timing` / `fleet_records.ci_timing`). Rank measured job and
+  step durations separately, retain incomplete observations, and inspect real
+  callers and declared prerequisites. A long step is only a review candidate;
+  timing and source names do not establish independence or a critical path.
+  No private repository inventory, log publication or new collector.
+- First avoid work with verified identical inputs or reusable outputs
+  (QueRyu acquisition/cache, CCCC assets, native Actions caches as applicable).
+  Then parallelize independently verified units. Never omit required tests,
+  provenance, failure reports, or coverage to make a faster result look green.
+- Use GitHub Actions native job/matrix/`needs` scheduling for hosted jobs.
+  For local tasks, use stdlib directly when simple; NagoyAction is the canonical
+  upstream for shared bounded local execution control and declared dependency
+  planning. Its proposed optional 3.15 specialist is
+  [NagoyAction #108](https://github.com/myon-bioinformatics/NagoyAction/pull/108)
+  (`nagoyalib/parallel.py`); do not pin this as an available merged API until
+  integration and exact-head checks are verified. Preserve the existing
+  root single-file distribution. Do not create a second scheduler in a child.
+  The parent's existing `vendor_fleet_plan.execute` retains fleet-specific
+  dependency/blocked/evidence semantics until a verified upstream extraction
+  can preserve them. No unconditional migration of simple stdlib calls.
+- CI/development-only features may use Python 3.15 native facilities:
+  `ThreadPoolExecutor` for I/O, `InterpreterPoolExecutor` for compatible
+  isolated CPU tasks, `ProcessPoolExecutor` for process isolation,
+  `map(buffersize=...)` to bound pending input, `os.process_cpu_count()`,
+  and `graphlib.TopologicalSorter` for declared dependencies. Choose modes
+  explicitly; do not assume all callbacks, native extensions, filesystems
+  or shared browser objects are parallel-safe. Public lower-version
+  contracts remain separately tested. No fallback layer solely for obsolete APIs.
+- Use fresh yourself resource observations, explicit worker/queue caps and
+  measured per-worker costs; account for quota, memory, API throttling,
+  nested pools, oversubscription and runner-minute costs. cli_args owns
+  subprocess execution and its timeout/output contract. Isolate temporary
+  paths and browser contexts per worker; do not share mutable output or
+  publish before successful aggregation. Thread timeouts cannot forcibly
+  stop running threads; process termination does not guarantee descendant cleanup.
+- Compare serial and parallel outputs (order or canonical digest), negative
+  cases, cancellation/cleanup, peak aggregate resources and wall time in
+  comparable environments. Keep all failures visible to the existing JUnit
+  and Err-o-RoadRunner handoff; no retries or skips disguised as success.
+  Record unmeasured speedups as unmeasured. Rank candidates mechanically,
+  but require evidence of independence before enabling concurrency.
+
 ### CI composition and responsibility boundaries (RFP)
 
 **Centralize reusable contracts, not all implementations or all workflows.**

@@ -98,6 +98,18 @@ and non-squash subtree history; validate real consumers and corrupt inputs.
 The [inventory](docs/module-placement-inventory.json) is advisory, not an
 automatic migration authorization.
 
+## Long-running work and bounded parallelism (RFP)
+
+Apply [bounded parallelism and measured work reduction](docs/small-runtime-principles.md#bounded-parallelism-and-measured-work-reduction-rfp).
+Use exact attempt timing to identify candidates; verify independence, reuse
+verified cache/output first, then choose native Actions matrices or bounded
+stdlib local execution. NagoyAction owns shared local orchestration; yourself
+owns fresh resource facts, cli_args owns commands, and existing evidence/JUnit
+handoff remains mandatory. Python 3.15-only CI specialists are allowed;
+preserve lower-version public contracts. Never assume a long task is
+parallel-safe or report an unmeasured improvement. Use merged verified source
+pins, not unmerged proposals.
+
 ## Cross-repository capability discovery and RFP handoff
 
 Natural-language requests describe **outcomes**, not permission to reimplement each
