@@ -326,6 +326,69 @@ class RunsAndPullRequests(unittest.TestCase):
         self.assertEqual(compared["unexpected"], ["extra"])
 
 
+    def test_heartbeat_distinguishes_missing_due_from_not_expected_or_unavailable(self):
+        head = "d" * 40
+        discovery = {"schema": "gh-identity-workflow-runs/1", "repository": "owner/repo",
+                     "workflow_id": 42, "filters": {"branch": "main", "head_sha": head, "event": "push"},
+                     "runs": [], "count": 0, "complete": True, "truncated": False}
+        def check(doc=discovery, **kwargs):
+            options = dict(expected=True, overdue=True, complete_from_start=True)
+            options.update(kwargs)
+            return records.ci_heartbeat("owner/repo", 42, head, doc, **options)
+        self.assertEqual(check()["reason"], "expected_run_missing")
+        self.assertEqual(check()["priority"], "critical")
+        self.assertEqual(check(overdue=False)["state"], "pending")
+        self.assertEqual(check(expected=False)["state"], "not_applicable")
+        self.assertEqual(check(expected=None)["reason"], "expectation_unknown")
+        for doc in (None, dict(discovery, complete=False, truncated=True),
+                    dict(discovery, repository="owner/other"), dict(discovery, workflow_id=43),
+                    dict(discovery, filters=dict(discovery["filters"], head_sha="a" * 40))):
+            self.assertEqual(check(doc)["state"], "unverifiable")
+            self.assertIsNone(check(doc)["priority"])
+        self.assertEqual(check(complete_from_start=False)["reason"], "observation_incomplete")
+
+    def test_heartbeat_never_uses_pr_other_workflow_or_old_head(self):
+        head = "d" * 40
+        row = {"workflow_id": 42, "run_id": 7, "attempt": 1, "head_branch": "main",
+               "head_sha": head, "event": "push", "status": "completed", "conclusion": "success"}
+        discovery = {"schema": "gh-identity-workflow-runs/1", "repository": "owner/repo",
+                     "workflow_id": 42, "filters": {"branch": "main", "head_sha": head, "event": "push"},
+                     "count": 1, "complete": True, "truncated": False}
+        def check(*rows):
+            return records.ci_heartbeat("owner/repo", 42, head,
+                       dict(discovery, runs=list(rows), count=len(rows)),
+                       expected=True, overdue=True, complete_from_start=True)
+        self.assertEqual(check(row)["state"], "success")
+        for invalid in (dict(row, event="pull_request"), dict(row, workflow_id=43),
+                        dict(row, head_sha="a"*40), dict(row, head_branch="other"),
+                        dict(row, attempt=None)):
+            self.assertEqual(check(invalid)["reason"], "run_identity_unverified")
+        self.assertEqual(check(row, row)["reason"], "duplicate_run_identity")
+        self.assertEqual(check(dict(row, status="in_progress", conclusion=None))["state"], "running")
+        self.assertEqual(check(dict(row, conclusion="failure"))["priority"], "urgent")
+        for conclusion in ("cancelled", "neutral", "skipped"):
+            out = check(dict(row, conclusion=conclusion))
+            self.assertEqual((out["reason"], out["priority"]), ("required_verification_missing", "critical"))
+        retried = check(dict(row, conclusion="failure"), dict(row, attempt=2))
+        self.assertEqual(retried["state"], "success")
+        self.assertTrue(retried["retried_after_failure"])
+        self.assertEqual(len(retried["attempts"]), 2)
+
+    def test_follow_main_tree_identity_is_not_a_direct_ci_success(self):
+        head, tree = "d" * 40, "e" * 40
+        proof = {"schema": "follow-main/1", "status": "pushed", "pushed": True,
+                 "check_runs": 1, "final_commit_sha": head, "validated_tree_sha": tree,
+                 "final_tree_sha": tree}
+        self.assertTrue(records.follow_main_tree_matches(head, tree, proof))
+        for key, value in (("schema", "other/1"), ("status", "unchanged"), ("pushed", 1),
+                           ("check_runs", 0), ("check_runs", True), ("final_commit_sha", "c"*40),
+                           ("validated_tree_sha", "f"*40), ("final_tree_sha", None)):
+            self.assertFalse(records.follow_main_tree_matches(head, tree, dict(proof, **{key: value})))
+        self.assertFalse(records.follow_main_tree_matches(head, tree, None))
+        self.assertFalse(records.follow_main_tree_matches(head, "bad", proof))
+        self.assertEqual(records.ci_state(head, [])["state"], "not_collected")
+
+
 class ShapesCyclesLimits(unittest.TestCase):
     def test_duplicate_and_missing_references_and_wrong_shapes_are_findings(self):
         class Tree:  # the minimum Fleet surface the corpus adapter reads

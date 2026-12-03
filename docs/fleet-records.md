@@ -115,6 +115,8 @@ Dependency edges additionally carry `registered`: whether `vendor-consumers.json
   (last 8 inline, all counted) and `rows_with_counterexamples`, so a newer Supported never hides an older Refuted.
 - CI per head (`ci_state`): only rows for the current head count; every attempt is kept; a retry that passed
   sets `retried_after_failure`; separate jobs (environments) stay separate.
+- CI生存確認: `ci_heartbeat(repository, workflow_id, head_sha, discovery, expected=…, overdue=…, complete_from_start=…)` は既存 `gh_identity.workflow_run_discovery` の厳密な main・SHA・event・workflow ID 検索結果を `ci_state` に渡す。期待した実行で猶予を過ぎ、先頭から完全に取得してもrunが無い場合のみ `not_collected / expected_run_missing / critical` とする。全attemptが取消・skip・neutralのまま猶予を過ぎた場合は `required_verification_missing` と区別する。発火条件が不明、途中ページ・取得不能・別SHA/PR専用CIは `unverifiable` であり成功や停止確定ではない。呼出元が workflow 定義と差分から期待条件・猶予を決める。定期実行の時刻・回次の検証は呼出元の責務で、このhead限定APIはcronを評価しない。
+- 自動更新後の `follow-main/1` 証跡については `follow_main_tree_matches(head_sha, tree_sha, receipt)` で既存のpush/検証済みtreeの同一性を照合できる。ただし元Artifact、run/attempt/job、成功した検査範囲との照合が別途必要であり、独立CI成功には置き換えない。新しい監視・記録形式や診断エンジンは作らない。
 - Evidence graphs need not be DAGs: `relation_cycles` reports cycles and the walk continues for the rest;
   `graphlib` orders only the update plan.
 
