@@ -54,6 +54,32 @@ def test_native_actionlint_is_pinned_and_fails_closed():
     assert result.returncode == 0, result.stderr
 
 
+
+def test_reusable_actionlint_delegates_rfp_to_reviewed_nagoyaction():
+    data = yaml.load(WORKFLOW.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+    assert data["on"]["workflow_call"]["inputs"]["enforce-rfp"]["default"] == "false"
+    steps = data["jobs"]["actionlint"]["steps"]
+    nagoya = next(s for s in steps if s.get("name") == "Checkout reviewed NagoyAction RFP checker")
+    xprobe = next(s for s in steps if s.get("name") == "Checkout reviewed xprobe YAML reader")
+    assert nagoya["with"]["repository"] == "myon-bioinformatics/NagoyAction"
+    assert nagoya["with"]["ref"] == "60ccd59986f30beae433be7e72b89235c413eec4"
+    assert xprobe["with"]["repository"] == "myon-bioinformatics/xprobe"
+    assert xprobe["with"]["ref"] == "e1f2601e3bfd0abce3f22a26f2facf7ed06aa364"
+    assert nagoya["with"]["persist-credentials"] == xprobe["with"]["persist-credentials"] == "false"
+    assert nagoya["with"]["sparse-checkout"] == "/nagoyaction.py"
+    step = next(s for s in steps if s.get("id") == "rfp")
+    assert step["if"] == "steps.files.outputs.count != '0'"
+    assert step["continue-on-error"] == "${{ !inputs.enforce-rfp }}"
+    assert "python -S .rfp-deps/nagoyaction/nagoyaction.py actionlint --rfp" in step["run"]
+    assert "--xprobe-source .rfp-deps/xprobe/xprobe.py" in step["run"]
+    assert "--paths-file /tmp/actionlint-files" in step["run"]
+    assert "NODE_PATH" in step["env"]
+    report = next(s for s in steps if s.get("name") == "Report RFP migration finding")
+    assert "steps.rfp.outcome == 'failure'" in report["if"]
+    assert "Not enforced yet" in report["run"]
+    assert data["permissions"] == {"contents": "read"}
+
+
 # ═══ · actionlint selection ══════════════════════════════════════════════════════════════════════════════
 # Execute the reusable workflow's Bash selector against real Git histories.
 
