@@ -64,10 +64,23 @@ jobs:
   # 🔁 own sources follow main: on schedule / manual run, take main of own repositories and push to main
   follow-main:
     if: github.event_name == 'schedule'
-    uses: myon-bioinformatics/myon-bioinformatics/.github/workflows/reusable-follow-main.yml@main
+    uses: ./.github/workflows/reusable-follow-main.yml
     permissions:
       contents: write
     with:
       node-version: "26"
-      check: |
-        uv run --locked pytest -q
+      junit-report: true
+      check: uv run --locked pytest -q --junitxml="$RUNNER_TEMP/follow-main-junit.xml"
+
+  failure-identity:
+    needs: [follow-main]
+    if: ${{ !cancelled() && contains(needs.*.result, 'failure') }}
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/reusable-junit-identity.yml
+    with:
+      expected-reports: ${{ format('["junit-follow-main-{0}/follow-main-junit.xml"]', github.run_attempt) }}
+      output-artifact: ${{ format('follow-main-failure-identity-{0}', github.run_attempt) }}
+      producer-failed: ${{ contains(needs.*.result, 'failure') }}
+      commit-sha: ${{ needs.follow-main.outputs.tested-commit-sha }}

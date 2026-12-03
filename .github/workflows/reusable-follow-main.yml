@@ -6,6 +6,10 @@ name: Reusable follow main
 
 on:
   workflow_call:
+    outputs:
+      tested-commit-sha:
+        description: "Exact candidate commit for preserved JUnit, empty if not verified"
+        value: ${{ jobs.follow-main.outputs.tested_commit_sha }}
     inputs:
       after:
         description: "Bash after follow-main and uv lock (regenerate files that depend on the new code)"
@@ -15,6 +19,10 @@ on:
         description: "Required before any automatic push; Bash check of the exact candidate"
         type: string
         default: ""
+      junit-report:
+        description: "Caller check writes $RUNNER_TEMP/follow-main-junit.xml; preserve it on failure"
+        type: boolean
+        default: false
       node-version:
         description: "Node for after/check (empty: no Node)"
         type: string
@@ -27,6 +35,8 @@ jobs:
   follow-main:
     runs-on: ubuntu-26.04
     timeout-minutes: 30
+    outputs:
+      tested_commit_sha: ${{ steps.gate.outputs.tested_commit_sha }}
     permissions:
       contents: write
     steps:
@@ -97,6 +107,7 @@ jobs:
         if: steps.follow.outcome == 'success'
         env:
           CHECK: ${{ inputs.check }}
+          FOLLOW_MAIN_JUNIT_ENABLED: ${{ inputs.junit-report }}
           AFTER: ${{ inputs.after }}
           GITHUB_TOKEN: ${{ github.token }}
         run: |
@@ -107,6 +118,14 @@ jobs:
             --source-sha "$(cat "$RUNNER_TEMP/follow-main-source.txt")" \
             --tool-sha "$(cat "$RUNNER_TEMP/follow-main-tool-sha.txt")" \
             --follow-json "$RUNNER_TEMP/follow.json"
+      - name: Preserve candidate JUnit on failure
+        if: ${{ !cancelled() && inputs.junit-report && failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-follow-main-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/follow-main-junit.xml
+          if-no-files-found: warn
+          retention-days: 14
       - name: 🧾 Preserve failure evidence
         if: always()
         env:

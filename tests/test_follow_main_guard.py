@@ -46,11 +46,13 @@ class FollowMainGuardTests(unittest.TestCase):
         git(repo, "config", "user.name", "Test")
         git(repo, "config", "user.email", "test@example.invalid")
 
-    def run_gate(self, check="true", event="schedule", ref="refs/heads/main"):
+    def run_gate(self, check="true", event="schedule", ref="refs/heads/main", *, junit=False):
         audit = self.root / "audit.json"
         env = os.environ.copy()
         env.update({"CHECK": check, "GITHUB_EVENT_NAME": event,
-                    "GITHUB_REF": ref, "RUNNER_TEMP": str(self.root)})
+                    "GITHUB_REF": ref, "RUNNER_TEMP": str(self.root),
+                    "FOLLOW_MAIN_JUNIT_ENABLED": str(junit).lower(),
+                    "GITHUB_OUTPUT": str(self.root / "gate-output")})
         p = subprocess.run([sys.executable, "-S", str(SCRIPT),
                             "--audit", str(audit),
                             "--regenerate", str(self.root / "regenerate.sh"),
@@ -165,6 +167,49 @@ class FollowMainGuardTests(unittest.TestCase):
         p, a = self.run_gate(check="exit 13")
         self.assertNotEqual(p.returncode, 0)
         self.assertEqual(a["check_runs"], 1)
+        self.assertEqual(self.remote_head(), self.initial)
+
+    def test_failed_candidate_junit_identifies_candidate_not_event_sha(self):
+        self.add()
+        p, a = self.run_gate(
+            check='printf "<testsuite/>" > "$RUNNER_TEMP/follow-main-junit.xml"; exit 7',
+            junit=True,
+        )
+        self.assertNotEqual(p.returncode, 0)
+        self.assertEqual(a["last_check_exit_code"], 7)
+        self.assertEqual(a["junit_commit_sha"], git(self.repo, "rev-parse", "HEAD"))
+        self.assertEqual(a["last_check_commit_sha"], a["junit_commit_sha"])
+        self.assertNotEqual(a["junit_commit_sha"], self.initial)
+        self.assertEqual(self.remote_head(), self.initial)
+        self.assertEqual((self.root / "gate-output").read_text(),
+                         "tested_commit_sha=" + a["junit_commit_sha"] + "\n")
+
+    def test_failed_recheck_cannot_publish_stale_junit_from_first_candidate(self):
+        self.add()
+        self.concurrent_commit()
+        remote = self.remote_head()
+        p, a = self.run_gate(
+            check='test ! -e concurrent.txt || exit 7; printf "<testsuite/>" > "$RUNNER_TEMP/follow-main-junit.xml"',
+            junit=True,
+        )
+        self.assertNotEqual(p.returncode, 0)
+        self.assertEqual(a["check_runs"], 2)
+        self.assertEqual(a["last_check_exit_code"], 7)
+        self.assertNotEqual(a["last_check_commit_sha"], a["validated_commit_sha"])
+        self.assertIsNone(a["junit_commit_sha"])
+        self.assertFalse((self.root / "follow-main-junit.xml").exists())
+        self.assertEqual((self.root / "gate-output").read_text(), "tested_commit_sha=\n")
+        self.assertEqual(self.remote_head(), remote)
+
+    def test_dirty_candidate_report_has_no_verified_checkout_identity(self):
+        self.add()
+        p, a = self.run_gate(
+            check='printf "<testsuite/>" > "$RUNNER_TEMP/follow-main-junit.xml"; printf drift >> changed.txt',
+            junit=True,
+        )
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIsNone(a["junit_commit_sha"])
+        self.assertEqual((self.root / "gate-output").read_text(), "tested_commit_sha=\n")
         self.assertEqual(self.remote_head(), self.initial)
 
     def test_check_mutation_blocks_push(self):
