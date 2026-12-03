@@ -238,6 +238,7 @@ def test_workflow_lint_lane_checks_hashes_strict_on_main_and_schedule():
         assert "tests/test_action_uses.py" in paths
         assert "templates/*.workflow.yml" in paths
     assert "schedule" in workflow["on"]
+    assert not (ROOT / ".github/workflows/actions-lock-pilot.yml").exists()
     assert workflow["permissions"] == {"contents": "read"}
     job = workflow["jobs"]["action-uses"]
     steps = {s["name"]: s for s in job["steps"] if "name" in s}
