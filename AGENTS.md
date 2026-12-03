@@ -13,26 +13,38 @@
 - Quote YAML scalar values that contain `: ` or special characters.
 - Do not broaden workflow permissions or alter deployment settings without a clear need.
 
-## Declarative CI and responsibility-first workflow placement
+## Mandatory declarative CI (RFP)
 
-- GitHub Actions YAML should primarily declare triggers, job dependencies,
-  `if` predicates, `permissions`, fixed Action SHAs, `uses`/`with` inputs,
-  timeouts, outputs and evidence artifacts. It is acceptable for these
-  declarations to be numerous; avoid duplicating imperative implementations
-  inside each caller workflow.
-- Keep reusable orchestration/transport in the parent. Invoke the existing
-  canonical owner for each operation: xprobe for JUnit identity, Err-o-RoadRunner
-  for diagnosis, cli_args for bounded commands, BrowserTestKit for browser
-  evidence, and yourself for current runtime observations. Do not build a
-  second diagnostics engine or an extra monitoring service in workflow YAML.
-- For shared operations too large for a clear declarative step, put the
-  implementation in an existing owner-owned Python module using the supported
-  stdlib, and invoke a small explicit CLI command. Prefer upstream extensions
-  over copying logic or adding compatibility layers.
-- When extracting embedded workflow scripts, have regression tests execute the
-  **new production entry point**, not a duplicated script fixture. Preserve
-  every producer's exit result, missing-evidence failure, immutable pin,
-  read-only scope and artifact provenance.
+**Non-declarative CI is prohibited (宣言型CI以外NG).** Apply the
+[mandatory RFP CI rule](docs/small-runtime-principles.md#mandatory-declarative-ci-rfp)
+to all workflows and child consumers, not just this repository.
+
+- The primary CI file is `.github/workflows/ci.yml`; safely migrate
+  legacy primary filenames, preserving required checks, path filters,
+  locked-CI digests and references. Keep distinct-purpose workflows separate.
+- Declare `needs`, `if`, `uses`, `with`, matrices, permissions, caches
+  and evidence. Invoke canonical CLIs; no new embedded implementation.
+  Move generic processing to its owner and remove the obsolete copy.
+- **NagoyAction** leads generic CI/pipeline orchestration and workflow
+  validation (`doctor/show/run`, `localci`, `actionlint`); extend it
+  upstream rather than build another runner or checker. Parent governance,
+  reusable workflow distribution and source-pin verification remain here.
+- Check **olnm** (OneLaunchNumerousModules) for existing one-command
+  invocations, **QueRyu** for verified acquisition/cache/provenance and
+  **CCCC** (CaChereCyCle) for reusable verified assets/byte primitives and
+  nano_apt. Reuse relevant tools, including cli_args and yourself, rather
+  than implement equivalents; record a reason for skipping an applicable
+  candidate. Do not add unnecessary launcher/runtime dependencies.
+- Applicable shared JUnit collectors MUST declare
+  `producer-failed: ${{ contains(needs.*.result, 'failure') }}`, include
+  relevant producer jobs, and dispatch on observed failure even before
+  JUnit exists. Keep exact expected reports, SHA, permissions, cancellation
+  behavior and separate recovery evidence. Update incompatible pins first.
+- Review non-declarative CI as a violation; extend NagoyAction's existing
+  inspection path and distribute enforcement through existing parent CI,
+  with real positive/negative tests. Until a gate is actually enabled, do
+  not claim automatic enforcement. New exceptions/duplicate engines are
+  not an alternative to upstream implementation.
 
 ## Parent-owned vendor CI (self-contained in this repository)
 
