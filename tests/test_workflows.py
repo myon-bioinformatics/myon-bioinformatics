@@ -108,7 +108,7 @@ def test_reusable_actionlint_delegates_rfp_to_reviewed_nagoyaction():
     nagoya = next(s for s in steps if s.get("name") == "Checkout reviewed NagoyAction RFP checker")
     xprobe = next(s for s in steps if s.get("name") == "Checkout reviewed xprobe YAML reader")
     assert nagoya["with"]["repository"] == "myon-bioinformatics/NagoyAction"
-    assert nagoya["with"]["ref"] == "f860ee8898ac868271a4b54cf0d5dc6b6d4f5fe8"
+    assert nagoya["with"]["ref"] == "5ce303c2c1b332bdad43f0b2411324e2bdb8084c"
     assert xprobe["with"]["repository"] == "myon-bioinformatics/xprobe"
     assert xprobe["with"]["ref"] == "e1f2601e3bfd0abce3f22a26f2facf7ed06aa364"
     assert nagoya["with"]["persist-credentials"] == xprobe["with"]["persist-credentials"] == "false"
@@ -119,10 +119,48 @@ def test_reusable_actionlint_delegates_rfp_to_reviewed_nagoyaction():
     assert "python -S .rfp-deps/nagoyaction/nagoyaction.py actionlint --rfp" in step["run"]
     assert "--xprobe-source .rfp-deps/xprobe/xprobe.py" in step["run"]
     assert '--paths-file "${{ runner.temp }}/actionlint-files"' in step["run"]
+    assert "--rfp-report .rfp-deps/parent/rfp-findings.json" in step["run"]
     assert "NODE_PATH" in step["env"]
     report = next(s for s in steps if s.get("name") == "Report RFP migration finding")
     assert "steps.rfp.outcome == 'failure'" in report["if"]
     assert "Not enforced yet" in report["run"]
+    assert data["permissions"] == {"contents": "read"}
+
+
+
+def test_reusable_actionlint_only_transports_real_failure_evidence():
+    data = yaml.load(WORKFLOW.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+    steps = data["jobs"]["actionlint"]["steps"]
+    by_name = {step.get("name"): step for step in steps}
+    raw = by_name["Preserve original RFP findings"]
+    fetch = by_name["Checkout pinned TalkCompress transport"]
+    pack = by_name["Pack optional verified RFP findings"]
+    upload = by_name["Preserve optional verified RFP transport"]
+    rfp = next(step for step in steps if step.get("id") == "rfp")
+    assert steps.index(rfp) < steps.index(raw) < steps.index(fetch) < steps.index(pack) < steps.index(upload)
+    assert "steps.rfp.outcome == 'failure'" in raw["if"]
+    assert "hashFiles('.rfp-deps/parent/rfp-findings.json') != ''" in raw["if"]
+    assert raw["with"]["path"] == ".rfp-deps/parent/rfp-findings.json"
+    assert raw["with"]["name"] == "rfp-findings-${{ job.check_run_id }}-${{ github.run_attempt }}"
+    assert "steps.findings.outcome == 'success'" in fetch["if"]
+    assert fetch["with"]["repository"] == "myon-bioinformatics/TalkCompress"
+    assert fetch["with"]["ref"] == "8f8cf582e6853071d37723277e05fd5ec09c45ca"
+    assert fetch["with"]["sparse-checkout"].splitlines() == [
+        "talkcompress.py", "RulePeerCodec/snapshot_delta.py",
+        "RulePeerCodec/json_lexicon.py", "RulePeerCodec/json_packet.py"]
+    assert "steps.talkcompress.outcome == 'success'" in pack["if"]
+    assert "talkcompress.py pack-json --mode encode" in pack["run"]
+    assert "--input .rfp-deps/parent/rfp-findings.json" in pack["run"]
+    assert "--require-zlib-saving" in pack["run"]
+    assert "steps.pack.outcome == 'success'" in upload["if"]
+    assert "hashFiles('.rfp-deps/parent/rfp-findings.packet.json') != ''" in upload["if"]
+    assert upload["with"]["name"] == "rfp-findings-transport-${{ job.check_run_id }}-${{ github.run_attempt }}"
+    assert raw["with"]["include-hidden-files"] == upload["with"]["include-hidden-files"] == "true"
+    for step in (raw, fetch, pack, upload):
+        assert "!cancelled()" in step["if"]
+        assert step["continue-on-error"] == "true"
+        assert step["timeout-minutes"] == "1"
+    assert rfp["continue-on-error"] == "${{ !inputs.enforce-rfp }}"
     assert data["permissions"] == {"contents": "read"}
 
 
