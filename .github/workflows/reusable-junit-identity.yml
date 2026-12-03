@@ -54,7 +54,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: myon-bioinformatics/myon-bioinformatics
-          ref: main
+          # Self-hosted PR verification tests the reviewed PR commit; children consume parent main.
+          # Forks never supply executable dispatcher code to this job.
+          ref: ${{ github.repository == 'myon-bioinformatics/myon-bioinformatics' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.sha || 'main' }}
           path: shared-collector
           persist-credentials: false
           sparse-checkout: scripts/ci_failure_handoff.py
