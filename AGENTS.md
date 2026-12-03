@@ -13,6 +13,43 @@
 - Quote YAML scalar values that contain `: ` or special characters.
 - Do not broaden workflow permissions or alter deployment settings without a clear need.
 
+## Mandatory declarative CI (RFP)
+
+**Non-declarative CI is prohibited (宣言型CI以外NG).** Apply the
+[mandatory RFP CI rule](docs/small-runtime-principles.md#mandatory-declarative-ci-rfp)
+to all workflows and child consumers, not just this repository.
+
+- The primary CI file is `.github/workflows/ci.yml`; safely migrate
+  legacy primary filenames, preserving required checks, path filters,
+  locked-CI digests and references. Keep distinct-purpose workflows separate.
+- Declare `needs`, `if`, `uses`, `with`, matrices, permissions, caches
+  and evidence. Invoke canonical CLIs; no new embedded implementation.
+  Move generic processing to its owner and remove the obsolete copy.
+- **GitHub Actions** is the actual hosted execution backbone; retain its
+  native declarative scheduling, `needs`, `if`, matrices, permissions and
+  artifact transport. **NagoyAction** provides reusable pipeline execution,
+  workflow inspection and local preflight (`doctor/show/run`, `localci`,
+  `actionlint`), not a replacement runner or mandatory intermediary. Extend
+  that capability upstream when needed; GitHub-backed operations require
+  GitHub or verified cached evidence. Parent governance, workflow distribution
+  and source-pin verification remain here.
+- Check **olnm** (OneLaunchNumerousModules) for existing one-command
+  invocations, **QueRyu** for verified acquisition/cache/provenance and
+  **CCCC** (CaChereCyCle) for reusable verified assets/byte primitives and
+  nano_apt. Reuse relevant tools, including cli_args and yourself, rather
+  than implement equivalents; record a reason for skipping an applicable
+  candidate. Do not add unnecessary launcher/runtime dependencies.
+- Applicable shared JUnit collectors MUST declare
+  `producer-failed: ${{ contains(needs.*.result, 'failure') }}`, include
+  relevant producer jobs, and dispatch on observed failure even before
+  JUnit exists. Keep exact expected reports, SHA, permissions, cancellation
+  behavior and separate recovery evidence. Update incompatible pins first.
+- Review non-declarative CI as a violation; extend NagoyAction's existing
+  inspection path and distribute enforcement through existing parent CI,
+  with real positive/negative tests. Until a gate is actually enabled, do
+  not claim automatic enforcement. New exceptions/duplicate engines are
+  not an alternative to upstream implementation.
+
 ## Parent-owned vendor CI (self-contained in this repository)
 
 All fleet governance lives in **this parent repository only** (`myon-bioinformatics/myon-bioinformatics`): `vendor_sync.py`, `child-heads.json`, parent CI workflows, the distributable child workflow template (`templates/vendor-child-ci.workflow.yml`), and `templates/parent-pr.ref.json`. Do not split tooling across other repositories.

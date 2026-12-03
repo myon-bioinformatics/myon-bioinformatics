@@ -164,6 +164,106 @@ imports in the supplied checkout. It does not infer semantic responsibility,
 verify remote current heads, or overwrite any source, lock, or evidence. A
 change in responsibilities still needs human review and real tests.
 
+### Mandatory declarative CI (RFP)
+
+**Non-declarative CI is not allowed (宣言型CI以外NG).** This is a MUST
+for the parent and all public, non-archived child repositories, including
+core tools, tests, release and Pages workflows. YAML and pipeline definitions
+declare what to execute and under which conditions; they must not become
+another implementation of the tools. This is a responsibility rule, not a
+line-count target or a requirement to force every command onto one physical
+line.
+
+- **Declare:** triggers, dependencies (`needs`), predicates (`if`),
+  matrices, inputs/outputs, `uses`/`with`, narrowly scoped permissions,
+  timeouts, cache keys and evidence paths. A direct CLI invocation (including
+  multiline argument formatting), or minimal platform-required bootstrap,
+  is acceptable. Do not put new shell/Python/JS programs, loops, ad hoc
+  parsing, retry/cache algorithms, duplicate validation or diagnostics into
+  workflow YAML. Move existing embedded implementations to the canonical
+  owner, then remove the old copies. A missing owner capability is a reason
+  to extend its API, not a reason to embed an independent implementation.
+- **Name consistently:** the primary CI workflow file is
+  `.github/workflows/ci.yml` (lowercase). Converge legacy names such as
+  `python-tests.yml` when they are the primary CI. Distinct Pages, release,
+  scheduled and reusable workflows retain descriptive names; do not combine
+  unrelated triggers/permissions merely to reduce file count. Before a
+  rename, update path filters, references, tests, documented links, protected
+  check requirements and locked-CI digests through their approved mechanisms.
+  Preserve job/check identities and remove obsolete paths after migration.
+  A rename with an unverified required-check or lock impact is incomplete.
+- **GitHub Actions is the native execution backbone. NagoyAction supplies local-first reusable CI/workflow inspection and pipeline capabilities.**
+  Reuse [its canonical CLI](https://github.com/myon-bioinformatics/NagoyAction)
+  (`nagoyaction.py doctor/show/run` for declared TOML pipelines,
+  `localci` and `actionlint` for workflow validation). Extend NagoyAction
+  upstream when a reusable scheduling, pipeline execution, workflow
+  inspection or declarative-CI validation feature is missing. Do not recreate
+  these features in every child or assume NagoyAction already implements a
+  GitHub Actions runner. The parent still owns fleet governance, vendor
+  registration/pins and GitHub-specific reusable workflow distribution;
+  GitHub Actions retains native triggers, permissions, matrices, caches, artifact transport and job scheduling. NagoyAction borrows these platform capabilities where applicable and supports local preflight; it is not the foundation of GitHub Actions or a mandatory wrapper around native steps. GitHub-dependent operations still need GitHub or explicitly verified cached evidence. Domain jobs remain with their owners. Keep native `if` and `uses` declarations instead of moving platform control into a shell program.
+- **Reuse the single-command entry points first.**
+  [OneLaunchNumerousModules (olnm)](https://github.com/myon-bioinformatics/OneLaunchNumerousModules)
+  is the unified human/agent CLI entry, not a second implementation. It
+  already delegates `actionlint` to NagoyAction and supports pinned tools,
+  offline/cache operation and Python one-liners. Prefer its existing
+  non-interactive command when it fits the runner and pin contract; a direct
+  canonical CLI is also valid and avoids unnecessary launcher dependencies.
+  Do not require shell initialization, a global install, or mutable latest
+  sources solely to invoke one tool. Add missing generic operations to the
+  correct owner and expose them through olnm where useful.
+- **Separate acquisition, assets and execution.**
+  [QueRyu](https://github.com/myon-bioinformatics/QueRyu) owns fetching,
+  conditional GET, cache/provenance, verified bytes and offline retrieval
+  (`PoliteFetcher.get_bytes`, `Cache.put_bytes`, `queryu.py blob`).
+  [CaChereCyCle (CCCC)](https://github.com/myon-bioinformatics/CaChereCyCle)
+  owns verified reusable assets/derived bytes (`cacherecycle.py get/sync`,
+  `verify_stream`, archive primitives) and its optional `ci/nano_apt.py`.
+  Reuse these before inventing curl/download/cache/asset generation logic.
+  Keep GitHub artifact transport and native dependency caches where they
+  already serve their platform contract; an external cache hit must not
+  substitute for required source identity, freshness or test evidence.
+  Do not publish credentials, private input, logs or private artifacts into
+  the public CCCC store. Cache only what the selected owner can verify;
+  recompute when identity, inputs or required evidence do not match.
+  cli_args owns command execution; yourself owns fresh runtime facts;
+  xprobe, BlueProbe, BrowserTestKit and Err-o-RoadRunner retain their
+  established verification, browser and diagnosis responsibilities.
+- **Required JUnit failure handoff.** Every applicable producer collector
+  using the parent's reusable JUnit workflow must declare
+  `producer-failed: ${{ contains(needs.*.result, 'failure') }}`.
+  Include every relevant setup/vendor/test producer in `needs`, and allow
+  the collector to run after failure even if a change-detection output is
+  absent or no JUnit was generated. Keep cancellation, exact expected
+  reports, tested SHA, read-only permissions and original failure status.
+  Use Err-o-RoadRunner's distinct recovery tickets for pre-JUnit failure;
+  never invent product-test success, or mix deliberately failing regression
+  evidence into the normal product collector. Update an obsolete reusable
+  workflow pin through the verified rollout before passing a new input.
+  If a repository uses a different evidence mechanism, document and verify
+  the equivalent failure handoff or migrate it; a missing report is not a pass.
+
+**Review gate:** Reject new or modified non-declarative workflow logic;
+existing violations are migration work, not precedents or permanent
+exceptions. Record the owner/API, source revision, direct invocation,
+existing alternatives evaluated, removed duplication, and success/failure/
+missing-evidence tests in the RFP section of the PR. A genuinely irrelevant
+tool may be skipped with a concrete reason; do not indiscriminately install
+every tool. A required capability that cannot be verified remains a failure
+or explicitly unverified, not a pass.
+
+Extend the existing NagoyAction workflow inspection/actionlint path to
+enforce this policy mechanically (and use the parent's existing validation
+workflows to distribute the check). Cover embedded imperative logic,
+primary CI naming, producer handoff wiring, and explicit platform bootstrap
+boundaries with positive and negative regression cases. Do not introduce a
+second independent lint engine or a monitoring service. Roll out across
+existing workflows using the current registry and real consumers; distinguish
+policy adoption from actual per-repository enforcement. Until the check is
+implemented and enabled, review is required and enforcement is **not**
+automated. Preserve external Action SHA pins, reviewed source identities,
+subtree topology and artifact provenance throughout.
+
 ### Shared spine, independent branches
 
 The cross-repository architecture is a **responsibility-first graph**, not a
