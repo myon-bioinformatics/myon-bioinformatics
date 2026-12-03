@@ -66,7 +66,7 @@ def run_collection(tmp_path, reports, expected=None, commit_sha=None):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
     code = workflow_python('Import bounded reports')
-    env = dict(os.environ, PYTHONPATH=str(importer), SOURCE_REPOSITORY='owner/repo',
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join((str(importer), str(tmp_path / 'shared-erroroadrunner'))), SOURCE_REPOSITORY='owner/repo',
                EXPECTED_REPORTS=json.dumps(expected), GITHUB_OUTPUT=str(tmp_path / 'collection-output'))
     env.pop('COMMIT_SHA', None)
     if commit_sha is not None:
@@ -205,6 +205,61 @@ def test_successful_reports_do_not_request_investigator(tmp_path):
     outputs = investigation_outputs(tmp_path)
     assert result.returncode == 0 and summary['complete']
     assert outputs['has_failures'] == 'false'
+
+
+def test_timing_provider_unavailable_does_not_change_failure_identity(tmp_path):
+    result, summary, cases = run_collection(tmp_path, {
+        "job/a.xml": b'<testsuite><testcase name="ok" time="2.5"/></testsuite>',
+    })
+    timing = json.loads((tmp_path / "identity/timing.json").read_text())
+    assert result.returncode == 0 and summary["complete"] and cases == []
+    assert not timing["provider_available"] and not timing["complete"]
+    assert timing["reports"] == []
+
+
+def test_real_timing_provider_reuses_bounded_reports(tmp_path):
+    if not os.environ.get("ERROROADRUNNER_SOURCE"):
+        pytest.skip("Set ERROROADRUNNER_SOURCE to the provider Err checkout")
+    source = Path(os.environ["ERROROADRUNNER_SOURCE"]).resolve()
+    if "def junit_timing(" not in (source / "errlib/triage.py").read_text():
+        pytest.skip("Provider revision does not yet support timing evidence")
+    provider = tmp_path / "shared-erroroadrunner"
+    provider.mkdir()
+    shutil.copytree(source / "errlib", provider / "errlib", ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copyfile(source / "pyproject.toml", provider / "pyproject.toml")
+    result, summary, cases = run_collection(tmp_path, {
+        "job/a.xml": b'<testsuite><testcase classname="a.B" name="slow" time="2.5"/></testsuite>',
+    })
+    timing = json.loads((tmp_path / "identity/timing.json").read_text())
+    assert result.returncode == 0 and summary["complete"] and cases == []
+    assert timing["provider_available"] and timing["complete"]
+    assert timing["reports"][0]["report_id"] == summary["reports"][0]["report_id"]
+    assert timing["reports"][0]["case_seconds"] == 2.5
+
+
+def test_partial_rerun_does_not_attest_producer_attempt(tmp_path, monkeypatch):
+    # Simulate the run-level download: matrix A was not rerun, B was.
+    # Untrusted XML must not make either report authoritative for an attempt.
+    provider = tmp_path / "shared-erroroadrunner" / "errlib"
+    provider.mkdir(parents=True)
+    (provider / "triage.py").write_text(
+        "def junit_timing(root):\n"
+        "    return {'complete': True, 'case_seconds': float(root[0].attrib['time'])}\n"
+    )
+    monkeypatch.setenv("SOURCE_RUN_ID", "77")
+    monkeypatch.setenv("SOURCE_RUN_ATTEMPT", "2")
+    proc, collection, _ = run_collection(tmp_path, {
+        "matrix-a/junit.xml": b'<testsuite><testcase name="old" time="1" attempt="1"/></testsuite>',
+        "matrix-b/junit.xml": b'<testsuite><testcase name="rerun" time="2" attempt="2"/></testsuite>',
+    })
+    assert proc.returncode == 0 and collection["complete"]
+    timing = json.loads((tmp_path / "identity/timing.json").read_text())
+    assert timing["run_id"] == "77" and timing["collection_attempt"] == "2"
+    assert timing["complete"] and timing["producer_attempts_verified"] is False
+    assert "attempt" not in timing
+    assert sorted((row["case_seconds"], row["producer_attempt"]) for row in timing["reports"]) == [
+        (1.0, None), (2.0, None),
+    ]
 
 
 def test_failure_investigation_keeps_passing_matrix_legs(tmp_path):
