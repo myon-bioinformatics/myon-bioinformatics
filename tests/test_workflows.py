@@ -108,7 +108,7 @@ def test_reusable_actionlint_delegates_rfp_to_reviewed_nagoyaction():
     nagoya = next(s for s in steps if s.get("name") == "Checkout reviewed NagoyAction RFP checker")
     xprobe = next(s for s in steps if s.get("name") == "Checkout reviewed xprobe YAML reader")
     assert nagoya["with"]["repository"] == "myon-bioinformatics/NagoyAction"
-    assert nagoya["with"]["ref"] == "99766d087f9d77e26f5c8b1db628a867212547d8"
+    assert nagoya["with"]["ref"] == "f860ee8898ac868271a4b54cf0d5dc6b6d4f5fe8"
     assert xprobe["with"]["repository"] == "myon-bioinformatics/xprobe"
     assert xprobe["with"]["ref"] == "e1f2601e3bfd0abce3f22a26f2facf7ed06aa364"
     assert nagoya["with"]["persist-credentials"] == xprobe["with"]["persist-credentials"] == "false"
