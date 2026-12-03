@@ -9,13 +9,18 @@ on:
         type: string
         default: ""
 
+      enforce-rfp:
+        description: "Fail on RFP findings after the selected workflows have migrated; otherwise explicitly audit."
+        type: boolean
+        default: false
+
 permissions:
   contents: read
 
 jobs:
   actionlint:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -97,3 +102,58 @@ jobs:
             -ignore 'property "workflow_(repository|sha|ref|file_path)" is not defined in object type' \
             -ignore 'label "ubuntu-26\.04(-arm)?" is unknown' \
             "${files[@]}"
+
+      - name: Checkout reviewed NagoyAction RFP checker
+        if: steps.files.outputs.count != '0'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: myon-bioinformatics/NagoyAction
+          ref: 60ccd59986f30beae433be7e72b89235c413eec4
+          path: .rfp-deps/nagoyaction
+          persist-credentials: false
+          sparse-checkout: /nagoyaction.py
+          sparse-checkout-cone-mode: false
+      - name: Checkout reviewed xprobe YAML reader
+        if: steps.files.outputs.count != '0'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: myon-bioinformatics/xprobe
+          ref: e1f2601e3bfd0abce3f22a26f2facf7ed06aa364
+          path: .rfp-deps/xprobe
+          persist-credentials: false
+          sparse-checkout: |
+            /xprobe.py
+            /vendor/
+            /tests/js/
+          sparse-checkout-cone-mode: false
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        if: steps.files.outputs.count != '0'
+        with:
+          version: latest
+          python-version: "3.15"
+          activate-environment: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.files.outputs.count != '0'
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: .rfp-deps/xprobe/tests/js/package-lock.json
+      - name: Restore xprobe's existing locked reader tools
+        if: steps.files.outputs.count != '0'
+        run: npm ci --prefix .rfp-deps/xprobe/tests/js --no-audit --no-fund
+      - name: Inspect changed workflows for declarative RFP
+        id: rfp
+        if: steps.files.outputs.count != '0'
+        # Audit is an explicit temporary migration state, not a policy pass.
+        continue-on-error: ${{ !inputs.enforce-rfp }}
+        env:
+          NODE_PATH: ${{ github.workspace }}/.rfp-deps/xprobe/tests/js/node_modules
+        run: >-
+          python -S .rfp-deps/nagoyaction/nagoyaction.py actionlint --rfp
+          --root .
+          --xprobe-source .rfp-deps/xprobe/xprobe.py
+          --paths-file /tmp/actionlint-files
+      - name: Report RFP migration finding
+        if: ${{ !cancelled() && steps.rfp.outcome == 'failure' && !inputs.enforce-rfp }}
+        run: echo "::warning title=RFP audit findings::Declarative CI violations or unverified evidence; inspect the RFP step. Not enforced yet."
+
