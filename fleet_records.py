@@ -59,7 +59,7 @@ COMMIT_KEY = re.compile(r"(?:^|_)(commit|revision|head|code_version)$")
 FAILED = {"failure", "cancelled", "timed_out", "action_required", "startup_failure", "stale"}
 PASSED = {"success", "skipped", "neutral"}
 __all__ = ["STATES", "COMPARE", "BASIS", "Relations", "collect", "tests_for", "receipt_layers", "ci_state",
-           "compare_runs", "ci_heartbeat", "follow_main_tree_matches", "pr_relations", "canonical_names",
+           "compare_runs", "ci_timing", "ci_heartbeat", "follow_main_tree_matches", "pr_relations", "canonical_names",
            "relation_cycles", "key_report", "LIMIT"]
 
 
@@ -715,6 +715,113 @@ def _run_of(row):
     run_id = row.get("run_id") or (int(match.group(1)) if match else None)
     attempt = row.get("attempt") or (int(match.group(2)) if match and match.group(2) else 1)
     return run_id, attempt
+
+
+def ci_timing(repository, head_sha, event, run_id, attempt, run, observation):
+    """Derive elapsed durations only from one complete, exact attempt.
+
+    Job created-to-start includes any scheduling/dependency delay before
+    start; without dependency-ready timestamps it is not pure runner queue
+    time. Job and step sums are workload, not workflow elapsed time. The
+    first-job to last-job span is reported separately and only when complete.
+    """
+    from datetime import datetime
+
+    if (not isinstance(repository, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository)
+            or not isinstance(head_sha, str) or not HEX40.fullmatch(head_sha)
+            or not isinstance(event, str) or not re.fullmatch(r"[a-z_]+", event)
+            or type(run_id) is not int or run_id < 1 or type(attempt) is not int or attempt < 1):
+        raise ValueError("invalid timing observation identity")
+    report = {"schema": "fleet-ci-timing/1", "repository": repository, "head_sha": head_sha,
+              "event": event, "run_id": run_id, "attempt": attempt,
+              "state": "unverifiable", "reason": None, "jobs": [],
+              "job_span_seconds": None, "sum_measured_job_seconds": None,
+              "complete_job_timing": False, "complete_step_timing": False,
+              "complete_created_to_start_timing": False}
+    def fail(reason):
+        return dict(report, reason=reason)
+    def identity(row):
+        return (row.get("repository"), row.get("head_sha"), row.get("event"),
+                row.get("run_id"), row.get("attempt"))
+    if (not isinstance(run, dict) or run.get("schema") != "gh-identity-run/1"
+            or identity(run) != (repository, head_sha, event, run_id, attempt)):
+        return fail("run_identity_mismatch")
+    if (not isinstance(observation, dict) or observation.get("schema") != "gh-identity-jobs/1"
+            or (observation.get("repository"), observation.get("run_id"), observation.get("attempt"))
+            != (repository, run_id, attempt) or observation.get("complete") is not True):
+        return fail("incomplete_or_wrong_attempt")
+    rows = observation.get("jobs")
+    if not isinstance(rows, list) or not rows or type(observation.get("count")) is not int or observation["count"] != len(rows):
+        return fail("incomplete_jobs")
+    seen = set()
+    for row in rows:
+        if (not isinstance(row, dict) or type(row.get("job_id")) is not int or row["job_id"] < 1
+                or row["job_id"] in seen or (row.get("head_sha"), row.get("run_id"), row.get("attempt"))
+                != (head_sha, run_id, attempt)):
+            return fail("job_identity_mismatch")
+        seen.add(row["job_id"])
+        steps = row.get("steps")
+        if not isinstance(steps, list):
+            return fail("invalid_steps")
+        numbers = set()
+        for step in steps:
+            if (not isinstance(step, dict) or type(step.get("number")) is not int
+                    or step["number"] < 1 or step["number"] in numbers):
+                return fail("step_identity_mismatch")
+            numbers.add(step["number"])
+
+    def timestamp(value):
+        if not isinstance(value, str):
+            return None
+        try:
+            stamp = datetime.fromisoformat(value)
+            return stamp if stamp.tzinfo is not None and stamp.utcoffset() is not None else None
+        except (ValueError, OverflowError):
+            return None
+    def difference(start, end):
+        first, last = timestamp(start), timestamp(end)
+        if first is None or last is None or last < first:
+            return None
+        return (last - first).total_seconds()
+
+    starts, ends, measured, actual = [], [], [], 0
+    step_complete = created_complete = True
+    for row in rows:
+        skipped = row.get("conclusion") == "skipped"
+        finished = row.get("status") == "completed"
+        start, end = row.get("started_at"), row.get("completed_at")
+        duration = difference(start, end) if finished and not skipped else None
+        wait = difference(row.get("created_at"), start) if not skipped else None
+        job = {key: row.get(key) for key in ("job_id", "name", "status", "conclusion", "url")}
+        job.update(execution_seconds=duration, created_to_start_seconds=wait, steps=[])
+        if not skipped:
+            actual += 1
+            if duration is not None:
+                measured.append(duration)
+                starts.append(timestamp(start))
+                ends.append(timestamp(end))
+            created_complete = created_complete and wait is not None
+            step_complete = step_complete and bool(row["steps"])
+        for step in row["steps"]:
+            inactive = skipped or step.get("conclusion") == "skipped"
+            sec = difference(step.get("started_at"), step.get("completed_at")) if (
+                not inactive and step.get("status") == "completed") else None
+            if not inactive:
+                step_complete = step_complete and sec is not None
+            job["steps"].append(dict(number=step["number"], name=step.get("name"),
+                                     status=step.get("status"), conclusion=step.get("conclusion"),
+                                     execution_seconds=sec))
+        report["jobs"].append(job)
+    full_jobs = run.get("status") == "completed" and actual > 0 and len(measured) == actual
+    report.update(state="observed" if full_jobs and step_complete and created_complete else "partial",
+                  reason=None if full_jobs and step_complete and created_complete else "timing_incomplete",
+                  run_status=run.get("status"), run_conclusion=run.get("conclusion"),
+                  actual_jobs=actual, measured_jobs=len(measured),
+                  sum_measured_job_seconds=sum(measured) if measured else None,
+                  job_span_seconds=(max(ends) - min(starts)).total_seconds() if full_jobs else None,
+                  complete_job_timing=full_jobs, complete_step_timing=actual > 0 and step_complete,
+                  complete_created_to_start_timing=actual > 0 and created_complete)
+    return report
 
 
 def ci_state(head_sha, runs):
