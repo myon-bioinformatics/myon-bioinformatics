@@ -33,15 +33,25 @@ class SharedHandoffContract(unittest.TestCase):
         checkout = workflow.split("      - name: Checkout shared CI handoff dispatcher\n", 1)[1]
         checkout = checkout.split("\n      - name: ", 1)[0]
         self.assertIn("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", checkout)
-        self.assertIn("repository: myon-bioinformatics/myon-bioinformatics", checkout)
+        self.assertIn("repository: ${{ job.workflow_repository }}", checkout)
+        self.assertIn("ref: ${{ job.workflow_sha }}", checkout)
+        self.assertNotIn("github.event", checkout)
+        self.assertNotIn("ref: main", checkout)
         self.assertIn("sparse-checkout: scripts/ci_failure_handoff.py", checkout)
         self.assertIn("persist-credentials: false", checkout)
-        self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", checkout)
-        self.assertIn("github.event.pull_request.head.sha)) || 'main'", checkout)
-        self.assertIn("github.event_name == 'push' && github.ref != 'refs/heads/main' && github.sha", checkout)
-        self.assertIn("github.repository == 'myon-bioinformatics/myon-bioinformatics'", checkout)
         self.assertIn("sparse-checkout-cone-mode: false", checkout)
-        self.assertIn("      contents: read\n      actions: read", workflow)
+        permissions = workflow.split("\npermissions:\n", 1)[1].split("\n\n", 1)[0]
+        self.assertEqual(permissions.splitlines(), ["  contents: read", "  actions: read"])
+
+    def test_dedicated_collector_covers_dispatcher_and_contract_changes(self):
+        lane = (ROOT / ".github/workflows/junit-collector-test.yml").read_text(encoding="utf-8")
+        pull, push = lane.split("\n  pull_request:\n", 1)[1].split("\n  push:\n", 1)
+        push = push.split("\npermissions:\n", 1)[0]
+        contract = "tests/test_ci_failure_dispatch_contract.py"
+        for trigger in (pull, push):
+            self.assertIn('- "scripts/ci_failure_handoff.py"', trigger)
+            self.assertIn(f'- "{contract}"', trigger)
+        self.assertIn(f"tests/test_junit_collection.py {contract} --junitxml=", lane)
 
     def test_dispatcher_has_no_implicit_fallback_for_unknown_command(self):
         result = subprocess.run(
