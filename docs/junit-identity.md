@@ -187,3 +187,15 @@ files in the handoff. Missing originals remain missing. Do not add ticket case
 counts to product-test statistics. No raw logs, fabricated product testcases,
 or new JUnit writer. If the provider/runner is unavailable, the existing JSON
 handoff still records the evidence gap.
+
+
+### Lanes that do not produce JUnit
+
+An intentionally non-JUnit lane may pass `log-only: true` and
+`expected-reports: '[]'`, with `producer-failed` derived from failed `needs`.
+The reusable job does not run for successful, skipped or cancelled producers.
+It does not download product JUnit, emit product identities or report that a
+JUnit file is missing. Existing Err-o-RoadRunner log investigation and recovery
+tickets apply to confirmed failed jobs in the exact attempt. If the jobs or
+logs cannot be retrieved, the handoff records that evidence gap. A log-only
+receipt does not certify product tests.

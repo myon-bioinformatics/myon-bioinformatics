@@ -388,11 +388,12 @@ def test_real_err_entry_receives_saved_matrix_without_caller_checkout(tmp_path):
     assert (tmp_path / 'step-summary').is_file()
 
 
-def run_handoff(tmp_path, *, collection_outcome="failure", investigation_outcome="skipped", recovery_upload_outcome="skipped"):
+def run_handoff(tmp_path, *, collection_outcome="failure", investigation_outcome="skipped", recovery_upload_outcome="skipped", log_only=False):
     env = dict(os.environ, SOURCE_REPOSITORY="owner/repo", SOURCE_RUN_ID="123",
                SOURCE_RUN_ATTEMPT="2", SOURCE_EVENT_SHA="a" * 40,
                COLLECTION_OUTCOME=collection_outcome, INVESTIGATION_OUTCOME=investigation_outcome,
-               PRODUCER_FAILED="false", RECOVERY_UPLOAD_OUTCOME=recovery_upload_outcome,
+               PRODUCER_FAILED=str(log_only).lower(), LOG_ONLY=str(log_only).lower(),
+               RECOVERY_UPLOAD_OUTCOME=recovery_upload_outcome,
                OUTPUT_ARTIFACT="failure-identity", GITHUB_STEP_SUMMARY=str(tmp_path / "step-summary"))
     result = run_command(Command([sys.executable, "-c", workflow_python("Prepare repair handoff")]),
                          cwd=tmp_path, env=env)
@@ -440,8 +441,9 @@ def test_failed_investigator_cannot_pass_off_stale_report(tmp_path):
     assert receipt["status"] == "needs_evidence" and receipt["diagnoses"] == []
 
 
+@pytest.mark.parametrize("log_only", [False, True])
 @pytest.mark.parametrize("jobs_available", [True, False])
-def test_setup_log_recovery_uses_exact_attempt_and_real_investigator(tmp_path, jobs_available):
+def test_setup_log_recovery_uses_exact_attempt_and_real_investigator(tmp_path, jobs_available, log_only):
     if "ERROROADRUNNER_SOURCE" not in os.environ:
         pytest.skip("Set ERROROADRUNNER_SOURCE to the provider Err checkout")
     source = Path(os.environ["ERROROADRUNNER_SOURCE"]).resolve()
@@ -479,10 +481,12 @@ else:
     sys.exit(9)
 ''', encoding="utf-8")
     gh.chmod(0o755)
-    run_collection(tmp_path, {})
+    if not log_only:
+        run_collection(tmp_path, {})
     env = dict(os.environ, PATH=str(commands) + os.pathsep + os.environ["PATH"],
                PYTHONPATH=str(cli), SOURCE_REPOSITORY="owner/repo", SOURCE_RUN_ID="123",
-               SOURCE_RUN_ATTEMPT="2", COLLECTION_OUTCOME="failure", PRODUCER_FAILED="true",
+               SOURCE_RUN_ATTEMPT="2", COLLECTION_OUTCOME="skipped" if log_only else "failure",
+               PRODUCER_FAILED="true", LOG_ONLY=str(log_only).lower(),
                JOBS_AVAILABLE=str(jobs_available).lower())
     result = run_command(Command([sys.executable, "-c", workflow_python("Investigate incomplete CI evidence")]),
                          cwd=tmp_path, env=env)
@@ -490,13 +494,22 @@ else:
     recovery = json.loads((tmp_path / "investigation/recovery.json").read_text())
     from xml.etree import ElementTree as ET
     assert recovery["ticket_errors"] == []
-    evidence = ET.parse(tmp_path / "recovery-junit/evidence.xml").getroot()
-    assert evidence.attrib["name"] == "ci.recovery.run-123.attempt-2"
-    assert evidence.find("./testcase/error").get("type") == "EvidenceMissing"
-    original = json.loads((tmp_path / "identity/collection.json").read_text())
-    assert not original["complete"] and original["missing_reports"] == ["fixture/report.xml"]
+    if not log_only or not jobs_available:
+        evidence = ET.parse(tmp_path / "recovery-junit/evidence.xml").getroot()
+        assert evidence.attrib["name"] == "ci.recovery.run-123.attempt-2"
+        assert evidence.find("./testcase/error").get("type") == "EvidenceMissing"
+    if not log_only:
+        original = json.loads((tmp_path / "identity/collection.json").read_text())
+        assert not original["complete"] and original["missing_reports"] == ["fixture/report.xml"]
+    else:
+        assert not (tmp_path / "identity").exists()
+        if jobs_available:
+            assert not (tmp_path / "recovery-junit/evidence.xml").exists()
     assert not (tmp_path / "reports/fixture/report.xml").exists()
-    receipt = run_handoff(tmp_path, recovery_upload_outcome="success")
+    receipt = run_handoff(tmp_path, recovery_upload_outcome="success", log_only=log_only)
+    if log_only:
+        assert receipt["evidence_mode"] == "logs_only" and not receipt["collection_complete"]
+        assert receipt["missing_reports"] == [] and receipt["identity_artifact"] is None
     assert receipt["recovery_junit_artifact"] == "failure-identity-recovery-junit"
     if not jobs_available:
         assert not recovery["complete"] and recovery["jobs"] == []
@@ -508,7 +521,7 @@ else:
     assert [case.get("name") for case in jobs.findall("./testcase")] == ["job-456 (timed_out)", "job-789 (failure)"]
     assert all(error.get("type") == "CIJobError" for error in jobs.findall("./testcase/error"))
     assert jobs.get("errors") == "2" and jobs.get("failures") == "0"
-    assert receipt["recovery_junit_files"] == ["evidence.xml", "jobs.xml"]
+    assert receipt["recovery_junit_files"] == (["jobs.xml"] if log_only else ["evidence.xml", "jobs.xml"])
     assert recovery["complete"]
     assert recovery["jobs"] == [
         {"job_id": 456, "status": "investigated", "report": "setup-456.json"},
