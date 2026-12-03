@@ -667,7 +667,8 @@ class JUnitTimingReceiptTests(unittest.TestCase):
         row = {"report_id": "junit-" + "f" * 64, "cases": 573, "timed_cases": 573,
                "missing_duration": 0, "invalid_duration": 0, "under_10ms": 507,
                "case_seconds": 19.627, "complete": True, "producer_attempt": None,
-               "slow_cases": [{"case": "PRIVATE INPUT LABEL", "seconds": 1.96}]}
+               "slow_cases": [{"case": "PRIVATE INPUT LABEL", "seconds": 1.96}] +
+                             [{"case": f"PRIVATE CASE {i}", "seconds": 0.1} for i in range(19)]}
         return {"schema": "erroroadrunner-junit-timing/1", "unit": "seconds",
                 "scope": "reported_testcase_durations_not_wall_clock", "repository": "o/r",
                 "commit_sha": "a" * 40, "run_id": "7", "collection_attempt": "2",
@@ -691,18 +692,65 @@ class JUnitTimingReceiptTests(unittest.TestCase):
         self.assertEqual(out["collection_attempt"], 2)
         self.assertFalse(out["producer_attempts_verified"])
         self.assertEqual(out["reports"][0]["case_seconds"], 19.627)
-        self.assertNotIn("PRIVATE INPUT", json.dumps(out))
+        self.assertEqual(out["reports"][0]["slow_case_timing_state"], "recorded")
+        self.assertEqual(out["reports"][0]["slow_case_seconds"], [1.96] + [0.1] * 19)
+        self.assertNotIn("PRIVATE", json.dumps(out))
 
     def test_partial_collection_is_not_success_and_missing_is_not_zero(self):
         doc = self.fixture()
         doc.update(complete=False, collection_complete=False, missing_reports=["private/path"])
         row = doc["reports"][0]
-        row.update(cases=1, timed_cases=0, missing_duration=1, under_10ms=0, case_seconds=None, complete=False)
+        row.update(cases=1, timed_cases=0, missing_duration=1, under_10ms=0, case_seconds=None,
+                   complete=False, slow_cases=[])
         out = self.observe(self.receipt(doc))
         self.assertEqual(out["state"], "partial")
         self.assertEqual(out["missing_reports_count"], 1)
         self.assertIsNone(out["reports"][0]["case_seconds"])
+        self.assertEqual(out["reports"][0]["slow_case_timing_state"], "recorded")
+        self.assertEqual(out["reports"][0]["slow_case_seconds"], [])
         self.assertNotIn("private/path", json.dumps(out))
+
+    def test_rank_absence_and_invalid_rank_do_not_claim_measured_cases(self):
+        for defect in ("absent", "null", "short", "long", "reversed", "negative", "nan",
+                       "boolean", "missing_seconds", "sum_exceeds_total"):
+            with self.subTest(defect=defect):
+                doc = self.fixture()
+                row = doc["reports"][0]
+                ranked = row["slow_cases"]
+                if defect == "absent": row.pop("slow_cases")
+                if defect == "null": row["slow_cases"] = None
+                if defect == "short": ranked.pop()
+                if defect == "long": ranked.append(dict(ranked[-1]))
+                if defect == "reversed": ranked.reverse()
+                if defect == "negative": ranked[-1]["seconds"] = -1
+                if defect == "nan": ranked[0]["seconds"] = float("nan")
+                if defect == "boolean": ranked[0]["seconds"] = True
+                if defect == "missing_seconds": ranked[0].pop("seconds")
+                if defect == "sum_exceeds_total": ranked[0]["seconds"] = 20
+                result = self.observe(self.receipt(doc))["reports"][0]
+                self.assertEqual(result["case_seconds"], 19.627)
+                self.assertIsNone(result["slow_case_seconds"])
+                self.assertEqual(result["slow_case_timing_state"],
+                                 "not_collected" if defect == "absent" else "unverifiable")
+
+    def test_full_rank_must_account_for_measured_sum_and_fast_count(self):
+        for seconds, fast in ((2.0, 0), (3.0, 1)):
+            with self.subTest(seconds=seconds, fast=fast):
+                doc = self.fixture()
+                doc["reports"][0].update(cases=2, timed_cases=2, under_10ms=fast, case_seconds=3,
+                    slow_cases=[{"seconds": seconds - 1}, {"seconds": 1}])
+                row = self.observe(self.receipt(doc))["reports"][0]
+                self.assertEqual(row["slow_case_timing_state"], "unverifiable")
+                self.assertIsNone(row["slow_case_seconds"])
+
+    def test_rank_retains_measured_zero_and_ties_without_case_labels(self):
+        doc = self.fixture()
+        doc["reports"][0].update(cases=3, timed_cases=3, under_10ms=3, case_seconds=0,
+                                 slow_cases=[{"case": "PRIVATE", "seconds": 0}] * 3)
+        result = self.observe(self.receipt(doc))["reports"][0]
+        self.assertEqual(result["slow_case_timing_state"], "recorded")
+        self.assertEqual(result["slow_case_seconds"], [0, 0, 0])
+        self.assertNotIn("PRIVATE", json.dumps(result))
 
     def test_mismatched_and_malformed_receipts_fail_closed(self):
         for defect in ("digest", "attempt", "commit", "artifact", "count", "duplicate", "nan", "flags"):
