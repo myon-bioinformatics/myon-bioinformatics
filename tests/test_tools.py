@@ -993,37 +993,28 @@ def test_fleet_check_workflow_job_vendor_dispatch_verifies_without_record(tmp_pa
             fleet_check.workflow_job(tmp_path, "vendor-dispatch", dispatch_lock="vendor.lock.json")
 
 
-@pytest.mark.skipif(os.name == "nt" or shutil.which("bash") is None, reason="the guard is run on POSIX lanes only")
-def test_fleet_check_workflow_job_runs_the_node_floor_guard(tmp_path, monkeypatch):
+def test_fleet_check_workflow_job_checks_declarative_node_floor(tmp_path):
     (tmp_path / ".github/workflows").mkdir(parents=True)
-    good = ("jobs:\n  lint:\n    runs-on: y\n  vendor-dispatch:\n    steps:\n      - uses: actions/setup-node@v7\n        with:\n"
-            "          node-version: \"26\"\n      - run: |\n          set -euo pipefail\n"
-            "          node_major=$(node -p \"process.versions.node.split('.')[0]\")\n"
-            "          if [[ \"$node_major\" -lt 26 ]]; then\n            echo \"node ${node_major} is older than 26\" >&2\n"
-            "            exit 1\n          fi\n          python - <<'PY'\n          if True:\n              pass\n          PY\n"
+    good = ("jobs:\n  lint:\n    runs-on: y\n  vendor-dispatch:\n    steps:\n      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0\n        with:\n"
+            "          node-version: \"26\"\n      - run: python -S tests/run.py\n"
             "  test:\n    runs-on: x\n")
     path = tmp_path / ".github/workflows/ci.yml"
     path.write_text(good, encoding="utf-8")
     body = fleet_check.workflow_job(tmp_path, "vendor-dispatch", node_floor=26)
-    assert body == fleet_check.workflow_job(tmp_path, "vendor-dispatch") and "node_major" in body
-    for broken, message in (
-        (good.replace("            exit 1\n", ""), r"vendor-dispatch', 24"),             # the guard only warns
-        (good.replace("-lt 26", "-lt 24"), "no node_major guard at 26"),                 # the guard's floor drifted
-        (good.replace('node-version: "26"', "node-version: '24'"), "no setup of Node 26"),
-        (good.replace('if [[ "$node_major" -lt 26 ]]', 'if [[ "$node_major" -gt 26 ]]'), "no node_major guard at 26"),
-        (good.replace("-lt 26 ]]; then", "-lt 26 ]] && false; then"), "no node_major guard at 26"),
+    assert body == fleet_check.workflow_job(tmp_path, "vendor-dispatch")
+    path.write_text(good.replace('node-version: "26"', "node-version: '28'"), encoding="utf-8")
+    assert "node-version: '28'" in fleet_check.workflow_job(tmp_path, "vendor-dispatch", node_floor=26)
+    for broken in (
+        good.replace('node-version: "26"', "node-version: '24'"),
+        good.replace("uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0", "uses: actions/checkout@v7"),
     ):
         assert broken != good
         path.write_text(broken, encoding="utf-8")
-        with pytest.raises(AssertionError, match=message):
+        with pytest.raises(AssertionError, match="no setup of Node 26"):
             fleet_check.workflow_job(tmp_path, "vendor-dispatch", node_floor=26)
         assert "runs-on: x" in fleet_check.workflow_job(tmp_path, "test")
     with pytest.raises(AssertionError, match="no setup of Node 26"):
         fleet_check.workflow_job(tmp_path, "test", node_floor=26)
-    path.write_text(good, encoding="utf-8")
-    monkeypatch.setattr(fleet_check, "os", types.SimpleNamespace(name="nt"))           # Windows: text only, no bash
-    monkeypatch.setattr(fleet_check.subprocess, "run", lambda *a, **k: pytest.fail("bash was run on Windows"))
-    assert fleet_check.workflow_job(tmp_path, "vendor-dispatch", node_floor=26) == body
 
 
 def test_fleet_check_node_gate_skips_locally_and_fails_in_ci(tmp_path, monkeypatch):
