@@ -363,6 +363,46 @@ not add duplicate fetching, execution, judgement or diagnosis. Verify the
 actual caller and its source pins before integrating. This is a composition
 principle, not an assertion that every existing workflow already follows it.
 
+### Local task queues, worker control and handoff (RFP)
+
+QueRyu and NagoyAction may each expose usable queue capabilities independently;
+do not turn the acquisition/execution route into a mandatory linear pipeline
+or introduce a provider cycle. Keep one authoritative implementation for a
+shared durable queue contract, with optional execution adapters and direct
+standard-library queues where appropriate.
+
+- **QueRyu** owns local durable task descriptors, priority/FIFO holding,
+  claim/lease/acknowledgement, result receipts and attempt history. Proposed
+  [QueRyu #120](https://github.com/myon-bioinformatics/QueRyu/pull/120) adds
+  the standalone `queryulib/task_queue.py` using SQLite. Consumers may use
+  the storage primitive without NagoyAction. Keep large verified source
+  and result bytes in the existing Cache; pass stable data references.
+- **NagoyAction** owns worker allocation, execution modes, bounded
+  dispatch, supervision and explicitly declared dependencies; reuse the
+  queue contract rather than duplicate its persistence or require QueRyu
+  for simple in-memory work. The existing `nagoyalib/parallel.py` and
+  research-specific `worker.py` remain distinct. Use a verified source
+  pin only after integration. Live workers, processes, threads and Future
+  handles stay in their owning runtime; handoff is by task/attempt/input/
+  output/receipt identity, not by serializing live handles.
+- Use standard-library `queue.Queue`, `PriorityQueue`,
+  `multiprocessing.Queue`, `asyncio.Queue`, `Future`, `threading.Event`,
+  `sqlite3`, and `graphlib.TopologicalSorter` wherever they fit actual
+  lifetime, isolation and durability requirements. These are allowed
+  primitives, not a requirement to wrap or use every one of them.
+- Expired or lost ownership means interrupted/unverified, not safe retry
+  or success. Fence stale completion; retain original failure and attempt
+  history. A local lease does not prove worker liveness or exactly-once
+  external effects. Replay only after explicit verification of safety.
+  Err-o-RoadRunner remains the diagnostic/handoff owner; xprobe and domain
+  checks remain the judgement owners. Never publish queue tokens/private
+  payloads or substitute a local queue for native hosted Actions scheduling,
+  artifact transport or existing failure collectors.
+- Roll out through existing vendor/subtree and evidence contracts; prefer
+  optional capabilities and small direct APIs over compulsory imports.
+  No central daemon, distributed broker or mandatory new infrastructure
+  unless independently required and verified.
+
 ### CI composition and responsibility boundaries (RFP)
 
 **Centralize reusable contracts, not all implementations or all workflows.**

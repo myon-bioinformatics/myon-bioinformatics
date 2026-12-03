@@ -98,6 +98,15 @@ and non-squash subtree history; validate real consumers and corrupt inputs.
 The [inventory](docs/module-placement-inventory.json) is advisory, not an
 automatic migration authorization.
 
+## Queue and worker boundaries (RFP)
+
+Apply [local task queues and worker control](docs/small-runtime-principles.md#local-task-queues-worker-control-and-handoff-rfp).
+QueRyu can hold tasks/results independently; NagoyAction coordinates execution
+and may consume the same durable queue contract without duplicating it.
+Use native standard-library queues/Futures directly for simple local work.
+Fenced attempts, explicit recovery and existing diagnosis/evidence handoff
+remain mandatory where applicable; no mandatory pipeline or provider cycle.
+
 ## Workflow acquisition and evidence handoff (RFP)
 
 Where applicable, use the [finite acquisition/execution/evidence route](docs/small-runtime-principles.md#acquisition-execution-and-evidence-handoff-rfp):
