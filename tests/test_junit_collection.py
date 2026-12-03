@@ -443,7 +443,8 @@ def test_failed_investigator_cannot_pass_off_stale_report(tmp_path):
 
 @pytest.mark.parametrize("log_only", [False, True])
 @pytest.mark.parametrize("jobs_available", [True, False])
-def test_setup_log_recovery_uses_exact_attempt_and_real_investigator(tmp_path, jobs_available, log_only):
+@pytest.mark.parametrize("log_failure", ["unavailable", "truncated"])
+def test_setup_log_recovery_uses_exact_attempt_and_real_investigator(tmp_path, jobs_available, log_only, log_failure):
     if "ERROROADRUNNER_SOURCE" not in os.environ:
         pytest.skip("Set ERROROADRUNNER_SOURCE to the provider Err checkout")
     source = Path(os.environ["ERROROADRUNNER_SOURCE"]).resolve()
@@ -454,41 +455,50 @@ def test_setup_log_recovery_uses_exact_attempt_and_real_investigator(tmp_path, j
     shutil.copytree(source / "errlib", provider / "errlib", ignore=shutil.ignore_patterns("__pycache__"))
     (provider / "scripts").mkdir()
     shutil.copyfile(source / "scripts/ci_setup_junit.py", provider / "scripts/ci_setup_junit.py")
-    cli = tmp_path / "shared-cli-args"
-    cli.mkdir()
-    shutil.copyfile(WORKFLOW.parents[2] / "vendor/cli_args.py", cli / "cli_args.py")
-    commands = tmp_path / "bin"
-    commands.mkdir()
-    gh = commands / "gh"
-    # Synthetic transport only. The actual command runner and Err diagnosis run.
-    gh.write_text("#!" + sys.executable + "\n" + r'''
-import json, os, sys
-if sys.argv[1:] == ["api", "repos/owner/repo/actions/runs/123/attempts/2/jobs?per_page=100"]:
-    if os.environ["JOBS_AVAILABLE"] != "true":
-        sys.exit(1)
-    print(json.dumps({"total_count": 3, "jobs": [
-        {"id": 456, "status": "completed", "conclusion": "timed_out"},
-        {"id": 789, "status": "completed", "conclusion": "failure"},
-        {"id": 999, "status": "completed", "conclusion": "success"},
-    ]}))
-elif sys.argv[1:] == ["api", "repos/owner/repo/actions/jobs/456/logs"]:
-    print("2000-01-01T00:00:00.0000000Z ##[group]Run Install dependencies")
-    print("2000-01-01T00:00:01.0000000Z ##[endgroup]")
-    print("2000-01-01T00:00:02.0000000Z ##[error]The action 'Install dependencies' has timed out after 15 minutes.")
-elif sys.argv[1:] == ["api", "repos/owner/repo/actions/jobs/789/logs"]:
-    sys.exit(1)
-else:
-    sys.exit(9)
-''', encoding="utf-8")
-    gh.chmod(0o755)
+    # Use the enrolled provider and command runner; replace only the external
+    # GitHub transport so exact attempt/job/SHA checks execute in gh_identity.
+    cli = WORKFLOW.parents[2] / "vendor"
+    transport = r'''
+import os
+import gh_identity as ghi
+
+def request(method, path, **kwargs):
+    assert method == "GET" and kwargs["transport"] == "urllib"
+    if path == "repos/owner/repo/actions/runs/123/attempts/2":
+        return {"id": 123, "run_attempt": 2, "head_sha": "a" * 40}
+    if path == "repos/owner/repo/actions/runs/123/attempts/2/jobs?per_page=100&page=1":
+        if os.environ["JOBS_AVAILABLE"] != "true":
+            raise ghi.Error("permission_or_rate_limit")
+        return {"total_count": 3, "jobs": [
+            {"id": job_id, "run_id": 123, "run_attempt": 2, "head_sha": "a" * 40,
+             "status": "completed", "conclusion": conclusion, "steps": []}
+            for job_id, conclusion in ((456, "timed_out"), (789, "failure"), (999, "success"))
+        ]}
+    raise AssertionError(path)
+
+def download(path, **kwargs):
+    assert kwargs["transport"] == "urllib" and kwargs["max_bytes"] == 2_000_000
+    if path == "repos/owner/repo/actions/jobs/456/logs":
+        return {"complete": True, "truncated": False, "text":
+            "2000-01-01T00:00:00.0000000Z ##[group]Run Install dependencies\n"
+            "2000-01-01T00:00:01.0000000Z ##[endgroup]\n"
+            "2000-01-01T00:00:02.0000000Z ##[error]The action 'Install dependencies' has timed out after 15 minutes.\n"}
+    if path == "repos/owner/repo/actions/jobs/789/logs":
+        if os.environ["LOG_FAILURE"] == "truncated":
+            return {"complete": False, "truncated": True, "text": None}
+        raise ghi.Error("not_found_or_inaccessible")
+    raise AssertionError(path)
+
+ghi.request = request
+ghi._download_job_log = download
+'''
     if not log_only:
         run_collection(tmp_path, {})
-    env = dict(os.environ, PATH=str(commands) + os.pathsep + os.environ["PATH"],
-               PYTHONPATH=str(cli), SOURCE_REPOSITORY="owner/repo", SOURCE_RUN_ID="123",
+    env = dict(os.environ, PYTHONPATH=str(cli), SOURCE_REPOSITORY="owner/repo", SOURCE_RUN_ID="123",
                SOURCE_RUN_ATTEMPT="2", COLLECTION_OUTCOME="skipped" if log_only else "failure",
                PRODUCER_FAILED="true", LOG_ONLY=str(log_only).lower(),
-               JOBS_AVAILABLE=str(jobs_available).lower())
-    result = run_command(Command([sys.executable, "-c", workflow_python("Investigate incomplete CI evidence")]),
+               JOBS_AVAILABLE=str(jobs_available).lower(), LOG_FAILURE=log_failure)
+    result = run_command(Command([sys.executable, "-c", transport + workflow_python("Investigate incomplete CI evidence")]),
                          cwd=tmp_path, env=env)
     assert result.returncode == 0, result.stderr
     recovery = json.loads((tmp_path / "investigation/recovery.json").read_text())
@@ -513,6 +523,7 @@ else:
     assert receipt["recovery_junit_artifact"] == "failure-identity-recovery-junit"
     if not jobs_available:
         assert not recovery["complete"] and recovery["jobs"] == []
+        assert recovery["job_listing_error"] == "permission_or_rate_limit"
         assert not (tmp_path / "recovery-junit/jobs.xml").exists()
         assert receipt["status"] == "needs_evidence"
         assert receipt["recovery_junit_files"] == ["evidence.xml"]
@@ -523,10 +534,12 @@ else:
     assert jobs.get("errors") == "2" and jobs.get("failures") == "0"
     assert receipt["recovery_junit_files"] == (["jobs.xml"] if log_only else ["evidence.xml", "jobs.xml"])
     assert recovery["complete"]
+    reason = "incomplete_log" if log_failure == "truncated" else "not_found_or_inaccessible"
     assert recovery["jobs"] == [
         {"job_id": 456, "status": "investigated", "report": "setup-456.json"},
-        {"job_id": 789, "status": "log_unavailable"},
+        {"job_id": 789, "status": "log_unavailable", "log_reason": reason},
     ]
+    assert receipt["failed_jobs"][1]["log_reason"] == reason
     report = json.loads((tmp_path / "investigation/setup-456.json").read_text())
     assert report["mode"] == "evidence" and not report["outcome"]["junit_failure"]
     assert any("Install dependencies" in line for line in report["triage"]["found"])

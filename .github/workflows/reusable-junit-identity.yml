@@ -63,7 +63,10 @@ jobs:
           ref: ${{ job.workflow_sha }}
           path: shared-collector
           persist-credentials: false
-          sparse-checkout: scripts/ci_failure_handoff.py
+          sparse-checkout: |
+            /scripts/ci_failure_handoff.py
+            /vendor/gh_identity.py
+            /vendor/cli_args.py
           sparse-checkout-cone-mode: false
       - name: Select single-artifact layout
         id: layout
@@ -123,27 +126,14 @@ jobs:
           INVESTIGATION_REPORTS: ${{ steps.import_reports.outputs.investigation_reports }}
         run: python -S shared-collector/scripts/ci_failure_handoff.py investigate-junit
 
-      - name: Fetch command runner for incomplete evidence
-        id: command_runner
-        if: ${{ !cancelled() && ((!inputs.log-only && (steps.import_reports.outcome != 'success' || inputs.producer-failed)) || (inputs.log-only && steps.layout.outcome == 'success' && inputs.producer-failed)) && steps.erroroadrunner.outcome == 'success' }}
-        continue-on-error: true
-        timeout-minutes: 1
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: myon-bioinformatics/cli_args
-          ref: 3490b9c696bb515994474ea0de31b59c40cb47ff # Existing parent vendor lock's reviewed source.
-          path: shared-cli-args
-          persist-credentials: false
-          sparse-checkout: cli_args.py
-          sparse-checkout-cone-mode: false
       - name: Investigate incomplete CI evidence
         id: setup_investigation
-        if: ${{ !cancelled() && ((!inputs.log-only && (steps.import_reports.outcome != 'success' || inputs.producer-failed)) || (inputs.log-only && steps.layout.outcome == 'success' && inputs.producer-failed)) && steps.erroroadrunner.outcome == 'success' && steps.command_runner.outcome == 'success' }}
+        if: ${{ !cancelled() && ((!inputs.log-only && (steps.import_reports.outcome != 'success' || inputs.producer-failed)) || (inputs.log-only && steps.layout.outcome == 'success' && inputs.producer-failed)) && steps.erroroadrunner.outcome == 'success' }}
         continue-on-error: true
         timeout-minutes: 3
         env:
           GH_TOKEN: ${{ github.token }}
-          PYTHONPATH: shared-cli-args
+          PYTHONPATH: shared-collector/vendor
           SOURCE_REPOSITORY: ${{ github.repository }}
           SOURCE_RUN_ID: ${{ github.run_id }}
           SOURCE_RUN_ATTEMPT: ${{ github.run_attempt }}
