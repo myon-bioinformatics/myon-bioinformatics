@@ -25,6 +25,21 @@ they deliberately update that pin.
       commit-sha: ${{ github.sha }}
 ```
 
+The reusable workflow now declares the five local orchestration stages as
+`python -S shared-collector/scripts/ci_failure_handoff.py <stage>`.
+The parent owns the dispatch module. The workflow sparse-checks it out from
+`job.workflow_repository` at `job.workflow_sha` with `persist-credentials: false`.
+A new `@main` invocation still follows `main`; a partial re-run that reuses old
+workflow YAML also reuses its dispatcher. Caller event data does not select the
+script revision. The stage names are
+`select-layout`, `import-reports`, `investigate-junit`,
+`investigate-setup` and `prepare-handoff`. Their existing contracts,
+artifact identities, bounds, failure states, and step conditions are unchanged.
+The parent module only routes evidence: xprobe still imports JUnit, Err-o-RoadRunner
+still investigates failure evidence, and cli_args still executes bounded
+setup commands. The tests execute the actual module under the same CLI stage
+selection, rather than evaluating a copied YAML heredoc.
+
 The calling job still collects reports after producer failures, while cancelled
 runs can stop. Keep step-level `if: always()` on raw XML and collected-evidence
 uploads.
