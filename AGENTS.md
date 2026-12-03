@@ -25,14 +25,10 @@ to all workflows and child consumers, not just this repository.
 - Declare `needs`, `if`, `uses`, `with`, matrices, permissions, caches
   and evidence. Invoke canonical CLIs; no new embedded implementation.
   Move generic processing to its owner and remove the obsolete copy.
-- **GitHub Actions** is the actual hosted execution backbone; retain its
-  native declarative scheduling, `needs`, `if`, matrices, permissions and
-  artifact transport. **NagoyAction** provides reusable pipeline execution,
-  workflow inspection and local preflight (`doctor/show/run`, `localci`,
-  `actionlint`), not a replacement runner or mandatory intermediary. Extend
-  that capability upstream when needed; GitHub-backed operations require
-  GitHub or verified cached evidence. Parent governance, workflow distribution
-  and source-pin verification remain here.
+- **NagoyAction** leads generic CI/pipeline orchestration and workflow
+  validation (`doctor/show/run`, `localci`, `actionlint`); extend it
+  upstream rather than build another runner or checker. Parent governance,
+  reusable workflow distribution and source-pin verification remain here.
 - Check **olnm** (OneLaunchNumerousModules) for existing one-command
   invocations, **QueRyu** for verified acquisition/cache/provenance and
   **CCCC** (CaChereCyCle) for reusable verified assets/byte primitives and
@@ -49,6 +45,20 @@ to all workflows and child consumers, not just this repository.
   with real positive/negative tests. Until a gate is actually enabled, do
   not claim automatic enforcement. New exceptions/duplicate engines are
   not an alternative to upstream implementation.
+
+## CI composition and delegation (RFP)
+
+Apply [CI composition and responsibility boundaries](docs/small-runtime-principles.md#ci-composition-and-responsibility-boundaries-rfp)
+when adding or changing a shared workflow. Record whether to combine,
+keep separate, delegate or retain it and why. Reuse the smallest native
+job/step/canonical-CLI boundary that preserves triggers, permissions, failure
+and cancellation behavior, real execution SHA, artifact contracts and
+required checks. Do not concentrate generic processing in the parent,
+force every workflow through NagoyAction, or merge independently triggered,
+privileged, specialized-runtime or post-failure evidence jobs merely to
+reduce YAML count. Reuse existing specialist owners, migrate actual callers
+through verified pins, and remove obsolete copies only after their contracts
+are verified. Parent fleet governance and source-pin policy stay here.
 
 ## Parent-owned vendor CI (self-contained in this repository)
 
@@ -87,6 +97,39 @@ canonical ownership, no new compatibility shims, existing dependency/SHA locks
 and non-squash subtree history; validate real consumers and corrupt inputs.
 The [inventory](docs/module-placement-inventory.json) is advisory, not an
 automatic migration authorization.
+
+## Queue and worker boundaries (RFP)
+
+Apply [local task queues and worker control](docs/small-runtime-principles.md#local-task-queues-worker-control-and-handoff-rfp).
+QueRyu can hold tasks/results independently; NagoyAction coordinates execution
+and may consume the same durable queue contract without duplicating it.
+Use native standard-library queues/Futures directly for simple local work.
+Fenced attempts, explicit recovery and existing diagnosis/evidence handoff
+remain mandatory where applicable; no mandatory pipeline or provider cycle.
+
+## Workflow acquisition and evidence handoff (RFP)
+
+Where applicable, use the [finite acquisition/execution/evidence route](docs/small-runtime-principles.md#acquisition-execution-and-evidence-handoff-rfp):
+QueRyu obtains verified inputs, NagoyAction supplies applicable local
+execution control, QueRyu obtains/records actual results where needed,
+and existing checks judge them. Confirmed failure reaches Err-o-RoadRunner
+via the existing collector; unknown evidence stays unknown or enters
+evidence recovery. Keep GitHub Actions native scheduling, transport and
+conclusions, gh_identity identity observation and owner-specific verification.
+No circular imports, cyclic needs, automatic unbounded retry, or universal
+mandatory wrapper around jobs.
+
+## Long-running work and bounded parallelism (RFP)
+
+Apply [bounded parallelism and measured work reduction](docs/small-runtime-principles.md#bounded-parallelism-and-measured-work-reduction-rfp).
+Use exact attempt timing to identify candidates; verify independence, reuse
+verified cache/output first, then choose native Actions matrices or bounded
+stdlib local execution. NagoyAction owns shared local orchestration; yourself
+owns fresh resource facts, cli_args owns commands, and existing evidence/JUnit
+handoff remains mandatory. Python 3.15-only CI specialists are allowed;
+preserve lower-version public contracts. Never assume a long task is
+parallel-safe or report an unmeasured improvement. Use merged verified source
+pins, not unmerged proposals.
 
 ## Cross-repository capability discovery and RFP handoff
 
