@@ -441,15 +441,21 @@ Review every proposed new shared workflow, consolidation, or delegation:
    transport; do not route platform-native operations through an extra
    framework just to standardize calls. Parent fleet governance, vendor
    source pins and reviewed promotion remain parent-owned.
-4. **Prove and retire**: inventory actual callers and source revisions,
+4. **Replace and verify**: inventory actual callers and source revisions,
    compare triggers, rights, job graph, artifact paths, real checkout SHA,
    failures and required checks before/after. Exercise successful, failed,
    skipped, cancelled, setup-failure/no-JUnit and stale/corrupt-evidence
    paths as applicable, with actual consumers and supported runtimes.
    A skipped or inaccessible check is not a pass. Migrate using existing
-   pin/subtree contracts, then remove obsolete duplicate implementations and
-   wrappers; no compatibility shim or new runtime dependency solely for
-   this reorganization. Measure runner setup/time or maintenance reduction
+   pin/subtree contracts and delete superseded workflows, duplicate
+   implementations and wrappers in the same migration PR. Per owner approval
+   (2026-12-03), success of the retired workflow is not a prerequisite: do not
+   wait for its result, dispatch it, or rerun it solely to retire it. Evaluate
+   the replacement's automatic CI on the exact proposed head and its current
+   base, preserving independently required coverage and historical evidence.
+   Do not remove a unique check or bypass branch protection; migrate actual
+   required-check contracts explicitly. No compatibility shim or new runtime
+   dependency solely for this reorganization. Measure runner setup/time or maintenance reduction
    if claiming gains. Never merge incompatible jobs just to reduce YAML
    count.
 

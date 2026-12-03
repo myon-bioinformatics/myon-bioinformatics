@@ -57,8 +57,13 @@ required checks. Do not concentrate generic processing in the parent,
 force every workflow through NagoyAction, or merge independently triggered,
 privileged, specialized-runtime or post-failure evidence jobs merely to
 reduce YAML count. Reuse existing specialist owners, migrate actual callers
-through verified pins, and remove obsolete copies only after their contracts
-are verified. Parent fleet governance and source-pin policy stay here.
+through verified pins. When a new path supersedes an old workflow, replace
+its callers and remove the obsolete workflow in the same PR. Owner approval
+(2026-12-03): do not wait for or rerun the retired workflow merely to obtain
+its successful conclusion. Verify the replacement path at its actual head,
+including required behavior, negative cases, evidence and permissions; retain
+historical runs and independently required checks. No duplicate compatibility
+lane or manual dispatch. Parent fleet governance and source-pin policy stay here.
 
 ## Parent-owned vendor CI (self-contained in this repository)
 

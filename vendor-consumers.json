@@ -856,6 +856,24 @@
           "source": "cli_args.py",
           "destination": "vendor/cli_args.py",
           "license": "vendor/cli_args-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/gh_identity",
+          "source": "gh_identity.py",
+          "destination": "vendor/gh_identity.py",
+          "license": "vendor/gh_identity-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/QueRyu",
+          "source": "queryu.py",
+          "destination": "vendor/queryu.py",
+          "license": "vendor/QueRyu-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/CaChereCyCle",
+          "source": "cacherecycle.py",
+          "destination": "vendor/cacherecycle.py",
+          "license": "vendor/CaChereCyCle-LICENSE"
         }
       ]
     }
