@@ -95,7 +95,9 @@ candidate is compared with the same reference length and SHA-256. For a file-pro
 and contents. Each command must produce evidence. A shared bug can pass this
 comparison, so retain the independent expected-value tests on 3.15.
 
-Each consumer owns its case in `.github/workflows/python-result-parity.yml`.
+Each consumer owns its case in its own CI. The parent calls the shared action
+from the `compare` job in `.github/workflows/ci.yml`, on relevant PRs and main
+pushes. It does not need an independent workflow or manual run.
 Choose a bounded offline input and keep writes inside the assigned temporary
 directory. For version-specific, dependency-specific or platform-specific
 behavior, retain its own test. Retire an older-version assertion when the
