@@ -716,3 +716,17 @@ with a reason. Once selected as required, missing source, import failure,
 invalid evidence or failed behavior must not be converted into a skip/pass.
 Do not install all tools or run every CLI on every job just to satisfy a name
 convention. Preserve actual exit status and distinguish inventory from tests.
+
+
+### RFP監査結果の可逆伝送
+
+既存 `reusable-actionlint.yml` は、固定SHAの
+[NagoyAction](https://github.com/myon-bioinformatics/NagoyAction/blob/5ce303c2c1b332bdad43f0b2411324e2bdb8084c/nagoyaction.py) の
+`actionlint --rfp --rfp-report` で、標準出力と同じ構造化監査結果を一度だけ生成する。
+違反・未検証の結果が実際に存在するときだけ、原本を `rfp-findings-<check run id>-<attempt>` に保存する。
+その後、[TalkCompress](https://github.com/myon-bioinformatics/TalkCompress/blob/8f8cf582e6853071d37723277e05fd5ec09c45ca/talkcompress.py)
+の `pack-json --require-zlib-saving` を固定SHAで呼び、辞書・SHA-256・全封筒込みで有利な場合のみ
+別のtransport成果物を保存する。成功した通常の監査では追加checkout・upload・圧縮を行わない。
+監査自体は再実行せず、enforce-rfpの失敗判定、読み取り権限、標準出力を維持する。
+成果物は個別のcheck runとattemptで区別し、指定した2ファイル以外のhidden filesを収集しない。
+パケットはあくまで任意の追加伝送であり、原本・監査の合否を置換しない。
