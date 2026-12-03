@@ -1036,6 +1036,18 @@ def run(
     return report
 
 
+def summarize_readiness_log(log: Path, summary: Path) -> None:
+    text = log.read_text(encoding="utf-8", errors="replace") if log.is_file() else (
+        "INCOMPLETE: readiness audit did not produce a log.\n")
+    # Avoid interpreting log content as Markdown, even if a path contains fences.
+    fence = "`" * max(3, 1 + max((len(x) for x in re.findall(r"`+", text)), default=0))
+    with summary.open("a", encoding="utf-8") as stream:
+        stream.write("## Strict parent pin rollout readiness (manual)\n"
+                     "Automatic fleet enforcement is not enabled; follow-up is tracked in parent issue #56.\n"
+                     "A successful ordinary PR/schedule run is not a clean-fleet approval.\n"
+                     + fence + "text\n" + text.rstrip("\n") + "\n" + fence + "\n")
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", default=".", help="Checkout root to scan")
@@ -1075,6 +1087,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--format", choices=("text", "json"), default="text", help="output format (default: text)")
     parser.add_argument("--json", action="store_const", const="json", dest="format", help="Print JSON report on stdout")
     parser.add_argument("--output", type=Path, help="Also save the unmodified JSON report, including failed audits")
+    parser.add_argument("--log", type=Path, help="Save the actual rendered audit report or observed audit error")
+    parser.add_argument("--summarize-readiness-log", type=Path, help="Render the recorded readiness log, without performing an audit")
+    parser.add_argument("--summary", type=Path, help="Append the readiness summary")
     parser.add_argument(
         "--require-complete", action="store_true",
         help="Fail an incomplete fleet audit, including per-child authentication warnings",
@@ -1100,6 +1115,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="Known child HEAD baseline to cross-check against the public fleet (default: child-heads.json)",
     )
     args = parser.parse_args(argv)
+    if args.summarize_readiness_log is not None:
+        if args.summary is None:
+            parser.error("--summarize-readiness-log requires --summary")
+        summarize_readiness_log(args.summarize_readiness_log, args.summary)
+        return 0
+    if args.summary is not None:
+        parser.error("--summary requires --summarize-readiness-log")
     if args.warn_only and args.enforce:
         parser.error("--enforce and --warn-only are mutually exclusive")
     if args.require_complete and not args.fleet:
@@ -1130,9 +1152,16 @@ def main(argv: Sequence[str] | None = None) -> int:
                 skip_api=args.skip_api,
             )
     except ParentPinError as error:
+        if args.log is not None:
+            args.log.parent.mkdir(parents=True, exist_ok=True)
+            args.log.write_text(str(error) + "\n", encoding="utf-8")
         print(f"::error::{error}", file=sys.stderr)
         print(str(error), file=sys.stderr)
         return 2
+    if args.log is not None:
+        args.log.parent.mkdir(parents=True, exist_ok=True)
+        args.log.write_text(render_fleet_text(report) if args.fleet else render_text(report),
+                            encoding="utf-8")
     if args.output is not None:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")

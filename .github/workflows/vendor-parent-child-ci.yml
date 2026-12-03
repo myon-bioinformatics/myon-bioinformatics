@@ -54,24 +54,8 @@ jobs:
       - name: Decide whether vendor baseline validation applies
         id: scope
         env:
-          BASE_REF: ${{ github.event.pull_request.base.ref }}
-        run: |
-          set -euo pipefail
-          if [[ "$GITHUB_EVENT_NAME" != pull_request ]]; then
-            echo run=true >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          git fetch origin "$BASE_REF"
-          while IFS= read -r path; do
-            [[ -z "$path" ]] && continue
-            case "$path" in
-              child-heads.json|vendor-observation-transitions.json|vendor-consumers.json|vendor-catalog.json|vendor_sync.py|vendor.lock.json|vendor/*|templates/vendor-child-ci.workflow.yml|templates/parent-pr.ref.json|tests/test_parent_ci_api_recovery.py|tests/test_vendor_public_fetch_retry.py|tests/test_vendor_child_heads.py|tests/test_vendor_child_bootstrap.py|tests/test_vendor_parent_evidence.py)
-                echo run=true >> "$GITHUB_OUTPUT"
-                exit 0
-                ;;
-            esac
-          done < <(git diff --name-only "origin/${BASE_REF}"...HEAD)
-          echo run=false >> "$GITHUB_OUTPUT"
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 -S vendor_sync.py parent-child-ci-scope --root . --pr-base-sha "$PR_BASE_SHA" --scope-output "$GITHUB_OUTPUT"
       - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         if: steps.scope.outputs.run == 'true'
         with:
@@ -87,25 +71,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          set -euo pipefail
-          args=(
-            run-parent-child-ci
-            --root .
-            --registry vendor-consumers.json
-            --heads child-heads.json
-            --summary "$GITHUB_STEP_SUMMARY"
-          )
-          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
-            args+=(--skip-source-diff --pr-validation)
-            # Entries this PR only adds to an existing child are pending
-            # enrollment (report-only) until the child adopts them. Push and
-            # schedule runs stay strict against the full registry.
-            base_registry="$RUNNER_TEMP/base-vendor-consumers.json"
-            git show "$PR_BASE_SHA:vendor-consumers.json" > "$base_registry"
-            args+=(--base-registry "$base_registry")
-          fi
-          python -S vendor_sync.py "${args[@]}"
+        # New enrollments remain report-only for PRs against the exact base registry.
+        run: >-
+          python -S vendor_sync.py run-parent-child-ci --root .
+          --registry vendor-consumers.json --heads child-heads.json
+          --summary "$GITHUB_STEP_SUMMARY" --skip-source-diff --pr-validation
+          --pr-base-sha "$PR_BASE_SHA"
       - name: Unit regressions (offline)
         if: steps.scope.outputs.run == 'true'
         run: |
@@ -134,27 +105,16 @@ jobs:
       - name: Require a complete fleet with no stale or mixed parent pins
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          mkdir -p reports
-          python tools/parent_pin_check.py --fleet --child-heads child-heads.json \
-            --enforce --require-complete --output reports/parent-pin-readiness.json \
-            2>&1 | tee reports/parent-pin-readiness.log
+        run: >-
+          python tools/parent_pin_check.py --fleet --child-heads child-heads.json
+          --enforce --require-complete --output reports/parent-pin-readiness.json
+          --log reports/parent-pin-readiness.log
       - name: Summarize strict readiness even after failure
         if: always()
-        run: |
-          {
-            echo '## Strict parent pin rollout readiness (manual)'
-            echo 'Automatic fleet enforcement is not enabled; follow-up is tracked in parent issue #56.'
-            echo 'A successful ordinary PR/schedule run is not a clean-fleet approval.'
-            echo '```text'
-            if [[ -f reports/parent-pin-readiness.log ]]; then
-              cat reports/parent-pin-readiness.log
-            else
-              echo 'INCOMPLETE: readiness audit did not produce a log.'
-            fi
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+        run: >-
+          python3 -S tools/parent_pin_check.py
+          --summarize-readiness-log reports/parent-pin-readiness.log
+          --summary "$GITHUB_STEP_SUMMARY"
       - name: Preserve strict readiness evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -197,3 +157,19 @@ jobs:
             --heads child-heads.json \
             --summary "$GITHUB_STEP_SUMMARY" \
             --autofix
+
+  # This audit intentionally emits no product JUnit. Failure recovery uses the
+  # existing exact-attempt log investigation, including failures before setup.
+  failure-handoff:
+    needs: [validate, child-parent-pin-freshness, autofix]
+    if: ${{ !cancelled() && contains(needs.*.result, 'failure') }}
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/reusable-junit-identity.yml
+    with:
+      log-only: true
+      expected-reports: '[]'
+      output-artifact: parent-child-audit-failure
+      producer-failed: ${{ contains(needs.*.result, 'failure') }}
+      commit-sha: ${{ github.sha }}

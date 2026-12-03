@@ -1903,3 +1903,25 @@ def test_official_lock_verification_reuses_validated_paths_and_install(manifest,
     with pytest.raises(ValueError, match="no adopted workflows"):
         verify(tmp_path, run)
     run.assert_not_called()
+
+
+def test_parent_child_audit_automatically_hands_off_failed_non_junit_lanes():
+    root = Path(__file__).resolve().parents[1]
+    workflow = yaml.load(
+        (root / ".github/workflows/vendor-parent-child-ci.yml").read_text(),
+        Loader=yaml.BaseLoader,
+    )
+    jobs = workflow["jobs"]
+    handoff = jobs["failure-handoff"]
+    assert set(handoff["needs"]) == set(jobs) - {"failure-handoff"}
+    assert handoff["if"] == "${{ !cancelled() && contains(needs.*.result, 'failure') }}"
+    assert handoff["uses"] == "./.github/workflows/reusable-junit-identity.yml"
+    assert handoff["permissions"] == {"contents": "read", "actions": "read"}
+    assert handoff["with"] == {
+        "log-only": "true", "expected-reports": "[]",
+        "output-artifact": "parent-child-audit-failure",
+        "producer-failed": "${{ contains(needs.*.result, 'failure') }}",
+        "commit-sha": "${{ github.sha }}",
+    }
+    assert workflow["on"]["schedule"] == [{"cron": "0 7 * * *"}]
+    assert jobs["autofix"]["permissions"] == {"contents": "write"}

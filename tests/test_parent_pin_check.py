@@ -846,7 +846,9 @@ def test_automatic_fleet_enforcement_waits_for_parent_owned_rollout():
     assert workflow["permissions"] == {"contents": "read"}
     check = next(step for step in job["steps"] if "--fleet" in step.get("run", ""))
     assert "--enforce --require-complete --output" in check["run"]
-    assert "set -euo pipefail" in check["run"] and "| tee" in check["run"]
+    assert "--log reports/parent-pin-readiness.log" in check["run"]
+    summary = next(step for step in job["steps"] if "--summarize-readiness-log" in step.get("run", ""))
+    assert summary["if"] == "always()"
     assert "continue-on-error" not in check and "--warn-only" not in check["run"]
     for step in job["steps"]:
         if step.get("uses", "").startswith("actions/checkout@"):
@@ -1162,3 +1164,15 @@ def test_historical_evidence_exclusion_preserves_active_pin_enforcement(tmp_path
                       main_sha=None, token=None, enforce=True)
     assert report["inconsistent"]
     assert not report["ok"]
+
+
+def test_readiness_summary_does_not_rerun_audit(tmp_path, monkeypatch):
+    from tools import parent_pin_check as tool
+    monkeypatch.setattr(tool, "run_fleet", lambda **kwargs: pytest.fail("summary must be read only"))
+    log, summary = tmp_path / "missing.log", tmp_path / "summary.md"
+    argv = ["--summarize-readiness-log", str(log), "--summary", str(summary)]
+    assert tool.main(argv) == 0
+    assert "INCOMPLETE" in summary.read_text()
+    log.write_text("actual failed audit\n", encoding="utf-8")
+    assert tool.main(argv) == 0
+    assert "actual failed audit" in summary.read_text()
