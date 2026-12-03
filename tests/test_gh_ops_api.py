@@ -1085,13 +1085,13 @@ ALLOW = (
     "vendor_sync.py",
     "vendor/gh_identity.py",
     ".github/workflows/sync-readme.yml",
-    ".github/workflows/update-readme-stats.yml",
+    "scripts/publish_readme_stats.sh",  # invoked by update-readme-stats.yml
     "scripts/follow_main_guard.py",  # reviewed follow-main push implementation
 )
 SKIP_PREFIXES = ("tests/", "docs/", ".git/")
 # Pattern hits that are not GitHub writes (none today).
 NOT_GITHUB = ()
-SUFFIXES = {".py", ".yml", ".yaml", ".mjs", ".cjs", ".js"}
+SUFFIXES = {".py", ".yml", ".yaml", ".mjs", ".cjs", ".js", ".sh"}
 WRITE_PATTERNS = (
     re.compile(r'_github_api\(\s*"(?:PUT|POST|PATCH|DELETE)"'),
     re.compile(r'\.request\(\s*"(?:PUT|POST|PATCH|DELETE)"'),
@@ -1124,6 +1124,11 @@ def test_reviewed_write_files_still_contain_a_write():
     found = set(_write_files())
     missing = [path for path in ALLOW if path not in found]
     assert not missing, "reviewed write file no longer matches: " + ", ".join(missing)
+
+
+def test_readme_stats_workflow_uses_the_reviewed_publish_script():
+    workflow = (ROOT / ".github/workflows/update-readme-stats.yml").read_text(encoding="utf-8")
+    assert "run: bash scripts/publish_readme_stats.sh" in workflow
 
 
 def test_no_unlisted_parent_write_surface():
