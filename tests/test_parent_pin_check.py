@@ -305,6 +305,19 @@ def test_parent_pin_check_workflow_does_not_exclude_workflows() -> None:
     assert all(not glob.startswith(".github/workflows/") for glob in globs)
 
 
+def test_reusable_layout_smoke_uses_declarative_parent_checkout() -> None:
+    steps = _load_parent_pin_check_workflow()["jobs"]["reusable-layout-smoke"]["steps"]
+    fetch = steps[1]
+    assert fetch["uses"].startswith("actions/checkout@")
+    assert fetch["with"]["repository"] == PARENT_REPOSITORY
+    assert fetch["with"]["ref"] == "main"
+    assert fetch["with"]["path"] == "parent-pin-tool"
+    assert fetch["with"]["sparse-checkout"] == PARENT_PIN_TOOL_PATH
+    assert fetch["with"]["sparse-checkout-cone-mode"] == "false"
+    assert fetch["with"]["persist-credentials"] == "false"
+    assert all("curl " not in step.get("run", "") for step in steps)
+
+
 def test_reusable_layout_smoke_excludes_only_tests() -> None:
     workflow = _load_parent_pin_check_workflow()
     assert _smoke_step_cli_excludes(workflow) == ["tests/**"]
