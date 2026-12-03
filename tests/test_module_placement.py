@@ -22,6 +22,10 @@ def test_inventory_is_valid_and_has_no_size_based_policy():
     assert "ci" in repos["CaChereCyCle"]["specialists"]
     assert repos["SciSeqInfSuites"]["layout"] == "multiple-public-entries"
     assert repos["SciSeqInfSuites"]["entries"] == ["ssis.py", "seqlib/sequence_service.py"]
+    assert repos["TalkCompress"]["layout"] == "core-plus-specialists"
+    assert repos["TalkCompress"]["entries"] == ["talkcompress.py"]
+    assert "RulePeerCodec" in repos["TalkCompress"]["specialists"]
+    assert "scripts.snapshot_session" in repos["TalkCompress"]["avoid_eager"]
     assert repos["Ironmate"]["entries"] == ["ironmate.py"]
     assert repos["Ironmate"]["specialists"] == ["ironlib"]
     assert "fluidlib" in repos["FluidFullSpeedSimulation"]["specialists"]
