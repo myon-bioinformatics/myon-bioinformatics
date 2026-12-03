@@ -635,7 +635,11 @@ def collect(fleet, discovery, edges, *, registry=None, snapshot=None, limit=LIMI
         files = fleet.files(repo, rev)
         records = [p for p in sorted(files) if _record_kind(p)]
         fleet.prefetch(repo, rev, records)
-        subjects = set(copies.get(repo, ()))
+        # Use the planner's existing root-entry discovery, including declared aliases.
+        # A candidate is a subject for review, never proof of an executable or vendor contract.
+        entries = {c["path"]: c for c in r.get("entry_points", {}).get("candidates", [])
+                   if c["path"] in files}
+        subjects = set(copies.get(repo, ())) | set(entries)
         for path in records:
             data = fleet.read(repo, rev, path)
             if path.endswith(".jsonl"):
@@ -660,6 +664,33 @@ def collect(fleet, discovery, edges, *, registry=None, snapshot=None, limit=LIMI
         for path, test, method in found:
             rel.add("tested_by", f"{repo}:{path}", f"{repo}:{test}", f"{repo}:{test}", method=method,
                     basis="observed" if method in ("ast-import", "workflow") else "derived")
+        # Reuse the same tests_for scan; do not fetch or parse tests a second time.
+        # Text references, declared vendor edges and actual execution are distinct.
+        entry_rows = []
+        for path, candidate in sorted(entries.items()):
+            references = [{"path": target, "method": method}
+                          for source, target, method in found if source == path]
+            declared_consumers = [
+                {"repository": split(e["target"])[0], "path": split(e["target"])[1],
+                 "kind": e["kind"], "pin": e.get("pin"), "registered": e.get("registered")}
+                for e in edges if e["source"] == f"{repo}:{path}"
+                and e["kind"] in ("vendor", "launcher", "shared-tools")
+                and split(e["target"])[0] != repo
+                and split(e["target"])[0] in readable
+            ]
+            entry_rows.append({
+                "path": path, "blob": candidate.get("blob"),
+                "basis": candidate["basis"], "revision": rev,
+                "state": ("reference_observed" if any(x["method"] in ("ast-import", "workflow")
+                                                     for x in references)
+                          else "mention_only" if references else "no_reference_observed"),
+                "references": references,
+                "declared_consumers": sorted(declared_consumers,
+                                             key=lambda row: (row["repository"], row["path"], row["kind"])),
+                "execution": "not_checked", "standalone": "not_checked",
+            })
+        rel.cover(repo, "entry_points", {"state": "reviewed" if entries else "no_root_candidate",
+                                         "entries": entry_rows})
         tested = {p for p, _t, _m in found}
         rel.cover(repo, "retest", {"subjects": len(subjects), "registered": len(tested & subjects),
                                    "unregistered": sorted(subjects - tested)[:20], "unregistered_count": len(subjects - tested)})

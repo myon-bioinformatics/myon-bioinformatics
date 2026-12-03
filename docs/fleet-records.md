@@ -10,6 +10,28 @@ It is owned by the parent (AGENTS.md: fleet tooling lives here only) and runs in
 never rewrites them; it adds no database, no RDF/OWL store, no network beyond what `--fetch` already does, and no
 LLM. Python 3.11+ standard library only (`tomllib`, `ast`, `json`, `hashlib`).
 
+### Review each repository's public entry point
+
+The existing fleet graph uses the root Python candidates already discovered from
+repository-name/basename (case and separator normalization), placement inventory
+and vendor catalog. It now includes every observed candidate in the **same**
+`tests_for` scan as vendor copies and generated files. Each
+`coverage[repository].entry_points` row carries revision, blob, discovery basis,
+test/workflow references, and existing declared cross-repository consumers with
+pins and registration state. A repository can both provide and consume tools;
+this does not impose a one-directional execution DAG.
+
+`reference_observed` means a static import or workflow text reference;
+`mention_only` is weaker, and `no_reference_observed` is a review candidate,
+not proof of nonuse. Workflow path filters and comments can be references.
+All rows retain `execution: not_checked` and `standalone: not_checked` until
+actual separate evidence establishes those contracts. No candidate is imported
+or run solely because its basename matches. Package/site repositories without
+a root candidate are not required to invent one. Existing Pages/fleet reporting
+already receives the public non-archived inventory; no new workflow or registry
+is needed for this review. Use actual consumer inputs, tests and fixed pins
+before migrating or retiring a caller.
+
 ## 1. Identifiers
 
 | Class | Node string | Identity |

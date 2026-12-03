@@ -137,6 +137,43 @@ class EvidenceFixture(FleetFixture):
 
 
 class ImpactAndBasis(EvidenceFixture):
+    def test_root_entry_review_uses_existing_graph_without_executing_candidates(self):
+        # A root tool without a catalog or consumer still deserves a review.
+        revision = commit(self.checkouts / "app", {
+            "app.py": 'raise AssertionError("not safe to execute")\n',
+            "tests/test_app.py": "import app\n",
+            ".github/workflows/ci.yml": "jobs:\n  test:\n    steps:\n      - run: python app.py --help\n",
+            "tests/test_mention.py": '# app.py is only a mention\n',
+        })
+        _f, _d, graph = self.graph()
+        coverage = graph["evidence"]["coverage"]
+        row, = coverage["app"]["entry_points"]["entries"]
+        self.assertEqual((row["path"], row["revision"], row["state"]),
+                         ("app.py", revision, "reference_observed"))
+        self.assertEqual(row["execution"], "not_checked")
+        self.assertEqual(row["standalone"], "not_checked")
+        self.assertEqual({(r["path"], r["method"]) for r in row["references"]}, {
+            ("tests/test_app.py", "ast-import"), (".github/workflows/ci.yml", "workflow"),
+            ("tests/test_mention.py", "text-mention"),
+        })
+        self.assertIn(("app:app.py", "app:tests/test_app.py"),
+                      {(e["source"], e["target"]) for e in graph["evidence"]["relations"]})
+        tool, = coverage["tool"]["entry_points"]["entries"]
+        self.assertIn("app", {r["repository"] for r in tool["declared_consumers"]})
+        self.assertEqual(tool["execution"], "not_checked")
+
+    def test_root_entry_review_distinguishes_missing_reference_and_mention(self):
+        commit(self.checkouts / "app", {"app.py": "VALUE = 1\n"})
+        _f, _d, graph = self.graph()
+        row, = graph["evidence"]["coverage"]["app"]["entry_points"]["entries"]
+        self.assertEqual(row["state"], "no_reference_observed")
+        self.assertEqual(row["references"], [])
+        commit(self.checkouts / "app", {"tests/test_app.py": "# app.py\n"})
+        _f, _d, graph = self.graph()
+        row, = graph["evidence"]["coverage"]["app"]["entry_points"]["entries"]
+        self.assertEqual(row["state"], "mention_only")
+        self.assertEqual(row["execution"], "not_checked")
+
     def test_direct_and_indirect_consumers_carry_their_lock_pin_and_registration(self):
         _f, _d, graph = self.graph()
         view = fleet.impact(graph, ["tool:tool.py"])["view"]
