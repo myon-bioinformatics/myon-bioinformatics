@@ -181,7 +181,10 @@ POST_BASELINE_ENROLLMENTS = {
     # The parent's own tests launch its scripts through cli_args. The audit ledger renders through markdown.py.
     # (The audit dashboard renders through the pinned PySaiyanWeBoo package, the pyproject pages group, not a copy.)
     "myon-bioinformatics/myon-bioinformatics": {"vendor/cli_args.py", "vendor/cli_args-LICENSE",
-                                                "vendor/markdown.py", "vendor/markdown-LICENSE"},
+                                                "vendor/markdown.py", "vendor/markdown-LICENSE",
+                                                "vendor/ontautology.py", "vendor/OnTautoLogy-LICENSE",
+                                                "vendor/queryu.py", "vendor/QueRyu-LICENSE",
+                                                "vendor/pythdragoras_conditions.py", "vendor/PythDRagoras-LICENSE"},
     # Shared child checks (parent #292/#294); the adopters are re-observed in child_reobservations.json.
     **{f"myon-bioinformatics/{name}": {"vendor/fleet_check.py"} for name in (
         "yourself", "nvd_nist_known_vulns", "ascii_artist", "cli_args", "gh_identity")},

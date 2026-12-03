@@ -102,7 +102,7 @@ def test_retired_sources_are_not_proposed_for_reenrollment():
                 'myon-bioinformatics/myon-bioinformatics' and x['source'] == source]
         assert len(rows) == 1 and rows[0]['action'] == 'skipped'
     assert result['counts']['registered'] == 19   # eleven unused sources retired across Ironmate #310/#313, pillow_min in #342
-    assert result['counts']['skipped'] == 30   # all twelve retired sources remain catalog-skipped
+    assert result['counts']['skipped'] == 32   # includes the two new parent-only catalog sources
     py_launch = [x for x in result['rows'] if x['source'] == 'py_launch.cjs']
     assert len(py_launch) == 1
     assert py_launch[0]['action'] == 'registered'
@@ -185,7 +185,7 @@ def test_njs_launch_is_registered_for_markdown_not_auto_proposed():
     assert njs_launch[0]["action"] == "registered"
     assert njs_launch[0]["destination"] == "vendor/njs_launch.py"
     assert result["counts"]["registered"] == 4
-    assert result["counts"]["skipped"] == 45
+    assert result["counts"]["skipped"] == 47
 
 
 # ═══ 🧪 mcp-toolcall-lab ══════════════════════════════════════════════════════════════════════════════════
@@ -230,7 +230,7 @@ def test_njs_launch_is_registered_for_mcp_toolcall_lab_not_auto_proposed():
     # The old catalog recommendation is not the desired canonical-module contract.
     assert web_ui[0]["destination"] is None
     assert result["counts"]["registered"] == 7
-    assert result["counts"]["skipped"] == 40
+    assert result["counts"]["skipped"] == 42
 
 
 def test_current_planner_registration_matches_immutable_child_lock():
@@ -550,3 +550,18 @@ def test_shared_execution_adopts_main_merge_with_existing_helper_and_license():
     execution = next(row for row in compared if row["source"] == module["source"])
     assert execution["enrollment"] == "enrolled"
     assert execution["comparison"] == "at_recommended"
+
+
+def test_heartbeat_sources_are_enrolled_only_for_the_parent():
+    registry, catalog = load("vendor-consumers.json"), load("vendor-catalog.json")
+    parent = "myon-bioinformatics/myon-bioinformatics"
+    keys = {("QueRyu", "queryu.py"), ("OnTautoLogy", "ontautology.py"),
+            ("PythDRagoras", "pythlib/conditions.py")}
+    rows = vendor_fleet_plan.plan(catalog, registry)["rows"]
+    selected = [row for row in rows if (row["tool_repository"].split("/")[-1], row["source"]) in keys]
+    parent_rows = [row for row in selected if row["consumer"] == parent]
+    assert len(parent_rows) == len(keys)
+    assert all(row["action"] == "registered" for row in parent_rows)
+    assert all(row["action"] in ("skipped", "legacy_consumer_review")
+               for row in selected if row["consumer"] != parent)
+    assert vendor_consumers.compare(registry, load("vendor.lock.json"), parent)["matches"]

@@ -18,18 +18,18 @@ from html import escape
 from pathlib import Path; from urllib.parse import quote
 
 
-def _load_ghi():
-    source = Path(__file__).resolve().parent / "vendor" / "gh_identity.py"
+def _load_vendor_module(name):
+    source = Path(__file__).resolve().parent / "vendor" / (name + ".py")
     if not source.is_file():
-        raise RuntimeError("canonical gh_identity.py is not present")
-    spec = importlib.util.spec_from_file_location("ci_status_ghi", source)
+        raise RuntimeError(f"canonical {name}.py is not present")
+    spec = importlib.util.spec_from_file_location("ci_status_" + name, source)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
 try:
-    ghi = _load_ghi()
+    ghi = _load_vendor_module("gh_identity")
 except RuntimeError:
     ghi = None
 
@@ -1016,9 +1016,9 @@ def observe_heartbeat(name, workflow_id, head_sha, *, trigger_facts, elapsed_sec
                       grace_seconds, event="push"):
     """Read one exact workflow only when its trigger is supported by the supplied facts."""
     from fleet_records import ci_heartbeat
-    from vendor.ontautology import evaluate_facts
-    from vendor.pythdragoras_conditions import compare_condition
-    from vendor.queryu import acquire_required
+    evaluate_facts = _load_vendor_module("ontautology").evaluate_facts
+    compare_condition = _load_vendor_module("pythdragoras_conditions").compare_condition
+    acquire_required = _load_vendor_module("queryu").acquire_required
 
     name = repository(name)
     trigger = evaluate_facts(_HEARTBEAT_TRIGGER, trigger_facts)
