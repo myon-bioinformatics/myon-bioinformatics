@@ -192,7 +192,7 @@ line.
   check requirements and locked-CI digests through their approved mechanisms.
   Preserve job/check identities and remove obsolete paths after migration.
   A rename with an unverified required-check or lock impact is incomplete.
-- **NagoyAction leads generic CI/workflow orchestration and validation.**
+- **GitHub Actions is the native execution backbone. NagoyAction supplies local-first reusable CI/workflow inspection and pipeline capabilities.**
   Reuse [its canonical CLI](https://github.com/myon-bioinformatics/NagoyAction)
   (`nagoyaction.py doctor/show/run` for declared TOML pipelines,
   `localci` and `actionlint` for workflow validation). Extend NagoyAction
@@ -201,8 +201,7 @@ line.
   these features in every child or assume NagoyAction already implements a
   GitHub Actions runner. The parent still owns fleet governance, vendor
   registration/pins and GitHub-specific reusable workflow distribution;
-  GitHub Actions retains native triggers, permissions and job scheduling.
-  Domain jobs remain with their owners.
+  GitHub Actions retains native triggers, permissions, matrices, caches, artifact transport and job scheduling. NagoyAction borrows these platform capabilities where applicable and supports local preflight; it is not the foundation of GitHub Actions or a mandatory wrapper around native steps. GitHub-dependent operations still need GitHub or explicitly verified cached evidence. Domain jobs remain with their owners. Keep native `if` and `uses` declarations instead of moving platform control into a shell program.
 - **Reuse the single-command entry points first.**
   [OneLaunchNumerousModules (olnm)](https://github.com/myon-bioinformatics/OneLaunchNumerousModules)
   is the unified human/agent CLI entry, not a second implementation. It

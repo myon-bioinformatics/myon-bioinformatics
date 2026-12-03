@@ -34,28 +34,100 @@ DIGEST = "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
 def test_native_actionlint_is_pinned_and_fails_closed():
     data = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
     steps = data["jobs"]["actionlint"]["steps"]
+    adapter = next(s for s in steps if s.get("name") == "Checkout workflow adapter at the calling workflow revision")
+    assert adapter["with"]["repository"] == "${{ job.workflow_repository }}"
+    assert adapter["with"]["ref"] == "${{ job.workflow_sha }}"
+    assert adapter["with"]["persist-credentials"] is False
+    assert "/vendor/cli_args.py" in adapter["with"]["sparse-checkout"]
+    fetch = next(s for s in steps if s.get("name") == "Download pinned native actionlint archive")
     step = next(s for s in steps if s.get("name") == "Validate changed workflow syntax")
-    script = step["run"]
-    assert step["if"] == "steps.files.outputs.count != '0'"
-    assert "set -euo pipefail" in script
-    assert f"version={VERSION}" in script
-    assert f"sha256={DIGEST}" in script
-    assert "github.com/rhysd/actionlint/releases/download/v" in script
-    assert "sha256sum --check --status" in script
-    assert script.index("sha256sum --check --status") < script.index("tar -xzf")
-    assert "docker run" not in script
-    assert "curl --fail" in script
-    assert '"${files[@]}"' in script
-    assert "-ignore" in script
-    assert "workflow_(repository|sha|ref|file_path)" in script
-    assert "trap 'rm -rf" in script
-    assert not re.search(r"\b(latest|main)\b", script)
-    result = subprocess.run(["bash", "-n"], input=script, text=True, capture_output=True)
+    assert step["if"] == fetch["if"] == "steps.files.outputs.count != '0'"
+    assert "curl --fail --location --silent --show-error --retry 3" in fetch["run"]
+    assert f"https://github.com/rhysd/actionlint/releases/download/v{VERSION}/actionlint_{VERSION}_linux_amd64.tar.gz" in fetch["run"]
+    assert "python3 -S -P .rfp-deps/parent/scripts/ci_actionlint.py native-syntax" in step["run"]
+    assert f"--sha256 {DIGEST}" in step["run"]
+    assert "runner.temp" in step["run"] and "runner.temp" in fetch["run"]
+    assert steps.index(fetch) < steps.index(step)
+    assert "docker run" not in step["run"]
+
+
+def test_actionlint_adapter_loads_only_its_reviewed_cli_args(tmp_path):
+    from scripts import ci_actionlint
+    assert Path(ci_actionlint._cli.__file__).resolve() == ROOT / "vendor/cli_args.py"
+    assert ci_actionlint.Command is ci_actionlint._cli.Command
+    # Exercise the real adapter from a caller directory with a conflicting vendor package.
+    wrong = tmp_path / "vendor"
+    wrong.mkdir()
+    (wrong / "__init__.py").write_text("raise AssertionError('ambient vendor imported')\\n")
+    (wrong / "cli_args.py").write_text("raise AssertionError('ambient cli_args imported')\\n")
+    env = dict(os.environ, PYTHONPATH=str(tmp_path))
+    result = subprocess.run([sys.executable, "-S", "-P", str(ROOT / "scripts/ci_actionlint.py"), "--help"],
+                            cwd=tmp_path, env=env, capture_output=True, text=True, timeout=30)
     assert result.returncode == 0, result.stderr
+    assert "native-syntax" in result.stdout
+
+
+def test_native_actionlint_reuses_verifier_before_running(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from scripts import ci_actionlint
+    write(tmp_path, ".github/workflows/ci.yml")
+    paths = tmp_path / "paths"
+    paths.write_text(".github/workflows/ci.yml\n")
+    archive = tmp_path / "actionlint.tar.gz"
+    archive.write_bytes(b"reviewed archive")
+    events = []
+    def verify(payload, digest, label):
+        events.append("verify")
+        assert payload == archive.read_bytes() and digest == DIGEST and label == archive.name
+    def extract(payload, name):
+        assert events == ["verify"]
+        events.append("extract")
+        return b"binary"
+    def run(command, **kwargs):
+        events.append("execute")
+        assert Path(command.argv[0]).read_bytes() == b"binary"
+        assert command.argv[-1] == ".github/workflows/ci.yml"
+        assert 'property "workflow_(repository|sha|ref|file_path)" is not defined in object type' in command.argv
+        assert kwargs["cwd"] == tmp_path and kwargs["timeout"] == 120
+        return SimpleNamespace(stdout="", stderr="", timed_out=False, output_limited=False, returncode=9)
+    monkeypatch.setattr(ci_actionlint, "run_command", run)
+    provider = SimpleNamespace(verify_bytes=verify, extract_actionlint=extract)
+    assert ci_actionlint.native_syntax(tmp_path, paths, archive, DIGEST, provider) == 9
+    assert events == ["verify", "extract", "execute"]
+    events.clear()
+    provider.verify_bytes = Mock(side_effect=ValueError("checksum mismatch"))
+    with pytest.raises(ValueError, match="checksum mismatch"):
+        ci_actionlint.native_syntax(tmp_path, paths, archive, DIGEST, provider)
+    assert events == []
+
+
+def test_reusable_actionlint_delegates_rfp_to_reviewed_nagoyaction():
+    data = yaml.load(WORKFLOW.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+    assert data["on"]["workflow_call"]["inputs"]["enforce-rfp"]["default"] == "false"
+    steps = data["jobs"]["actionlint"]["steps"]
+    nagoya = next(s for s in steps if s.get("name") == "Checkout reviewed NagoyAction RFP checker")
+    xprobe = next(s for s in steps if s.get("name") == "Checkout reviewed xprobe YAML reader")
+    assert nagoya["with"]["repository"] == "myon-bioinformatics/NagoyAction"
+    assert nagoya["with"]["ref"] == "99766d087f9d77e26f5c8b1db628a867212547d8"
+    assert xprobe["with"]["repository"] == "myon-bioinformatics/xprobe"
+    assert xprobe["with"]["ref"] == "e1f2601e3bfd0abce3f22a26f2facf7ed06aa364"
+    assert nagoya["with"]["persist-credentials"] == xprobe["with"]["persist-credentials"] == "false"
+    assert nagoya["with"]["sparse-checkout"] == "/nagoyaction.py"
+    step = next(s for s in steps if s.get("id") == "rfp")
+    assert step["if"] == "steps.files.outputs.count != '0'"
+    assert step["continue-on-error"] == "${{ !inputs.enforce-rfp }}"
+    assert "python -S .rfp-deps/nagoyaction/nagoyaction.py actionlint --rfp" in step["run"]
+    assert "--xprobe-source .rfp-deps/xprobe/xprobe.py" in step["run"]
+    assert '--paths-file "${{ runner.temp }}/actionlint-files"' in step["run"]
+    assert "NODE_PATH" in step["env"]
+    report = next(s for s in steps if s.get("name") == "Report RFP migration finding")
+    assert "steps.rfp.outcome == 'failure'" in report["if"]
+    assert "Not enforced yet" in report["run"]
+    assert data["permissions"] == {"contents": "read"}
 
 
 # ═══ · actionlint selection ══════════════════════════════════════════════════════════════════════════════
-# Execute the reusable workflow's Bash selector against real Git histories.
+# Execute the reusable workflow's Python adapter against real Git histories.
 
 def git(root, *args):
     return subprocess.check_output(['git', '-C', str(root), *args], text=True).strip()
@@ -91,14 +163,14 @@ def select(root, tmp_path, **event):
                 if s.get('id') == 'files')
     selected = tmp_path / 'selected'
     output = tmp_path / 'output'
-    # Isolate only the fixed scratch filename; execute the production script.
-    script = step['run'].replace('/tmp/actionlint-files', str(selected))
+    assert "ci_actionlint.py select" in step["run"]
     env = dict(os.environ, EXPLICIT_PATHS='', EVENT_NAME='push', PR_BASE_SHA='',
                PR_HEAD_SHA='', PUSH_BEFORE_SHA='', PUSH_HEAD_SHA=git(root, 'rev-parse', 'HEAD'),
-               GITHUB_OUTPUT=str(output))
+               GITHUB_OUTPUT=str(output), PYTHONPATH=str(ROOT))
     env.update(event)
-    result = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', script], cwd=root,
-                            env=env, text=True, capture_output=True, timeout=20)
+    result = subprocess.run([sys.executable, "-S", "-P", str(ROOT / "scripts/ci_actionlint.py"),
+                             "select", "--root", str(root), "--paths-file", str(selected)],
+                            cwd=root, env=env, text=True, capture_output=True, timeout=30)
     files = selected.read_text().splitlines() if selected.exists() else []
     return result, files, output.read_text() if output.exists() else ''
 
@@ -163,6 +235,13 @@ def test_explicit_paths_keep_precedence(repo, tmp_path):
                                   EXPLICIT_PATHS='.github/workflows/existing.yml missing.yml')
     assert result.returncode == 0, result.stderr
     assert files == ['.github/workflows/existing.yml'] and 'count=1' in output
+
+
+def test_scheduled_workflow_inspects_tracked_files(repo, tmp_path):
+    write(repo, ".github/workflows/untracked.yml")
+    result, files, output = select(repo, tmp_path, EVENT_NAME="schedule")
+    assert result.returncode == 0, result.stderr
+    assert files == [".github/workflows/existing.yml"] and "count=1" in output
 
 
 # ═══ · change detection rollout ══════════════════════════════════════════════════════════════════════════
@@ -1795,3 +1874,32 @@ def test_scheduled_cache_observation_is_evidence_only_and_uses_existing_artifact
     assert report["if"] == "always()"
     assert set(doc["jobs"]) == {"build", "verify", "deploy"}
     assert gate["permissions"] == {"contents": "read"}
+
+
+
+@pytest.mark.usefixtures("supported_platform")
+def test_official_lock_verification_reuses_validated_paths_and_install(manifest, tmp_path, monkeypatch):
+    from scripts.install_actions_lock import verify
+    binary = prepare_binary(manifest, tmp_path, monkeypatch)
+    config = json.loads(manifest.read_text())
+    (tmp_path / "actions-lock-tool.json").write_text(json.dumps(config))
+    write(tmp_path, ".github/workflows/ci.yml")
+    write(tmp_path, ".github/workflows/actions.lock",
+          "version: 'v0.0.3'\nworkflows:\n    '.github/workflows/ci.yml':\n"
+          "        - 'actions/checkout@v7.0.1'\ndependencies:\n    'actions/checkout@v7.0.1':\n"
+          "        ref: 'v7.0.1'\n        commit: 'sha1-" + "a"*40 + "'\n"
+          "        owner_id: 1\n        repo_id: 2\n")
+    run = Mock(side_effect=responses(config) + [subprocess.CompletedProcess([], 0), subprocess.CompletedProcess([], 0)])
+    verify(tmp_path, run)
+    assert run.call_args.args[0] == ["gh", "actions-lock", "--verify", ".github/workflows/ci.yml"]
+    assert run.call_args.kwargs == {"cwd": tmp_path.resolve(), "check": True}
+    binary.write_bytes(b"corrupt")
+    run = Mock(side_effect=responses(config) + [subprocess.CompletedProcess([], 0)])
+    with pytest.raises(ValueError, match="checksum mismatch"):
+        verify(tmp_path, run)
+    assert all(call.args[0][1] != "actions-lock" for call in run.call_args_list)
+    (tmp_path / ".github/workflows/actions.lock").unlink()
+    run = Mock()
+    with pytest.raises(ValueError, match="no adopted workflows"):
+        verify(tmp_path, run)
+    run.assert_not_called()
