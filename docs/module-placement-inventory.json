@@ -18,9 +18,10 @@
         "queryulib.bank",
         "queryulib.suggest",
         "queryulib.graph_query",
-        "probelib"
+        "probelib",
+        "queryulib.emoji"
       ],
-      "reason": "Verified acquisition/cache/tar are core; questions, hints and graph languages remain specialized."
+      "reason": "Merged #125 at 52d7f7c6e6b762c126de61596bad72b0869d47bb, with main CI verified: queryu.py is the sole CLI, including lazy ask/suggest/graph-query/emoji. Verified acquisition/cache/tar remain copyable; specialists keep their imported APIs."
     },
     {
       "name": "BlueProbe",
@@ -66,16 +67,17 @@
     },
     {
       "name": "SciSeqInfSuites",
-      "layout": "multiple-public-entries",
+      "layout": "core-plus-specialists",
       "entries": [
-        "ssis.py",
-        "seqlib/sequence_service.py"
+        "ssis.py"
       ],
       "specialists": [
         "seqlib"
       ],
-      "avoid_eager": [],
-      "reason": "The CLI (ssis.py) and opt-in MCP/webhook service (seqlib/sequence_service.py) are distinct public contracts, not one command. Sequence and protein specialists live under seqlib; neither line count nor root-level uniformity justifies a move."
+      "avoid_eager": [
+        "seqlib.sequence_service"
+      ],
+      "reason": "Merged #155 at d6b6cf251dc3d54b1d2e7013834cba7d7f851c8e, with main CI verified: ssis.py owns all CLI routes including service stdio/http. The service and sequence/protein specialists stay under seqlib. The obsolete batch launcher and direct service entry are retired; historical data is preserved."
     },
     {
       "name": "FluidFullSpeedSimulation",

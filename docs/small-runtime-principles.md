@@ -122,6 +122,18 @@ repository and also to the parent's own reusable code.
 | Another repository | A different owner already provides the operation (e.g., data storage versus observation versus graph query). | One authoritative implementation, cross-repo integration and source/version identity |
 | Delete | An obsolete duplicate, compatibility alias or unused wrapper has no independently required contract. | Search all consumers and CI, replace references, negative regression; no silent pin/evidence rewrite |
 
+**Single canonical CLI entrance:** Prefer one supported product CLI per repository
+when its commands form a coherent interface. Repository-name/basename discovery
+may normalize case and separators; documented names such as `ssis.py`,
+`queryu.py` and `olnm.py` remain canonical. Route optional services and
+specialists through that entrance without eager imports. Retire obsolete script
+launchers, console entry aliases and duplicate parsing/execution rather than
+maintain compatibility shims. Update actual callers, package entry metadata,
+CI, documentation and regression tests together. Preserve imported APIs with
+distinct responsibilities, test/dev tooling, frozen evidence and historical
+source identities. Do not invent an executable for a component-only project.
+Names are discovery hints, not evidence that a command is safe or has run.
+
 **Decision procedure:** (1) name the owner and public API; (2) identify who
 calls it and whether that operation is generic, domain-specific, or opt-in;
 (3) verify `python -S`/optional imports and actual outputs; (4) choose the
@@ -141,8 +153,9 @@ while parent governance owns only strict distribution and source pins.
 BlueProbe retains domain parsers in `probelib`; NagoyAction's `nagoyalib`
 contains optional inbox/research work; DRAgoWing's `draglib` contains native
 overlap while stdlib rendering remains in `dragowing.py`. The large FFSS entry
-is not a violation by its size. SSIS retains distinct public CLI and
-MCP/webhook-service entry points even with the service under `seqlib/`;
+is not a violation by its size. SSIS now exposes MCP/webhook service through
+`ssis.py service` (merged #155); QueRyu exposes its optional specialists through
+`queryu.py` (merged #125). Their libraries remain separate;
 Ironmate now delegates its Office CLI through `ironmate.py` into specialist
 `ironlib/` and is **not** a standalone one-file distribution. The location
 reflects ownership rather than a mandatory one-root-file quota. Pending

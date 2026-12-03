@@ -20,8 +20,12 @@ def test_inventory_is_valid_and_has_no_size_based_policy():
     assert repos["CaChereCyCle"]["layout"] == "core-plus-specialists"
     assert repos["CaChereCyCle"]["entries"] == ["cacherecycle.py"]
     assert "ci" in repos["CaChereCyCle"]["specialists"]
-    assert repos["SciSeqInfSuites"]["layout"] == "multiple-public-entries"
-    assert repos["SciSeqInfSuites"]["entries"] == ["ssis.py", "seqlib/sequence_service.py"]
+    assert repos["SciSeqInfSuites"]["layout"] == "core-plus-specialists"
+    assert repos["SciSeqInfSuites"]["entries"] == ["ssis.py"]
+    assert "seqlib.sequence_service" in repos["SciSeqInfSuites"]["avoid_eager"]
+    assert repos["QueRyu"]["entries"] == ["queryu.py"]
+    assert "queryulib.emoji" in repos["QueRyu"]["avoid_eager"]
+    assert repos["OneLaunchNumerousModules"]["entries"] == ["olnm.py"]
     assert repos["TalkCompress"]["layout"] == "core-plus-specialists"
     assert repos["TalkCompress"]["entries"] == ["talkcompress.py"]
     assert "RulePeerCodec" in repos["TalkCompress"]["specialists"]
