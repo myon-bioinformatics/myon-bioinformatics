@@ -79,6 +79,15 @@ class SharedHandoffContract(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(output.read_text(encoding="utf-8"), "single_artifact=" + expected + "\n")
 
+    def test_timing_reuses_the_same_provider_checkout_before_import(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertEqual(workflow.count("repository: myon-bioinformatics/Err-o-RoadRunner"), 1)
+        self.assertLess(workflow.index("name: Fetch failure investigator"),
+                        workflow.index("name: Import bounded reports"))
+        self.assertIn("PYTHONPATH: shared-xprobe:shared-erroroadrunner", workflow)
+        self.assertIn("path: identity/", workflow)
+        self.assertIn("junit_timing(parsed_root)", DISPATCHER.read_text(encoding="utf-8"))
+
     def test_existing_error_and_evidence_ownership_remain_declared(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("repository: myon-bioinformatics/xprobe", workflow)

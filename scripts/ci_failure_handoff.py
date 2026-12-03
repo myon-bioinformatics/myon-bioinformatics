@@ -37,6 +37,15 @@ def import_reports():
     # 🔁 The importer is xprobe main, checked out by this workflow (own repository). Caller checkout is never executed.
     import xprobe
 
+    # Optional performance evidence uses the same trusted Err checkout as
+    # failure diagnosis. Unavailable timing never changes failure identity.
+    try:
+        from errlib.triage import junit_timing
+    except ImportError:
+        junit_timing = None
+    timing_rows = []
+    timing_errors = []
+
     def contains_failure(text):
         # This only selects evidence for Err; xprobe still owns identities
         # and completeness. Include namespaced and suite-level errors.
@@ -55,7 +64,7 @@ def import_reports():
                 failed = True
             elif tag == "testsuite" and "error" in kinds:
                 failed = True
-        return failed
+        return failed, root
 
     output = Path("identity")
     output.mkdir(exist_ok=True)
@@ -130,12 +139,17 @@ def import_reports():
             try:
                 if not path.resolve().is_relative_to(report_root):
                     raise ValueError("report outside input directory")
-                failed = contains_failure(diagnostic_text)
+                failed, parsed_root = contains_failure(diagnostic_text)
             except (ET.ParseError, OSError, RuntimeError, ValueError):
                 pass
             else:
                 investigation_reports.append(relative)
                 has_failures = has_failures or failed
+                if junit_timing is not None and relative in valid:
+                    try:
+                        timing_rows.append({"report_id": report_id, **junit_timing(parsed_root)})
+                    except (ValueError, TypeError, OverflowError, RuntimeError) as exc:
+                        timing_errors.append({"report_id": report_id, "error": type(exc).__name__})
         summary["reports"].append(item)
         if total_bytes > 20_000_000:
             break
@@ -147,6 +161,21 @@ def import_reports():
         summary["complete"] = False
     (output / "failure-identity.jsonl").write_text(xprobe.corpus_to_json(cases, jsonl=True), encoding="utf-8")
     (output / "collection.json").write_text(json.dumps(summary, sort_keys=True, indent=2), encoding="utf-8")
+    # Preserve performance evidence even when provider or report timing is
+    # unavailable. It is observational, not an alternative success gate.
+    timing_complete = (junit_timing is not None and summary["complete"] and bool(timing_rows)
+                       and len(timing_rows) == len(expected) and not timing_errors
+                       and all(row["complete"] for row in timing_rows))
+    timing = {"schema": "erroroadrunner-junit-timing/1", "unit": "seconds",
+              "scope": "reported_testcase_durations_not_wall_clock",
+              "repository": os.environ["SOURCE_REPOSITORY"], "commit_sha": commit_sha,
+              "run_id": os.environ.get("SOURCE_RUN_ID") or None,
+              "attempt": os.environ.get("SOURCE_RUN_ATTEMPT") or None,
+              "complete": timing_complete, "provider_available": junit_timing is not None,
+              "collection_complete": summary["complete"], "reports": timing_rows,
+              "errors": timing_errors, "missing_reports": summary["missing_reports"]}
+    (output / "timing.json").write_text(json.dumps(timing, sort_keys=True, indent=2, allow_nan=False),
+                                        encoding="utf-8")
     if os.environ.get("GITHUB_OUTPUT"):
         try:
             with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as handle:
