@@ -15,7 +15,8 @@ class StatusTests(unittest.TestCase):
         import tempfile
         report = {"schema": "fleet-ci-timing/1", "repository": "myon-bioinformatics/Aoi",
                   "head_sha": "a" * 40, "event": "push", "run_id": 7, "attempt": 1,
-                  "state": "observed", "jobs": [
+                  "state": "observed", "complete_job_timing": True,
+                  "complete_step_timing": True, "complete_created_to_start_timing": True, "jobs": [
                       {"job_id": 8, "name": "test", "status": "completed",
                        "conclusion": "success", "execution_seconds": 100,
                        "steps": [{"number": 1, "name": "test step", "status": "completed",

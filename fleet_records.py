@@ -882,13 +882,17 @@ def parallel_review(reports, *, allowed_repositories, min_seconds=60):
         if state not in ("observed", "partial", "unverifiable"):
             raise ValueError("invalid timing state")
         scope = dict(repository=repo, head_sha=sha, event=event, run_id=run, attempt=attempt)
-        summary = dict(scope, state=state, unknown_jobs=0, unknown_steps=0)
+        summary = dict(scope, state=state, unknown_jobs=0, unknown_steps=0,
+                       jobs_without_step_listing=0)
         coverage.append(summary)
         if state == "unverifiable":
             continue
         rows = report.get("jobs")
-        if not isinstance(rows, list):
+        if not isinstance(rows, list) or not rows:
             raise ValueError("invalid jobs")
+        if state == "observed" and not all(report.get(k) is True for k in (
+                "complete_job_timing", "complete_step_timing", "complete_created_to_start_timing")):
+            raise ValueError("observed timing report lacks completeness flags")
         ids = set()
         for row in rows:
             if (not isinstance(row, dict) or not positive(row.get("job_id"))
@@ -904,6 +908,8 @@ def parallel_review(reports, *, allowed_repositories, min_seconds=60):
             members = row.get("steps")
             if not isinstance(members, list):
                 raise ValueError("invalid steps")
+            if not members and row.get("conclusion") != "skipped":
+                summary["jobs_without_step_listing"] += 1
             numbers = set()
             for step in members:
                 if (not isinstance(step, dict) or not positive(step.get("number"))
@@ -922,7 +928,7 @@ def parallel_review(reports, *, allowed_repositories, min_seconds=60):
                 row["attempt"], row["job_id"], row.get("step_number", 0))
     complete = bool(coverage) and not excluded and all(
         r["state"] == "observed" and not r["unknown_jobs"] and not r["unknown_steps"]
-        for r in coverage)
+        and not r["jobs_without_step_listing"] for r in coverage)
     return {"schema": "fleet-parallel-review/1", "min_seconds": min_seconds,
             "basis": "supplied_timing_reports", "complete_supplied_reports": complete,
             "excluded_count": excluded, "coverage": coverage,
