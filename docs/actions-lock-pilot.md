@@ -1,16 +1,16 @@
-# Actions dependency lockfile pilot
+# Actions dependency lockfile verification
 
-The read-only `Actions lockfile pilot` workflow checks that the v0.4.1 release
-tag is the annotated tag object `a8846ab4e4c1e34a7c40f65f2e78e98066913bf0`
-and that this object points to commit
-`04b7a1a4d00b339dd3ff903bb4d78d4066b2bac7`, then installs
-the official release binary using `gh extension install --pin v0.4.1`.
-The binary is release-distributed, not locally built from that source commit.
-The generator runs against an isolated copy
-of `workflow-wrapper-tests.yml`. It then runs online provenance verification and
-offline coverage verification. The candidate workflow and machine-generated
-`actions.lock` are retained together in the `actions-lock-pilot` artifact for
-14 days. No write token, automatic commit, or automatic adoption is used.
+The isolated candidate-generation pilot was used to review the first lock and
+has been retired. `Validate GitHub Actions` automatically verifies the committed
+lock and its onboarded workflows on pull requests, relevant pushes and the
+existing daily schedule. It runs both the official online provenance check and
+the offline coverage check using the same reviewed installer. Neither check
+generates or publishes a new lockfile, and no manual Actions run is needed.
+
+The original pilot evidence is recorded in [run 41441021443](https://github.com/myon-bioinformatics/myon-bioinformatics/actions/runs/41441021443).
+To propose a lock change, use the reviewed official generator on a branch,
+review the resulting workflow and lockfile together, and let the existing
+automatic verification check the proposed pair. Never hand-edit a lock.
 
 ## Review before adoption
 
@@ -29,8 +29,6 @@ offline coverage verification. The candidate workflow and machine-generated
   check and a successful actual run of the onboarded workflow. Artifact generation
   alone does not demonstrate runner-side lockfile enforcement or Dependabot updates.
 
-The pilot is triggered by relevant pull requests or manually. It is not scheduled.
-
 References:
 - https://docs.github.com/en/actions/concepts/security/workflow-dependency-lockfiles
 - https://github.com/github/gh-actions-lock/tree/04b7a1a4d00b339dd3ff903bb4d78d4066b2bac7
@@ -40,7 +38,7 @@ References:
 The generated lockfile from successful pilot run 41441021443 is adopted for
 `workflow-wrapper-tests.yml` only. Its three action commits match the previously
 reviewed full SHAs. The workflow uses the exact version tags recorded by that
-machine-generated lockfile. Lock-only changes also trigger its Python 3.15 pilot run. The main Python workflow covers the wrapper across 3.11–3.15.
+machine-generated lockfile. Lock-only changes also trigger its Python 3.15 test run. The main Python workflow covers the wrapper across 3.11–3.15.
 
 `scripts/check_action_uses.py` accepts tagged actions only when that exact
 reference is recorded for that exact workflow in `actions.lock`. All other
@@ -70,13 +68,7 @@ once in `actions-lock-tool.json`. Both generation and verification call
 `scripts/install_actions_lock.py`, which validates that manifest and verifies
 the upstream objects before installing the release. Update the three reviewed
 source values and the reviewed Linux amd64 binary SHA-256 together in one PR; no repository-variable settings need a separate edit.
-Both CI paths are triggered when the manifest or installer changes.
-
-The pilot remote is derived from `${{ github.server_url }}` and
-`${{ github.repository }}` through an environment variable, so renaming or
-copying the repository does not require changing a literal clone URL.
-Runtime paths continue to use `${{ runner.temp }}`. Action `uses` references stay
-literal because they participate in static resolution and dependency review.
+The existing verification job is triggered when the manifest or installer changes.
 
 The installer additionally hashes the installed `linux-amd64` executable before
 any `gh actions-lock` invocation. A missing binary, digest mismatch, unsupported

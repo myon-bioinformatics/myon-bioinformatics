@@ -7,7 +7,6 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-import textwrap
 import unittest
 
 
@@ -82,12 +81,6 @@ class FollowMainGuardTests(unittest.TestCase):
         git(self.other, "push", "-q", "origin", "HEAD:main")
 
     def prepare_staging(self, *, requested=True, ignored=True):
-        # Run the actual shared workflow shell block, with only HTTP stubbed.
-        workflow = SCRIPT.parents[1] / ".github/workflows/reusable-follow-main.yml"
-        step = workflow.read_text(encoding="utf-8").split(
-            "      - name: Prepare shared vendor staging for checks\n", 1
-        )[1].split("      - name:", 1)[0]
-        command = textwrap.dedent(step.split("        run: |\n", 1)[1])
         self.add(".github/workflows/ci.yml",
                  "run: python -S .vendor-sync-tools/vendor_stage.py\n" if requested else "name: ordinary\n")
         if ignored:
@@ -96,22 +89,34 @@ class FollowMainGuardTests(unittest.TestCase):
         git(self.repo, "commit", "-qm", "declare staging contract")
         git(self.repo, "push", "-q", "origin", "HEAD:main")
         self.initial = self.remote_head()
-        (self.root / "follow-main-tool-sha.txt").write_text("a" * 40 + "\n")
         (self.root / "vendor_sync.py").write_text("# already fetched sync\n")
-        bin_dir = self.root / "bin"
-        bin_dir.mkdir()
-        curl = bin_dir / "curl"
-        curl.write_text("#!" + sys.executable + "\n"
-                        "import sys\nfrom pathlib import Path\n"
-                        "assert sys.argv[1:] == ['-fsSL', "
-                        "'https://raw.githubusercontent.com/myon-bioinformatics/myon-bioinformatics/"
-                        + "a" * 40 + "/vendor_stage.py', '-o', '.vendor-sync-tools/vendor_stage.py']\n"
-                        "Path(sys.argv[-1]).write_text('# staged tool\\n')\n")
-        curl.chmod(0o755)
-        env = dict(os.environ, RUNNER_TEMP=str(self.root),
-                   PATH=str(bin_dir) + os.pathsep + os.environ["PATH"])
-        return subprocess.run(["bash", "-c", command], cwd=self.repo, env=env,
-                              capture_output=True, text=True)
+        (self.root / "vendor_stage.py").write_text("# staged tool\n")
+        return subprocess.run(
+            ["bash", str(SCRIPT.with_name("follow_main_workflow.sh")), "stage"],
+            cwd=self.repo, env=dict(os.environ, RUNNER_TEMP=str(self.root)),
+            capture_output=True, text=True)
+
+    def test_preparation_snapshots_local_candidate_tools_and_sha(self):
+        tool_dir = self.repo / "scripts"
+        tool_dir.mkdir()
+        for name in ("follow_main_guard.py", "follow_main_workflow.sh"):
+            (tool_dir / name).write_bytes(SCRIPT.with_name(name).read_bytes())
+        self.add("vendor_sync.py", "print('{\"uv_upgrade\": []}')\n")
+        self.add("vendor_stage.py", "# candidate stage\n")
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-qm", "same revision tools")
+        p = subprocess.run(
+            ["bash", str(tool_dir / "follow_main_workflow.sh"), "prepare"],
+            cwd=self.repo, env=dict(os.environ, RUNNER_TEMP=str(self.root),
+                                    FOLLOW_MAIN_TOOLS=str(self.repo), AFTER=""),
+            capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual((self.root / "follow-main-tool-sha.txt").read_text().strip(),
+                         git(self.repo, "rev-parse", "HEAD"))
+        self.assertEqual((self.root / "follow_main_guard.py").read_bytes(),
+                         (tool_dir / "follow_main_guard.py").read_bytes())
+        self.assertEqual(json.loads((self.root / "follow.json").read_text()),
+                         {"uv_upgrade": []})
 
     def test_staging_tools_are_prepared_before_candidate_check(self):
         p = self.prepare_staging()

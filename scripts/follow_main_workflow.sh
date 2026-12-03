@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# Actions owns scheduling, permissions and artifacts.
+set -euo pipefail
+
+prepare() {
+  git rev-parse HEAD > "$RUNNER_TEMP/follow-main-source.txt"
+  local tool_sha
+  tool_sha=$(git -C "$FOLLOW_MAIN_TOOLS" rev-parse HEAD)
+  printf '%s\n' "$tool_sha" > "$RUNNER_TEMP/follow-main-tool-sha.txt"
+  git -C "$FOLLOW_MAIN_TOOLS" show "$tool_sha:vendor_sync.py" > "$RUNNER_TEMP/vendor_sync.py"
+  git -C "$FOLLOW_MAIN_TOOLS" show "$tool_sha:vendor_stage.py" > "$RUNNER_TEMP/vendor_stage.py"
+  git -C "$FOLLOW_MAIN_TOOLS" show "$tool_sha:scripts/follow_main_guard.py" > "$RUNNER_TEMP/follow_main_guard.py"
+  git -C "$FOLLOW_MAIN_TOOLS" show "$tool_sha:scripts/follow_main_workflow.sh" > "$RUNNER_TEMP/follow-main-regenerate.sh"
+  bash -euo pipefail "$RUNNER_TEMP/follow-main-regenerate.sh"
+}
+
+regenerate() {
+  python -S "$RUNNER_TEMP/vendor_sync.py" follow-main --root . > "$RUNNER_TEMP/follow.json"
+  mapfile -t upgrade < <(python -S -c '
+  import json,os
+  doc=json.load(open(os.path.join(os.environ["RUNNER_TEMP"],"follow.json")))
+  for name in doc["uv_upgrade"]: print(name)
+  ')
+  if [[ -f uv.lock && ${#upgrade[@]} -gt 0 ]]; then
+    options=()
+    for name in "${upgrade[@]}"; do options+=(--upgrade-package "$name"); done
+    uv lock "${options[@]}"
+  fi
+  if [[ -n "$AFTER" ]]; then bash -euo pipefail -c "$AFTER"; fi
+}
+
+stage() {
+  # Use the normal CI staging contract only where the caller declares it.
+  if git grep -q -E -e '^[[:space:]]*(run:[[:space:]]+)?python -S \.vendor-sync-tools/vendor_stage\.py([[:space:]]|$)' -- .github/workflows; then
+    git check-ignore -q -- .vendor-sync-tools/vendor_stage.py
+    git check-ignore -q -- .vendor-sync-tools/vendor_sync.py
+    test ! -e .vendor-sync-tools
+    test ! -L .vendor-sync-tools
+    mkdir .vendor-sync-tools
+    cp "$RUNNER_TEMP/vendor_sync.py" .vendor-sync-tools/vendor_sync.py
+    cp "$RUNNER_TEMP/vendor_stage.py" .vendor-sync-tools/vendor_stage.py
+  else
+    # git grep: 1 means no matching staging contract; other errors are fatal.
+    status=$?
+    [[ "$status" == 1 ]]
+  fi
+}
+
+gate() {
+  python -S "$RUNNER_TEMP/follow_main_guard.py" \
+    --audit "$RUNNER_TEMP/follow-main-audit.json" \
+    --regenerate "$RUNNER_TEMP/follow-main-regenerate.sh" \
+    --source-sha "$(cat "$RUNNER_TEMP/follow-main-source.txt")" \
+    --tool-sha "$(cat "$RUNNER_TEMP/follow-main-tool-sha.txt")" \
+    --follow-json "$RUNNER_TEMP/follow.json"
+}
+
+evidence() {
+python -S - <<'PY'
+import json, os
+from pathlib import Path
+dest = Path(os.environ["RUNNER_TEMP"]) / "follow-main-audit.json"
+if not dest.exists():
+    dest.write_text(json.dumps({
+        "schema": "follow-main/1", "status": "failed",
+        "pushed": False, "check_runs": 0,
+        "follow_outcome": os.environ["FOLLOW_OUTCOME"],
+        "gate_outcome": os.environ["GATE_OUTCOME"],
+        "staging_outcome": os.environ["STAGING_OUTCOME"]
+    }, sort_keys=True) + "\n")
+PY
+}
+
+case "${1:-regenerate}" in
+  prepare) prepare ;;
+  regenerate) regenerate ;;
+  stage) stage ;;
+  gate) gate ;;
+  evidence) evidence ;;
+  *) exit 2 ;;
+esac

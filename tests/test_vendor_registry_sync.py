@@ -552,7 +552,7 @@ def test_shared_execution_adopts_main_merge_with_existing_helper_and_license():
     assert execution["comparison"] == "at_recommended"
 
 
-def test_heartbeat_sources_are_enrolled_only_for_the_parent():
+def test_heartbeat_sources_have_only_reviewed_consumer_enrollments():
     registry, catalog = load("vendor-consumers.json"), load("vendor-catalog.json")
     parent = "myon-bioinformatics/myon-bioinformatics"
     keys = {("QueRyu", "queryu.py"), ("OnTautoLogy", "ontautology.py"),
@@ -562,6 +562,14 @@ def test_heartbeat_sources_are_enrolled_only_for_the_parent():
     parent_rows = [row for row in selected if row["consumer"] == parent]
     assert len(parent_rows) == len(keys)
     assert all(row["action"] == "registered" for row in parent_rows)
+    nagoya = "myon-bioinformatics/NagoyAction"
+    explicit = [row for row in selected if row["consumer"] == nagoya
+                and row["tool_repository"] == "myon-bioinformatics/QueRyu"]
+    assert len(explicit) == 1 and explicit[0]["action"] == "registered"
     assert all(row["action"] in ("skipped", "legacy_consumer_review")
-               for row in selected if row["consumer"] != parent)
+               for row in selected if row["consumer"] != parent and row not in explicit)
+    queryu = next(tool for tool in catalog["tools"]
+                  if tool["repository"] == "myon-bioinformatics/QueRyu" and tool["source"] == "queryu.py")
+    assert queryu["default_enrollment"]["enrollment"] == "skipped"
+    assert queryu["consumers"][nagoya] == {"enrollment": "enrolled", "reason": "reviewed_consumer_use"}
     assert vendor_consumers.compare(registry, load("vendor.lock.json"), parent)["matches"]
