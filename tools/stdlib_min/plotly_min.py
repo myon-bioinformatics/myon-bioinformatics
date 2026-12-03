@@ -697,8 +697,23 @@ def _scatter(svg: _Svg, t: dict, index: int, ax: _Axis, ay: _Axis, theme: dict) 
         svg.raw(f'<path d="M{" L".join(f"{_n(x)} {_n(y)}" for x, y in ring)} Z" '
                 f'fill="{escape(t.get("fillcolor", color))}" fill-opacity="{_n(t.get("opacity", 0.5))}" stroke="none"/>')
     if 'lines' in mode:
-        svg.raw(f'<path d="M{" L".join(f"{_n(x)} {_n(y)}" for x, y in pts)}" fill="none" stroke="{escape(color)}" '
-                f'stroke-width="{_n(line.get("width", 2))}"{_dash(line.get("dash"), line.get("width", 2))}/>')
+        # Plotly's default connectgaps=False: missing coordinates break the
+        # path, not just disappear from it (especially graph edges/arrows).
+        segments = [pts] if t.get('connectgaps', False) else []
+        if not t.get('connectgaps', False):
+            segment = []
+            for x, y in zip(xs, ys):
+                if x is None or y is None:
+                    if segment:
+                        segments.append(segment)
+                        segment = []
+                else:
+                    segment.append((ax.pos(x), ay.pos(y)))
+            if segment:
+                segments.append(segment)
+        for segment in segments:
+            svg.raw(f'<path d="M{" L".join(f"{_n(x)} {_n(y)}" for x, y in segment)}" fill="none" stroke="{escape(color)}" '
+                    f'stroke-width="{_n(line.get("width", 2))}"{_dash(line.get("dash"), line.get("width", 2))}/>')
     if 'markers' in mode:
         marker = t.get('marker', {})
         mc = marker.get('color', color)
