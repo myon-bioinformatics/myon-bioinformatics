@@ -188,16 +188,27 @@
     },
     {
       "name": "TalkCompress",
-      "layout": "component-oriented",
-      "entries": [],
+      "layout": "core-plus-specialists",
+      "entries": [
+        "talkcompress.py"
+      ],
       "specialists": [
         "RulePeerCodec",
         "TokenCostHeuristic",
         "ShorthandSessionEdge",
-        "DensityFacadeRoute"
+        "DensityFacadeRoute",
+        "MorphoGrammarMinimal",
+        "SentenceCalibratedMosaic",
+        "scripts"
       ],
-      "avoid_eager": [],
-      "reason": "Distinct compression/grammar component contracts do not require an artificial monolithic talkcompress.py."
+      "avoid_eager": [
+        "DensityFacadeRoute",
+        "TokenCostHeuristic",
+        "RulePeerCodec.json_lexicon",
+        "scripts.compare_spell_alphabets",
+        "scripts.snapshot_session"
+      ],
+      "reason": "Observed on 2026-12-03 at merged 32bd9cf4a80c2eb48e80c24ff8c8e5945ccd93cb (PR #255): talkcompress.py is the public CLI/API facade, not a monolithic implementation. Snapshot byte mode uses the pinned RulePeerCodec/snapshot_delta.py; text, grammar, dictionaries and tokenizer/session evaluation remain in their owning modules. Reuse this entry in existing applicable consumers instead of adding a duplicate workflow."
     },
     {
       "name": "OneLaunchNumerousModules",

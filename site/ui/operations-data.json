@@ -210,7 +210,7 @@
     "output": "ASAP（終了0）。文字数・UTF-8バイト数・実トークン数・意味保持は別に評価。",
     "dep": "Python 3.11+ / uv / Git。基本ランタイムの必須Python依存なし。uv sync は開発依存を導入する。",
     "failure": "リポジトリのcwdと uv.lock を確認。uv sync --locked を実行。tiktokenの語彙取得失敗は通信・キャッシュを確認。ブラウザ検証は browser group と Chromium が必要。",
-    "command": "git clone https://github.com/myon-bioinformatics/TalkCompress.git\ncd TalkCompress\nuv sync --locked\nuv run --locked python DensityFacadeRoute/density_facade_route.py --layer 3 --text \"as soon as possible\"",
+    "command": "git clone https://github.com/myon-bioinformatics/TalkCompress.git\ncd TalkCompress\nuv sync --locked\nuv run --locked python talkcompress.py text --layer 3 --text \"as soon as possible\"",
     "note": "2026-11-13：Python 3.12 / python3 -S DensityFacadeRoute/density_facade_route.py --layer 3 --text \"as soon as possible\" → ASAP、終了0。全テストは今回未実行。",
     "current": "DensityFacadeRouteを共通CLIとして各層を選択。共有規則に応じて短い表現を探す実験。",
     "target": "最短例と確認を親に置き、各層・SVG・LLMの詳細は子READMEを正とする。",

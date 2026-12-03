@@ -337,7 +337,7 @@ zsh は `init zsh`。更新は `uv tool upgrade one-launch-numerous-modules`、�
 git clone https://github.com/myon-bioinformatics/TalkCompress.git
 cd TalkCompress
 uv sync --locked
-uv run --locked python DensityFacadeRoute/density_facade_route.py --layer 3 --text "as soon as possible"
+uv run --locked python talkcompress.py text --layer 3 --text "as soon as possible"
 uv run --locked python -m pytest -q
 ```
 
