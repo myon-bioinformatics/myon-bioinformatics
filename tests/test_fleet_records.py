@@ -733,6 +733,16 @@ class JUnitTimingReceiptTests(unittest.TestCase):
                 self.assertEqual(result["slow_case_timing_state"],
                                  "not_collected" if defect == "absent" else "unverifiable")
 
+    def test_full_rank_must_account_for_measured_sum_and_fast_count(self):
+        for seconds, fast in ((2.0, 0), (3.0, 1)):
+            with self.subTest(seconds=seconds, fast=fast):
+                doc = self.fixture()
+                doc["reports"][0].update(cases=2, timed_cases=2, under_10ms=fast, case_seconds=3,
+                    slow_cases=[{"seconds": seconds - 1}, {"seconds": 1}])
+                row = self.observe(self.receipt(doc))["reports"][0]
+                self.assertEqual(row["slow_case_timing_state"], "unverifiable")
+                self.assertIsNone(row["slow_case_seconds"])
+
     def test_rank_retains_measured_zero_and_ties_without_case_labels(self):
         doc = self.fixture()
         doc["reports"][0].update(cases=3, timed_cases=3, under_10ms=3, case_seconds=0,

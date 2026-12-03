@@ -923,9 +923,17 @@ def ci_junit_timing_receipt(artifact, *, repository, head_sha, run_id, attempt):
                     isinstance(case, dict) and seconds(case.get("seconds"))
                     and case["seconds"] <= 1e12 for case in ranked):
                 values = [case["seconds"] for case in ranked]
-                if (all(left >= right for left, right in zip(values, values[1:]))
-                        and (not values or math.fsum(values) <= elapsed
-                             or math.isclose(math.fsum(values), elapsed, rel_tol=1e-12, abs_tol=1e-12))):
+                subtotal = math.fsum(values)
+                sum_matches = bool(values) and math.isclose(
+                    subtotal, elapsed, rel_tol=1e-12, abs_tol=1e-12)
+                ranked_fast = sum(value < 0.01 for value in values)
+                # A full ranking must account for the entire measured sum;
+                # a bounded subset must not exceed either aggregate count.
+                totals_match = (not timed or (sum_matches and ranked_fast == fast)
+                                if timed <= 20 else
+                                (subtotal <= elapsed or sum_matches)
+                                and ranked_fast <= fast <= ranked_fast + timed - len(values))
+                if all(left >= right for left, right in zip(values, values[1:])) and totals_match:
                     rank_state, durations = "recorded", values
         reports.append({**{k: row[k] for k in (*keys, "case_seconds", "complete", "report_id")},
                         "slow_case_timing_state": rank_state, "slow_case_seconds": durations})
