@@ -277,16 +277,9 @@
           "license": "vendor/markdown-LICENSE"
         },
         {
-          "repository": "myon-bioinformatics/nvd_nist_known_vulns",
-          "source": "nvd_nist_known_vulns.py",
-          "destination": "vendor/nvd_nist_known_vulns.py",
-          "license": "vendor/nvd_nist_known_vulns-LICENSE"
-        },
-        {
           "repository": "myon-bioinformatics/myon-bioinformatics",
-          "source": "gh_ops.py",
-          "destination": "vendor/gh_ops.py",
-          "license": "vendor/myon-bioinformatics-LICENSE"
+          "source": "LICENSE",
+          "destination": "vendor/myon-bioinformatics-LICENSE"
         },
         {
           "repository": "myon-bioinformatics/gh_identity",

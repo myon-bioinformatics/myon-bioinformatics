@@ -125,7 +125,13 @@
       "repository": "myon-bioinformatics/myon-bioinformatics",
       "commit": "09831b992dc91d83b15c44861a788e03b1e654c4",
       "reason": "Parent main merge commit for vendor source ownership (#96); matches Flutter #198 parent gh_ops pin for catalog compare.",
-      "source": "gh_ops.py"
+      "source": "gh_ops.py",
+      "consumers": {
+        "myon-bioinformatics/Ironmate": {
+          "enrollment": "skipped",
+          "reason": "no_runtime_consumer"
+        }
+      }
     },
     {
       "repository": "myon-bioinformatics/myon-bioinformatics",
@@ -199,7 +205,13 @@
       "repository": "myon-bioinformatics/nvd_nist_known_vulns",
       "commit": "a5941b211b225690d44b1187b68788c22582ab3b",
       "source": "nvd_nist_known_vulns.py",
-      "reason": "Explicit baseline selected from the inspected default branch for organization-wide single-file coverage; not an automatic promotion."
+      "reason": "Explicit baseline selected from the inspected default branch for organization-wide single-file coverage; not an automatic promotion.",
+      "consumers": {
+        "myon-bioinformatics/Ironmate": {
+          "enrollment": "skipped",
+          "reason": "no_runtime_consumer"
+        }
+      }
     },
     {
       "repository": "myon-bioinformatics/oci-cost-analysis",

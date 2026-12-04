@@ -129,6 +129,7 @@ def test_web_ui_flow_workspace_lock_is_not_accepted_after_the_move_to_ascii_arti
     assert not result['matches'] and len(old['files']) == 61
     assert {x['repository'] for x in result['unexpected']} == {
         'myon-bioinformatics/PySaiyanWeBoo',
+        'myon-bioinformatics/nvd_nist_known_vulns',
         'myon-bioinformatics/myon-bioinformatics',
         'myon-bioinformatics/yourself',
         'myon-bioinformatics/LINENotifyAPI_Template',
@@ -609,3 +610,17 @@ def test_ironmate_unused_parent_cli_copies_are_not_enrolled():
             and entry["source"] in retired]
     assert {entry["source"] for entry in rows} == retired
     assert all(entry["action"] == "skipped" for entry in rows)
+
+
+def test_ironmate_retired_nvd_and_git_ops_do_not_reenroll():
+    registry = load("vendor-consumers.json")
+    row = vendor_consumers.get_consumer(registry, IRONMATE)
+    retired = {"vendor/nvd_nist_known_vulns.py", "vendor/nvd_nist_known_vulns-LICENSE", "vendor/gh_ops.py"}
+    assert retired.isdisjoint(entry["destination"] for entry in row["entries"])
+    assert sum(entry["destination"] == "vendor/myon-bioinformatics-LICENSE"
+               for entry in row["entries"]) == 1
+    result = vendor_fleet_plan.plan(load("vendor-catalog.json"), registry, active_consumers=[IRONMATE])
+    skipped = [item for item in result["rows"] if (item["tool_repository"], item["source"]) in {
+        ("myon-bioinformatics/myon-bioinformatics", "gh_ops.py"),
+        ("myon-bioinformatics/nvd_nist_known_vulns", "nvd_nist_known_vulns.py")}]
+    assert len(skipped) == 2 and all(item["action"] == "skipped" for item in skipped)

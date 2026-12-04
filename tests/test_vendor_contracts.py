@@ -249,6 +249,8 @@ POST_BASELINE_REPLACEMENTS = {
             {"repository":"myon-bioinformatics/HelpYouBuildServer","source":"main.py","destination":"vendor/main.py","license":"vendor/HelpYouBuildServer-LICENSE"},
             {"repository":"myon-bioinformatics/oci-cost-analysis","source":"oci-cost-analysis.py","destination":"vendor/oci-cost-analysis.py","license":"vendor/oci-cost-analysis-LICENSE"},
             # 2026-12-04 unused consumer copies: restore only for frozen historical locks.
+            {"repository":"myon-bioinformatics/nvd_nist_known_vulns","source":"nvd_nist_known_vulns.py","destination":"vendor/nvd_nist_known_vulns.py","license":"vendor/nvd_nist_known_vulns-LICENSE"},
+            {"repository":"myon-bioinformatics/myon-bioinformatics","source":"gh_ops.py","destination":"vendor/gh_ops.py"},
             {"repository":"myon-bioinformatics/yourself","source":"yourself.py","destination":"vendor/yourself.py","license":"vendor/yourself-LICENSE"},
             {"repository":"myon-bioinformatics/myon-bioinformatics","source":"ci_status.py","destination":"vendor/ci_status.py"},
             {"repository":"myon-bioinformatics/myon-bioinformatics","source":"gh_workflow.py","destination":"vendor/gh_workflow.py"},
