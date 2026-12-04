@@ -1247,7 +1247,7 @@ def test_pages_guide_inputs_reach_the_shell_through_env_and_the_renderer_is_pinn
     assert "--overlay" not in _pages_source(guide) and "playwright" not in _pages_source(guide) and "$BTK" not in _pages_source(guide)
     assert guide["id"] == "guide" and build["outputs"]["pswb_commit"] == "${{ steps.guide.outputs.pswb_commit || steps.guide_restore.outputs.pswb_commit }}"
     assert 'read_text("direct_url.json")' in _pages_source(guide)
-    assert doc["env"]["BTK"] == "browser-test-kit-tools @ git+https://github.com/myon-bioinformatics/BrowserTestKit@main"
+    assert re.fullmatch(r"browser-test-kit-tools @ git\+https://github\.com/myon-bioinformatics/BrowserTestKit@[0-9a-f]{40}", doc["env"]["BTK"])
     gate = doc["jobs"]["verify"]
     verify = next(s for s in gate["steps"] if s.get("name") == "Verify uploaded Pages artifact")
     assert verify["env"]["PSWB_COMMIT"] == "${{ needs.build.outputs.pswb_commit }}"
@@ -1270,7 +1270,7 @@ def test_pages_guide_inputs_reach_the_shell_through_env_and_the_renderer_is_pinn
     assert build["steps"].index(guide) < build["steps"].index(extra) < build["steps"].index(upload)
     assert '--repository "$GUIDE_REPOSITORY"' in _pages_source(guide)  # 🏠 the way back comes from the pinned renderer
     assert "grep -qF 'data-ui-back' \"$site/index.html\"" in _pages_source(guide)
-    assert re.fullmatch(r"pysaiyanweboo @ git\+https://github\.com/myon-bioinformatics/PySaiyanWeBoo@main", doc["env"]["PSWB"])  # 🔁 follows main
+    assert re.fullmatch(r"pysaiyanweboo @ git\+https://github\.com/myon-bioinformatics/PySaiyanWeBoo@[0-9a-f]{40}", doc["env"]["PSWB"])
     # 📌 One PySaiyanWeBoo pin: the audit pages' pages group (pyproject.toml) holds the very string the guides use.
     pages = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["dependency-groups"]["pages"]
     assert pages == [doc["env"]["PSWB"]], "move both PSWB and the pyproject pages pin, then uv lock"
