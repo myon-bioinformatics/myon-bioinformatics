@@ -189,7 +189,8 @@ POST_BASELINE_ENROLLMENTS = {
                                                 "vendor/markdown.py", "vendor/markdown-LICENSE",
                                                 "vendor/ontautology.py", "vendor/OnTautoLogy-LICENSE",
                                                 "vendor/queryu.py", "vendor/QueRyu-LICENSE",
-                                                "vendor/pythdragoras_conditions.py", "vendor/PythDRagoras-LICENSE"},
+                                                "vendor/pythdragoras_conditions.py", "vendor/PythDRagoras-LICENSE",
+                                                "vendor/onto_ontology.py", "vendor/onto_knowledgegraph.py", "vendor/ONTO-LICENSE"},
     # Shared child checks (parent #292/#294); the adopters are re-observed in child_reobservations.json.
     **{f"myon-bioinformatics/{name}": {"vendor/fleet_check.py"} for name in (
         "yourself", "nvd_nist_known_vulns", "ascii_artist", "gh_identity")},

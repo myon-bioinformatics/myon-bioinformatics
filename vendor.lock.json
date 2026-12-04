@@ -108,6 +108,33 @@
       "destination": "vendor/PythDRagoras-LICENSE",
       "blob_sha": "4ec4989b801bf1a3df6184d21f79e6e7ed5931f6",
       "sha256": "15f66204c4a6a1ce0c94f0ed4319ff9400f872e85fd32c95f21695c2f231af59"
+    },
+    {
+      "repository": "myon-bioinformatics/ONTO",
+      "ref": "main",
+      "commit": "8ed42c9493865e52c77e0e9fd78049fadae63167",
+      "source": "ontology.py",
+      "destination": "vendor/onto_ontology.py",
+      "blob_sha": "2b2a43cdad235ee2f3fba6367e1ca876e4646510",
+      "sha256": "30a31fb7e9a580603517fc705ae3443737f0482cd83d869b91c3ba4221282a23"
+    },
+    {
+      "repository": "myon-bioinformatics/ONTO",
+      "ref": "main",
+      "commit": "8ed42c9493865e52c77e0e9fd78049fadae63167",
+      "source": "knowledgegraph.py",
+      "destination": "vendor/onto_knowledgegraph.py",
+      "blob_sha": "1c1f85a574f7b757d00d8e413f44642094f5b0b0",
+      "sha256": "9a5e36dc4aebba605bd8b50a6495d0d46b11c279a7a7d02272abb0cdb8d5e995"
+    },
+    {
+      "repository": "myon-bioinformatics/ONTO",
+      "ref": "main",
+      "commit": "8ed42c9493865e52c77e0e9fd78049fadae63167",
+      "source": "LICENSE",
+      "destination": "vendor/ONTO-LICENSE",
+      "blob_sha": "4ec4989b801bf1a3df6184d21f79e6e7ed5931f6",
+      "sha256": "15f66204c4a6a1ce0c94f0ed4319ff9400f872e85fd32c95f21695c2f231af59"
     }
   ]
 }

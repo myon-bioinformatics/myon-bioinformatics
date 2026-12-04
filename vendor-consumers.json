@@ -41,6 +41,17 @@
           "source": "pythlib/conditions.py",
           "destination": "vendor/pythdragoras_conditions.py",
           "license": "vendor/PythDRagoras-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/ONTO",
+          "source": "ontology.py",
+          "destination": "vendor/onto_ontology.py",
+          "license": "vendor/ONTO-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/ONTO",
+          "source": "knowledgegraph.py",
+          "destination": "vendor/onto_knowledgegraph.py"
         }
       ]
     },

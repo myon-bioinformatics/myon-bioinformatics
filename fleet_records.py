@@ -25,7 +25,11 @@ never removes an older counterexample). Output is sorted and capped (LIMIT); wha
 from __future__ import annotations
 
 import ast, fnmatch, hashlib, json, re, tomllib
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
+from runpy import run_path
+
+_ONTO = run_path(str(Path(__file__).resolve().parent / "vendor/onto_ontology.py"))
+_ONTO_GRAPH = run_path(str(Path(__file__).resolve().parent / "vendor/onto_knowledgegraph.py"))
 
 OWNER = "myon-bioinformatics"
 PARENT = "myon-bioinformatics"
@@ -60,7 +64,7 @@ FAILED = {"failure", "cancelled", "timed_out", "action_required", "startup_failu
 PASSED = {"success", "skipped", "neutral"}
 __all__ = ["STATES", "COMPARE", "BASIS", "Relations", "collect", "tests_for", "receipt_layers", "ci_state",
            "compare_runs", "ci_timing", "ci_junit_timing_receipt", "ci_heartbeat", "follow_main_tree_matches", "pr_relations", "canonical_names",
-           "relation_cycles", "key_report", "LIMIT"]
+           "LIMIT"]
 
 
 def short(name):
@@ -114,40 +118,7 @@ class Relations:
         findings = {(f["kind"], f["repository"], f["subject"]): f for f in self.findings}
         return {"relations": kept, "kinds": dict(sorted(kinds.items())), "dropped": len(unique) - len(kept),
                 "findings": [findings[k] for k in sorted(findings)], "coverage": dict(sorted(self.coverage.items())),
-                "cycles": relation_cycles(kept)}
-
-
-def key_report(items, candidates):
-    """Can an attribute set serve as the key of these entries? One verdict per candidate (a tuple of field names).
-
-    key        : complete and unique — it may be promoted from a handle to the identity.
-    repeat     : unique except for entries that are equal in every field (the same entry listed twice).
-    collides   : one value names entries that differ — not an identity; ``examples`` lists some values.
-    incomplete : some entry lacks a field, or there are no observations.
-    Collisions take precedence over missing fields; both counts are always retained.
-    Values use canonical JSON identity (including type), not their display strings.
-    A verdict is about these entries only; one more entry can turn ``key`` into ``collides``.
-    """
-    items = list(items)
-    out = {}
-    for fields in candidates:
-        fields = tuple(fields)
-        if not fields or any(not isinstance(f, str) or not f or "+" in f for f in fields) or len(set(fields)) != len(fields):
-            raise ValueError("candidates require distinct nonempty field names without '+'")
-        groups, labels, missing = {}, {}, 0
-        for item in items:
-            if any(item.get(f) in (None, "") for f in fields):
-                missing += 1
-                continue
-            key = tuple(json.dumps(item[f], sort_keys=True, ensure_ascii=False, allow_nan=False) for f in fields)
-            labels[key] = "+".join(str(item[f]) for f in fields)
-            groups.setdefault(key, []).append(json.dumps(item, sort_keys=True, ensure_ascii=False, allow_nan=False))
-        repeats = sorted(k for k, v in groups.items() if len(v) > 1 and len(set(v)) == 1)
-        conflicts = sorted(k for k, v in groups.items() if len(set(v)) > 1)
-        verdict = "collides" if conflicts else "incomplete" if missing or not items else "repeat" if repeats else "key"
-        out["+".join(fields)] = {"verdict": verdict, "distinct": len(groups), "repeats": len(repeats), "collisions": len(conflicts),
-                                 "missing": missing, "examples": [labels[k] for k in (conflicts or repeats)[:5]]}
-    return out
+                "cycles": _ONTO_GRAPH["relation_cycles"](kept)}
 
 
 def canonical_names(discovery):
@@ -369,7 +340,7 @@ def _corpus(rel, fleet, repo, rev, path, items, names):
             rel.add("derived_from", f"{repo}:{xml}", f"{repo}:{golden}", lock, method="junit-corpus", value=value,
                     state="success" if golden in files else "not_collected")
     whole = [x for x in items if isinstance(x, dict) and x.get("id")]
-    identity = key_report([x for x in items if isinstance(x, dict)],
+    identity = _ONTO["key_report"]([x for x in items if isinstance(x, dict)],
                           [("id",), ("id", "source_file"), ("repo", "run_id", "artifact")])
     contents = {}
     for item in whole:
@@ -1246,33 +1217,3 @@ def ci_heartbeat(repository, workflow_id, head_sha, discovery, *,
         return dict(result, reason="successful_verification_unverified")
     return dict(result, state=state, reason="main_run_observed",
                 priority="urgent" if state == "failure" else None)
-
-
-# ---------------------------------------------------------------- walking the relations
-
-def relation_cycles(edges, *, limit=5):
-    """Representative cycles among relations (reported; nothing stops on them — evidence graphs need not be DAGs)."""
-    out = {}
-    for e in edges:
-        out.setdefault(e["source"], []).append(e["target"])
-    colour, cycles = {}, []
-    for start in sorted(out):
-        if colour.get(start):
-            continue
-        stack = [(start, iter(sorted(out.get(start, ()))))]
-        path, colour[start] = [start], 1
-        while stack and len(cycles) < limit:
-            node, children = stack[-1]
-            child = next(children, None)
-            if child is None:
-                colour[node] = 2
-                stack.pop()
-                path.pop()
-            elif colour.get(child) == 1:
-                cycles.append(path[path.index(child):] + [child])
-            elif not colour.get(child):
-                colour[child] = 1
-                path.append(child)
-                stack.append((child, iter(sorted(out.get(child, ())))))
-    return cycles
-

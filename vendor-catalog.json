@@ -573,6 +573,18 @@
           "reason": "locked_vendor_copy"
         }
       }
+    },
+    {
+      "repository": "myon-bioinformatics/ONTO",
+      "commit": "8ed42c9493865e52c77e0e9fd78049fadae63167",
+      "source": "ontology.py",
+      "reason": "Canonical graph identity and cycle inspection adopted by the fleet evidence layer; typed collision semantics and generic regression tests now live in ONTO."
+    },
+    {
+      "repository": "myon-bioinformatics/ONTO",
+      "commit": "8ed42c9493865e52c77e0e9fd78049fadae63167",
+      "source": "knowledgegraph.py",
+      "reason": "Canonical graph identity and cycle inspection adopted by the fleet evidence layer; typed collision semantics and generic regression tests now live in ONTO."
     }
   ]
 }

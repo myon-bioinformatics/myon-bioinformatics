@@ -63,7 +63,7 @@ withdrawn: a thing gets a handle at once and a key only when the observations su
 | 5 🔑 promote | an attribute set that is complete and unique, and survives change, becomes the key; old handles stay as aliases | `repository_id` over the name, `previous_names` |
 | 6 🚨 demote | a key that collides is reported, never overwritten | `duplicate-id`, identity conflict of a repository |
 
-`key_report(items, candidates)` is step 5 and 6 for any list of entries: per candidate it says `key`, `repeat`
+`ONTO/ontology.py:key_report(items, candidates)` (the parent's verified vendor) is step 5 and 6 for any list of entries: per candidate it says `key`, `repeat`
 (the same entry twice), `collides` or `incomplete`, for those entries only. On the Err-o-RoadRunner corpus
 (458 entries): `id` collides for 7 ids; the colliding entries differ in `source_file` and `sha256`;
 `id+source_file` is unique where present but 101 entries lack it, so it is `incomplete` and not promoted.
@@ -90,7 +90,8 @@ One owner per kind of logic; the others call it or read its output, and nothing 
 
 | Logic | Owner | Others |
 | --- | --- | --- |
-| identifiers, relation vocabulary, basis / compare / state, key promotion, impact and basis walks | parent: `fleet_records.py`, `vendor_fleet_plan.py` | read `fleet.jsonld`; mcp-toolcall-lab `fleet_query` passes through |
+| identifiers, relation vocabulary, basis / compare / state, impact and basis walks | parent: `fleet_records.py`, `vendor_fleet_plan.py` | read `fleet.jsonld`; mcp-toolcall-lab `fleet_query` passes through |
+| generic key promotion and representative cycle detection | ONTO: `ontology.py`, `knowledgegraph.py` | pinned sources in `vendor/`; parent only calls them |
 | proofs between rules (exclusive, implies), rule classes | PythDRagoras `bitwise_surrogate.py` | Aoi takes it by subtree |
 | ledgers that shorten text, round trip, cost with the codebook | TalkCompress | the parent's compressed facts and `rule_graph`'s listing reuse the idea, not the code |
 | GitHub reads (runs, attempts, heads) | gh_identity | `ci_state` takes its rows |
@@ -141,7 +142,7 @@ Dependency edges additionally carry `registered`: whether `vendor-consumers.json
   sets `retried_after_failure`; separate jobs (environments) stay separate.
 - CI生存確認: `ci_heartbeat(repository, workflow_id, head_sha, discovery, expected=…, overdue=…, complete_from_start=…)` は既存 `gh_identity.workflow_run_discovery` の厳密な main・SHA・event・workflow ID 検索結果を `ci_state` に渡す。期待した実行で猶予を過ぎ、先頭から完全に取得してもrunが無い場合のみ `not_collected / expected_run_missing / critical` とする。全attemptが取消・skip・neutralのまま猶予を過ぎた場合は `required_verification_missing` と区別する。発火条件が不明、途中ページ・取得不能・別SHA/PR専用CIは `unverifiable` であり成功や停止確定ではない。呼出元が workflow 定義と差分から期待条件・猶予を決める。定期実行の時刻・回次の検証は呼出元の責務で、このhead限定APIはcronを評価しない。
 - 自動更新後の `follow-main/1` 証跡については `follow_main_tree_matches(head_sha, tree_sha, receipt)` で既存のpush/検証済みtreeの同一性を照合できる。ただし元Artifact、run/attempt/job、成功した検査範囲との照合が別途必要であり、独立CI成功には置き換えない。新しい監視・記録形式や診断エンジンは作らない。
-- Evidence graphs need not be DAGs: `relation_cycles` reports cycles and the walk continues for the rest;
+- Evidence graphs need not be DAGs: ONTO's `knowledgegraph.relation_cycles` reports cycles and the walk continues for the rest;
   `graphlib` orders only the update plan.
 
 ## 3. Record adapters (existing formats, recognised by content)
