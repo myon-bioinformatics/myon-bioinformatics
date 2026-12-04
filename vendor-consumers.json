@@ -615,6 +615,12 @@
           "repository": "myon-bioinformatics/myon-bioinformatics",
           "source": "fleet_check.py",
           "destination": "vendor/fleet_check.py"
+        },
+        {
+          "repository": "myon-bioinformatics/xprobe",
+          "source": "xprobe.py",
+          "destination": "vendor/xprobe.py",
+          "license": "vendor/xprobe-LICENSE"
         }
       ]
     },
