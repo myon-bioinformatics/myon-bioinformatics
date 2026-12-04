@@ -177,6 +177,25 @@ imports in the supplied checkout. It does not infer semantic responsibility,
 verify remote current heads, or overwrite any source, lock, or evidence. A
 change in responsibilities still needs human review and real tests.
 
+### At least one specialist reuse per active repository
+
+For each public, non-archived repository owned by this account, aim for at
+least one verified, useful reuse of another sibling's canonical specialist
+capability beyond `cli_args`, generic launchers, and baseline fleet/CI checks.
+An existing product, build, test or CI call counts when it actually exercises
+the capability; a vendored file, documentation link or unused import alone
+does not. Count existing integrations first and migrate only real overlap.
+
+Record the consumer, owner, canonical file/API, source revision or verified
+checkout, actual caller and successful regression evidence. A missing
+observation is unverified rather than a pass. Prioritize gaps and remove
+superseded implementations in the same migration. Preserve standalone
+entry-point contracts; use test/build-only adoption when a runtime dependency
+would undermine them. Do not introduce placeholder calls, extra workflow
+files, cyclic runtime dependencies or compatibility layers merely to meet
+the minimum. If no useful integration is found, record the gap and inspect
+the next candidate rather than add dead code.
+
 ### Mandatory declarative CI (RFP)
 
 **Non-declarative CI is not allowed (宣言型CI以外NG).** This is a MUST

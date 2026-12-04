@@ -192,7 +192,9 @@ POST_BASELINE_ENROLLMENTS = {
                                                 "vendor/pythdragoras_conditions.py", "vendor/PythDRagoras-LICENSE"},
     # Shared child checks (parent #292/#294); the adopters are re-observed in child_reobservations.json.
     **{f"myon-bioinformatics/{name}": {"vendor/fleet_check.py"} for name in (
-        "yourself", "nvd_nist_known_vulns", "ascii_artist", "cli_args", "gh_identity")},
+        "yourself", "nvd_nist_known_vulns", "ascii_artist", "gh_identity")},
+    # cli_args #110 uses xprobe for CLI surface discovery; old lock observations predate it.
+    "myon-bioinformatics/cli_args": {"vendor/fleet_check.py", "vendor/xprobe.py", "vendor/xprobe-LICENSE"},
     # + PythDRagoras for the alignment metrics (search_seq #83), registered at the 11/23 refresh.
     "myon-bioinformatics/SciSeqInfSuites": {"vendor/fleet_check.py", "vendor/myon-bioinformatics-LICENSE",
                                                         "vendor/pythdragoras.py", "vendor/pythdragoras-LICENSE",

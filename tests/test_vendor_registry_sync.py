@@ -10,7 +10,7 @@ import vendor_catalog
 import vendor_consumers
 import vendor_fleet_plan
 import vendor_sync
-from test_vendor_contracts import baseline_registry
+from test_vendor_contracts import baseline_registry, before_later_enrollments
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -27,10 +27,9 @@ def load(path):
 
 def test_cli_args_registry_matches_reviewed_pr28_lock():
     registry = load("vendor-consumers.json")
-    # PR #28 predates the shared fleet_check.py entry (cli_args #53, re-observed in child_reobservations.json).
-    row = next(c for c in registry["consumers"] if c["repository"] == CLI_ARGS)
-    row["entries"] = [e for e in row["entries"] if e["source"] != "fleet_check.py"]
+    # Preserve the exact historical lock while excluding explicitly later enrollments.
     lock = load("tests/fixtures/cli-args-pr28.lock.json")
+    registry = before_later_enrollments(registry, CLI_ARGS, lock)
     assert len(lock["files"]) == 2
     assert vendor_consumers.compare(registry, lock, CLI_ARGS)["matches"]
     assert all(x["ref"] == x["commit"] for x in lock["files"])
@@ -51,7 +50,9 @@ def test_py_launch_is_registered_for_cli_args_not_auto_proposed():
     assert py_launch[0]["destination"] == "vendor/py_launch.cjs"
     fleet = [x for x in result["rows"] if x["source"] == "fleet_check.py"]
     assert [(x["action"], x["destination"]) for x in fleet] == [("registered", "vendor/fleet_check.py")]
-    assert result["counts"]["registered"] == 2
+    xprobe = [x for x in result["rows"] if x["source"] == "xprobe.py"]
+    assert [(x["action"], x["destination"]) for x in xprobe] == [("registered", "vendor/xprobe.py")]
+    assert result["counts"]["registered"] == 3
 
 
 # ═══ 🪡 Ironmate ══════════════════════════════════════════════════════════════════════════════════════════
