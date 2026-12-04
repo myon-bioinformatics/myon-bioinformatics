@@ -172,24 +172,20 @@ def scan(root, policy):
     return sorted(findings, key=lambda f: (f.get("path", ""), f["kind"], f.get("symbol", "")))
 
 
-def discover(checkouts):
-    """Suggest identical nontrivial function bodies, including differently named copies."""
-    grouped = defaultdict(list)
-    for repo, root in sorted(checkouts.items()):
-        for rel, path in python_files(root):
-            for name, kind, node in symbols(path.read_text(encoding="utf-8"), rel):
-                if kind != "function":
-                    continue
-                body = node.body[:]
-                if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant) and isinstance(body[0].value.value, str):
-                    body = body[1:]
-                if sum(1 for item in body for _ in ast.walk(item)) < 15:
-                    continue
-                raw = ast.dump(ast.Module(body=body, type_ignores=[]), include_attributes=False)
-                digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()
-                grouped[digest].append({"repository": repo, "path": rel, "line": node.lineno, "symbol": name})
-    return [{"ast_sha256": digest, "locations": locations, "nonblocking": True}
-            for digest, locations in sorted(grouped.items()) if len(locations) > 1][:30]
+def discover(checkouts, provider_source):
+    """Delegate candidate discovery to the explicitly selected, trusted xprobe."""
+    import runpy
+
+    provider_source = Path(provider_source).resolve(strict=True)
+    if not provider_source.is_file() or provider_source.suffix != ".py":
+        raise ValueError("expected an explicit xprobe Python source")
+    provider = runpy.run_path(str(provider_source))
+    return provider["duplicate_python_symbols"](
+        [root for _, root in sorted(checkouts.items())],
+        exclude_dirs=tuple(sorted(SKIP | {"venv", "node_modules"})),
+        include_hidden=True, max_files=5000, max_bytes=1_000_000,
+        max_symbols=100000, fingerprint_mode="renamed",
+    )
 
 
 def main(argv=None):
@@ -200,7 +196,8 @@ def main(argv=None):
     mode.add_argument("--checkout", action="append", default=[], metavar="OWNER/REPO=PATH")
     mode.add_argument("--current-checkout", metavar="OWNER/REPO=PATH",
                       help="check the current CI caller; report not-enrolled for an unregistered repository")
-    parser.add_argument("--discover", action="store_true", help="report AST clones without blocking")
+    parser.add_argument("--discover", type=Path, metavar="XPROBE_SOURCE",
+                        help="report rename-normalized candidates via a trusted xprobe source; incomplete scans fail")
     args = parser.parse_args(argv)
     try:
         policies = {record["consumer"]: record for record in read_contract(args.contract)["policies"]}
@@ -226,11 +223,13 @@ def main(argv=None):
             problems = scan(root, policies[name])
             checked[name] = {"status": "fail" if problems else "pass", "findings": problems}
         out = {"schema": SCHEMA, "checked": checked}
-        if args.discover:
-            out["candidate_clones"] = discover(checkouts)
+        if args.discover is not None:
+            out["candidate_clones"] = discover(checkouts, args.discover)
         print(json.dumps(out, ensure_ascii=False, sort_keys=True, indent=2))
+        if args.discover is not None and not out["candidate_clones"]["complete"]:
+            return 2
         return 1 if any(row["findings"] for row in checked.values()) else 0
-    except (OSError, ValueError, TypeError, KeyError, SyntaxError, UnicodeError) as exc:
+    except (OSError, ValueError, TypeError, KeyError, SyntaxError, UnicodeError, ImportError) as exc:
         print(f"implementation ownership: {exc}", file=sys.stderr)
         return 2
 

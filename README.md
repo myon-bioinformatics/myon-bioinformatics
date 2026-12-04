@@ -592,10 +592,10 @@ See [Pages operation, tests and recovery](docs/audit-pages.md).
 
 ```sh
 python -S scripts/implementation_scan.py --checkout myon-bioinformatics/myon-bioinformatics=.
-python -S scripts/implementation_scan.py --checkout myon-bioinformatics/myon-bioinformatics=. --discover
+python -S scripts/implementation_scan.py --checkout myon-bioinformatics/myon-bioinformatics=. --discover ../xprobe/xprobe.py
 # 複数チェックアウトがある場合は --checkout OWNER/REPO=PATH を追加可能
 ```
 
-`--discover` は同一AST本体を持つ関数を**削除候補として報告するだけ**で、同名や構文一致を意味的な重複と断定せずCIを落としません。
+`--discover XPROBE_SOURCE` は明示した信頼済み xprobe の名前正規化 AST 検査へ委譲します。候補は意味的な重複と断定せずCIを落としませんが、検査範囲が不完全な場合は終了コード2です。CI は検証済みの xprobe コミットを固定して取得し、個別の重複検出アルゴリズムを維持しません。
 確認できた重複の正規提供元と不要な利用側実装を契約へ記録した後に、再導入を失敗させます。
 vendorの取得・正規同期は既存の `vendor_sync.py` が担当します。

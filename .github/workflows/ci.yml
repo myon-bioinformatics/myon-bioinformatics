@@ -127,8 +127,19 @@ jobs:
       - run: python -m py_compile gh_ops.py gh_workflow.py vendor_consumers.py tools/parent_pin_check.py
       - name: Verify enrolled GitHub identity dependency (offline)
         run: python -S vendor_sync.py check --manifest vendor.lock.json
+      - name: Checkout verified xprobe discovery provider
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: myon-bioinformatics/xprobe
+          ref: 1f66bb9f1e3dca8097ffe2eae8cf490922172ddb
+          path: .rfp-deps/xprobe
+          persist-credentials: false
+          sparse-checkout: /xprobe.py
+          sparse-checkout-cone-mode: false
       - name: Reject independent implementations of canonical providers
-        run: python -S scripts/implementation_scan.py --checkout myon-bioinformatics/myon-bioinformatics=.
+        run: >-
+          python -S scripts/implementation_scan.py --checkout myon-bioinformatics/myon-bioinformatics=.
+          --discover .rfp-deps/xprobe/xprobe.py
       - name: Exercise stdlib without site packages
         run: python -S tests/stdlib_runtime_smoke.py
       - name: Verify committed uv.lock matches pyproject.toml

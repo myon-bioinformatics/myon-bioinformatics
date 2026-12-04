@@ -75,16 +75,36 @@ def test_invalid_contract_and_missing_checkout_fail_closed(tmp_path, capsys):
 
 
 def test_discovery_is_nonblocking(tmp_path, capsys):
+    provider = ROOT / ".rfp-deps/xprobe/xprobe.py"
+    if not provider.is_file():
+        pytest.skip("explicit xprobe checkout not available outside provider-enabled CI")
     root, contract, _ = setup_repo(tmp_path)
-    code = ("    first = [i for i in range(20)]\n"
-            "    second = [i * i for i in first if i > 4]\n"
-            "    return sum(second) + len(first)\n")
-    (root / "src/a.py").write_text("def alpha():\n" + code)
-    (root / "src/b.py").write_text("def beta():\n" + code)
-    assert scanner.main(["--contract", str(contract), "--checkout", f"user/repo={root}", "--discover"]) == 0
-    data = json.loads(capsys.readouterr().out)
-    assert any({row["symbol"] for row in entry["locations"]} == {"alpha", "beta"}
-               and entry["nonblocking"] for entry in data["candidate_clones"])
+    first = ("def alpha(values):\n    result = [v * 2 for v in values]\n"
+             "    return sum(result)\n")
+    second = ("def beta(items):\n    terms = [i * 2 for i in items]\n"
+              "    return sum(terms)\n")
+    (root / "src/a.py").write_text(first, encoding="utf-8")
+    (root / "src/b.py").write_text(second, encoding="utf-8")
+    (root / "src/different.py").write_text(second.replace("sum(terms)", "max(terms)"), encoding="utf-8")
+    args = ["--contract", str(contract), "--checkout", f"user/repo={root}", "--discover", str(provider)]
+    assert scanner.main(args) == 0
+    report = json.loads(capsys.readouterr().out)["candidate_clones"]
+    assert report["complete"] and report["fingerprint_mode"] == "renamed"
+    assert [{row["name"] for row in group["definitions"]} for group in report["groups"]] == [
+        {"alpha", "beta"}
+    ]
+    (root / "broken.py").write_text("def broken(", encoding="utf-8")
+    assert scanner.main(args) == 2
+    assert not json.loads(capsys.readouterr().out)["candidate_clones"]["complete"]
+
+
+def test_discovery_requires_explicit_existing_provider(tmp_path, capsys):
+    root, contract, _ = setup_repo(tmp_path)
+    args = ["--contract", str(contract), "--checkout", f"user/repo={root}"]
+    assert scanner.main(args) == 0
+    capsys.readouterr()
+    assert scanner.main(args + ["--discover", str(tmp_path / "missing.py")]) == 2
+    assert "implementation ownership:" in capsys.readouterr().err
 
 
 def test_does_not_execute_target_sources(tmp_path):
@@ -97,6 +117,9 @@ def test_canonical_scanner_is_in_existing_ci_job():
     workflow = (ROOT / ".github/workflows/ci.yml").read_text()
     assert "python -S scripts/implementation_scan.py --checkout myon-bioinformatics/myon-bioinformatics=." in workflow
     assert workflow.count('"docs/implementation-ownership.json"') == 2
+    assert "repository: myon-bioinformatics/xprobe" in workflow
+    assert "ref: 1f66bb9f1e3dca8097ffe2eae8cf490922172ddb" in workflow
+    assert "--discover .rfp-deps/xprobe/xprobe.py" in workflow
 
 
 def test_current_checkout_mode_distinguishes_unenrolled_from_pass(tmp_path, capsys):
