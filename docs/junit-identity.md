@@ -210,8 +210,8 @@ for a consumer that still selects an older reusable workflow revision.
 
 After original collection, investigation and repair-handoff uploads, the
 collector checks out only the four files required by the merged
-[TalkCompress public CLI](https://github.com/myon-bioinformatics/TalkCompress/blob/8f8cf582e6853071d37723277e05fd5ec09c45ca/talkcompress.py).
-It invokes `pack-json --mode encode --require-zlib-saving` on the fixed allowlist
+[TalkCompress public CLI](https://github.com/myon-bioinformatics/TalkCompress/blob/a92e309ffabbc0cf69dc2280c6b47e6b4e0ca1f5/talkcompress.py).
+It invokes `pack-json --mode encode --fine-grained --require-zlib-saving` on the fixed allowlist
 `identity/collection.json`, `identity/timing.json`, `handoff/handoff.json`.
 No raw JUnit, raw logs, investigation bodies or JSONL are input.
 The existing redaction, artifact identity, status, run/attempt association,
@@ -219,6 +219,12 @@ permissions and required collection/repair contracts are unchanged. The
 log-only path can use its already-published handoff if present.
 
 Every result includes dictionary, escaping, header and SHA-256 costs.
+The opt-in fine-grained search compares at most 16 distinct ranked dictionary
+candidates (including the previous coarse candidates); it does not add any
+checkouts, tokenizers, jobs or artifact uploads. Existing one-minute timeouts
+bound the optional work. The measured byte totals and Actions step durations
+are evidence for evaluation, not a guaranteed CI speedup. Each eligible JSON
+is selected independently, so one run may produce several packets.
 A self-contained packet is emitted only when its UTF-8 length and its complete
 zlib-compressed length strictly beat the original, and byte-exact restoration
 has been verified. No previous run or external dictionary is needed.
@@ -230,7 +236,7 @@ artifact is required. Successful packets are uploaded to
 authoritative. This is an additional consumer transport, not a replacement for
 GitHub's already-ZIP-compressed artifacts or a measured CI speedup.
 
-Decode a packet with the same four files at `8f8cf582e6853071d37723277e05fd5ec09c45ca`:
+Decode a packet with the same four files at `a92e309ffabbc0cf69dc2280c6b47e6b4e0ca1f5`:
 
 ```sh
 python -S shared-talkcompress/talkcompress.py pack-json --mode decode \

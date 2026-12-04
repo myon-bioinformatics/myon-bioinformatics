@@ -137,8 +137,8 @@ Elan の配布物を固定版と SHA-256 で検査してから、利用側の固
 
 共通 `reusable-lean-verify.yml` は検証結果の原本 `lean-verification/report.json` を
 必ず先に保存し、その保存が成功した場合のみ、統合済みTalkCompressの
-[公開CLI](https://github.com/myon-bioinformatics/TalkCompress/blob/8f8cf582e6853071d37723277e05fd5ec09c45ca/talkcompress.py) を固定SHAで取得する。
-`pack-json --mode encode --require-zlib-saving` で辞書・SHA-256・全封筒込みの容量を比較し、
+[公開CLI](https://github.com/myon-bioinformatics/TalkCompress/blob/a92e309ffabbc0cf69dc2280c6b47e6b4e0ca1f5/talkcompress.py) を固定SHAで取得する。
+`pack-json --mode encode --fine-grained --require-zlib-saving` で辞書・SHA-256・全封筒込みの容量を比較し、
 UTF-8とzlibの双方で有利かつバイト完全復元が成立する場合に限り
 `lean-verification-transport` を追加保存する。前版は不要で、証明の合否・公理・入力の同一性は
 変化しない。上限超過や小さな報告は原文を利用する。実トークン数やZIPサイズの削減は未計測。

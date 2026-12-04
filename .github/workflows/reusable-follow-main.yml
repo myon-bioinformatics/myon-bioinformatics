@@ -128,7 +128,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: myon-bioinformatics/TalkCompress
-          ref: 8f8cf582e6853071d37723277e05fd5ec09c45ca
+          ref: a92e309ffabbc0cf69dc2280c6b47e6b4e0ca1f5
           path: .follow-main-transport
           persist-credentials: false
           sparse-checkout: |
@@ -145,7 +145,7 @@ jobs:
         run: >-
           python -S .follow-main-transport/talkcompress.py pack-json --mode encode
           --input "$RUNNER_TEMP/follow-main-audit.json"
-          --output .follow-main-transport/audit.packet.json --require-zlib-saving
+          --output .follow-main-transport/audit.packet.json --fine-grained --require-zlib-saving
       - name: Pack optional follow-main plan transport
         id: pack_plan
         if: ${{ !cancelled() && steps.talkcompress.outcome == 'success' && steps.follow.outcome == 'success' }}
@@ -154,7 +154,7 @@ jobs:
         run: >-
           python -S .follow-main-transport/talkcompress.py pack-json --mode encode
           --input "$RUNNER_TEMP/follow.json"
-          --output .follow-main-transport/plan.packet.json --require-zlib-saving
+          --output .follow-main-transport/plan.packet.json --fine-grained --require-zlib-saving
       - name: Preserve optional follow-main transport
         if: ${{ !cancelled() && steps.talkcompress.outcome == 'success' && steps.pack_audit.outcome != 'failure' && steps.pack_plan.outcome != 'failure' && hashFiles('.follow-main-transport/audit.packet.json', '.follow-main-transport/plan.packet.json') != '' }}
         continue-on-error: true

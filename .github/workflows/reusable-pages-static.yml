@@ -366,7 +366,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: myon-bioinformatics/TalkCompress
-          ref: 8f8cf582e6853071d37723277e05fd5ec09c45ca
+          ref: a92e309ffabbc0cf69dc2280c6b47e6b4e0ca1f5
           path: .pages-transport
           persist-credentials: false
           sparse-checkout: |
@@ -383,7 +383,7 @@ jobs:
         run: >-
           python3 -S .pages-transport/talkcompress.py pack-json --mode encode
           --input pages-inspection.json
-          --output .pages-transport/inspection.packet.json --require-zlib-saving
+          --output .pages-transport/inspection.packet.json --fine-grained --require-zlib-saving
       - name: Pack optional Pages cache observation transport
         id: pack_observation
         if: ${{ !cancelled() && steps.talkcompress.outcome == 'success' && hashFiles('guide-cache-observation.json') != '' }}
@@ -392,7 +392,7 @@ jobs:
         run: >-
           python3 -S .pages-transport/talkcompress.py pack-json --mode encode
           --input guide-cache-observation.json
-          --output .pages-transport/observation.packet.json --require-zlib-saving
+          --output .pages-transport/observation.packet.json --fine-grained --require-zlib-saving
       - name: Preserve optional Pages evidence transport
         if: ${{ !cancelled() && steps.talkcompress.outcome == 'success' && steps.pack_inspection.outcome != 'failure' && steps.pack_observation.outcome != 'failure' && hashFiles('.pages-transport/inspection.packet.json', '.pages-transport/observation.packet.json') != '' }}
         continue-on-error: true

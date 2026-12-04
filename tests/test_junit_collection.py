@@ -557,7 +557,7 @@ def _talkcompress_cli(tmp_path, mode, source, output):
     args = [sys.executable, "-S", str(entry), "pack-json", "--mode", mode,
             "--input", str(source), "--output", str(output)]
     if mode == "encode":
-        args.append("--require-zlib-saving")
+        args.extend(["--fine-grained", "--require-zlib-saving"])
     result = run_command(Command(args), cwd=tmp_path, timeout=25)
     assert result.returncode == 0, result.stderr
     return json.loads(result.stdout)
@@ -572,7 +572,8 @@ def test_transport_on_real_collector_output_preserves_original(tmp_path):
     packet = tmp_path / "transport-collection.packet.json"
     report = _talkcompress_cli(tmp_path, "encode", source, packet)
     assert report["source_utf8_bytes"] == len(raw)
-    assert report["require_zlib_saving"]
+    assert report["require_zlib_saving"] and report["fine_grained"]
+    assert len(report["candidates"]) <= 16
     assert "SECRET" not in json.dumps(report)
     assert source.read_bytes() == raw
     if packet.exists():
@@ -604,6 +605,7 @@ def test_transport_can_win_against_zlib_with_bounded_shared_lexemes(tmp_path):
     report = _talkcompress_cli(tmp_path, "encode", source, packet)
     assert report["status"] == "verified_packet"
     assert report["roundtrip_verified"] is True
+    assert report["fine_grained"] and len(report["candidates"]) <= 16
     wire = packet.read_bytes()
     assert len(wire) < len(raw)
     assert len(zlib.compress(wire)) < len(zlib.compress(raw))

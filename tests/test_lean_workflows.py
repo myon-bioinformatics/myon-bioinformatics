@@ -179,7 +179,7 @@ class LeanWorkflowTests(unittest.TestCase):
         pack = self.step("Pack optional verified Lean report transport")
         upload = self.step("Preserve optional Lean report transport")
         self.assertLess(self.steps.index(original), self.steps.index(fetch))
-        self.assertEqual(fetch["with"]["ref"], "8f8cf582e6853071d37723277e05fd5ec09c45ca")
+        self.assertEqual(fetch["with"]["ref"], "a92e309ffabbc0cf69dc2280c6b47e6b4e0ca1f5")
         self.assertEqual(fetch["with"]["repository"], "myon-bioinformatics/TalkCompress")
         self.assertEqual(fetch["with"]["sparse-checkout"].splitlines(), [
             "talkcompress.py", "RulePeerCodec/snapshot_delta.py",
@@ -188,6 +188,7 @@ class LeanWorkflowTests(unittest.TestCase):
         self.assertIn("talkcompress.py pack-json --mode encode", pack["run"])
         self.assertIn('--input "${{ runner.temp }}/lean-verification/report.json"', pack["run"])
         self.assertIn("--require-zlib-saving", pack["run"])
+        self.assertIn("--fine-grained", pack["run"])
         self.assertIn("hashFiles('lean-verification.packet.json') != ''", upload["if"])
         self.assertEqual(upload["with"]["name"], "lean-verification-transport")
         for step in (fetch, pack, upload):

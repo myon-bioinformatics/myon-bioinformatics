@@ -144,14 +144,14 @@ def test_reusable_actionlint_only_transports_real_failure_evidence():
     assert raw["with"]["name"] == "rfp-findings-${{ job.check_run_id }}-${{ github.run_attempt }}"
     assert "steps.findings.outcome == 'success'" in fetch["if"]
     assert fetch["with"]["repository"] == "myon-bioinformatics/TalkCompress"
-    assert fetch["with"]["ref"] == "8f8cf582e6853071d37723277e05fd5ec09c45ca"
+    assert fetch["with"]["ref"] == "a92e309ffabbc0cf69dc2280c6b47e6b4e0ca1f5"
     assert fetch["with"]["sparse-checkout"].splitlines() == [
         "talkcompress.py", "RulePeerCodec/snapshot_delta.py",
         "RulePeerCodec/json_lexicon.py", "RulePeerCodec/json_packet.py"]
     assert "steps.talkcompress.outcome == 'success'" in pack["if"]
     assert "talkcompress.py pack-json --mode encode" in pack["run"]
     assert "--input .rfp-deps/parent/rfp-findings.json" in pack["run"]
-    assert "--require-zlib-saving" in pack["run"]
+    assert "--require-zlib-saving" in pack["run"] and "--fine-grained" in pack["run"]
     assert "steps.pack.outcome == 'success'" in upload["if"]
     assert "hashFiles('.rfp-deps/parent/rfp-findings.packet.json') != ''" in upload["if"]
     assert upload["with"]["name"] == "rfp-findings-transport-${{ job.check_run_id }}-${{ github.run_attempt }}"
@@ -2042,13 +2042,14 @@ def test_pages_transport_uses_only_original_inspection_and_observation_after_upl
     assert gate.index(raw) < gate.index(fetch)
     assert raw["with"]["path"].splitlines() == ["pages-inspection.json", "guide-cache-observation.json"]
     assert "steps.inspection_upload.outcome == 'success'" in fetch["if"]
-    assert fetch["with"]["ref"] == "8f8cf582e6853071d37723277e05fd5ec09c45ca"
+    assert fetch["with"]["ref"] == "a92e309ffabbc0cf69dc2280c6b47e6b4e0ca1f5"
     assert fetch["with"]["persist-credentials"] is False
     for name, source in (("inspection", "pages-inspection.json"), ("observation", "guide-cache-observation.json")):
         step = by_id["pack_" + name]
         assert f"hashFiles('{source}') != ''" in step["if"]
         assert "steps.talkcompress.outcome == 'success'" in step["if"]
         assert f"--input {source}" in step["run"] and "--require-zlib-saving" in step["run"]
+        assert "--fine-grained" in step["run"]
         assert step["continue-on-error"] is True and step["timeout-minutes"] == 1
     assert upload["with"]["path"].splitlines() == [".pages-transport/inspection.packet.json", ".pages-transport/observation.packet.json"]
     assert upload["with"]["name"] == "pages-inspection-transport-${{ needs.build.outputs.artifact_name }}-${{ github.run_attempt }}"
@@ -2098,7 +2099,7 @@ def test_follow_main_optional_transport_preserves_the_safe_push_and_original_evi
         "${{ runner.temp }}/follow-main-source.txt", "${{ runner.temp }}/follow-main-tool-sha.txt",
         "${{ runner.temp }}/follow-main-workflows.patch"]
     assert "steps.original_evidence.outcome == 'success'" in fetch["if"]
-    assert fetch["with"]["ref"] == "8f8cf582e6853071d37723277e05fd5ec09c45ca"
+    assert fetch["with"]["ref"] == "a92e309ffabbc0cf69dc2280c6b47e6b4e0ca1f5"
     assert fetch["with"]["repository"] == "myon-bioinformatics/TalkCompress"
     assert fetch["with"]["persist-credentials"] is False
     assert fetch["with"]["sparse-checkout"].splitlines() == [
@@ -2111,7 +2112,7 @@ def test_follow_main_optional_transport_preserves_the_safe_push_and_original_evi
         assert "talkcompress.py pack-json --mode encode" in step["run"]
         assert f'--input "$RUNNER_TEMP/{source}"' in step["run"]
         assert f"--output .follow-main-transport/{output}.packet.json" in step["run"]
-        assert "--require-zlib-saving" in step["run"]
+        assert "--require-zlib-saving" in step["run"] and "--fine-grained" in step["run"]
     assert upload["with"]["path"].splitlines() == [
         ".follow-main-transport/audit.packet.json", ".follow-main-transport/plan.packet.json"]
     assert upload["with"]["name"] == "follow-main-transport-${{ github.run_attempt }}"
