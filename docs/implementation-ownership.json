@@ -333,6 +333,44 @@
           ]
         }
       ]
+    },
+    {
+      "consumer": "myon-bioinformatics/NagoyAction",
+      "owners": [
+        {
+          "owner": "myon-bioinformatics/gh_identity",
+          "source": "gh_identity.py",
+          "vendor": "vendor/gh_identity.py",
+          "canonical_symbols": [
+            "verified_repo_ref",
+            "latest_release_commit",
+            "checkout_sha",
+            "overlay_checkout"
+          ],
+          "retired_symbols": [
+            {
+              "glob": "nagoyaction.py",
+              "kind": "function",
+              "name": "verify_repository"
+            },
+            {
+              "glob": "nagoyaction.py",
+              "kind": "function",
+              "name": "resolve_ref"
+            },
+            {
+              "glob": "nagoyaction.py",
+              "kind": "function",
+              "name": "parse_ls_remote"
+            },
+            {
+              "glob": "nagoyaction.py",
+              "kind": "function",
+              "name": "ls_remote"
+            }
+          ]
+        }
+      ]
     }
   ]
 }
