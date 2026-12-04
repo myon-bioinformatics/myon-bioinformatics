@@ -81,7 +81,7 @@ Hashed relative artifact paths distinguish reports, including equal filenames
 from different matrix artifacts. Inputs needed to reproduce a failure are not
 reconstructable from JUnit and must be attached separately.
 
-At most 100 XML reports, 1 MB per report, 20 MB total, and 1000 failure identities
+At most 100 XML reports, 4 MB per report, 20 MB total, and 1000 failure identities
 per report are consumed. Missing XML, invalid input and truncation produce a
 nonzero collector exit and a `complete: false` collection summary. Successful
 collection of failing tests returns zero; the producer job remains failed.

@@ -104,6 +104,8 @@ def import_reports():
     cases = []
     count = 0
     total_bytes = 0
+    # The observed 2.31 MB pytest reports are valid; keep a shared bounded budget.
+    report_byte_limit = 4_000_000
     investigation_reports = []
     has_failures = False
     report_root = Path("reports").absolute()
@@ -125,14 +127,14 @@ def import_reports():
             if path.is_symlink() or not path.is_file():
                 raise ValueError("non_regular")
             with path.open("rb") as stream:
-                raw = stream.read(1_000_001)
+                raw = stream.read(report_byte_limit + 1)
             total_bytes += len(raw)
-            if total_bytes > 20_000_000 or len(raw) > 1_000_000:
+            if total_bytes > 20_000_000 or len(raw) > report_byte_limit:
                 raise ValueError("byte_limit")
             diagnostic_text = raw.decode("utf-8")
             report = xprobe.cases_from_junit(
                 diagnostic_text, repository=os.environ["SOURCE_REPOSITORY"],
-                commit_sha=commit_sha, report_id=report_id,
+                commit_sha=commit_sha, report_id=report_id, max_bytes=report_byte_limit,
             )
             item.update(measured=True, truncated=report["truncated"], failures=len(report["cases"]))
             cases.extend(report["cases"])

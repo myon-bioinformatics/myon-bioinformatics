@@ -130,10 +130,33 @@ def test_no_report_is_not_success(tmp_path):
 
 
 def test_malformed_and_oversized_are_not_silent(tmp_path):
-    result, summary, cases = run_collection(tmp_path, {'a.xml': b'not XML secret', 'b.xml': b'x' * 1_000_001})
+    result, summary, cases = run_collection(tmp_path, {'a.xml': b'not XML secret', 'b.xml': b'x' * 4_000_001})
     assert result.returncode == 1 and not summary['complete'] and cases == []
     assert all(not row['measured'] for row in summary['reports'])
     assert 'secret' not in json.dumps(summary)
+
+
+def test_large_valid_matrix_reports_are_not_missing(tmp_path):
+    # Real mcp-toolcall-lab reports are about 2.31 MB each; a long parameter
+    # label is valid XML, not an indication of a failed or absent report.
+    xml = (b'<testsuite><testcase name="ok[' + b'x' * 2_312_428
+           + b']"/></testsuite>')
+    result, summary, cases = run_collection(tmp_path, {'job1/a.xml': xml, 'job2/b.xml': xml})
+    assert result.returncode == 0, result.stderr
+    assert summary['complete'] and not summary['missing_reports'] and not cases
+    assert all(row['measured'] for row in summary['reports'])
+
+
+def test_report_byte_limit_boundary_and_total_budget(tmp_path):
+    prefix, suffix = b'<testsuite>', b'</testsuite>'
+    xml = prefix + b' ' * (4_000_000 - len(prefix) - len(suffix)) + suffix
+    result, summary, _ = run_collection(tmp_path, {'job/a.xml': xml})
+    assert result.returncode == 0 and summary['complete']
+    # Use independent directories so the collector fixtures do not overlap.
+    aggregate = tmp_path / 'aggregate'
+    aggregate.mkdir()
+    result, summary, _ = run_collection(aggregate, {f'job/{i}.xml': xml for i in range(6)})
+    assert result.returncode == 1 and not summary['complete'] and summary['missing_reports']
 
 
 def test_truncated_cases_are_recorded(tmp_path):
@@ -277,7 +300,7 @@ def test_failure_investigation_keeps_passing_matrix_legs(tmp_path):
 @pytest.mark.parametrize('xml', [
     b'<testsuite><testcase><failure/></testcase>',
     b'<!DOCTYPE testsuite [<!ENTITY x "failure">]><testsuite><testcase><failure>&x;</failure></testcase></testsuite>',
-    b'<testsuite><testcase><failure/></testcase></testsuite>' + b' ' * 1_000_001,
+    b'<testsuite><testcase><failure/></testcase></testsuite>' + b' ' * 4_000_001,
     b'<testsuite>' + b'<testcase name="b"><failure/></testcase>' * 1001 + b'</testsuite>',
 ], ids=['malformed', 'doctype', 'oversized', 'truncated'])
 def test_invalid_or_truncated_evidence_cannot_start_investigation(tmp_path, xml):
