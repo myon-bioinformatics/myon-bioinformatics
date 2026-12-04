@@ -44,13 +44,13 @@
         },
         {
           "repository": "myon-bioinformatics/ONTO",
-          "source": "ontology.py",
+          "source": "ontolib/ontology.py",
           "destination": "vendor/onto_ontology.py",
           "license": "vendor/ONTO-LICENSE"
         },
         {
           "repository": "myon-bioinformatics/ONTO",
-          "source": "knowledgegraph.py",
+          "source": "ontolib/knowledgegraph.py",
           "destination": "vendor/onto_knowledgegraph.py"
         }
       ]
@@ -543,13 +543,13 @@
         },
         {
           "repository": "myon-bioinformatics/ONTO",
-          "source": "knowledgegraph.py",
+          "source": "ontolib/knowledgegraph.py",
           "destination": "errlib/knowledgegraph.py",
           "license": "vendor/ONTO-LICENSE"
         },
         {
           "repository": "myon-bioinformatics/ONTO",
-          "source": "ontology.py",
+          "source": "ontolib/ontology.py",
           "destination": "errlib/ontology.py"
         },
         {
@@ -799,13 +799,13 @@
         },
         {
           "repository": "myon-bioinformatics/ONTO",
-          "source": "ontology.py",
+          "source": "ontolib/ontology.py",
           "destination": "ontautology_shared/_onto/ontology.py",
           "license": "ontautology_shared/_onto/LICENSE"
         },
         {
           "repository": "myon-bioinformatics/ONTO",
-          "source": "knowledgegraph.py",
+          "source": "ontolib/knowledgegraph.py",
           "destination": "ontautology_shared/_onto/knowledgegraph.py"
         },
         {
@@ -819,6 +819,26 @@
           "source": "cli_args.py",
           "destination": "vendor/cli_args.py",
           "license": "vendor/cli_args-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/QueRyu",
+          "source": "LICENSE",
+          "destination": "ontautology_shared/_onto/QueRyu-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/QueRyu",
+          "source": "queryulib/graph_query.py",
+          "destination": "ontautology_shared/_onto/graph_query.py"
+        },
+        {
+          "repository": "myon-bioinformatics/xprobe",
+          "source": "LICENSE",
+          "destination": "tests/xprobe-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/xprobe",
+          "source": "scripts/branch_trace.py",
+          "destination": "tests/branch_trace.py"
         }
       ]
     },
@@ -875,8 +895,8 @@
           "destination": "vendor/fleet_check.py"
         },
         {
-          "repository": "myon-bioinformatics/OnTautoLogy",
-          "source": "tests/branch_trace.py",
+          "repository": "myon-bioinformatics/xprobe",
+          "source": "scripts/branch_trace.py",
           "destination": "tests/branch_trace.py"
         },
         {
@@ -898,6 +918,16 @@
           "repository": "myon-bioinformatics/ONTO",
           "source": "LICENSE",
           "destination": "taxolib/ONTO-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/xprobe",
+          "source": "LICENSE",
+          "destination": "tests/xprobe-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/xprobe",
+          "source": "xprobe.py",
+          "destination": "tests/xprobe.py"
         }
       ]
     },
@@ -930,6 +960,16 @@
           "repository": "myon-bioinformatics/ONTO",
           "source": "LICENSE",
           "destination": "topolib/ONTO-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/xprobe",
+          "source": "xprobe.py",
+          "destination": "tests/xprobe.py"
+        },
+        {
+          "repository": "myon-bioinformatics/xprobe",
+          "source": "LICENSE",
+          "destination": "tests/xprobe-LICENSE"
         }
       ]
     }
