@@ -185,7 +185,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--contract", type=Path,
                         default=Path(__file__).resolve().parents[1] / "docs/implementation-ownership.json")
-    mode = parser.add_mutually_exclusive_group(required=True)
+    mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--checkout", action="append", default=[], metavar="OWNER/REPO=PATH")
     mode.add_argument("--current-checkout", metavar="OWNER/REPO=PATH",
                       help="check the current CI caller; report not-enrolled for an unregistered repository")
@@ -193,6 +193,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         policies = {record["consumer"]: record for record in read_contract(args.contract)["policies"]}
+        if args.current_checkout is None and not args.checkout:
+            raise ValueError("at least one checkout is required")
         checkouts = {}
         checked = {}
         for entry in ([args.current_checkout] if args.current_checkout is not None else args.checkout):
