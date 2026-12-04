@@ -109,6 +109,61 @@
             "scripts/benchmark_query_retention.py",
             "scripts/benchmark_bundle_export.py"
           ]
+        },
+        {
+          "owner": "myon-bioinformatics/CaChereCyCle",
+          "source": "cacherecycle.py",
+          "vendor": "vendor/cacherecycle.py",
+          "canonical_symbols": [
+            "temporary_compressed",
+            "temporary_tar",
+            "archive_write",
+            "archive_pack",
+            "archive_list",
+            "archive_get"
+          ],
+          "retired_symbols": [
+            {
+              "glob": "queryu.py",
+              "kind": "function",
+              "name": "_temporary_stream"
+            },
+            {
+              "glob": "queryu.py",
+              "kind": "function",
+              "name": "temporary_compressed"
+            },
+            {
+              "glob": "queryu.py",
+              "kind": "function",
+              "name": "temporary_tar"
+            },
+            {
+              "glob": "queryu.py",
+              "kind": "function",
+              "name": "_add_tar_files"
+            },
+            {
+              "glob": "queryu.py",
+              "kind": "function",
+              "name": "_regular_tar_members"
+            },
+            {
+              "glob": "queryu.py",
+              "kind": "function",
+              "name": "_archive_main"
+            },
+            {
+              "glob": "queryu.py",
+              "kind": "function",
+              "name": "list_entries"
+            },
+            {
+              "glob": "queryu.py",
+              "kind": "class",
+              "name": "_TemporaryCompressed"
+            }
+          ]
         }
       ]
     },

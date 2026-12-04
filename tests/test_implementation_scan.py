@@ -131,3 +131,33 @@ def test_dependency_checkout_is_not_scanned_as_consumer(tmp_path):
     (dependency / "other.py").write_text("def canonical(): return 42\n")
     assert not any(name.startswith(".rfp-deps/") for name, _ in scanner.python_files(root))
     assert scanner.scan(root, policy) == []
+
+def test_queryu_retired_archive_implementations_use_locked_cccc(tmp_path):
+    policies = scanner.read_contract(ROOT / "docs/implementation-ownership.json")["policies"]
+    queryu = next(p for p in policies if p["consumer"] == "myon-bioinformatics/QueRyu")
+    owner = next(o for o in queryu["owners"] if o["owner"] == "myon-bioinformatics/CaChereCyCle")
+    assert owner["source"] == "cacherecycle.py"
+    assert owner["vendor"] == "vendor/cacherecycle.py"
+    root = tmp_path / "queryu"
+    (root / "vendor").mkdir(parents=True)
+    payload = "".join(f"def {name}(): pass\n" for name in owner["canonical_symbols"]).encode()
+    (root / owner["vendor"]).write_bytes(payload)
+    (root / "vendor.lock.json").write_text(json.dumps({"schema": "vendor-lock/1", "files": [{
+        "repository": owner["owner"], "source": owner["source"], "destination": owner["vendor"],
+        "commit": "a" * 40, "sha256": hashlib.sha256(payload).hexdigest(),
+    }]}))
+    # The acquisition API and bundle-specific member adapter remain local.
+    source = root / "queryu.py"
+    kept = "def _share_query(): pass\ndef _bundle_members(archive): pass\nclass Cache:\n    def get(self): pass\n"
+    source.write_text(kept)
+    assert scanner.scan(root, queryu) == []
+    for entry in owner["retired_symbols"]:
+        declaration = (f"class {entry['name']}: pass\n" if entry["kind"] == "class"
+                       else f"def {entry['name']}(): pass\n")
+        source.write_text(kept + declaration)
+        findings = scanner.scan(root, queryu)
+        assert [(f["kind"], f["symbol"]) for f in findings] == [
+            ("independent-implementation", entry["name"])]
+    source.write_text(kept)
+    (root / owner["vendor"]).write_bytes(payload + b"# tampered\n")
+    assert "modified-vendor-bytes" in {f["kind"] for f in scanner.scan(root, queryu)}
