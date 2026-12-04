@@ -151,7 +151,7 @@
       "repository": "myon-bioinformatics/BrowserTestKit",
       "stage": "成果物変換",
       "use_case": "ページ・環境を選んで画像比較シートを生成する",
-      "entrypoint": "python -S tools/browser_matrix.py <ROOT> --page 'flutter-*' --env 'Linux-*' --list",
+      "entrypoint": "python -S -m btklib.browser_matrix <ROOT> --page 'flutter-*' --env 'Linux-*' --list",
       "connection": "browser-test-kitの比較・要約から同じ選択を渡す",
       "status": "integrated",
       "verification": "Prior wave: 64 consumer tests plus actual Ironmate stdlib comparison/digest passed; remote merge rechecked",
@@ -160,7 +160,7 @@
       "observed_head": "e77d2a3f7b66f37c899832b261450b2bcd29f3dc",
       "implementation_pr": "https://github.com/myon-bioinformatics/BrowserTestKit/pull/110",
       "merge_commit": "b35370057de2d21e0306629787ad3d6668847fee",
-      "limitations": "Implementation lives in the browser-test-kit consumer; no duplicate Ironmate change needed."
+      "limitations": "Implementation lives in BrowserTestKit; use its current btklib.browser_matrix module. Prior test and merge evidence below/above is historical, not a new execution of the current entrypoint."
     },
     {
       "repository": "myon-bioinformatics/markdown",
