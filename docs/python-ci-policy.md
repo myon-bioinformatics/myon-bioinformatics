@@ -13,37 +13,27 @@ tested on the newest 3.x", "3.12 confirmed by SHA comparison" and
 runtime matrix that starts above the declared floor, including `"3.x"`.
 The rollout is tracked in #443.
 
-Runtime support and development tooling have separate floors. The parent vendor
-utilities retain their Python 3.9 standard-library contract; `gh_workflow.py`
-retains Python 3.10+. The `stdlib-runtime` jobs use `python -S` and `unittest`,
-without installing third-party packages. They exercise offline locked vendor
-materialization, tamper rejection, `fleet_check.check_imports`, and
-workflow-trigger parsing at the applicable floor.
-
-The parent runs its main regression suite on Python 3.15. Vendor portability
-also runs on Windows/macOS 3.15. The Linux parity job compares a representative
-runtime-planner result for 3.11–3.14 against 3.15. The declared runtime floors
-retain their own smoke tests. JUnit collection covers the main regression
-suite and the portability jobs.
+The parent CI exercises Python 3.12 and 3.15. The Linux regression and desktop
+portability suites use Python 3.15. The representative runtime-planner parity
+case compares 3.12 with the same 3.15 reference. The existing 3.12 launcher
+job and 3.15 regression job each run the stdlib smoke with python -S before
+their pytest suite. This preserves offline vendor, import and workflow-trigger
+checks without separate legacy runners. Older Python compatibility lanes are
+retired; this CI change does not rewrite published package metadata or claim
+that untested historical runtimes still work.
 
 Those pytest jobs install the `dev` group from `pyproject.toml` and invoke
 `uv run pytest`. The group lists lower bounds only. The parent's `uv.lock` is committed and
 pytest workflows set `UV_LOCKED=1`, so the lock is the explicit source of resolved
-versions and uv fails rather than rewriting it. The Python 3.9
-`ci.yml` launcher-floor smoke lane is an explicit exception: it uses
-`uv run --no-project` because the parent project requires >=3.11. In this
-mode `UV_LOCKED` does not apply, so the lane explicitly selects
-`pytest==8.4.2` (the last compatible major line). Its transitive tools are
-not governed by the parent lock; it is a runtime-compatibility probe, not
-a reproducibility claim for the parent development environment.
-`requires-python` there is the
-pytest job floor, not the 3.9 runtime floor of the stdlib tools. `pytest.ini`
+versions and uv fails rather than rewriting it. The legacy unlocked launcher
+probe is removed. The parent project metadata remains separate from the CI
+selection until its own lock is updated. `pytest.ini`
 puts the repository root on `pythonpath`, because `uv run pytest` starts the
 pytest console script and does not insert the working directory the way
 `python -m pytest` did. The dev group also includes `pip` so tools that resolve
 requirements in the same interpreter, such as `pytest_brief.py`, still can.
 `vendor_candidate.py` is started with `uv run python -S` so the pytest it
-launches is the one in that environment. Stdlib unittest lanes do not call uv.
+launches is the one in that environment. Stdlib smoke runs without site packages in the existing managed Python jobs.
 
 Active parent workflows pin current official setup releases by full commit SHA,
 with a version comment: setup-node v7.2.0 and setup-uv v10.4.1 (verified
@@ -76,7 +66,7 @@ repository root, runs `uv pip install` against the git URL at branch main.
 Resolved commits are written back into that catalog's `commit` fields in the
 CI workspace. Consumer repositories get no project file or committed lock from
 this flow; the parent's own `uv.lock` above is separate.
-Environments where uv does not apply (Python 3.9, `python -S`, uv missing)
+Environments where uv does not apply (`python -S`, uv missing)
 skip with a reason. `vendor.lock.json` and `child-heads.json` stay pinned. See
 `docs/uv-git-source-migration.md`. That earlier uv-git-source migration did
 not change child repositories or the child workflow template.
@@ -88,7 +78,7 @@ For each deterministic cross-version contract, run the same input against the
 same checkout on 3.15 and the supported older interpreters. The shared
 `.github/actions/compare-python-results` action runs a case once under Python
 3.15 and once per candidate on Linux, with separate temporary directories. Set
-`candidate-versions` to a space-separated list such as `"3.11 3.12 3.13 3.14"`.
+`candidate-versions` to `"3.12"` for the supported lower bound.
 The default candidate is 3.12. The existing shared action delegates managed Python
 command construction to the enrolled cli_args API (`uv_python_command`) and
 installs the candidate versions in one uv call. The 3.15 driver remains the
@@ -110,7 +100,7 @@ consumer root, pass its workflow's case JSON to the parent tool:
 
 ```sh
 python3.15 /path/to/parent/tools/compare_python_results.py "$CASE_JSON" \
-  --candidate python3.11 --candidate python3.12
+  --candidate python3.12
 ```
 
 ## Selecting suites for a pull request
@@ -138,4 +128,4 @@ paths and diffs the action cannot reliably inspect.
 documentation, product, and workflow outputs remain available to callers.
 
 
-The separate `py-launch-tests.yml` and `njs-launch-tests.yml` lanes have been retired. The existing Linux pytest and desktop vendor-portability jobs run both launcher suites on Python 3.15 and Node 26, sharing setup and JUnit upload. The consolidated Linux launcher-floor matrix retains the documented 3.9 runtime exception and checks 3.11/3.12. The redundant cross-product of older Python and latest Node is removed; desktop coverage uses the current interpreter. All produced reports are collected by the existing failure-identity job.
+The separate `py-launch-tests.yml` and `njs-launch-tests.yml` lanes have been retired. The existing Linux pytest and desktop vendor-portability jobs run both launcher suites on Python 3.15 and Node 26, sharing setup and JUnit upload. The Linux launcher-floor job checks 3.12 only and shares its setup with the stdlib smoke. The redundant cross-product of older Python and latest Node is removed; desktop coverage uses the current interpreter. All produced reports are collected by the existing failure-identity job.

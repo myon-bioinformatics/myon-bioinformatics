@@ -92,16 +92,9 @@ jobs:
       - name: Compare Python 3.15 with older Python results
         uses: ./.github/actions/compare-python-results
         with:
-          candidate-versions: "3.11 3.12 3.13 3.14"
+          candidate-versions: "3.12"
           case: >-
             {"script":"tools/runtime_plan.py","args":["--profiles","runtime-profiles.json","--profile","aoi-numeric-native","--environment","tests/fixtures/runtime_plan/synthetic-debian13-amd64.json"]}
-
-  stdlib-runtime:
-    # Exercise the explicit stdlib runtime floors separately from the 3.15 suite.
-    uses: ./.github/workflows/reusable-stdlib-runtime.yml
-    with:
-      python-versions: '["3.9","3.10"]'
-      commands: python -S tests/stdlib_runtime_smoke.py
 
   pytest:
     runs-on: ubuntu-latest
@@ -132,6 +125,8 @@ jobs:
       - run: python -m py_compile gh_ops.py gh_workflow.py vendor_consumers.py tools/parent_pin_check.py
       - name: Verify enrolled GitHub identity dependency (offline)
         run: python -S vendor_sync.py check --manifest vendor.lock.json
+      - name: Exercise stdlib without site packages
+        run: python -S tests/stdlib_runtime_smoke.py
       - name: Verify committed uv.lock matches pyproject.toml
         run: uv lock --check
       - name: Run tests with JUnit
@@ -252,7 +247,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python: ['3.9', '3.11', '3.12']
+        python: ['3.12']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -266,11 +261,9 @@ jobs:
           # Pull requests restore the cache and never write it; only main saves it.
           save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           prune-cache: true
-      - name: Verify legacy stdlib launcher floor
-        if: matrix.python == '3.9'
-        run: uv run --python 3.9 --no-project --with pytest==8.4.2 pytest -q tests/test_njs_launch.py --junitxml=reports/launcher-python.xml
-      - name: Verify declared modern launcher versions
-        if: matrix.python != '3.9'
+      - name: Exercise stdlib without site packages
+        run: uv run --no-sync --python "${{ matrix.python }}" python -S tests/stdlib_runtime_smoke.py
+      - name: Verify declared launcher floor
         run: uv run --python "${{ matrix.python }}" pytest -q tests/test_njs_launch.py --junitxml=reports/launcher-python.xml
       - name: Preserve launcher runtime evidence
         if: always()
@@ -282,14 +275,14 @@ jobs:
           retention-days: 14
 
   failure-identity:
-    needs: [compare, stdlib-runtime, pytest, py-launch-catalog-network, vendor-portability, launcher-floor]
+    needs: [compare, pytest, py-launch-catalog-network, vendor-portability, launcher-floor]
     if: ${{ !cancelled() }}
     permissions:
       contents: read
       actions: read
     uses: ./.github/workflows/reusable-junit-identity.yml
     with:
-      expected-reports: '["junit-parent-py3.15/junit.xml","junit-vendor-windows-latest-py3.15/vendor.xml","junit-vendor-macos-latest-py3.15/vendor.xml","junit-parent-py3.15/launcher-node.xml","junit-vendor-windows-latest-py3.15/launcher-node.xml","junit-vendor-macos-latest-py3.15/launcher-node.xml","junit-launcher-py3.9/launcher-python.xml","junit-launcher-py3.11/launcher-python.xml","junit-launcher-py3.12/launcher-python.xml"]'
+      expected-reports: '["junit-parent-py3.15/junit.xml","junit-vendor-windows-latest-py3.15/vendor.xml","junit-vendor-macos-latest-py3.15/vendor.xml","junit-parent-py3.15/launcher-node.xml","junit-vendor-windows-latest-py3.15/launcher-node.xml","junit-vendor-macos-latest-py3.15/launcher-node.xml","junit-launcher-py3.12/launcher-python.xml"]'
       output-artifact: parent-python-failure-identity
       producer-failed: ${{ contains(needs.*.result, 'failure') }}
       commit-sha: ${{ github.sha }}

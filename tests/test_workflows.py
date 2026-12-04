@@ -519,45 +519,31 @@ def test_first_failure_stops_the_job():
 
 
 # ═══ · stdlib runtime ci ═════════════════════════════════════════════════════════════════════════════════
-# Python 3.9 and 3.10 compatibility lanes get their interpreter from uv on current runners.
+# Supported interpreters share the existing setup and failure collector.
 
-def test_python_39_lane_uses_uv_on_current_runner_without_lowering_pytest_floor():
-    root = Path(__file__).resolve().parents[1]
-    workflow = yaml.load(
-        (root / ".github/workflows/ci.yml").read_text(),
-        Loader=yaml.BaseLoader,
-    )
-    call = workflow["jobs"]["stdlib-runtime"]
-    assert call["uses"] == "./.github/workflows/reusable-stdlib-runtime.yml"
-    assert json.loads(call["with"]["python-versions"]) == ["3.9", "3.10"]
-    assert call["with"]["commands"] == "python -S tests/stdlib_runtime_smoke.py"
-    runtime = yaml.load(
-        (root / ".github/workflows/reusable-stdlib-runtime.yml").read_text(),
-        Loader=yaml.BaseLoader,
-    )["jobs"]["runtime"]
-    assert runtime["runs-on"] == "${{ matrix.os }}"
-    assert runtime["strategy"]["matrix"]["os"] == ["ubuntu-latest"]
-    assert runtime["strategy"]["fail-fast"] == "false"
-    assert not any(step.get("uses", "").startswith("actions/setup-python@")
-                   for step in runtime["steps"])
-    setup = next(step for step in runtime["steps"] if step.get("uses", "").startswith("astral-sh/setup-uv@"))
-    assert "matrix.python" in setup["with"]["python-version"]
-    assert setup["with"]["activate-environment"] == "true"
-    pytest = workflow["jobs"]["pytest"]
-    assert pytest["runs-on"] == "ubuntu-latest"
-    assert pytest["strategy"]["matrix"]["python"] == ["3.15"]
-    check_lock = next(step for step in pytest["steps"] if step.get("run") == "uv lock --check")
+def test_stdlib_smoke_runs_in_existing_supported_python_jobs():
+    workflow = yaml.load((ROOT / ".github/workflows/ci.yml").read_text(), Loader=yaml.BaseLoader)
+    jobs = workflow["jobs"]
+    assert "stdlib-runtime" not in jobs
+    assert jobs["pytest"]["strategy"]["matrix"]["python"] == ["3.15"]
+    assert jobs["launcher-floor"]["strategy"]["matrix"]["python"] == ["3.12"]
+    for name in ("pytest", "launcher-floor"):
+        steps = jobs[name]["steps"]
+        setup = next(step for step in steps if step.get("uses", "").startswith("astral-sh/setup-uv@"))
+        smoke = next(step for step in steps if step.get("name") == "Exercise stdlib without site packages")
+        assert steps.index(setup) < steps.index(smoke)
+        assert "python -S tests/stdlib_runtime_smoke.py" in smoke["run"]
+        assert "pytest" not in smoke["run"]
+        assert "if" not in smoke
+    check_lock = next(step for step in jobs["pytest"]["steps"] if step.get("run") == "uv lock --check")
     assert "if" not in check_lock
-    collector = workflow["jobs"]["failure-identity"]
-    assert json.loads(collector["with"]["expected-reports"]) == [
+    assert json.loads(jobs["failure-identity"]["with"]["expected-reports"]) == [
         "junit-parent-py3.15/junit.xml",
         "junit-vendor-windows-latest-py3.15/vendor.xml",
         "junit-vendor-macos-latest-py3.15/vendor.xml",
         "junit-parent-py3.15/launcher-node.xml",
         "junit-vendor-windows-latest-py3.15/launcher-node.xml",
         "junit-vendor-macos-latest-py3.15/launcher-node.xml",
-        "junit-launcher-py3.9/launcher-python.xml",
-        "junit-launcher-py3.11/launcher-python.xml",
         "junit-launcher-py3.12/launcher-python.xml",
     ]
 
@@ -571,16 +557,12 @@ def test_launchers_share_primary_ci_and_keep_runtime_evidence():
     jobs = workflow["jobs"]
     floor = jobs["launcher-floor"]
     assert floor["runs-on"] == "ubuntu-latest"
-    assert floor["strategy"]["matrix"]["python"] == ["3.9", "3.11", "3.12"]
+    assert floor["strategy"]["matrix"]["python"] == ["3.12"]
     setup = next(s for s in floor["steps"] if s.get("uses", "").startswith("astral-sh/setup-uv@"))
     assert setup["with"]["python-version"] == "${{ matrix.python }}"
     assert not any(s.get("uses", "").startswith("actions/setup-python@") for s in floor["steps"])
-    old = next(s for s in floor["steps"] if s.get("name") == "Verify legacy stdlib launcher floor")
-    assert old["if"] == "matrix.python == '3.9'"
-    assert old["run"] == ("uv run --python 3.9 --no-project --with pytest==8.4.2 pytest -q "
-                          "tests/test_njs_launch.py --junitxml=reports/launcher-python.xml")
-    modern = next(s for s in floor["steps"] if s.get("name") == "Verify declared modern launcher versions")
-    assert modern["if"] == "matrix.python != '3.9'"
+    modern = next(s for s in floor["steps"] if s.get("name") == "Verify declared launcher floor")
+    assert "if" not in modern
     assert "--junitxml=reports/launcher-python.xml" in modern["run"]
     for name in ("pytest", "vendor-portability"):
         steps = jobs[name]["steps"]
@@ -595,12 +577,12 @@ def test_launchers_share_primary_ci_and_keep_runtime_evidence():
                    for s in steps if "upload-artifact" in s.get("uses", ""))
     assert any("tests/test_njs_launch.py" in s.get("run", "") for s in jobs["vendor-portability"]["steps"])
     assert set(jobs["failure-identity"]["needs"]) == {
-        "compare", "stdlib-runtime", "pytest", "py-launch-catalog-network", "vendor-portability", "launcher-floor"}
+        "compare", "pytest", "py-launch-catalog-network", "vendor-portability", "launcher-floor"}
     assert not (workflows / "python-result-parity.yml").exists()
     parity = jobs["compare"]
     assert parity["if"] == "github.event_name != 'schedule'"
     compare = next(s for s in parity["steps"] if s.get("uses") == "./.github/actions/compare-python-results")
-    assert compare["with"]["candidate-versions"] == "3.11 3.12 3.13 3.14"
+    assert compare["with"]["candidate-versions"] == "3.12"
     assert json.loads(compare["with"]["case"])["script"] == "tools/runtime_plan.py"
     for event in ("pull_request", "push"):
         assert ".github/actions/compare-python-results/**" in workflow["on"][event]["paths"]
@@ -667,21 +649,17 @@ def test_parent_lockfile_change_triggers_a_real_ci_check():
     assert "run: uv lock --check" in workflow
 
 
-def test_python39_no_project_compatibility_is_explicitly_outside_parent_lock():
-    node = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
-    assert "--python 3.9 --no-project --with pytest==8.4.2" in node
-    # uv ignores UV_LOCKED under --no-project, so keep this exception visible.
-    policy = (ROOT / "docs" / "python-ci-policy.md").read_text(encoding="utf-8")
-    assert "UV_LOCKED` does not apply" in policy
-    assert "pytest==8.4.2" in policy
+def test_retired_launcher_compatibility_lane_is_absent():
+    workflow = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
+    assert "--no-project" not in workflow
+    assert "pytest==8.4.2" not in workflow
+    assert "Verify legacy stdlib launcher floor" not in workflow
 
 
 def test_stdlib_lanes_stay_on_python():
-    python_tests = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
-    stdlib = python_tests.split("jobs:", 1)[1].split("\n  pytest:", 1)[0]
-    assert "python -S tests/stdlib_runtime_smoke.py" in stdlib
-    assert "uv run" not in stdlib
-    assert "python-versions: '[\"3.9\",\"3.10\"]'" in stdlib
+    # The shared workflow is still available to enrolled child repositories.
+    _, job = _load()
+    assert "bash -euo pipefail" in job["steps"][-1]["run"]
     template = (ROOT / "templates" / "vendor-child-ci.workflow.yml").read_text(encoding="utf-8")
     assert "uv run" not in template
     assert "pytest" not in template

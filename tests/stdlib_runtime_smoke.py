@@ -1,4 +1,4 @@
-"""Offline runtime behavior checks; run with python -S on Python 3.9/3.10."""
+"""Offline runtime behavior checks; run with python -S on Python 3.12/3.15."""
 import hashlib, json, sys, tempfile, unittest
 from pathlib import Path
 
@@ -43,7 +43,6 @@ class StdlibRuntimeTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 vendor_sync.synchronize("vendor.lock.json", root, "check")
 
-    @unittest.skipIf(sys.version_info < (3, 10), "workflow wrapper requires Python 3.10+")
     def test_workflow_trigger_behavior(self):
         import gh_workflow
         self.assertIs(gh_workflow._dispatch_trigger("on: workflow_dispatch\n"), True)

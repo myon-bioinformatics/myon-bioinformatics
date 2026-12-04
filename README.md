@@ -448,9 +448,9 @@ The parent's [Python tests workflow](.github/workflows/ci.yml) collects
 JUnit from the Python 3.15 regression suite on Linux and two
 vendor-portability jobs (Windows 3.15 and macOS 3.15). The
 [parity job in the main CI](.github/workflows/ci.yml) checks the runtime
-planner's output on Python 3.11–3.14 against one Python 3.15 result. A separate
-stdlib-only runtime smoke job runs `tests/stdlib_runtime_smoke.py` with `python -S`
-on Python 3.9 and 3.10, without installing pytest. Raw XML and compact failure identity are
+planner's output on Python 3.12 against one Python 3.15 result.
+The existing 3.12 launcher and 3.15 regression jobs run
+`tests/stdlib_runtime_smoke.py` with `python -S` before pytest. Raw XML and compact failure identity are
 separate artifacts: raw XML is retained for 14 days, while compact artifacts use
 repository-default retention. A complete collection does not turn a
 failed producer job green, and a green run may have an empty failure corpus.
