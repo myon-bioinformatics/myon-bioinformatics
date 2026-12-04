@@ -224,9 +224,15 @@ POST_BASELINE_ENROLLMENTS = {
     # SakAnalytics adopted gh_identity and PythDRagoras after its frozen observation.
     "myon-bioinformatics/SakAnalytics": {"vendor/gh_identity.py", "vendor/gh_identity-LICENSE",
                                          "vendor/pythdragoras.py", "vendor/PythDRagoras-LICENSE"},
-    # TaxOntOy / TopOntoLogy adopted ONTO's onto_path resolver (parent daf45b4) after their frozen observations.
-    "myon-bioinformatics/TaxOntOy": {"taxolib/onto_path.py", "taxolib/ONTO-LICENSE"},
-    "myon-bioinformatics/TopOntoLogy": {"topolib/onto_path.py", "topolib/ONTO-LICENSE"},
+    # Internal checkout wiring and xprobe adoption postdate these frozen observations.
+    "myon-bioinformatics/TaxOntOy": {"taxolib/onto_path.py", "taxolib/ONTO-LICENSE",
+                                      "tests/xprobe.py", "tests/xprobe-LICENSE"},
+    "myon-bioinformatics/TopOntoLogy": {"topolib/onto_path.py", "topolib/ONTO-LICENSE",
+                                         "tests/xprobe.py", "tests/xprobe-LICENSE"},
+    # Existing main adoptions reviewed with the ONTO source-path migration.
+    "myon-bioinformatics/OnTautoLogy": {"ontautology_shared/_onto/graph_query.py",
+                                         "ontautology_shared/_onto/QueRyu-LICENSE",
+                                         "tests/branch_trace.py", "tests/xprobe-LICENSE"},
 }
 
 
@@ -234,6 +240,28 @@ POST_BASELINE_ENROLLMENTS = {
 # compares retired entries strictly with the merged child, so the child lands first; until the parent re-observes it,
 # a reviewed lock that holds none of the replacements is compared with the retired entries.
 POST_BASELINE_REPLACEMENTS = {
+    # ONTO #71 moved canonical sources; historical locks keep their exact old paths.
+    "myon-bioinformatics/OnTautoLogy": {
+        "retired": [
+            {"repository": "myon-bioinformatics/ONTO", "source": "ontology.py",
+             "destination": "ontautology_shared/_onto/ontology.py", "license": "ontautology_shared/_onto/LICENSE"},
+            {"repository": "myon-bioinformatics/ONTO", "source": "knowledgegraph.py",
+             "destination": "ontautology_shared/_onto/knowledgegraph.py"},
+        ],
+        "added": [
+            {"repository": "myon-bioinformatics/ONTO", "source": "ontolib/ontology.py",
+             "destination": "ontautology_shared/_onto/ontology.py", "license": "ontautology_shared/_onto/LICENSE"},
+            {"repository": "myon-bioinformatics/ONTO", "source": "ontolib/knowledgegraph.py",
+             "destination": "ontautology_shared/_onto/knowledgegraph.py"},
+        ],
+    },
+    # Trace ownership moved to xprobe before the current TaxOntOy main snapshot.
+    "myon-bioinformatics/TaxOntOy": {
+        "retired": [{"repository": "myon-bioinformatics/OnTautoLogy", "source": "tests/branch_trace.py",
+                     "destination": "tests/branch_trace.py"}],
+        "added": [{"repository": "myon-bioinformatics/xprobe", "source": "scripts/branch_trace.py",
+                   "destination": "tests/branch_trace.py"}],
+    },
     # Ironmate #310 and #313 retired eleven unused vendor sources and their LICENSE copies.
     # Restore them only for immutable historical child-lock fixture comparisons.
     "myon-bioinformatics/Ironmate": {

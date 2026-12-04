@@ -25,7 +25,7 @@
         },
         {
           "owner": "myon-bioinformatics/ONTO",
-          "source": "knowledgegraph.py",
+          "source": "ontolib/knowledgegraph.py",
           "vendor": "vendor/onto_knowledgegraph.py",
           "retired_paths": [
             "knowledgegraph.py",
