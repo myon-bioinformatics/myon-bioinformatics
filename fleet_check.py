@@ -583,19 +583,21 @@ def _read_signal_line(stream, timeout):
 
 
 def _cleanup_signal_case(child):
-    """Best-effort bounded cleanup of the group created by this test, not a verdict."""
+    """Release the test fixture through EOF, not a general process-group controller."""
     errors = []
 
     def record(stage, error):
         errors.append({"stage": stage, "error": type(error).__name__,
                        "errno": getattr(error, "errno", None)})
 
+    # communicate closes the fixture's dedicated stdin even if the launcher
+    # has already exited. The synthetic Python child then exits cooperatively.
     try:
-        os.killpg(child.pid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass  # the isolated group is already gone
-    except OSError as error:
-        record("killpg", error)
+        stdout, stderr = child.communicate(timeout=5)
+        return stdout, stderr, errors
+    except (OSError, subprocess.TimeoutExpired) as error:
+        record("communicate", error)
+    # Only the actual Popen child is eligible for this emergency cleanup.
     if child.poll() is None:
         try:
             child.kill()
@@ -606,7 +608,7 @@ def _cleanup_signal_case(child):
     except (OSError, subprocess.TimeoutExpired) as error:
         record("communicate", error)
         stdout, stderr = getattr(error, "output", None) or b"", getattr(error, "stderr", None) or b""
-        # A remaining descendant can still hold the pipes; never wait indefinitely.
+        # A malformed launcher can still hold the pipes; never wait indefinitely.
         for pipe in (child.stdout, child.stderr):
             if pipe is not None:
                 try:
@@ -623,7 +625,7 @@ def _cleanup_signal_case(child):
 def _launcher_signal_case(argv, env, ignored, last, fmt, repeats, *, observe_process=None):
     import time
 
-    child = subprocess.Popen(argv, env={**env, "PY_LAUNCH_ERROR_FORMAT": fmt}, stdin=subprocess.DEVNULL,
+    child = subprocess.Popen(argv, env={**env, "PY_LAUNCH_ERROR_FORMAT": fmt}, stdin=subprocess.PIPE,
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
     events, finished = [], False
     stdout, stderr = b"", b""
@@ -653,6 +655,9 @@ def _launcher_signal_case(argv, env, ignored, last, fmt, repeats, *, observe_pro
                 event["process"] = observation()
             assert event["received"] == expected and event["returncode"] is None, f"launcher handshake: {event!r}"
             child.send_signal(getattr(signal, name))
+        # Do not close the fixture control pipe until the launcher has exited.
+        # Otherwise EOF could win the race against the signal being tested.
+        child.wait(timeout=5)
         stdout, stderr = child.communicate(timeout=5)
         finished = True
         seen = (ignored, last, fmt, repeats, child.returncode, stdout, stderr)
@@ -760,9 +765,12 @@ def launcher_contract(root, env_var="FLEET_PYTHON", timeout=60, *, observe_proce
         if os.name == "nt":
             return
         for ignored, last in (("SIGINT", "SIGTERM"), ("SIGTERM", "SIGINT")):
-            tool.write_text(f"import signal, time\nsignal.signal(signal.{ignored}, lambda *_: print('ACK', flush=True))\n"
+            tool.write_text(f"import os, signal, sys, threading, time\n"
+                            f"signal.signal(signal.{ignored}, lambda *_: print('ACK', flush=True))\n"
                             f"signal.signal(signal.{last}, signal.SIG_DFL)\n"
-                            # short sleeps: a signal landing just before a long sleep would be handled only after it
+                            # The fixture owns its own exit on EOF, including orphaned-launcher mutations.
+                            "def release():\n    sys.stdin.buffer.read()\n    os._exit(0)\n"
+                            "threading.Thread(target=release, daemon=True).start()\n"
                             "print('READY', flush=True)\nwhile True: time.sleep(0.05)\n", encoding="utf-8")
             for fmt, repeats in (("", 0), ("", 2), ("json", 0), ("json", 2)):
                 _launcher_signal_case(argv, env, ignored, last, fmt, repeats,
