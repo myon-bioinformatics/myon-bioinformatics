@@ -10,7 +10,7 @@ import vendor_catalog
 import vendor_consumers
 import vendor_fleet_plan
 import vendor_sync
-from test_vendor_contracts import baseline_registry, before_later_enrollments
+from test_vendor_contracts import recorded_transition_registry, before_later_enrollments
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -62,7 +62,7 @@ IRONMATE = 'myon-bioinformatics/Ironmate'
 
 
 def test_ironmate_registry_matches_reviewed_flow_lock():
-    registry = baseline_registry(load('vendor-consumers.json'))   # enrollments after this lock are dropped
+    registry = recorded_transition_registry()
     lock = load('tests/fixtures/ironmate-flow-ascii-artist.lock.json')
     assert len(lock['files']) == 55
     assert not [x for x in lock['files'] if x['repository'].endswith('/PySaiyanWeBoo')]   # web-ui has no flow code now
@@ -254,7 +254,7 @@ def test_current_planner_registration_matches_immutable_child_lock():
     assert (heads["sha"], heads["repository_id"]) == (snapshot["sha"], snapshot["repository_id"])
     lock = vendor_sync.validate(snapshot["lock"])
     assert hashlib.sha256(json.dumps(lock, sort_keys=True, separators=(",", ":")).encode()).hexdigest() == snapshot["lock_sha256"]
-    registry = baseline_registry(load("vendor-consumers.json"))
+    registry = recorded_transition_registry()
     assert not vendor_consumers._compare_exact(registry, lock, MCP_TOOLCALL_LAB)["matches"]
     from unittest.mock import patch
     with patch.object(vendor_sync, '_load_recorded_child_lock', return_value=lock):

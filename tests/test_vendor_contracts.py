@@ -44,7 +44,7 @@ run_command = _cli_args.run_command
 # Advisory skips cannot revoke parent-registered adopted copies.
 
 def test_ironmate_registered_contract_ignores_recommendation_skips():
-    registry = baseline_registry(json.loads((ROOT / 'vendor-consumers.json').read_text()))
+    registry = recorded_transition_registry()
     catalog = json.loads((ROOT / 'vendor-catalog.json').read_text())
     lock = json.loads((ROOT / 'tests/fixtures/ironmate-flow-ascii-artist.lock.json').read_text())
     ironmate_rows = [t for t in catalog['tools'] if t['repository'].casefold() == 'myon-bioinformatics/ironmate']
@@ -135,7 +135,7 @@ REFRESH_20261119 = json.loads((ROOT / "tests/fixtures/parent-child-refresh-20261
 # adopted rows) supersede its snapshot for the same child; the 11/19 snapshots themselves stay unchanged.
 # New reviewed records; the earlier observation fixtures remain unchanged.
 ENTRY_ADOPTIONS = json.loads((ROOT / "tests/fixtures/cli-args-entry-adoptions-20261204.json").read_text())
-LATEST_REFRESH = {**REFRESH_20261119["adopted"], **REOBSERVED.get("refreshed", {}), **ENTRY_ADOPTIONS}
+LATEST_REFRESH = {**REFRESH_20261119["adopted"], **REOBSERVED.get("refreshed", {}), **ENTRY_ADOPTIONS, **REOBSERVED.get("latest", {})}
 
 
 def assert_reviewed_or_advanced(heads, name, reviewed_sha):
@@ -165,6 +165,11 @@ def pre_refresh_registry(registry):
         if consumer["repository"] in previous:
             consumer["entries"] = copy.deepcopy(previous[consumer["repository"]])
     return registry
+
+
+def recorded_transition_registry():
+    """Use the actual immutable parent contract, not a reconstruction of today's registry."""
+    return copy.deepcopy(REOBSERVED["recorded"]["registry"])
 
 
 def recorded_before_reobservation():
@@ -383,19 +388,19 @@ def test_observed_lock_topology_and_immutable_revision(name):
     # Ironmate #237 has the same lock as #235, including pillow_min from
     # tools/stdlib_min/. Keep the historical #223 contract for transition tests.
     if name == "myon-bioinformatics/Ironmate":
-        registry = vendor_consumers.validate(json.loads((ROOT / "vendor-consumers.json").read_text()))
+        registry = copy.deepcopy(REOBSERVED["ironmate_235"]["registry"])
         fixture = {
             "sha": "4d3713b412f5ecf39df6146af5a3c2bf4c8740ab",
             "repository_id": 1181998414,
             "lock_sha256": "b2cf9a4d57ac53d46b84a350e6743900898b8675e600f67a18b480373d81c1f0",
             "lock": json.loads((ROOT / "tests/fixtures/ironmate-stdlib-pillow-min-235.lock.json").read_text()),
         }
-        registry = before_later_enrollments(registry, name, fixture["lock"])
     else:
         registry = baseline_registry(json.loads((ROOT / "vendor-consumers.json").read_text()))
         fixture = LATEST_FIXTURES.get(name, ROLLOUT_FIXTURES.get(name, REFRESHED_FIXTURES.get(name, FIXTURES[name])))
     lock = vendor_sync.validate(fixture["lock"])
-    registry = before_replacements(registry, name, lock)
+    if name != "myon-bioinformatics/Ironmate":
+        registry = before_replacements(registry, name, lock)
     observed = json.loads((ROOT / "tests/fixtures/parent_observation_20261102.json").read_text())
     expected_sha = fixture["sha"]
     if name in ROLLOUT_FIXTURES or name in LATEST_FIXTURES:
@@ -618,7 +623,7 @@ NAME = 'myon-bioinformatics/Ironmate'
 def inputs():
     load = lambda p: json.loads((ROOT / p).read_text())
     heads, transitions = recorded_before_reobservation()   # the transition itself is retired; its mechanism still is tested
-    return (baseline_registry(load('vendor-consumers.json')), heads, transitions, load('tests/fixtures/ironmate-observation-transition-old.lock.json'))
+    return (recorded_transition_registry(), heads, transitions, load('tests/fixtures/ironmate-observation-transition-old.lock.json'))
 
 def resolve(registry, heads, manifest, lock, selected=None):
     with patch.object(sync, '_load_recorded_child_lock', return_value=lock):
@@ -1175,7 +1180,7 @@ MCP_PSWB_OBSERVATION_TRANSITION_NAME = 'myon-bioinformatics/mcp-toolcall-lab'
 def inputs_mcp_pswb_observation_transition():
     load = lambda p: json.loads((ROOT / p).read_text())
     heads, transitions = recorded_before_reobservation()   # the transition itself is retired; its mechanism still is tested
-    return (baseline_registry(load('vendor-consumers.json')), heads, transitions, load('tests/fixtures/mcp-pswb-observation-old.lock.json'))
+    return (recorded_transition_registry(), heads, transitions, load('tests/fixtures/mcp-pswb-observation-old.lock.json'))
 
 def resolve_mcp_pswb_observation_transition(registry, heads, manifest, lock, selected=None):
     with patch.object(sync, '_load_recorded_child_lock', return_value=lock):
@@ -1266,7 +1271,7 @@ def load(p): return json.loads((ROOT/p).read_text())
 @pytest.mark.parametrize('repo',REPOS)
 def test_exact_old_and_desired_new_contracts(repo):
  name='myon-bioinformatics/'+repo
- r=baseline_registry(load('vendor-consumers.json')); h,t=recorded_before_reobservation()
+ r=recorded_transition_registry(); h,t=recorded_before_reobservation()
  old=load('tests/fixtures/njs-'+repo+'-old.lock.json');new=load('tests/fixtures/njs-'+repo+'-new.lock.json');before=copy.deepcopy(r)
  assert c.compare(r,new,name)['matches']
  assert not c.compare(r,old,name)['matches']
