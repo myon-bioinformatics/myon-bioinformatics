@@ -127,7 +127,7 @@ class SharedHandoffContract(unittest.TestCase):
                         workflow.index("name: Fetch pinned TalkCompress transport"))
         for text in (workflow, lane):
             self.assertIn("repository: myon-bioinformatics/TalkCompress", text)
-            self.assertIn("ref: 8f8cf582e6853071d37723277e05fd5ec09c45ca", text)
+            self.assertIn("ref: a92e309ffabbc0cf69dc2280c6b47e6b4e0ca1f5", text)
             for path in ("talkcompress.py", "RulePeerCodec/snapshot_delta.py",
                          "RulePeerCodec/json_lexicon.py", "RulePeerCodec/json_packet.py"):
                 self.assertIn("            " + path, text)
@@ -143,6 +143,7 @@ class SharedHandoffContract(unittest.TestCase):
             self.assertIn(f"steps.pack_{name}.outcome != 'failure'", optional)
         self.assertEqual(optional.count("python -S shared-talkcompress/talkcompress.py pack-json --mode encode"), 3)
         self.assertEqual(optional.count("--require-zlib-saving"), 3)
+        self.assertEqual(optional.count("--fine-grained"), 3)
         self.assertNotIn("for source in", optional)
         self.assertNotIn(">>", optional)
         self.assertIn("    permissions:\n      contents: read\n      actions: read\n    uses:", lane)

@@ -197,7 +197,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: myon-bioinformatics/TalkCompress
-          ref: 8f8cf582e6853071d37723277e05fd5ec09c45ca
+          ref: a92e309ffabbc0cf69dc2280c6b47e6b4e0ca1f5
           path: shared-talkcompress
           persist-credentials: false
           sparse-checkout: |
@@ -214,7 +214,7 @@ jobs:
         run: >-
           python -S shared-talkcompress/talkcompress.py pack-json --mode encode
           --input identity/collection.json --output transport-collection.packet.json
-          --require-zlib-saving
+          --fine-grained --require-zlib-saving
       - name: Pack optional verified timing transport
         id: pack_timing
         if: ${{ !cancelled() && steps.talkcompress.outcome == 'success' && hashFiles('identity/timing.json') != '' }}
@@ -223,7 +223,7 @@ jobs:
         run: >-
           python -S shared-talkcompress/talkcompress.py pack-json --mode encode
           --input identity/timing.json --output transport-timing.packet.json
-          --require-zlib-saving
+          --fine-grained --require-zlib-saving
       - name: Pack optional verified handoff transport
         id: pack_handoff
         if: ${{ !cancelled() && steps.talkcompress.outcome == 'success' && hashFiles('handoff/handoff.json') != '' }}
@@ -232,7 +232,7 @@ jobs:
         run: >-
           python -S shared-talkcompress/talkcompress.py pack-json --mode encode
           --input handoff/handoff.json --output transport-handoff.packet.json
-          --require-zlib-saving
+          --fine-grained --require-zlib-saving
       - name: Preserve optional verified transport
         if: ${{ !cancelled() && steps.talkcompress.outcome == 'success' && steps.pack_collection.outcome != 'failure' && steps.pack_timing.outcome != 'failure' && steps.pack_handoff.outcome != 'failure' && hashFiles('transport-collection.packet.json', 'transport-timing.packet.json', 'transport-handoff.packet.json') != '' }}
         continue-on-error: true

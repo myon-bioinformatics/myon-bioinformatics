@@ -94,7 +94,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: myon-bioinformatics/TalkCompress
-          ref: 8f8cf582e6853071d37723277e05fd5ec09c45ca
+          ref: a92e309ffabbc0cf69dc2280c6b47e6b4e0ca1f5
           path: shared-talkcompress
           persist-credentials: false
           sparse-checkout: |
@@ -111,7 +111,7 @@ jobs:
         run: >-
           python3 -S shared-talkcompress/talkcompress.py pack-json --mode encode
           --input "${{ runner.temp }}/lean-verification/report.json"
-          --output lean-verification.packet.json --require-zlib-saving
+          --output lean-verification.packet.json --fine-grained --require-zlib-saving
       - name: Preserve optional Lean report transport
         if: ${{ !cancelled() && steps.pack.outcome == 'success' && hashFiles('lean-verification.packet.json') != '' }}
         continue-on-error: true

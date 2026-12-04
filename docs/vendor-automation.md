@@ -934,9 +934,9 @@ selection without importing target code. See the [RFP policy](small-runtime-prin
 ### follow-main の監査・計画の可逆伝送
 
 既存の安全な更新ゲートと原本 `follow-main-evidence` の保存が終わった後だけ、
-統合済み [TalkCompress公開CLI](https://github.com/myon-bioinformatics/TalkCompress/blob/8f8cf582e6853071d37723277e05fd5ec09c45ca/talkcompress.py) を
+統合済み [TalkCompress公開CLI](https://github.com/myon-bioinformatics/TalkCompress/blob/a92e309ffabbc0cf69dc2280c6b47e6b4e0ca1f5/talkcompress.py) を
 固定SHAの4ファイルで取得する。既存の `follow-main-audit.json` と `follow.json` のうち、
-対応する生成ステップが成功したJSONのみ `pack-json --require-zlib-saving` で比較する。
+対応する生成ステップが成功したJSONのみ `pack-json --fine-grained --require-zlib-saving` で比較する。
 UTF-8とzlibの両方で有利でバイト完全復元が検証済みの場合にだけ、
 `follow-main-transport-<attempt>` にパケットを保存する。前版は不要。元のJSON・commit SHA・patch・JUnit・
 更新ゲート・押し戻し可否・終了状態は変更しない。圧縮に失敗しても既存の判定は維持する。
