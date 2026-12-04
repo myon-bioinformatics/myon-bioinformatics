@@ -9,6 +9,7 @@ on:
       - "vendor-catalog.json"
       - "runtime-profiles.json"
       - "vendor-consumers.json"
+      - "docs/implementation-ownership.json"
       - "docs/vendor-registration-review.json"
       - ".github/workflows/vendor-lock-reconciliation.yml"
       - "vendor/**"
@@ -44,6 +45,7 @@ on:
       - "vendor-catalog.json"
       - "runtime-profiles.json"
       - "vendor-consumers.json"
+      - "docs/implementation-ownership.json"
       - "docs/vendor-registration-review.json"
       - ".github/workflows/vendor-lock-reconciliation.yml"
       - "vendor/**"
@@ -125,6 +127,8 @@ jobs:
       - run: python -m py_compile gh_ops.py gh_workflow.py vendor_consumers.py tools/parent_pin_check.py
       - name: Verify enrolled GitHub identity dependency (offline)
         run: python -S vendor_sync.py check --manifest vendor.lock.json
+      - name: Reject independent implementations of canonical providers
+        run: python -S scripts/implementation_scan.py --checkout myon-bioinformatics/myon-bioinformatics=.
       - name: Exercise stdlib without site packages
         run: python -S tests/stdlib_runtime_smoke.py
       - name: Verify committed uv.lock matches pyproject.toml

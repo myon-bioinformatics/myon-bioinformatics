@@ -582,3 +582,20 @@ See [Pages operation, tests and recovery](docs/audit-pages.md).
 ![Audit dashboard: queue, filter, compare view and a draft that survives reload](docs/audit-dashboard.gif)
 ![Fleet view: dependency/update report and the per-repository column in the workbench](docs/audit-dashboard-fleet.gif)
 - If Pages is not enabled, select GitHub Actions as its build source in this repository's Pages settings.
+
+ 
+### 正規実装の再発検出（Implementation Ownership Scan）
+
+[`scripts/implementation_scan.py`](scripts/implementation_scan.py) は Python 標準ライブラリのみの読み取り専用スキャナーです。
+[`docs/implementation-ownership.json`](docs/implementation-ownership.json) に登録した正規提供元の固定SHA vendor、退役パス、禁止関数・クラスを検査し、既存の Python tests CI を失敗させます。
+違反時は終了コード1、壊れた契約やチェックアウト指定は終了コード2です。
+
+```sh
+python -S scripts/implementation_scan.py --checkout myon-bioinformatics/myon-bioinformatics=.
+python -S scripts/implementation_scan.py --checkout myon-bioinformatics/myon-bioinformatics=. --discover
+# 複数チェックアウトがある場合は --checkout OWNER/REPO=PATH を追加可能
+```
+
+`--discover` は同一AST本体を持つ関数を**削除候補として報告するだけ**で、同名や構文一致を意味的な重複と断定せずCIを落としません。
+確認できた重複の正規提供元と不要な利用側実装を契約へ記録した後に、再導入を失敗させます。
+vendorの取得・正規同期は既存の `vendor_sync.py` が担当します。
