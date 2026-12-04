@@ -3,9 +3,9 @@
   "tools": [
     {
       "repository": "myon-bioinformatics/gh_identity",
-      "commit": "c950ed3882f05668575b7298a67bc811e9cf925a",
+      "commit": "bc31ba5598c5e7e3ad14be29d2f47bdbd5f72841",
       "source": "gh_identity.py",
-      "reason": "Explicitly recommend the parent's installed c950ed3 baseline to include the canonical search API required by gh_ops; newer development heads still require separate review."
+      "reason": "Review the merged gh_identity tree-identity contract (upstream push CI run 47224160514 succeeded); verify gh_ops and duplicate-files in the disposable parent candidate before adoption."
     },
     {
       "repository": "myon-bioinformatics/xprobe",

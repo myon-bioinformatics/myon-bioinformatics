@@ -650,11 +650,15 @@ Do not suppress this test, advance the catalog implicitly, or promote this candi
 
 ### Explicit compatible recommendation
 
-The catalog now explicitly recommends gh_identity
-`c950ed3882f05668575b7298a67bc811e9cf925a`, the already installed parent baseline
-that provides the required canonical search API. This is a reviewed recommendation
-change, not automatic adoption of the upstream development head. The runtime
-`vendor.lock.json` and vendored source/LICENSE remain unchanged.
+The earlier reviewed recommendation was gh_identity
+`c950ed3882f05668575b7298a67bc811e9cf925a`, the then-installed parent baseline
+providing the required canonical search API. On 2026-12-04 the catalog candidate
+was advanced to merged `bc31ba5598c5e7e3ad14be29d2f47bdbd5f72841`
+([upstream push CI](https://github.com/myon-bioinformatics/gh_identity/actions/runs/47224160514))
+to validate the strict commit/tree identity contract after the failed follow-main
+run 47242476761. The existing candidate workflow now tests both gh_ops and the
+duplicate-files adapter. This recommendation is not promotion; the runtime
+`vendor.lock.json` and vendored source/LICENSE are not changed by this review.
 
 `docs/vendor-catalog-verification.json` and the initial coverage report are historical
 snapshots of the earlier catalog, not verification receipts for this recommendation.

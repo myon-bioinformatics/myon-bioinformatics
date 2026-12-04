@@ -1129,6 +1129,16 @@ def test_reviewed_write_files_still_contain_a_write():
 def test_readme_stats_workflow_uses_the_reviewed_publish_script():
     workflow = (ROOT / ".github/workflows/update-readme-stats.yml").read_text(encoding="utf-8")
     assert "run: bash scripts/publish_readme_stats.sh" in workflow
+    import yaml
+
+    jobs = yaml.safe_load(workflow)["jobs"]
+    cards = [step for step in jobs["update-stats"]["steps"]
+             if step.get("uses", "").startswith("stats-organization/github-readme-stats-action@")]
+    assert [step["with"]["card"] for step in cards] == ["stats", "top-langs"]
+    assert len({step["uses"] for step in cards}) == 1
+    for step in cards:
+        assert step["with"]["core_version"] == ""
+        assert step["with"]["fail_on_error"] is True
 
 
 def test_sync_readme_workflow_uses_the_reviewed_publish_script():

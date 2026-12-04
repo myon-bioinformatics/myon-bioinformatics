@@ -169,6 +169,7 @@ def test_live_workflow_is_read_only_and_uses_recommendation():
     steps = workflow['jobs']['gh-identity']['steps']
     command = next(s['run'] for s in steps if 'Verify recommended' in s.get('name', ''))
     assert 'vendor_candidate.py' in command and '--test tests/test_gh_ops.py' in command
+    assert '--test tests/test_duplicate_files_report.py' in command
     assert 'promote' not in command and 'update' not in command
     assert steps[0]['with']['persist-credentials'] is False
 
