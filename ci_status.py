@@ -13,7 +13,7 @@ Use --verify-workflow for exact Actions attempt evidence or --heartbeat for one 
 Both output formats include the UTC observation timestamp. Exception text is omitted
 unless ``--explain`` is set; that flag adds detail (token values removed) and hint.
 """
-import argparse, base64, datetime, graphlib, importlib.util, json, os, re, sys, urllib.error, urllib.request
+import argparse, base64, datetime, graphlib, importlib.util, json, os, re, sys, urllib.request
 from html import escape
 from pathlib import Path; from urllib.parse import quote
 
@@ -40,12 +40,6 @@ __all__ = ["repository", "observe", "summarize_checks", "render", "audit", "audi
            "dependency_plan", "observe_vendor_pins", "render_dependency_report",
            "load_records", "diff_snapshots", "render_audit_html", "render_fleet_section", "write_audit_site", "main"]
 
-def get(path):
-    """Compatibility shim backed by GHI transport; no independent HTTP client."""
-    if ghi is None:
-        raise RuntimeError("GHI unavailable")
-    return ghi.request("GET", path.lstrip("/"))
-
 def repository(name):
     if not name or "/" in name and name.count("/") != 1:
         raise ValueError("invalid repository")
@@ -65,15 +59,15 @@ def observe(name, pr=None, *, ref=None):
         sha = ghi.resolve_ref(name, ref)["sha"]
         target = ref
     elif pr is not None:
-        pull = get(base + "/pulls/" + str(pr))
+        pull = ghi.request("GET", base + "/pulls/" + str(pr))
         sha = pull["head"]["sha"]
         target = "PR #" + str(pr)
         if pull.get("state") != "open":  # The checks of a finished pull request say nothing about whether it is still waiting.
             target += " 🟣merged" if pull.get("merged_at") else " ⚫closed"
     else:
-        meta = get(base)
+        meta = ghi.request("GET", base)
         ref = meta["default_branch"]
-        sha = get(base + "/git/ref/heads/" + quote(ref, safe=""))["object"]["sha"]
+        sha = ghi.request("GET", base + "/git/ref/heads/" + quote(ref, safe=""))["object"]["sha"]
         target = ref
     observation = ghi.checks_for_sha(name, sha)
     if not observation["complete"]:
@@ -126,7 +120,7 @@ def audit_repository(name, ignored_checks=IGNORED_CHECKS, *, strict=False):
     records = []
     pulls = ghi.pull_requests(full, max_items=10000, max_pages=100) if strict else ghi.pull_requests(full)
     for pr in pulls["pull_requests"]:
-        detail = get(f"/repos/{full}/pulls/{pr['number']}")
+        detail = ghi.request("GET", f"/repos/{full}/pulls/{pr['number']}")
         if strict:
             if detail.get("state") != "open":
                 raise RuntimeError("pull request changed state during observation")
@@ -158,7 +152,7 @@ def audit_repository(name, ignored_checks=IGNORED_CHECKS, *, strict=False):
                 raise RuntimeError("invalid changed-file observation")
             if len(files) != detail.get("changed_files", len(files)):
                 raise RuntimeError("changed-file pagination incomplete")
-            final = get(f"/repos/{full}/pulls/{pr['number']}")
+            final = ghi.request("GET", f"/repos/{full}/pulls/{pr['number']}")
             if final["head"]["sha"] != pr["head_sha"] or final.get("state") != "open":
                 raise RuntimeError("pull request head/state changed during observation; retry required")
             if any(final["base"].get(k) != detail["base"].get(k) for k in ("sha", "ref")):
@@ -257,17 +251,16 @@ def dependency_plan(records):
 
 def observe_vendor_pins(name):
     """Observe immutable lock bytes and main tips. Freshness is not compatibility."""
+    if ghi is None:
+        raise RuntimeError("GHI unavailable")
     full = repository(name)
-    meta = get(f"/repos/{full}")
+    meta = ghi.request("GET", f"/repos/{full}")
     if meta.get("private") is not False or meta.get("visibility") != "public" or meta.get("archived"):
         raise ValueError("unavailable public repository")
-    revision = get(f"/repos/{full}/git/ref/heads/{quote(meta['default_branch'], safe='')}")["object"]["sha"]
-    try:
-        blob = get(f"/repos/{full}/contents/vendor.lock.json?ref={revision}")
-    except urllib.error.HTTPError as exc:
-        if exc.code == 404:
-            return []
-        raise
+    revision = ghi.request("GET", f"/repos/{full}/git/ref/heads/{quote(meta['default_branch'], safe='')}")["object"]["sha"]
+    # GHI deliberately cannot distinguish absent from inaccessible. Do not
+    # certify either case as a successfully observed empty lock.
+    blob = ghi.request("GET", f"/repos/{full}/contents/vendor.lock.json?ref={revision}")
     lock = json.loads(base64.b64decode(blob["content"], validate=False))
     if lock.get("schema") != "vendor-lock/1" or not isinstance(lock.get("files"), list):
         raise ValueError("unsupported vendor lock")
@@ -279,10 +272,10 @@ def observe_vendor_pins(name):
             try:
                 if source.split('/')[0] != OWNER:
                     raise ValueError("outside public scope")
-                info = get(f"/repos/{source}")
+                info = ghi.request("GET", f"/repos/{source}")
                 if info.get("private") is not False or info.get("visibility") != "public" or info.get("archived"):
                     raise ValueError("unavailable source")
-                tips[source] = get(f"/repos/{source}/git/ref/heads/main")["object"]["sha"]
+                tips[source] = ghi.request("GET", f"/repos/{source}/git/ref/heads/main")["object"]["sha"]
             except (OSError, ValueError, KeyError, RuntimeError):
                 tips[source] = None
         pin = entry.get("commit")
@@ -392,13 +385,15 @@ def integration_status(name, open_prs):
     The history is observational; chronological order never creates dependency edges.
     A moving default branch invalidates this observation instead of certifying old checks.
     """
+    if ghi is None:
+        raise RuntimeError("GHI unavailable")
     full = repository(name)
-    info = get(f"/repos/{full}")
+    info = ghi.request("GET", f"/repos/{full}")
     if info.get("private") is not False or info.get("visibility") != "public" or info.get("archived"):
         raise ValueError("unavailable public repository")
     branch = info["default_branch"]
     ref = f"/repos/{full}/git/ref/heads/{quote(branch, safe='')}"
-    sha = get(ref)["object"]["sha"]
+    sha = ghi.request("GET", ref)["object"]["sha"]
     checks = ghi.checks_for_sha(full, sha)
     if not checks["complete"]:
         raise RuntimeError("incomplete default branch checks")
@@ -412,12 +407,12 @@ def integration_status(name, open_prs):
                   "conclusion": {"success": "success", "failure": "failure", "error": "failure"}.get(x["state"]),
                   "url": x.get("target_url")} for x in latest.values()]
     rows, state, _ = summarize_checks(combined)
-    recent = get(f"/repos/{full}/pulls?state=closed&sort=updated&direction=desc&per_page=30")
+    recent = ghi.request("GET", f"/repos/{full}/pulls?state=closed&sort=updated&direction=desc&per_page=30")
     merged = [{"number": p["number"], "title": p["title"], "url": p["html_url"],
                "merged_at": p["merged_at"], "merge_commit_sha": p.get("merge_commit_sha")}
               for p in recent if p.get("merged_at") and p["base"]["ref"] == branch]
     merged.sort(key=lambda p: (p["merged_at"], p["number"]))
-    if get(ref)["object"]["sha"] != sha:
+    if ghi.request("GET", ref)["object"]["sha"] != sha:
         raise RuntimeError("default branch moved during observation")
     return {"repository": name, "branch": branch, "head_sha": sha, "open_prs": open_prs,
             "ci": state, "checks": rows, "merged": merged,
@@ -606,14 +601,16 @@ def check_conventions(repo, paths, workflows):
 
 def conventions_repository(name):
     """Fetch the tree and workflow texts of one repository and check them (public API)."""
+    if ghi is None:
+        raise RuntimeError("GHI unavailable")
     full = repository(name)
-    branch = get(f"/repos/{full}")["default_branch"]
-    tree = get(f"/repos/{full}/git/trees/{branch}?recursive=1")
+    branch = ghi.request("GET", f"/repos/{full}")["default_branch"]
+    tree = ghi.request("GET", f"/repos/{full}/git/trees/{branch}?recursive=1")
     paths = [x["path"] for x in tree.get("tree", []) if x.get("type") == "blob"]
     workflows = {}
     for path in paths:
         if path.startswith(".github/workflows/") and path.count("/") == 2 and path.endswith((".yml", ".yaml")):
-            blob = get(f"/repos/{full}/contents/{path}?ref={branch}")
+            blob = ghi.request("GET", f"/repos/{full}/contents/{path}?ref={branch}")
             workflows[path.rsplit("/", 1)[1]] = base64.b64decode(blob.get("content") or "").decode("utf-8", "replace")
     return check_conventions(name, paths, workflows), tree.get("truncated", False)
 

@@ -317,7 +317,7 @@ class StrictObservationTests(unittest.TestCase):
         final=copy.deepcopy(detail)
         if head_changed:final['head']['sha']='b'*40
         if base_changed:final['base']['sha']='d'*40
-        with patch.object(ci.ghi,'pull_requests',return_value={'pull_requests':[pull],'truncated':False}),patch.object(ci.ghi,'issues',return_value={'issues':[],'truncated':issues_truncated}),patch.object(ci,'get',side_effect=[detail,final]),patch.object(ci.ghi,'checks_for_sha',return_value={'complete':checks_complete,'checks':[]}) as checks,patch.object(ci.ghi,'pages',side_effect=lambda path: (files or []) if path.endswith('/files') else (statuses or [])),patch.object(ci.ghi,'review_threads',return_value={'complete':reviews_complete,'threads':[{'is_resolved':False}]}):
+        with patch.object(ci.ghi,'pull_requests',return_value={'pull_requests':[pull],'truncated':False}),patch.object(ci.ghi,'issues',return_value={'issues':[],'truncated':issues_truncated}),patch.object(ci.ghi,'request',side_effect=[detail,final]),patch.object(ci.ghi,'checks_for_sha',return_value={'complete':checks_complete,'checks':[]}) as checks,patch.object(ci.ghi,'pages',side_effect=lambda path: (files or []) if path.endswith('/files') else (statuses or [])),patch.object(ci.ghi,'review_threads',return_value={'complete':reviews_complete,'threads':[{'is_resolved':False}]}):
             result=ci.audit_repository('Demo',strict=True)
             self.assertEqual(checks.call_args.args[1],'a'*40,'use detail head, not the outdated listing head')
             return result

@@ -6,6 +6,7 @@ No writes to GitHub. On any incomplete observation the deployed site is retained
 from __future__ import annotations
 import argparse
 import copy
+from functools import partial
 import gzip
 import re
 import datetime as dt
@@ -379,7 +380,7 @@ def write_github_evidence(snapshot, stage, *, source_root, observe_details=False
     result = github_evidence(snapshot, captured)
     if observe_details:
         from scripts.unified_operations import refresh_evidence
-        result = refresh_evidence(result, snapshot, ci.get)
+        result = refresh_evidence(result, snapshot, partial(ci.ghi.request, "GET"))
     (Path(stage) / 'evidence-data.json').write_text(
         json.dumps(result, ensure_ascii=False, separators=(',', ':')) + '\n', encoding='utf-8')
     return result
@@ -411,7 +412,7 @@ def build(out, *, repos=None, previous=None, previous_history=None, source_root=
     if parent and parent.get('head_sha'):
         try:
             import base64
-            content = ci.get(f"/repos/{ci.OWNER}/{ci.OWNER}/contents/child-heads.json?ref={parent['head_sha']}")
+            content = ci.ghi.request("GET", f"/repos/{ci.OWNER}/{ci.OWNER}/contents/child-heads.json?ref={parent['head_sha']}")
             parent_heads = json.loads(base64.b64decode(content['content']))['heads']
         except (ValueError, KeyError, RuntimeError, OSError):
             parent_heads = {}
@@ -425,16 +426,16 @@ def build(out, *, repos=None, previous=None, previous_history=None, source_root=
     if fleet is not None:
         produce = fleet if getattr(fleet, 'takes_snapshot', False) else (lambda names, before, snapshot=None: fleet(names, before))
         snapshot['fleet'], fleet_graph = split_fleet(produce(names, (before or {}).get('fleet'), snapshot=snapshot))
-    snapshot['pswb_migration'] = pswb_migration(snapshot, ci.get)
+    snapshot['pswb_migration'] = pswb_migration(snapshot, partial(ci.ghi.request, "GET"))
     from scripts.unified_operations import (collect_failure_evidence, collect_main_runs, collect_pages_inspections,
                                             collect_repository_counts, collect_transfer_registry)
-    snapshot['repository_counts'] = collect_repository_counts(snapshot, ci.get)
+    snapshot['repository_counts'] = collect_repository_counts(snapshot, partial(ci.ghi.request, "GET"))
 
     if observe_details:
         if parent and parent.get('head_sha'):
             try:
                 import base64
-                content = ci.get(f"/repos/{ci.OWNER}/{ci.OWNER}/contents/vendor-catalog.json?ref={parent['head_sha']}")
+                content = ci.ghi.request("GET", f"/repos/{ci.OWNER}/{ci.OWNER}/contents/vendor-catalog.json?ref={parent['head_sha']}")
                 catalog = json.loads(base64.b64decode(content['content']))
                 snapshot['catalog_observation'] = {'ref': parent['head_sha'], 'blob': content['sha'],
                                                    'tools': len(catalog['tools']), 'status': '取得済み',
@@ -442,13 +443,13 @@ def build(out, *, repos=None, previous=None, previous_history=None, source_root=
             except (ValueError, KeyError, RuntimeError, OSError, TypeError) as exc:
                 snapshot['catalog_observation'] = {'status': '取得不能', 'error': type(exc).__name__}
     history = weekly_history(snapshot, old_history)
-    snapshot['main_workflows'] = collect_main_runs(snapshot, ci.get)
+    snapshot['main_workflows'] = collect_main_runs(snapshot, partial(ci.ghi.request, "GET"))
     if observe_details:
-        snapshot['pages_inspections'] = collect_pages_inspections(snapshot, ci.get)
+        snapshot['pages_inspections'] = collect_pages_inspections(snapshot, partial(ci.ghi.request, "GET"))
     if pages_links_manifest is not None:
         from scripts.audit_pages_links import audit as audit_pages_links
         snapshot['pages_links'] = audit_pages_links(pages_links_manifest)
-    snapshot['transfer_registry'] = collect_transfer_registry(snapshot, ci.get)
+    snapshot['transfer_registry'] = collect_transfer_registry(snapshot, partial(ci.ghi.request, "GET"))
     failure_evidence = collect_failure_evidence(snapshot) if observe_details else None
     # Build away from the destination. No partial generation overwrites a good local output.
     out.parent.mkdir(parents=True, exist_ok=True)

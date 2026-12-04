@@ -25,7 +25,7 @@ class StatusTests(unittest.TestCase):
             path = Path(folder) / "timing.json"
             path.write_text(json.dumps(report), encoding="utf-8")
             output = io.StringIO()
-            with patch.object(ci, "get", side_effect=AssertionError("network forbidden")), redirect_stdout(output):
+            with patch.object(ci.ghi, "request", side_effect=AssertionError("network forbidden")), redirect_stdout(output):
                 self.assertEqual(ci.main(["--parallel-review", str(path), "--min-seconds", "90"]), 0)
             data = json.loads(output.getvalue())
             self.assertEqual(data["job_candidates"][0]["job_id"], 8)
@@ -39,7 +39,8 @@ class StatusTests(unittest.TestCase):
                 ci.repository(name)
 
     def test_pr_progress(self):
-        def fake(path):
+        def fake(method, path):
+            self.assertEqual(method, "GET")
             if "/pulls/7" in path:
                 return {"head": {"sha": "a" * 40}}
             return {"total_count": 2, "check_runs": [
@@ -47,12 +48,13 @@ class StatusTests(unittest.TestCase):
                 {"id": 2, "name": "windows", "status": "in_progress", "conclusion": None}]}
         checks = [{"id": 1, "name": "pytest", "status": "completed", "conclusion": "success", "url": None},
                   {"id": 2, "name": "windows", "status": "in_progress", "conclusion": None, "url": None}]
-        with patch.object(ci, "get", side_effect=fake), patch.object(ci.ghi, "checks_for_sha", return_value={"complete": True, "checks": checks}):
+        with patch.object(ci.ghi, "request", side_effect=fake), patch.object(ci.ghi, "checks_for_sha", return_value={"complete": True, "checks": checks}):
             item = ci.observe("Ironmate", 7)
         self.assertEqual((item["state"], item["completed"], item["total"]), ("RUNNING", 1, 2))
 
     def test_failed_check(self):
-        def fake(path):
+        def fake(method, path):
+            self.assertEqual(method, "GET")
             if path.endswith("/repos/myon-bioinformatics/Ironmate"):
                 return {"default_branch": "main"}
             if "/git/ref/heads/main" in path:
@@ -60,18 +62,19 @@ class StatusTests(unittest.TestCase):
             return {"total_count": 1, "check_runs": [
                 {"id": 3, "name": "test", "status": "completed", "conclusion": "failure"}]}
         checks = [{"id": 3, "name": "test", "status": "completed", "conclusion": "failure", "url": None}]
-        with patch.object(ci, "get", side_effect=fake), patch.object(ci.ghi, "checks_for_sha", return_value={"complete": True, "checks": checks}):
+        with patch.object(ci.ghi, "request", side_effect=fake), patch.object(ci.ghi, "checks_for_sha", return_value={"complete": True, "checks": checks}):
             self.assertEqual(ci.observe("Ironmate")["state"], "FAILED")
 
     def test_non_green_conclusions(self):
         for conclusion in ("cancelled", "stale", "skipped", "neutral", None):
-            def fake(path):
+            def fake(method, path):
+                self.assertEqual(method, "GET")
                 if "/pulls/7" in path:
                     return {"head": {"sha": "a" * 40}}
                 return {"total_count": 1, "check_runs": [
                     {"id": 1, "name": "test", "status": "completed", "conclusion": conclusion}]}
             checks = [{"id": 1, "name": "test", "status": "completed", "conclusion": conclusion, "url": None}]
-            with patch.object(ci, "get", side_effect=fake), patch.object(ci.ghi, "checks_for_sha", return_value={"complete": True, "checks": checks}):
+            with patch.object(ci.ghi, "request", side_effect=fake), patch.object(ci.ghi, "checks_for_sha", return_value={"complete": True, "checks": checks}):
                 self.assertEqual(ci.observe("Ironmate", 7)["state"], "INCOMPLETE")
 
     def test_default_branch_is_encoded_as_one_url_component(self):
@@ -80,12 +83,13 @@ class StatusTests(unittest.TestCase):
             with self.subTest(branch=branch):
                 base = "/repos/myon-bioinformatics/Ironmate"
                 expected = base + "/git/ref/heads/" + encoded
-                def fake(path):
+                def fake(method, path):
+                    self.assertEqual(method, "GET")
                     if path == base:
                         return {"default_branch": branch}
                     self.assertEqual(path, expected)
                     return {"object": {"sha": "b" * 40}}
-                with patch.object(ci, "get", side_effect=fake) as get, patch.object(
+                with patch.object(ci.ghi, "request", side_effect=fake) as get, patch.object(
                     ci.ghi, "checks_for_sha", return_value={"complete": True, "checks": []}
                 ) as checks:
                     item = ci.observe("Ironmate")
@@ -99,7 +103,7 @@ class StatusTests(unittest.TestCase):
                              ({"state": "closed", "merged_at": "2026-11-23T13:38:28Z"}, "PR #7 🟣merged"),
                              ({"state": "closed", "merged_at": None}, "PR #7 ⚫closed")):
             with self.subTest(target=target):
-                with patch.object(ci, "get", return_value={**pull, "head": {"sha": "c" * 40}}), patch.object(
+                with patch.object(ci.ghi, "request", return_value={**pull, "head": {"sha": "c" * 40}}), patch.object(
                         ci.ghi, "checks_for_sha", return_value={"complete": True, "checks": []}):
                     self.assertEqual(ci.observe("Ironmate", 7)["target"], target)
 
@@ -261,10 +265,11 @@ CHECKS = {"complete": True, "checks": [{"id": 1, "name": "CI", "status": "comple
 
 class AuditTests(unittest.TestCase):
     def snapshot(self, **kwargs):
-        def fake_get(path):
+        def fake_get(method, path):
+            self.assertEqual(method, "GET")
             return {"mergeable": "/pulls/5" not in path, "mergeable_state": "clean"}
         with patch.object(ci.ghi, "pull_requests", return_value=PULLS), patch.object(ci.ghi, "issues", return_value=ISSUES), \
-                patch.object(ci, "get", side_effect=fake_get), patch.object(ci.ghi, "checks_for_sha", return_value=CHECKS), \
+                patch.object(ci.ghi, "request", side_effect=fake_get), patch.object(ci.ghi, "checks_for_sha", return_value=CHECKS), \
                 patch.object(ci, "conventions_repository", return_value=([], False)):
             return ci.audit(["Demo"], **kwargs)
 
@@ -476,11 +481,12 @@ class ConventionTests(unittest.TestCase):
                 self.assertEqual(ci.main(["--conventions", "--repos", "Demo"]), 0)
 
     def test_audit_snapshot_carries_conventions_into_the_page(self):
-        def fake_get(path):
+        def fake_get(method, path):
+            self.assertEqual(method, "GET")
             return {"mergeable": True, "mergeable_state": "clean"}
         finding = [{"repository": "Demo", "rule": "job-id", "path": ".github/workflows/ci.yml#deps", "found": "deps", "expected": "resolve-vendor"}]
         with patch.object(ci.ghi, "pull_requests", return_value=PULLS), patch.object(ci.ghi, "issues", return_value=ISSUES), \
-                patch.object(ci, "get", side_effect=fake_get), patch.object(ci.ghi, "checks_for_sha", return_value=CHECKS), \
+                patch.object(ci.ghi, "request", side_effect=fake_get), patch.object(ci.ghi, "checks_for_sha", return_value=CHECKS), \
                 patch.object(ci, "conventions_repository", return_value=(finding, False)):
             snap = ci.audit(["Demo"])
         self.assertEqual(snap["summary"]["conventions"], 1)
@@ -542,7 +548,8 @@ class DependencyTests(unittest.TestCase):
         entries = [dict(repository=ci.OWNER+'/source', commit=c, ref=c, destination='vendor/x')
                    for c in ('a'*40, 'b'*40, 'main')]
         content = base64.b64encode(json.dumps(dict(schema='vendor-lock/1', files=entries)).encode()).decode()
-        def get(path):
+        def get(method, path):
+            self.assertEqual(method, "GET")
             if '/contents/' in path:
                 self.assertIn('ref='+'c'*40, path)
                 return dict(content=content)
@@ -551,13 +558,25 @@ class DependencyTests(unittest.TestCase):
             if '/git/ref/' in path:
                 return dict(object=dict(sha='c'*40))
             return dict(default_branch='trunk', private=False, visibility='public', archived=False)
-        with patch.object(ci, 'get', side_effect=get) as mock:
+        with patch.object(ci.ghi, "request", side_effect=get) as mock:
             rows = ci.observe_vendor_pins('consumer')
         self.assertEqual([r['freshness'] for r in rows], ['match', 'different', 'unknown'])
         self.assertEqual({r['compatibility'] for r in rows}, {'not_assessed'})
-        self.assertEqual(sum(c.args[0].endswith('/git/ref/heads/main') for c in mock.call_args_list), 1)
-        with patch.object(ci, 'get', side_effect=lambda path: get(path) if '/source' not in path else (_ for _ in ()).throw(OSError())):
+        self.assertEqual(sum(c.args[1].endswith('/git/ref/heads/main') for c in mock.call_args_list), 1)
+        with patch.object(ci.ghi, "request", side_effect=lambda method, path: get(method, path) if '/source' not in path else (_ for _ in ()).throw(OSError())):
             self.assertEqual({r['freshness'] for r in ci.observe_vendor_pins('consumer')}, {'unknown'})
+
+    def test_inaccessible_lock_is_not_an_empty_success(self):
+        responses = [
+            dict(default_branch="main", private=False, visibility="public", archived=False),
+            dict(object=dict(sha="a" * 40)),
+            ci.ghi.Error("not_found_or_inaccessible"),
+        ]
+        with patch.object(ci.ghi, "request", side_effect=responses) as request:
+            with self.assertRaises(ci.ghi.Error):
+                ci.observe_vendor_pins("consumer")
+        self.assertEqual(request.call_count, 3)
+        self.assertTrue(all(call.args[0] == "GET" for call in request.call_args_list))
 
     def test_report_escapes_and_legacy_snapshot(self):
         html = ci.render_dependency_report({'dependency_plan': {'order': ['<script>']},
@@ -572,7 +591,8 @@ class IntegrationStatusTests(unittest.TestCase):
         from unittest.mock import patch
         import ci_status as ci
         sha = 'a' * 40
-        def get(path):
+        def get(method, path):
+            self.assertEqual(method, "GET")
             if path.endswith('/Demo'):
                 return {'private': False, 'visibility': 'public', 'default_branch': 'main'}
             if '/git/ref/' in path:
@@ -580,7 +600,7 @@ class IntegrationStatusTests(unittest.TestCase):
             return [{'number': 2, 'title': 'merged', 'html_url': 'https://github.com/o/r/pull/2',
                      'merged_at': '2026-11-09T00:00:00Z', 'merge_commit_sha': sha, 'base': {'ref': 'main'}},
                     {'number': 3, 'merged_at': None}]
-        with patch.object(ci, 'get', side_effect=get), patch.object(ci.ghi, 'pages', return_value=[]), patch.object(ci.ghi, 'checks_for_sha', return_value={'complete': True, 'checks': []}):
+        with patch.object(ci.ghi, "request", side_effect=get), patch.object(ci.ghi, 'pages', return_value=[]), patch.object(ci.ghi, 'checks_for_sha', return_value={'complete': True, 'checks': []}):
             row = ci.integration_status('Demo', 0)
         self.assertEqual(row['open_prs'], 0)
         self.assertEqual(row['ci'], 'NO CHECKS')
@@ -592,7 +612,7 @@ class IntegrationStatusTests(unittest.TestCase):
         import ci_status as ci
         values = [{'private': False, 'visibility': 'public', 'default_branch': 'main'},
                   {'object': {'sha': 'a'*40}}, [], {'object': {'sha': 'b'*40}}]
-        with patch.object(ci, 'get', side_effect=values), patch.object(ci.ghi, 'pages', return_value=[]), patch.object(ci.ghi, 'checks_for_sha', return_value={'complete': True, 'checks': []}):
+        with patch.object(ci.ghi, "request", side_effect=values), patch.object(ci.ghi, 'pages', return_value=[]), patch.object(ci.ghi, 'checks_for_sha', return_value={'complete': True, 'checks': []}):
             with self.assertRaises(RuntimeError):
                 ci.integration_status('Demo', 0)
 
