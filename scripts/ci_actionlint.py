@@ -7,20 +7,17 @@ workflow runner, YAML parser or replacement actionlint implementation.
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import os
 from pathlib import Path
 import re
 import sys
 import tempfile
 
-# Load the reviewed sibling file by its exact location, as required by fleet_check.
-# A caller's ambient vendor package must not be imported.
-_cli_path = Path(__file__).resolve().parents[1] / "vendor/cli_args.py"
-_spec = importlib.util.spec_from_file_location("_parent_ci_actionlint_cli_args", _cli_path)
-_cli = importlib.util.module_from_spec(_spec)
-sys.modules[_spec.name] = _cli
-_spec.loader.exec_module(_cli)
+# Select the reviewed checkout, not a caller's ambient module.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from repo_cli import load_cli_args
+
+_cli = load_cli_args()
 Command, run_command = _cli.Command, _cli.run_command
 
 

@@ -39,6 +39,7 @@ def test_native_actionlint_is_pinned_and_fails_closed():
     assert adapter["with"]["ref"] == "${{ job.workflow_sha }}"
     assert adapter["with"]["persist-credentials"] is False
     assert "/vendor/cli_args.py" in adapter["with"]["sparse-checkout"]
+    assert "/repo_cli.py" in adapter["with"]["sparse-checkout"].splitlines()
     fetch = next(s for s in steps if s.get("name") == "Download pinned native actionlint archive")
     step = next(s for s in steps if s.get("name") == "Validate changed workflow syntax")
     assert step["if"] == fetch["if"] == "steps.files.outputs.count != '0'"
@@ -53,6 +54,8 @@ def test_native_actionlint_is_pinned_and_fails_closed():
 
 def test_actionlint_adapter_loads_only_its_reviewed_cli_args(tmp_path):
     from scripts import ci_actionlint
+    from repo_cli import load_cli_args
+    assert ci_actionlint._cli is load_cli_args()
     assert Path(ci_actionlint._cli.__file__).resolve() == ROOT / "vendor/cli_args.py"
     assert ci_actionlint.Command is ci_actionlint._cli.Command
     # Exercise the real adapter from a caller directory with a conflicting vendor package.
@@ -60,6 +63,7 @@ def test_actionlint_adapter_loads_only_its_reviewed_cli_args(tmp_path):
     wrong.mkdir()
     (wrong / "__init__.py").write_text("raise AssertionError('ambient vendor imported')\\n")
     (wrong / "cli_args.py").write_text("raise AssertionError('ambient cli_args imported')\\n")
+    (tmp_path / "repo_cli.py").write_text("raise AssertionError('ambient repo_cli imported')\n")
     env = dict(os.environ, PYTHONPATH=str(tmp_path))
     result = subprocess.run([sys.executable, "-S", "-P", str(ROOT / "scripts/ci_actionlint.py"), "--help"],
                             cwd=tmp_path, env=env, capture_output=True, text=True, timeout=30)

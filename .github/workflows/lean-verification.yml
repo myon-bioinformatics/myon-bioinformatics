@@ -5,6 +5,7 @@ on:
     paths:
       - "lean_verify.py"
       - "scripts/lean_ci.py"
+      - "repo_cli.py"
       - "scripts/install_lean_elan.sh"
       - "tests/test_lean_verify*.py"
       - "tests/test_lean_workflows.py"
@@ -16,6 +17,7 @@ on:
     paths:
       - "lean_verify.py"
       - "scripts/lean_ci.py"
+      - "repo_cli.py"
       - "scripts/install_lean_elan.sh"
       - "tests/test_lean_verify*.py"
       - "tests/test_lean_workflows.py"

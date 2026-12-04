@@ -10,6 +10,7 @@ on:
       - "actions-lock-tool.json"
       - "scripts/install_actions_lock.py"
       - "scripts/ci_actionlint.py"
+      - "repo_cli.py"
       - "tests/test_workflows.py"
   push:
     paths:
@@ -20,6 +21,7 @@ on:
       - "actions-lock-tool.json"
       - "scripts/install_actions_lock.py"
       - "scripts/ci_actionlint.py"
+      - "repo_cli.py"
       - "tests/test_workflows.py"
   # タグと SHA の照合は、タグの付け替えを拾うため毎日も回す（07:00 UTC）。
   schedule:
