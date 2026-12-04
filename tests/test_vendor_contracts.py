@@ -177,14 +177,14 @@ def recorded_before_reobservation():
 # are excluded from the frozen-baseline comparison until the baseline is re-observed.
 POST_BASELINE_ENROLLMENTS = {
     # ErrORR #169 enrolled canonical ONTO modules after the frozen observations.
-    "myon-bioinformatics/Err-o-RoadRunner": {"errlib/knowledgegraph.py", "errlib/ontology.py", "vendor/ONTO-LICENSE"},
+    "myon-bioinformatics/Err-o-RoadRunner": {"errlib/knowledgegraph.py", "errlib/ontology.py", "vendor/ONTO-LICENSE", "vendor/ci_setup_junit.py"},
     # PythDRagoras adopted the canonical overlay provider after the frozen lock.
     "myon-bioinformatics/PythDRagoras": {"vendor/gh_identity.py", "vendor/gh_identity-LICENSE"},
     # NagoyAction #109: reviewed pending shared tree providers; old locks remain immutable.
     "myon-bioinformatics/NagoyAction": {"vendor/gh_identity.py", "vendor/gh_identity-LICENSE",
         "vendor/queryu.py", "vendor/QueRyu-LICENSE", "vendor/cacherecycle.py", "vendor/CaChereCyCle-LICENSE"},
     # (pillow_min.py and the PySaiyanWeBoo copies were enrolled here too, and retired with Ironmate #342 below.)
-    "myon-bioinformatics/Ironmate": {"vendor/fetch_module.py", "vendor/Aoi-LICENSE", "vendor/fleet_check.py", "vendor/nano_apt.py", "vendor/CaChereCyCle-LICENSE"},
+    "myon-bioinformatics/Ironmate": {"vendor/fetch_module.py", "vendor/Aoi-LICENSE", "vendor/fleet_check.py", "vendor/nano_apt.py", "vendor/CaChereCyCle-LICENSE", "vendor/ci_setup_junit.py"},
     # The parent's own tests launch its scripts through cli_args. The audit ledger renders through markdown.py.
     # (The audit dashboard renders through the pinned PySaiyanWeBoo package, the pyproject pages group, not a copy.)
     "myon-bioinformatics/myon-bioinformatics": {"vendor/cli_args.py", "vendor/cli_args-LICENSE",
