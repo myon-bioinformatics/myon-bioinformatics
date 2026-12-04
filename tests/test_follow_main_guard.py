@@ -179,6 +179,21 @@ class FollowMainGuardTests(unittest.TestCase):
         self.assertEqual(a["check_runs"], 1)
         self.assertEqual(self.remote_head(), self.initial)
 
+    def test_successful_candidate_junit_identifies_pushed_commit(self):
+        self.add()
+        p, a = self.run_gate(
+            check='printf "<testsuite/>" > "$RUNNER_TEMP/follow-main-junit.xml"',
+            junit=True,
+        )
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(a["status"], "pushed")
+        self.assertEqual(a["junit_commit_sha"], self.remote_head())
+        self.assertEqual(a["junit_commit_sha"], a["final_commit_sha"])
+        self.assertNotEqual(a["junit_commit_sha"], self.initial)
+        self.assertTrue((self.root / "follow-main-junit.xml").is_file())
+        self.assertIn(f'tested_commit_sha={a["final_commit_sha"]}\n',
+                      (self.root / "gate-output").read_text())
+
     def test_failed_candidate_junit_identifies_candidate_not_event_sha(self):
         self.add()
         p, a = self.run_gate(

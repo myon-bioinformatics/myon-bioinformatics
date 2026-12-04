@@ -95,8 +95,8 @@ jobs:
           AFTER: ${{ inputs.after }}
           GITHUB_TOKEN: ${{ github.token }}
         run: bash "$RUNNER_TEMP/follow-main-regenerate.sh" gate
-      - name: Preserve candidate JUnit on failure
-        if: ${{ !cancelled() && inputs.junit-report && failure() }}
+      - name: Preserve candidate JUnit
+        if: ${{ !cancelled() && inputs.junit-report && (failure() || steps.gate.outputs.tested_commit_sha != '') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: junit-follow-main-${{ github.run_attempt }}
