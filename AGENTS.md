@@ -46,6 +46,10 @@ to all workflows and child consumers, not just this repository.
   not claim automatic enforcement. New exceptions/duplicate engines are
   not an alternative to upstream implementation.
 
+## Specialist reuse across active repositories
+
+Apply the [specialist reuse baseline](docs/small-runtime-principles.md#at-least-one-specialist-reuse-per-active-repository): at least one real, regression-tested sibling capability per public non-archived repository beyond cli_args and generic fleet/launcher checks. Count existing calls before adding anything; prefer removing duplicate processing. Do not add an unused vendored file, compatibility layer or extra workflow to satisfy the target.
+
 ## CI composition and delegation (RFP)
 
 Apply [CI composition and responsibility boundaries](docs/small-runtime-principles.md#ci-composition-and-responsibility-boundaries-rfp)
