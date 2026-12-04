@@ -190,6 +190,7 @@ def test_locked_collector_preserves_nested_provenance_and_completeness(monkeypat
     ghi = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(ghi)
     upstream, consumer, old = "a" * 40, "b" * 40, "c" * 40
+    upstream_tree, consumer_tree = "d" * 40, "e" * 40
     old_bytes, new_bytes = b"old\n", b"new\n"
     row = {
         "repository": "sample/upstream", "ref": old, "commit": old,
@@ -200,17 +201,30 @@ def test_locked_collector_preserves_nested_provenance_and_completeness(monkeypat
     def blob(path, data):
         return {"path": path, "type": "blob", "mode": "100644", "sha": ghi.git_blob_sha(data)}
 
+    def directory(path, sha):
+        return {"path": path, "type": "tree", "mode": "040000", "sha": sha}
+
     routes = {
         "repos/sample/upstream": {"default_branch": "main", "visibility": "public"},
         "repos/sample/consumer": {"default_branch": "main", "visibility": "public"},
-        "repos/sample/upstream/commits/main": {"sha": upstream},
-        "repos/sample/consumer/commits/main": {"sha": consumer},
-        f"repos/sample/upstream/git/trees/{upstream}?recursive=1": {
-            "tree": [blob("tool.py", new_bytes)], "truncated": False},
-        f"repos/sample/consumer/git/trees/{consumer}?recursive=1": {
-            "tree": [blob("vendor.lock.json", b"root"), blob("python/vendor.lock.json", b"nested"),
-                     blob("python/vendor/tool.py", old_bytes)], "truncated": truncated},
     }
+    for name, commit, tree_sha, entries, incomplete in (
+        ("upstream", upstream, upstream_tree, [blob("tool.py", new_bytes)], False),
+        ("consumer", consumer, consumer_tree, [
+            blob("vendor.lock.json", b"root"),
+            directory("python", "f" * 40),
+            blob("python/vendor.lock.json", b"nested"),
+            directory("python/vendor", "1" * 40),
+            blob("python/vendor/tool.py", old_bytes),
+        ], truncated),
+    ):
+        routes[f"repos/sample/{name}/commits/main"] = {
+            "sha": commit, "commit": {"tree": {"sha": tree_sha}}}
+        response = {"sha": tree_sha, "tree": entries, "truncated": incomplete}
+        # GitHub's tree endpoint accepts either a commit or a tree SHA. Model
+        # both addresses of the same tree, with distinct commit/tree identities.
+        for ref in (commit, tree_sha):
+            routes[f"repos/sample/{name}/git/trees/{ref}?recursive=1"] = response
     for placement, entries in (("vendor.lock.json", [row]), ("python/vendor.lock.json", [row])):
         routes[f"repos/sample/consumer/contents/{placement}?ref={consumer}"] = {
             "encoding": "base64", "content": base64.b64encode(
