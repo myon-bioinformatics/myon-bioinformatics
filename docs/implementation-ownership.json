@@ -76,6 +76,27 @@
               "name": "dependency_order"
             }
           ]
+        },
+        {
+          "owner": "myon-bioinformatics/TalkCompress",
+          "source": "scripts/fetch_multilingual_corpus.py",
+          "canonical_symbols": [
+            "fetch",
+            "build_short",
+            "build_flores",
+            "main"
+          ],
+          "retired_paths": [
+            "scripts/fetch_corpus_major.py",
+            "scripts/fetch_corpus_lowres.py"
+          ],
+          "retired_symbols": [
+            {
+              "glob": "scripts/build_paragraph_sources.py",
+              "kind": "function",
+              "name": "fetch"
+            }
+          ]
         }
       ]
     },
