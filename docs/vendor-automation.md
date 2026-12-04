@@ -84,10 +84,11 @@ The registry uses `vendor-consumers/1`:
 - Duplicate consumers or destinations, unsafe paths, and self-vendor entries are
   rejected.
 
-The current registry includes the parent itself plus every repository found with
-a `vendor-lock/1` manifest in the cross-repository audit. It also records
-`search_seq_including_spaces` as a legacy xprobe consumer so the absence of a
-lock is explicit rather than silently omitted.
+The live registry contains the parent itself and the actively tracked locked
+consumers in `child-heads.json`. The last archived legacy consumer
+(`convert_img_fmt_to_webp-CUI-`) was retired from this registry after confirming
+its archived status. Historical lock and observation fixtures remain unchanged.
+The validator still supports recorded legacy registry documents for historical audits.
 
 Validate the central topology, or compare one checked-out consumer lock without
 network access:

@@ -141,29 +141,6 @@
       ]
     },
     {
-      "repository": "myon-bioinformatics/convert_img_fmt_to_webp-CUI-",
-      "state": "legacy",
-      "lock": null,
-      "reason": "repository_archived",
-      "legacy_provenance": [
-        "vendor.lock.json"
-      ],
-      "entries": [
-        {
-          "repository": "myon-bioinformatics/xprobe",
-          "source": "scripts/xprobe_pytest.py",
-          "destination": "scripts/xprobe_pytest.py",
-          "license": "scripts/xprobe-LICENSE"
-        },
-        {
-          "repository": "myon-bioinformatics/gh_identity",
-          "source": "gh_identity.py",
-          "destination": "scripts/gh_identity.py",
-          "license": "scripts/gh_identity-LICENSE"
-        }
-      ]
-    },
-    {
       "repository": "myon-bioinformatics/ascii_artist",
       "state": "locked",
       "lock": "vendor.lock.json",

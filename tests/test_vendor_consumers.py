@@ -218,8 +218,9 @@ def test_checked_in_registry_and_parent_lock():
     # The independently observed child-heads inventory is the exact locked scope.
     # test_vendor_contracts also requires a reviewed adoption fixture for new consumers.
     expected_locked = set(json.loads((root / "child-heads.json").read_text(encoding="utf-8"))["heads"])
-    assert {repo for repo, row in by_repo.items() if row["state"] == "locked"} == expected_locked
-    assert by_repo["myon-bioinformatics/convert_img_fmt_to_webp-CUI-"]["state"] == "legacy"
+    assert set(by_repo) == expected_locked
+    assert all(row["state"] == "locked" for row in by_repo.values())
+    assert "myon-bioinformatics/convert_img_fmt_to_webp-CUI-" not in by_repo
     # xprobe does not self-enroll xprobe.py; it consumes parent files and cli_args.
     assert {
         entry["repository"] for entry in by_repo["myon-bioinformatics/xprobe"]["entries"]
