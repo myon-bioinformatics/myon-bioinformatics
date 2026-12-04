@@ -945,3 +945,17 @@ UTF-8とzlibの両方で有利でバイト完全復元が検証済みの場合�
 `follow-main-transport-<attempt>` にパケットを保存する。前版は不要。元のJSON・commit SHA・patch・JUnit・
 更新ゲート・押し戻し可否・終了状態は変更しない。圧縮に失敗しても既存の判定は維持する。
 追加処理は各1分の任意ステップ、更新完了後のみ行う。実際の削減率はログに記録される容量から確認する。
+
+### History-preserving follow-main preparation (2026-12-04)
+
+The existing reusable follow-main workflow accepts an optional `before` command
+for a clean, full-history checkout. A registered subtree consumer can fetch an
+exact child commit and use native non-squash subtree merge before ordinary vendor
+sync, then check the combined candidate. The consumer owns its registry, tree
+identity and domain checks. Local preparation must never push; the common gate
+validates the final tree and publishes it only on a scheduled main run. It checks
+even a subtree-only commit, refuses committed root-workflow edits, and stops on
+concurrent main changes instead of rebasing away merge parents. The next existing
+schedule starts again from main. No new workflow, trigger or permission is needed.
+The optional local preparation report can be preserved at
+`$RUNNER_TEMP/follow-main-before.json` in the existing follow-main evidence artifact.

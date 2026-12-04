@@ -272,6 +272,67 @@ class FollowMainGuardTests(unittest.TestCase):
         self.assertEqual(a["status"], "failed")
         self.assertNotEqual(self.remote_head(), a.get("final_commit_sha"))
 
+    def subtree_candidate(self):
+        child = self.root / "child"
+        git(self.root, "init", "-q", str(child))
+        self.configure(child)
+        (child / "child.txt").write_text("child\n")
+        git(child, "add", ".")
+        git(child, "commit", "-qm", "child")
+        child_sha = git(child, "rev-parse", "HEAD")
+        git(self.repo, "subtree", "add", "--prefix=child", str(child), child_sha)
+        candidate = git(self.repo, "rev-parse", "HEAD")
+        self.assertEqual(git(self.repo, "rev-parse", "HEAD^2"), child_sha)
+        self.assertEqual(git(self.repo, "rev-parse", "HEAD:child"),
+                         git(child, "rev-parse", "HEAD^{tree}"))
+        return candidate, child_sha
+
+    def test_subtree_only_candidate_checks_and_preserves_second_parent(self):
+        candidate, child = self.subtree_candidate()
+        p, a = self.run_gate(check="test -f child/child.txt")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(a["status"], "pushed")
+        self.assertEqual(a["check_runs"], 1)
+        self.assertEqual(a["base_sha"], self.initial)
+        self.assertEqual(a["prepared_commit_sha"], candidate)
+        self.assertEqual(a["validated_commit_sha"], candidate)
+        self.assertEqual(self.remote_head(), candidate)
+        self.assertEqual(git(self.remote, "rev-parse", "main^2"), child)
+
+    def test_subtree_and_vendor_changes_share_the_final_checked_tree(self):
+        candidate, child = self.subtree_candidate()
+        self.add("vendor/tool.py")
+        p, a = self.run_gate(check="test -f child/child.txt && test -f vendor/tool.py")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(a["check_runs"], 1)
+        self.assertEqual(a["validated_tree_sha"], a["final_tree_sha"])
+        self.assertEqual(git(self.remote, "rev-parse", "main^"), candidate)
+        self.assertEqual(git(self.remote, "rev-parse", "main^^2"), child)
+
+    def test_subtree_failure_or_concurrent_main_never_pushes(self):
+        candidate, child = self.subtree_candidate()
+        p, a = self.run_gate(check="exit 7")
+        self.assertNotEqual(p.returncode, 0)
+        self.assertEqual(self.remote_head(), self.initial)
+        self.concurrent_commit()
+        remote = self.remote_head()
+        p, a = self.run_gate()
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("history-preserving", a["error"])
+        self.assertEqual(self.remote_head(), remote)
+        self.assertEqual(git(self.repo, "rev-parse", "HEAD"), candidate)
+        self.assertEqual(git(self.repo, "rev-parse", "HEAD^2"), child)
+
+    def test_precommitted_root_workflows_cannot_bypass_gate(self):
+        self.add(".github/workflows/ci.yml", "name: changed\n")
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-qm", "protected workflow")
+        p, a = self.run_gate()
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("protected root workflows", a["error"])
+        self.assertEqual(a["check_runs"], 0)
+        self.assertEqual(self.remote_head(), self.initial)
+
     def test_pull_request_preview_never_pushes(self):
         self.add()
         p, a = self.run_gate(event="pull_request", ref="refs/pull/42/merge")

@@ -2087,7 +2087,11 @@ def test_pages_moved_stages_are_direct_commands_and_cache_identity_includes_them
 def test_follow_main_optional_transport_preserves_the_safe_push_and_original_evidence():
     shared = yaml.safe_load((ROOT / ".github/workflows/reusable-follow-main.yml").read_text())
     steps = shared["jobs"]["follow-main"]["steps"]
+    assert shared["on"]["workflow_call"]["inputs"]["before"]["default"] == ""
+    assert steps[0]["with"]["fetch-depth"] == "${{ inputs.before != '' && '0' || '1' }}"
     by_id = {step.get("id"): step for step in steps}
+    assert by_id["follow"]["env"]["BEFORE"] == "${{ inputs.before }}"
+    assert by_id["gate"]["env"]["BEFORE"] == "${{ inputs.before }}"
     raw = by_id["original_evidence"]
     fetch = by_id["talkcompress"]
     audit, plan = by_id["pack_audit"], by_id["pack_plan"]
@@ -2097,7 +2101,7 @@ def test_follow_main_optional_transport_preserves_the_safe_push_and_original_evi
     assert raw["with"]["path"].splitlines() == [
         "${{ runner.temp }}/follow-main-audit.json", "${{ runner.temp }}/follow.json",
         "${{ runner.temp }}/follow-main-source.txt", "${{ runner.temp }}/follow-main-tool-sha.txt",
-        "${{ runner.temp }}/follow-main-workflows.patch"]
+        "${{ runner.temp }}/follow-main-workflows.patch", "${{ runner.temp }}/follow-main-before.json"]
     assert "steps.original_evidence.outcome == 'success'" in fetch["if"]
     assert fetch["with"]["ref"] == "a92e309ffabbc0cf69dc2280c6b47e6b4e0ca1f5"
     assert fetch["with"]["repository"] == "myon-bioinformatics/TalkCompress"
