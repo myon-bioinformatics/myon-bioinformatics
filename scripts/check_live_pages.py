@@ -9,9 +9,9 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from ci_status import OWNER, ghi
-from scripts.build_audit_pages import load_vendored
+from repo_cli import load_cli_args
 
-github_links = load_vendored("myon_bioinformatics_cli_args", "vendor/cli_args.py").github_links
+github_links = load_cli_args().github_links
 
 NAMES = ("BlueProbe", "BrowserTestKit", "Err-o-RoadRunner", "PythDRagoras",
          "QueRyu", "SakAnalytics", "SciSeqInfSuites",
