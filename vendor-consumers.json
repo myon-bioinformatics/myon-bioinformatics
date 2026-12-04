@@ -878,6 +878,16 @@
           "repository": "myon-bioinformatics/cli_args",
           "source": "LICENSE",
           "destination": "vendor/cli_args-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/ONTO",
+          "source": "ontolib/onto_path.py",
+          "destination": "taxolib/onto_path.py"
+        },
+        {
+          "repository": "myon-bioinformatics/ONTO",
+          "source": "LICENSE",
+          "destination": "taxolib/ONTO-LICENSE"
         }
       ]
     },
@@ -900,6 +910,16 @@
           "repository": "myon-bioinformatics/cli_args",
           "source": "LICENSE",
           "destination": "vendor/cli_args-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/ONTO",
+          "source": "ontolib/onto_path.py",
+          "destination": "topolib/onto_path.py"
+        },
+        {
+          "repository": "myon-bioinformatics/ONTO",
+          "source": "LICENSE",
+          "destination": "topolib/ONTO-LICENSE"
         }
       ]
     }

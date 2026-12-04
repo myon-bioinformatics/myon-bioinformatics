@@ -615,6 +615,26 @@
       "commit": "8ed42c9493865e52c77e0e9fd78049fadae63167",
       "source": "knowledgegraph.py",
       "reason": "Canonical graph identity and cycle inspection adopted by the fleet evidence layer; typed collision semantics and generic regression tests now live in ONTO."
+    },
+    {
+      "repository": "myon-bioinformatics/ONTO",
+      "commit": "f14030e4c568a0c7d360af25b74a8f6167adf5c4",
+      "source": "ontolib/onto_path.py",
+      "reason": "Exact checkout resolver shared by the ONTO family; local checkout-roots.json configures each consumer. Adopt only the reviewed source and profile, not an unconfigured copy.",
+      "default_enrollment": {
+        "enrollment": "skipped",
+        "reason": "requires_checkout_profile"
+      },
+      "consumers": {
+        "myon-bioinformatics/TaxOntOy": {
+          "enrollment": "enrolled",
+          "reason": "reviewed_consumer_use"
+        },
+        "myon-bioinformatics/TopOntoLogy": {
+          "enrollment": "enrolled",
+          "reason": "reviewed_consumer_use"
+        }
+      }
     }
   ]
 }

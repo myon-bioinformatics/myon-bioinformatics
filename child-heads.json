@@ -103,17 +103,15 @@
       "optional": {
         "repository_created_at": "2026-11-19T13:41:16Z"
       },
-      "pull_number": 60,
       "repository_id": 1464197658,
-      "sha": "16594083b96fd2762f7461ed2fd2963dc444296c"
+      "sha": "bfd2516ca5f4b692faf2c31568c6ffc134a828f4"
     },
     "myon-bioinformatics/TopOntoLogy": {
       "optional": {
         "repository_created_at": "2026-11-19T14:05:22Z"
       },
-      "pull_number": 60,
       "repository_id": 1464226390,
-      "sha": "ba69a1dd8cce25477669c7d1c1b26826eff2ba09"
+      "sha": "c7775c837953b1cb97f4bf8e04cf2d6f9c5093d7"
     },
     "myon-bioinformatics/ascii_artist": {
       "optional": {
