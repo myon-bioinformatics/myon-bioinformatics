@@ -307,23 +307,8 @@
         },
         {
           "repository": "myon-bioinformatics/myon-bioinformatics",
-          "source": "ci_status.py",
-          "destination": "vendor/ci_status.py"
-        },
-        {
-          "repository": "myon-bioinformatics/myon-bioinformatics",
-          "source": "gh_workflow.py",
-          "destination": "vendor/gh_workflow.py"
-        },
-        {
-          "repository": "myon-bioinformatics/myon-bioinformatics",
           "source": "vendor_catalog.py",
           "destination": "vendor/vendor_catalog.py"
-        },
-        {
-          "repository": "myon-bioinformatics/myon-bioinformatics",
-          "source": "vendor_stage.py",
-          "destination": "vendor/vendor_stage.py"
         },
         {
           "repository": "myon-bioinformatics/cli_args",

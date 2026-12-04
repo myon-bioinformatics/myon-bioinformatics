@@ -248,6 +248,11 @@ POST_BASELINE_REPLACEMENTS = {
             {"repository":"myon-bioinformatics/convert_img_fmt_to_webp-GUI-","source":"convert_img_fmt_to_webp(GUI).py","destination":"vendor/convert_img_fmt_to_webp(GUI).py","license":"vendor/convert_img_fmt_to_webp-GUI--LICENSE"},
             {"repository":"myon-bioinformatics/HelpYouBuildServer","source":"main.py","destination":"vendor/main.py","license":"vendor/HelpYouBuildServer-LICENSE"},
             {"repository":"myon-bioinformatics/oci-cost-analysis","source":"oci-cost-analysis.py","destination":"vendor/oci-cost-analysis.py","license":"vendor/oci-cost-analysis-LICENSE"},
+            # 2026-12-04 unused consumer copies: restore only for frozen historical locks.
+            {"repository":"myon-bioinformatics/yourself","source":"yourself.py","destination":"vendor/yourself.py","license":"vendor/yourself-LICENSE"},
+            {"repository":"myon-bioinformatics/myon-bioinformatics","source":"ci_status.py","destination":"vendor/ci_status.py"},
+            {"repository":"myon-bioinformatics/myon-bioinformatics","source":"gh_workflow.py","destination":"vendor/gh_workflow.py"},
+            {"repository":"myon-bioinformatics/myon-bioinformatics","source":"vendor_stage.py","destination":"vendor/vendor_stage.py"},
             # Ironmate #342 keeps the Office formats; the image, pixel-grid and flow tools that read these went to
             # PySaiyanWeBoo / ascii_artist, so the flow sample, pillow_min and the PySaiyanWeBoo copies go too.
             {"repository": "myon-bioinformatics/ascii_artist", "source": "examples/pr-flow.json", "destination": "examples/flow.json"},

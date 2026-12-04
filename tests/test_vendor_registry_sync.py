@@ -129,6 +129,8 @@ def test_web_ui_flow_workspace_lock_is_not_accepted_after_the_move_to_ascii_arti
     assert not result['matches'] and len(old['files']) == 61
     assert {x['repository'] for x in result['unexpected']} == {
         'myon-bioinformatics/PySaiyanWeBoo',
+        'myon-bioinformatics/myon-bioinformatics',
+        'myon-bioinformatics/yourself',
         'myon-bioinformatics/LINENotifyAPI_Template',
         'myon-bioinformatics/niconicoSearchAPI_Template',
         'myon-bioinformatics/scapy_GUI_for_Beginners',
@@ -592,3 +594,18 @@ def test_ironmate_unconsumed_environment_inventory_is_not_enrolled():
                                    active_consumers=[IRONMATE])
     rows = [entry for entry in result["rows"] if entry["tool_repository"] == "myon-bioinformatics/yourself"]
     assert len(rows) == 1 and rows[0]["action"] == "skipped"
+
+
+def test_ironmate_unused_parent_cli_copies_are_not_enrolled():
+    retired = {"ci_status.py", "gh_workflow.py", "vendor_stage.py"}
+    registry = load("vendor-consumers.json")
+    row = vendor_consumers.get_consumer(registry, IRONMATE)
+    assert not any(entry["repository"] == "myon-bioinformatics/myon-bioinformatics"
+                   and entry["source"] in retired for entry in row["entries"])
+    result = vendor_fleet_plan.plan(load("vendor-catalog.json"), registry,
+                                   active_consumers=[IRONMATE])
+    rows = [entry for entry in result["rows"]
+            if entry["tool_repository"] == "myon-bioinformatics/myon-bioinformatics"
+            and entry["source"] in retired]
+    assert {entry["source"] for entry in rows} == retired
+    assert all(entry["action"] == "skipped" for entry in rows)
