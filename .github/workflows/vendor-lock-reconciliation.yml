@@ -49,7 +49,7 @@ env:
 
 jobs:
   reconcile:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -63,8 +63,7 @@ jobs:
           # Pull requests restore the cache and never write it; only main saves it.
           save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           prune-cache: true
-      - name: Unit regressions
-        run: uv run pytest -q tests/test_vendor_lock_reconcile.py tests/test_vendor_consumers.py tests/test_vendor_catalog.py tests/test_vendor_fleet_plan.py tests/test_duplicate_files_report.py
+      # Offline regressions are owned by ci.yml's full pytest suite.
       # PRs validate the proposed parent baseline, including coordinated
       # child relocations. Main and scheduled runs still observe actual live main.
       - name: Fetch recorded consumer locks for PR baseline (read only)
@@ -97,7 +96,7 @@ jobs:
     name: Cross-repository duplicate files (read only)
     # PR/push validate the adapter offline; scheduled runs use the verified lock.
     if: github.event_name == 'schedule'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

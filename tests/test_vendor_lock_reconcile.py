@@ -320,3 +320,19 @@ def test_reconcile_workflow_selects_recorded_heads_only_for_pr(event):
         assert args[args.index('--heads') + 1] == 'child-heads.json'
     assert '--print-summary' in args
     assert '--fail-on-drift' not in args
+
+
+def test_reconciliation_does_not_repeat_canonical_pytest_suite():
+    root = Path(__file__).resolve().parents[1]
+    workflows = root / ".github/workflows"
+    reconciliation = (workflows / "vendor-lock-reconciliation.yml").read_text(encoding="utf-8")
+    ci = (workflows / "ci.yml").read_text(encoding="utf-8")
+    assert "uv run pytest" not in reconciliation
+    assert "python -S vendor_lock_reconcile.py" in reconciliation
+    assert "duplicate_files_report.py" in reconciliation
+    assert "run: uv run pytest -q --junitxml=reports/junit.xml" in ci
+    for path in ("**.py", "tests/**", "vendor-catalog.json", "vendor-consumers.json",
+                 "child-heads.json", "docs/vendor-registration-review.json",
+                 ".github/workflows/vendor-lock-reconciliation.yml"):
+        assert ci.count(f'      - "{path}"') == 2, path
+    assert "runs-on: ubuntu-24.04" in reconciliation
