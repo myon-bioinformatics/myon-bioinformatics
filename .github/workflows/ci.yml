@@ -129,7 +129,7 @@ jobs:
           # Pull requests restore the cache and never write it; only main saves it.
           save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           prune-cache: true
-      - run: python -m py_compile git_inspector.py gh_ops.py gh_workflow.py vendor_consumers.py tools/parent_pin_check.py
+      - run: python -m py_compile gh_ops.py gh_workflow.py vendor_consumers.py tools/parent_pin_check.py
       - name: Verify enrolled GitHub identity dependency (offline)
         run: python -S vendor_sync.py check --manifest vendor.lock.json
       - name: Verify committed uv.lock matches pyproject.toml

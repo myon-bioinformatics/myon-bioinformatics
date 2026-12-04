@@ -1,11 +1,10 @@
 # Shared Git observations
 
-The standard-library-only `git_inspector.py` exposes named read-only operations;
-repository identity remains the canonical metadata producer's responsibility.
+[gh_identity](https://github.com/myon-bioinformatics/gh_identity) is the sole owner of local Git observations and repository identity. This repository uses its locked provider; call the `git_*` APIs directly.
 
 ## File churn history
 
-`log_numstat(root, since=None, max_count=10000, max_bytes=1000000)` returns
+`git_log_numstat(root, since=None, max_count=10000, max_bytes=1000000)` returns
 `{"commits": [...], "truncated": false}`. Each commit contains its observed
 `commit` hash, committer `date` (`%cs`) and a `files` list. Each file contains
 `path`, `orig_path` (null unless renamed), `added` and `deleted` (integers,
@@ -27,4 +26,4 @@ they do not become empty successful observations.
 
 This API enables the Wave 2 repo_overview migration without a consumer-local
 numstat/NUL parser. Consumers must vendor only after merge and pin the resulting
-commit with provenance. It does not change the existing `log()` contract.
+commit with provenance. It does not change the existing `git_log()` contract.

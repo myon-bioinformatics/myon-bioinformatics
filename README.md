@@ -368,7 +368,7 @@ sibling repositories. It is both the profile README and the parent tooling repo.
 
 | Capability | Entry point / contract | Consumer responsibility |
 | --- | --- | --- |
-| Git inspection | [git_inspector.py](git_inspector.py), [contract](docs/git-inspector.md) | Request observations; keep repository-specific presentation local |
+| Git inspection | [gh_identity](https://github.com/myon-bioinformatics/gh_identity), [contract](docs/git-inspector.md) | Request observations; keep repository-specific presentation local |
 | Vendor placement and artifact staging | [vendor_sync.py](vendor_sync.py), [vendor_stage.py](vendor_stage.py), [guide](docs/vendor-automation.md) | Enroll exact source/LICENSE bytes and an explicit lock; use the parent stager |
 | Fleet discovery, dependency graph, update plan, cross-repository tests | [vendor_fleet_plan.py](vendor_fleet_plan.py) `targets` / `graph` / `impact` / `plan` / `test` / `report` / `query`, [guide](docs/vendor-automation.md#fleet-entry-point-discover-graph-plan-test-report) | Keep locks, heads and tests where they are; the parent reads them and plans in order; `query` asks the published `fleet.jsonld` |
 | 変更の影響先・判断の根拠・再テスト対象 | [fleet_records.py](fleet_records.py) via `vendor_fleet_plan.py impact` / `report` / `query why\|reverify`, [spec](docs/fleet-records.md) | Tests, generators, browser receipts, failure corpus, ledgers, provenance pins and PR dependencies linked with their record, basis and time; differences are reported, never judged as outdated |

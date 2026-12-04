@@ -99,10 +99,12 @@ def test_archived_ironmate_vendor_sources_are_not_in_live_registry():
 def test_retired_sources_are_not_proposed_for_reenrollment():
     result = vendor_fleet_plan.plan(load('vendor-catalog.json'), load('vendor-consumers.json'),
                                    active_consumers=[IRONMATE])
-    for source in ('git_inspector.py', 'vendor_sync.py'):
-        rows = [x for x in result['rows'] if x['tool_repository'] ==
-                'myon-bioinformatics/myon-bioinformatics' and x['source'] == source]
-        assert len(rows) == 1 and rows[0]['action'] == 'skipped'
+    assert not (ROOT / 'git_inspector.py').exists()
+    assert not [x for x in result['rows'] if x['tool_repository'] ==
+                'myon-bioinformatics/myon-bioinformatics' and x['source'] == 'git_inspector.py']
+    rows = [x for x in result['rows'] if x['tool_repository'] ==
+            'myon-bioinformatics/myon-bioinformatics' and x['source'] == 'vendor_sync.py']
+    assert len(rows) == 1 and rows[0]['action'] == 'skipped'
     retired = ["myon-bioinformatics/convert_img_fmt_to_webp-CUI-","myon-bioinformatics/convert_img_fmt_to_webp-GUI-","myon-bioinformatics/HelpYouBuildServer","myon-bioinformatics/oci-cost-analysis"]
     for repository in retired:
         rows = [row for row in result['rows'] if row['tool_repository'] == repository]

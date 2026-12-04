@@ -87,7 +87,6 @@
         "ci_status.py",
         "gh_ops.py",
         "gh_workflow.py",
-        "git_inspector.py",
         "vendor_catalog.py",
         "vendor_stage.py",
         "vendor_sync.py",
@@ -388,15 +387,6 @@
     {
       "repo": "myon-bioinformatics/myon-bioinformatics",
       "source": "gh_workflow.py",
-      "commit": "380d877cd85837f36cf6030d626ee8bb7dfa28cb",
-      "archived": false,
-      "external_imports": [],
-      "enrollment": "enrolled",
-      "reason": "standalone_stdlib_source"
-    },
-    {
-      "repo": "myon-bioinformatics/myon-bioinformatics",
-      "source": "git_inspector.py",
       "commit": "380d877cd85837f36cf6030d626ee8bb7dfa28cb",
       "archived": false,
       "external_imports": [],

@@ -10,7 +10,9 @@ application has external dependencies. Multiple root modules forming an
 application, test modules and vendored copies are not independent shared tools.
 The parent repository's common CLI modules are included with explicit `source`
 paths. The inventory records repositories with no standalone root tool rather
-than silently dropping them.
+than silently dropping them. The active source list was updated on 2026-12-04
+to remove the retired parent `git_inspector.py` shim; the historical verification
+receipt remains unchanged.
 
 Every catalog tool must declare `source` explicitly. Repository names normalize
 to a Python module stem by lowercasing and mapping `-` and `.` to `_`; normalized
