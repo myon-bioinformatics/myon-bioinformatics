@@ -41,9 +41,8 @@ are tracked in parent issue [#56](https://github.com/myon-bioinformatics/myon-bi
 The parent remains the only source of the shared workflow/tool policy; no child,
 including gh_identity, receives an exception.
 
-To run the strict, read-only readiness audit, dispatch
-`vendor-parent-child-ci.yml` with `strict-pin-readiness=true`. That mode skips
-the unrelated validation/autofix jobs and runs:
+To run the strict, read-only readiness audit, run the CLI directly (no workflow
+lane; findings fail and nothing is autofixed):
 
 ```sh
 python tools/parent_pin_check.py --fleet --child-heads child-heads.json \

@@ -845,25 +845,10 @@ def test_automatic_fleet_enforcement_waits_for_parent_owned_rollout():
     workflow = yaml.load((root / ".github/workflows/vendor-parent-child-ci.yml").read_text(), Loader=yaml.BaseLoader)
     assert "push" not in workflow["on"]  # The new main-push fleet gate is not activated by #91.
     assert workflow["on"]["schedule"] == [{"cron": "0 7 * * *"}]  # Existing vendor checks remain scheduled.
-    option = workflow["on"]["workflow_dispatch"]["inputs"]["strict-pin-readiness"]
-    assert option["type"] == "boolean" and option["default"] == "false"
-    job = workflow["jobs"]["child-parent-pin-freshness"]
-    assert job["if"] == "github.event_name == 'workflow_dispatch' && inputs.strict-pin-readiness"
-    assert "continue-on-error" not in job and "permissions" not in job
+    assert "workflow_dispatch" not in workflow["on"]  # no manual lane; strict readiness is a local CLI run
+    assert "child-parent-pin-freshness" not in workflow["jobs"]
     assert workflow["permissions"] == {"contents": "read"}
-    check = next(step for step in job["steps"] if "--fleet" in step.get("run", ""))
-    assert "--enforce --require-complete --output" in check["run"]
-    assert "--log reports/parent-pin-readiness.log" in check["run"]
-    summary = next(step for step in job["steps"] if "--summarize-readiness-log" in step.get("run", ""))
-    assert summary["if"] == "always()"
-    assert "continue-on-error" not in check and "--warn-only" not in check["run"]
-    for step in job["steps"]:
-        if step.get("uses", "").startswith("actions/checkout@"):
-            assert step["with"]["persist-credentials"] == "false"
-    upload = job["steps"][-1]
-    assert upload["if"] == "always()" and upload["with"]["retention-days"] == "14"
-    assert "reports/parent-pin-readiness.json" in upload["with"]["path"]
-    assert "!inputs.strict-pin-readiness" in workflow["jobs"]["autofix"]["if"]
+    assert workflow["jobs"]["autofix"]["if"] == "${{ github.event_name == 'schedule' }}"
     assert workflow["jobs"]["validate"]["if"] == "github.event_name == 'pull_request'"   # schedule: autofix audits and pushes to main
     assert workflow["jobs"]["autofix"]["permissions"] == {"contents": "write"} and "needs" not in workflow["jobs"]["autofix"]
 
