@@ -7,7 +7,6 @@ construction and subprocess execution. No proof or compression algorithm here.
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import json
 import math
 import os
@@ -18,11 +17,9 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from lean_verify import THEOREM_NAME, _write_report
+from repo_cli import load_cli_args
 
-_spec = importlib.util.spec_from_file_location("_parent_lean_ci_cli_args", ROOT / "vendor/cli_args.py")
-_cli = importlib.util.module_from_spec(_spec)
-sys.modules[_spec.name] = _cli
-_spec.loader.exec_module(_cli)
+_cli = load_cli_args()
 Command, run_command = _cli.Command, _cli.run_command
 
 
