@@ -13,6 +13,11 @@ on:
         required: false
         type: string
         default: ""
+      product_paths:
+        description: 'Optional space/newline-separated product globs; bare patterns match root files only.'
+        required: false
+        type: string
+        default: ""
     outputs:
       docs_only:
         description: "true only when every changed file is documentation-only."
@@ -21,7 +26,7 @@ on:
         description: "true when at least one changed file is not documentation-only."
         value: ${{ jobs.changes.outputs.non_docs_changed }}
       product_changed:
-        description: "true unless changes are docs or the two parent CI rollout files; use only with vendor CI and workflow lint retained."
+        description: "Product changes according to product_paths when supplied, otherwise the standard policy."
         value: ${{ jobs.changes.outputs.product_changed }}
       workflow_changed:
         description: "true when .github/workflows/** changed."
@@ -64,3 +69,4 @@ jobs:
         with:
           force_heavy_paths: ${{ inputs.force_heavy_paths }}
           suite_paths: ${{ inputs.suite_paths }}
+          product_paths: ${{ inputs.product_paths }}

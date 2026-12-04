@@ -103,6 +103,17 @@ python3.15 /path/to/parent/tools/compare_python_results.py "$CASE_JSON" \
   --candidate python3.12
 ```
 
+## Explicit product scope
+
+Use optional `product_paths` on the reusable change detection workflow or its
+action to declare a product gate separately from workflow lint. Space/newline
+separated Bash path globs match changed paths; bare patterns such as `*.py`
+match root files only. A pattern such as `src/*` matches nested source paths.
+Omit this input to retain the default product policy. Forced paths, ambiguous
+names and unreliable/empty diffs still run product CI. Consumers should reuse
+the same job outputs for product gates and suite selection instead of computing
+a second Git diff.
+
 ## Selecting suites for a pull request
 
 To opt in, pass a JSON `suite_paths` map to `reusable-change-detection.yml`

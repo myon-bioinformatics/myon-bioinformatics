@@ -7,6 +7,9 @@ inputs:
   suite_paths:
     description: 'Optional JSON object mapping suite names to exact paths or directory prefixes ending in /.'
     default: ''
+  product_paths:
+    description: 'Optional space/newline-separated product path globs. Bare patterns match root files only; directory globs use dir/*. Empty uses the standard product policy.'
+    default: ''
 outputs:
   docs_only:
     description: "true only when every changed file is documentation-only."
@@ -15,7 +18,7 @@ outputs:
     description: "true when at least one changed file is not documentation-only."
     value: ${{ steps.classify.outputs.non_docs_changed }}
   product_changed:
-    description: "true unless changes are docs or the two parent CI rollout files; use only with vendor CI and workflow lint retained."
+    description: "Product changes according to product_paths when supplied, otherwise the standard policy; unreliable diffs run product CI."
     value: ${{ steps.classify.outputs.product_changed }}
   workflow_changed:
     description: "true when .github/workflows/** changed."
@@ -41,6 +44,7 @@ runs:
       env:
         FORCE_HEAVY_PATHS: ${{ inputs.force_heavy_paths }}
         SUITE_PATHS: ${{ inputs.suite_paths }}
+        PRODUCT_PATHS: ${{ inputs.product_paths }}
         ACTION_PATH: ${{ github.action_path }}
         EVENT_NAME: ${{ github.event_name }}
         PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -98,7 +102,7 @@ runs:
         changed_paths=$(mktemp "${RUNNER_TEMP}/changed-paths.XXXXXX")
         trap 'rm -f -- "$changed_paths"' EXIT
         diff_options=(--name-only -z --no-renames)
-        if [[ "$EVENT_NAME" == pull_request && -n "$SUITE_PATHS" ]]; then
+        if [[ "$EVENT_NAME" == pull_request && ( -n "$SUITE_PATHS" || -n "${PRODUCT_PATHS:-}" ) ]]; then
           # Use the PR's changes for both the job gates and the suite selection.
           diff_options+=(--merge-base)
         fi
@@ -106,13 +110,16 @@ runs:
           mapfile -d '' -t files < "$changed_paths"
         else
           status=$?
-          if [[ -z "$SUITE_PATHS" ]]; then
+          if [[ -z "$SUITE_PATHS" && -z "${PRODUCT_PATHS:-}" ]]; then
             exit "$status"
           fi
           write_fail_open_outputs
           exit 0
         fi
         mapfile -t forced < <(printf '%s\n' "$FORCE_HEAVY_PATHS" | tr ' ' '\n' | sed '/^$/d')
+
+        mapfile -t product_patterns < <(printf '%s\n' "${PRODUCT_PATHS:-}" | tr ' ' '\n' | sed '/^$/d')
+        scoped_product_changed=false
 
         docs_only=true
         non_docs_changed=false
@@ -122,6 +129,17 @@ runs:
 
         for f in "${files[@]}"; do
           [[ "$f" == .github/workflows/* ]] && workflow_changed=true
+
+          for pattern in "${product_patterns[@]}"; do
+            # Bare patterns denote root-level files, not nested basenames.
+            if [[ "$pattern" != */* && "$f" == */* ]]; then
+              continue
+            fi
+            if [[ "$f" == $pattern ]]; then
+              scoped_product_changed=true
+              break
+            fi
+          done
 
           forced_heavy=false
           for p in "${forced[@]}"; do
@@ -137,6 +155,7 @@ runs:
             docs_only=false
             non_docs_changed=true
             product_changed=true
+            scoped_product_changed=true
             continue
           fi
 
@@ -145,6 +164,7 @@ runs:
             docs_only=false
             non_docs_changed=true
             product_changed=true
+            scoped_product_changed=true
             continue
           fi
 
@@ -163,11 +183,19 @@ runs:
           esac
         done
 
+        # An explicit scope overrides the product gate, not docs/lint or suite selection.
+        if (( ${#product_patterns[@]} > 0 )); then
+          product_changed=$scoped_product_changed
+        fi
+
         # Empty diffs should not suppress heavy CI.
         if (( ${#files[@]} == 0 )); then
           docs_only=false
           non_docs_changed=true
           product_changed=true
+          if (( ${#product_patterns[@]} > 0 )); then
+            workflow_changed=true
+          fi
         fi
 
         {

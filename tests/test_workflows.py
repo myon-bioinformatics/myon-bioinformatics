@@ -295,7 +295,7 @@ def classifier_script():
 
 def classify(tmp_path, files, *, event='pull_request', forced='', fail=False, missing_base=False,
             push_forced=False, push_before_sha=None, suite_paths='', fail_suite_diff=False,
-            fail_selector=False):
+            fail_selector=False, product_paths=''):
     paths = tmp_path / 'paths'
     paths.write_bytes(b''.join(p.encode() + b'\0' for p in files))
     git = tmp_path / 'git'
@@ -325,6 +325,7 @@ def classify(tmp_path, files, *, event='pull_request', forced='', fail=False, mi
     env = dict(os.environ, PATH=str(tmp_path) + ':' + os.environ['PATH'],
                FAKE_PATHS=str(paths), GITHUB_OUTPUT=str(out), RUNNER_TEMP=str(tmp_path),
                ACTION_PATH=str(ROOT / '.github/actions/classify-changes'), SUITE_PATHS=suite_paths,
+               PRODUCT_PATHS=product_paths,
                EVENT_NAME=event, PR_BASE_SHA='a'*40, PR_HEAD_SHA='b'*40,
                PUSH_BEFORE_SHA=before, PUSH_HEAD_SHA='b'*40, FORCE_HEAVY_PATHS=forced,
                PUSH_FORCED='true' if push_forced else 'false',
@@ -360,6 +361,37 @@ def test_exact_rollout_paths_and_legacy_outputs(tmp_path, files, product, docs, 
     assert values['non_docs_changed'] == str(not docs).lower()
     assert values['workflow_changed'] == str(workflow).lower()
     assert values['run_all'] == 'true'
+
+
+@pytest.mark.parametrize('event', ['pull_request', 'push'])
+@pytest.mark.parametrize('files,product,lint', [
+    (['.github/workflows/pages.yml'], False, True),
+    (['.github/workflows/ci.yml'], True, True),
+    (['docs/evidence/sample.pptx'], True, False),
+    (['ironlib/sub/file.py'], True, False),
+    (['tests/readme.md'], True, False),
+    (['docs/nested.py'], False, False),
+    (['ironmate.py'], True, False),
+    (['.github/workflows/pages.yml', 'ironmate.py'], True, True),
+    ([], True, True),
+])
+def test_explicit_product_scope_preserves_lint_and_root_paths(tmp_path, event, files, product, lint):
+    paths = '*.py ironlib/* tests/* .github/workflows/ci.yml docs/evidence/sample.pptx'
+    result, values = classify(tmp_path, files, event=event, product_paths=paths,
+                              suite_paths='{"unit":["ironlib/"]}')
+    assert result.returncode == 0, result.stderr
+    assert values['product_changed'] == str(product).lower()
+    assert values['workflow_changed'] == str(lint).lower()
+
+
+@pytest.mark.parametrize('options', [
+    {'forced': 'docs'}, {'fail': True}, {'missing_base': True},
+    {'event': 'push', 'push_forced': True},
+])
+def test_explicit_product_scope_fails_open_or_respects_forced_paths(tmp_path, options):
+    result, values = classify(tmp_path, ['docs/nested.py'], product_paths='*.py', **options)
+    assert result.returncode == 0, result.stderr
+    assert values['product_changed'] == 'true'
 
 
 def test_force_override_and_manual_keep_product_tests(tmp_path):
