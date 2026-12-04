@@ -1317,20 +1317,20 @@ def _ontology(ui, data):
                 ('Branch', 'base / 統合先ref'), ('File', 'files / files_headが現headと一致する取得分'), ('FixedSHA', 'pins / 固定commit・取得元lock'),
                 ('GeneratedArtifact', 'artifacts / 未取得は空配列とcoverageで保持'), ('Evidence', 'evidence・gaps / 証跡・不足'), ('Observation', 'captured_at・source_record / 観測と原文'),
                 ('Task', 'tasks / 親の作業計画と観測を分離'), ('Snapshot', 'integration-audit/3 / 今回の観測集合'))
-    relations = (('depends_on', 'dependencies → dependsOn。始点が終点を待つ。順序に使用'), ('duplicates', 'overlapsWith。同じ変更パスの候補。競合・同一内容と断定しない'),
-                 ('updates', 'changesFile。現headの変更対象'), ('verified_by', 'PRからEvidenceへの参照。対象SHAは別のCommitで保持'),
-                 ('derived_from', 'ObservationからSnapshotへの出典。生成物のSHAはgeneratedFrom'), ('targets', 'observesの別名。ObservationからPullRequestへ接続'),
-                 ('blocks', 'depends_onの逆向き。前提PRが依存するPRをブロック'), ('integrates_into', 'targetsBranch。統合先ブランチ'), ('same_as', '明示的同一性のみ。推測生成しない'),
+    relations = (('dependsOn', '始点が終点を待つ。順序に使用'), ('duplicates', '同じリポジトリで変更パスが重なったPRの組'),
+                 ('changesFile', '現headの変更対象'), ('verified_by', 'PRからEvidenceへの参照。対象SHAは別のCommitで保持'),
+                 ('derived_from', 'ObservationからSnapshotへの出典。生成物のSHAはgeneratedFrom'), ('observes', 'ObservationからPullRequestへ接続'),
+                 ('blocks', 'dependsOnの逆向き。前提PRが依存するPRをブロック'), ('integrates_into', 'targetsBranch。統合先ブランチ'), ('same_as', '明示的同一性のみ。推測生成しない'),
                  ('supersedes', '明示的置換のみ。過去観測を削除しない'), ('has_status', '作業状態5種。CI結論と別。PR・Repositoryから時刻付きObservationへ接続'))
     stack = (('Python / 推奨', 'integration-audit/3 → audit → plan。graphlib.TopologicalSorter。標準ライブラリのみ'), ('Node → Python', '標準child_processから引数配列・stdin JSONで呼ぶ。グラフ処理は複製しない'),
              ('GraphQL / 任意', '収集層だけ。RESTと同じJSONへ正規化。認証・cursor・取得上限は取得側'), ('Python → Rust / 将来', '未実装・未計測。JSON契約を維持し、必要な計算だけsubprocess境界で交換'))
     return (f'<details id="ontology-design"><summary>🧠 オントロジー設計 / OnTautoLogy</summary><p>既存の監査・証跡からJSONを出力。グラフ処理は {_link("https://github.com/myon-bioinformatics/OnTautoLogy", "OnTautoLogy")} に集約。</p>'
             f"<p><a href=\"ontautology-snapshot.json\" download>⬇️ 連携JSON</a> · <small>{_e(len(snap.get('records') or []))} PR / {_e(snap.get('captured_at'))}。ブラウザの作業記録は混ぜない。</small></p>"
             + _plain(ui, ('エンティティ', '既存監査との対応'), entities) + _plain(ui, ('関係名', '意味'), relations) + _plain(ui, ('構成', '境界・採用条件'), stack)
-            + '<p>OnTautoLogy #5のintegration-audit/3入力と互換。#5がmainへ入るまで親はvendor・実行しない。取得済みrun自身のSHA/attemptを保持し、未取得SHAをPR headで補完しない。'
+            + '<p>OnTautoLogyのintegration-audit/3を使用。取得済みrun自身のSHA/attemptを保持し、未取得SHAをPR headで補完しない。'
               '固定SHA・生成物バイト・required checks・main包含の未確認はgapsへ保持。</p>'
-            + ui.code_block('python -S ontautology.py audit ontautology-snapshot.json -o graph.json\npython -S ontautology.py plan graph.json\n'
-                            '# UTF-8 JSONを標準入力へ渡す（#5のstdin対応後）\npython -S ontautology.py audit - < ontautology-snapshot.json')
+            + ui.code_block('python -S tautolib/gh_audit.py audit ontautology-snapshot.json -o graph.json\npython -S tautolib/gh_audit.py plan graph.json\n'
+                            '# UTF-8 JSONを標準入力へ渡す\npython -S tautolib/gh_audit.py audit - < ontautology-snapshot.json')
             + '<p><small>終了コード：0＝回答、1＝入力エラー、2＝回答あり・要確認。GraphQL／Rustの性能比較は未実測。</small></p></details>')
 
 
