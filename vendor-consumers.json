@@ -326,12 +326,6 @@
           "destination": "vendor/vendor_stage.py"
         },
         {
-          "repository": "myon-bioinformatics/yourself",
-          "source": "yourself.py",
-          "destination": "vendor/yourself.py",
-          "license": "vendor/yourself-LICENSE"
-        },
-        {
           "repository": "myon-bioinformatics/cli_args",
           "source": "cli_args.py",
           "destination": "vendor/cli_args.py",
