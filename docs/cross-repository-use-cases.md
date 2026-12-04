@@ -6,7 +6,7 @@ This does not mean every command, live service, or automatic connection is compl
 
 Machine-readable observations are in [cross-repository-use-cases.json](cross-repository-use-cases.json),
 and the tests and connection evidence for reproducing them are in the [verification record](cross-repository-verification-20261021.md).
-README blobs are observations from the previous wave, not a guarantee of the latest version. Those checked against the current main are recorded in the JSON's `observed_head`.
+README blobs and measured verification results are **historical observations** from 2026-10-21, not fresh results. `observed_head` records the revision observed then. The QueRyu CLI command was independently refreshed on 2026-12-04 at the fixed SHA in `entrypoint_source_sha`; no previous measurement or verification count was rewritten.
 
 ## Use cases and connections
 
@@ -32,7 +32,7 @@ Running DRAgoWing as a module assumes the parent-directory layout described in i
 | [NagoyAction](https://github.com/myon-bioinformatics/NagoyAction/blob/main/README.md) | Check defined processing with doctor/show before running | `python nagoyaction.py doctor <pipeline.toml>` | Checks ghi/yourself environment observations first, then separately detects pipeline-specific gaps with doctor |
 | [nvd_nist_known_vulns](https://github.com/myon-bioinformatics/nvd_nist_known_vulns/blob/main/README.md) | Fetch CVE information for an explicit CPE and version | `python nvd_nist_known_vulns.py --cpe '<CPE23>'` | Uses the entry point that matches by explicit CPE. The caller provides the package→CPE mapping; CVEs are never concluded from a package name alone |
 | [PythDRagoras](https://github.com/myon-bioinformatics/PythDRagoras/blob/main/README.md) | Compare condition candidates and keep counterexamples | `pythdragoras.py / littlebit_approx.py` | Evaluates condition candidates from selected result data |
-| [QueRyu](https://github.com/myon-bioinformatics/QueRyu/blob/main/README.md) | Select caches by group/key/time and share them | `python cache_share.py --cache <CACHE> query --group <GROUP>` | Passes the selected cache to BlueProbe without refetching |
+| [QueRyu](https://github.com/myon-bioinformatics/QueRyu/blob/main/README.md) | Select caches by group/key/time and share them | `python queryu.py share --cache <CACHE> query --group <GROUP>` | Passes the selected cache to BlueProbe without refetching |
 | [SakAnalytics](https://github.com/myon-bioinformatics/SakAnalytics/blob/main/README.md) | Build metrics from observation JSONL and a config | `python sakanalytics.py --games <JSONL> --config <TOML> --out <OUT>` | Aggregates selected observations according to a generic config |
 | [search_seq_including_spaces](https://github.com/myon-bioinformatics/search_seq_including_spaces/blob/main/README.md) | Select sequence candidates by format, compression extension, and name | `python -S sequence_tool.py discover <ROOT> --format fasta --pattern 'sample*'` | Passes candidate JSON to the existing read, validate, and analyze commands |
 | [web-ui](https://github.com/myon-bioinformatics/PySaiyanWeBoo/blob/main/README.md) | Reuse shared UI and HTML generation for report screens | `from web_ui import render_document` | Displays selected tables, graphs, and reports in a single HTML page |
