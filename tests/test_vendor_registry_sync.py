@@ -194,7 +194,7 @@ def test_njs_launch_is_registered_for_markdown_not_auto_proposed():
     assert njs_launch[0]["action"] == "registered"
     assert njs_launch[0]["destination"] == "vendor/njs_launch.py"
     assert result["counts"]["registered"] == 4
-    assert result["counts"]["skipped"] == 47
+    assert not [x for x in result["rows"] if x["action"] == "needs_registration"]
 
 
 # ═══ 🧪 mcp-toolcall-lab ══════════════════════════════════════════════════════════════════════════════════
@@ -239,7 +239,7 @@ def test_njs_launch_is_registered_for_mcp_toolcall_lab_not_auto_proposed():
     # The old catalog recommendation is not the desired canonical-module contract.
     assert web_ui[0]["destination"] is None
     assert result["counts"]["registered"] == 7
-    assert result["counts"]["skipped"] == 42
+    assert [x for x in result["rows"] if x["action"] == "needs_registration"] == web_ui
 
 
 def test_current_planner_registration_matches_immutable_child_lock():

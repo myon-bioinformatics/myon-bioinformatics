@@ -178,6 +178,8 @@ def recorded_before_reobservation():
 # must land before the child lock (the child CI reads the live registry), so these
 # are excluded from the frozen-baseline comparison until the baseline is re-observed.
 POST_BASELINE_ENROLLMENTS = {
+    # PythDRagoras adopted the canonical overlay provider after the frozen lock.
+    "myon-bioinformatics/PythDRagoras": {"vendor/gh_identity.py", "vendor/gh_identity-LICENSE"},
     # NagoyAction #109: reviewed pending shared tree providers; old locks remain immutable.
     "myon-bioinformatics/NagoyAction": {"vendor/gh_identity.py", "vendor/gh_identity-LICENSE",
         "vendor/queryu.py", "vendor/QueRyu-LICENSE", "vendor/cacherecycle.py", "vendor/CaChereCyCle-LICENSE"},
