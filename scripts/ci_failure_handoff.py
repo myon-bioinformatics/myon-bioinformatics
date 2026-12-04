@@ -461,12 +461,154 @@ def prepare_handoff():
     print(f"::warning title=CI failure handoff::{status}; original run {url}")
 
 
+
+def pack_declared_artifacts():
+    """Pack only caller-declared JSON members of already uploaded run artifacts."""
+    import hashlib
+    import io
+    import json
+    import os
+    from pathlib import Path
+    import re
+    import stat
+    import tempfile
+    import time
+    import zipfile
+
+    import gh_identity
+    from talkcompress import pack_json, unpack_json, MAX_SNAPSHOT_BYTES
+
+    repo = os.environ["SOURCE_REPOSITORY"]
+    run = int(os.environ["SOURCE_RUN_ID"])
+    attempt = int(os.environ["SOURCE_RUN_ATTEMPT"])
+    head = os.environ["SOURCE_HEAD_SHA"]
+    # Artifact metadata identifies the run, but not the producing retry.
+    if attempt != 1:
+        print('{"status":"unmeasured","reason":"artifact_attempt_not_attested"}')
+        return
+    spec = json.loads(os.environ["TRANSPORT_ARTIFACTS"])
+    component = re.compile(r"[A-Za-z0-9_.-]{1,160}")
+    if (not isinstance(spec, list) or len(spec) > 16
+            or not re.fullmatch(r"[0-9a-f]{40}", head)):
+        raise ValueError("invalid transport declaration")
+    groups = {}
+    for item in spec:
+        if not isinstance(item, str) or len(item) > 512:
+            raise ValueError("invalid transport member")
+        parts = item.split("/")
+        if (len(parts) < 2 or not item.endswith(".json")
+                or any(not component.fullmatch(p) or p in (".", "..") for p in parts)):
+            raise ValueError("expected exact artifact-name/member.json paths")
+        name, member = parts[0], "/".join(parts[1:])
+        members = groups.setdefault(name, [])
+        if member in members:
+            raise ValueError("duplicate transport member")
+        members.append(member)
+    if not groups:
+        return
+    if len(groups) > 4:
+        raise ValueError("at most four artifact archives per collector")
+
+    rows = []
+    remaining = 8 * 1024 * 1024
+    with gh_identity.operation(max_pages=3, max_items=300,
+                               max_bytes=16 * 1024 * 1024, timeout=45):
+        listing = gh_identity.artifacts(repo, run, max_items=200, max_pages=2,
+                                        transport="urllib", timeout=15)
+        if (not listing["complete"] or listing["repository"] != repo
+                or listing["run_id"] != run):
+            print('{"status":"unmeasured","reason":"incomplete_artifact_listing"}')
+            return
+        with tempfile.TemporaryDirectory(dir=".") as folder:
+            stage = Path(folder) / "extra"
+            stage.mkdir()
+            for name, members in groups.items():
+                matches = [r for r in listing["artifacts"] if r["name"] == name]
+                rowset = [{"artifact": name, "member": m, "status": "unavailable"}
+                          for m in members]
+                rows.extend(rowset)
+                if len(matches) != 1:
+                    continue
+                record = matches[0]
+                size = record["size_in_bytes"]
+                if (record["expired"] is not False or record["head_sha"] != head
+                        or type(size) is not int or not 0 < size <= remaining):
+                    continue
+                try:
+                    receipt = gh_identity.artifact_archive(
+                        repo, run, record["artifact_id"], max_bytes=remaining,
+                        transport="urllib", timeout=15)
+                    data = receipt["data"]
+                    remaining -= len(data)
+                    if (receipt["repository"] != repo or receipt["run_id"] != run
+                            or receipt["artifact_id"] != record["artifact_id"]
+                            or receipt["name"] != name or receipt["head_sha"] != head
+                            or remaining < 0
+                            or receipt["sha256"] != hashlib.sha256(data).hexdigest()):
+                        raise ValueError("artifact identity mismatch")
+                    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                        infos = archive.infolist()
+                        if len(infos) > 4096:
+                            raise ValueError("artifact member limit")
+                        for index, row in enumerate(rowset, len(rows) - len(rowset)):
+                            row.update(artifact_id=record["artifact_id"],
+                                       archive_sha256=receipt["sha256"])
+                            selected = [i for i in infos if i.filename == row["member"]]
+                            if len(selected) != 1:
+                                row["status"] = "missing_or_duplicate"
+                                continue
+                            info = selected[0]
+                            if (info.is_dir() or stat.S_ISLNK(info.external_attr >> 16)
+                                    or info.file_size > MAX_SNAPSHOT_BYTES):
+                                row["status"] = "unsupported_member"
+                                continue
+                            started = time.monotonic()
+                            try:
+                                with archive.open(info) as stream:
+                                    raw = stream.read(MAX_SNAPSHOT_BYTES + 1)
+                                if len(raw) != info.file_size:
+                                    raise ValueError("member size mismatch")
+                                report, packet = pack_json(
+                                    raw, fine_grained=True, require_zlib_saving=True)
+                                row.update(status=report["status"],
+                                           source_sha256=hashlib.sha256(raw).hexdigest(),
+                                           source_utf8_bytes=len(raw),
+                                           source_zlib_bytes=report["source_zlib_bytes"],
+                                           candidates=len(report["candidates"]))
+                                if packet is not None:
+                                    if unpack_json(packet) != raw:
+                                        raise ValueError("packet roundtrip mismatch")
+                                    filename = f"{index:02d}.packet.json"
+                                    (stage / filename).write_bytes(packet)
+                                    row.update(packet=filename,
+                                               packet_sha256=hashlib.sha256(packet).hexdigest(),
+                                               selected=report["selected"])
+                            except (ValueError, TypeError, OSError, RuntimeError,
+                                    zipfile.BadZipFile, RecursionError):
+                                row["status"] = "invalid_or_unavailable_member"
+                            finally:
+                                row["elapsed_ms"] = round((time.monotonic() - started) * 1000)
+                except (gh_identity.Error, ValueError, TypeError, KeyError,
+                        OSError, zipfile.BadZipFile):
+                    # Do not log raw provider errors or signed download URLs.
+                    continue
+            manifest = {"schema": "talkcompress-declared-artifacts/1",
+                        "repository": repo, "run_id": run, "run_attempt": attempt,
+                        "run_head_sha": head, "results": rows}
+            print(json.dumps(manifest, sort_keys=True))
+            if any("packet" in row for row in rows):
+                (stage / "manifest.json").write_text(
+                    json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+                stage.rename("transport-extra")
+
+
 COMMANDS = {
     "select-layout": select_layout,
     "import-reports": import_reports,
     "investigate-junit": investigate_junit,
     "investigate-setup": investigate_setup,
     "prepare-handoff": prepare_handoff,
+    "pack-declared-artifacts": pack_declared_artifacts,
 }
 
 

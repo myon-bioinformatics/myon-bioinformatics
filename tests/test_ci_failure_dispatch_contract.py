@@ -17,6 +17,7 @@ COMMANDS = {
     "Investigate failing reports": "investigate-junit",
     "Investigate incomplete CI evidence": "investigate-setup",
     "Prepare repair handoff": "prepare-handoff",
+    "Pack declared JSON artifacts": "pack-declared-artifacts",
 }
 
 
@@ -29,7 +30,7 @@ class SharedHandoffContract(unittest.TestCase):
             lane = workflow.split(marker, 1)[1].split("\n      - name: ", 1)[0]
             self.assertIn("run: python -S shared-collector/scripts/ci_failure_handoff.py " + command, lane)
             self.assertNotIn("python - <<'PY'", lane)
-        self.assertEqual(workflow.count("run: python -S shared-collector/scripts/ci_failure_handoff.py"), 5)
+        self.assertEqual(workflow.count("run: python -S shared-collector/scripts/ci_failure_handoff.py"), 6)
         checkout = workflow.split("      - name: Checkout shared CI handoff dispatcher\n", 1)[1]
         checkout = checkout.split("\n      - name: ", 1)[0]
         self.assertIn("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", checkout)
@@ -132,7 +133,7 @@ class SharedHandoffContract(unittest.TestCase):
                          "RulePeerCodec/json_lexicon.py", "RulePeerCodec/json_packet.py"):
                 self.assertIn("            " + path, text)
         optional = workflow.split("      - name: Fetch pinned TalkCompress transport", 1)[1]
-        self.assertEqual(optional.count("continue-on-error: true"), 5)
+        self.assertEqual(optional.count("continue-on-error: true"), 6)
         self.assertEqual(optional.count("timeout-minutes: 1"), 5)
         for name, path in (("collection", "identity/collection.json"),
                            ("timing", "identity/timing.json"),
@@ -152,7 +153,12 @@ class SharedHandoffContract(unittest.TestCase):
         self.assertNotIn("reports/", optional)
         self.assertNotIn("investigation/", optional)
         self.assertNotIn("failure-identity.jsonl", optional)
-        self.assertNotIn("GH_TOKEN", optional)
+        self.assertEqual(optional.count("GH_TOKEN:"), 1)
+        self.assertIn("TRANSPORT_ARTIFACTS: ${{ inputs.transport-artifacts }}", optional)
+        self.assertIn("SOURCE_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}", optional)
+        self.assertIn("transport-extra/", optional)
+        self.assertIn("steps.pack_extra.outcome == 'success'", optional)
+        self.assertIn("timeout-minutes: 2", optional)
         self.assertIn("TALKCOMPRESS_SOURCE: shared-talkcompress", lane)
 
 
