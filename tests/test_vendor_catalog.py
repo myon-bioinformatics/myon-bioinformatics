@@ -1,6 +1,6 @@
 import importlib.util
 import sys
-import copy, datetime, hashlib, json, subprocess, warnings
+import copy, hashlib, json, subprocess
 from pathlib import Path
 
 import pytest
@@ -86,24 +86,10 @@ def test_repository_keyword_name_rejected():
         catalog.validate(doc)
 
 
-def test_legacy_implicit_source_for_consumer_snapshots():
-    doc = manifest()
-    del doc['tools'][0]['source']
-    with pytest.raises(ValueError, match='source required'):
-        catalog.validate(doc)
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter('always')
-        result = catalog.validate(doc, allow_legacy_implicit_source=True)
-    assert result['tools'][0]['source'] == 'example.py'
-    assert any('implicit source' in str(item.message) for item in caught)
-
-
-def test_legacy_implicit_source_disabled_after_deadline(monkeypatch):
-    doc = manifest()
-    del doc['tools'][0]['source']
-    monkeypatch.setattr(catalog, 'LEGACY_IMPLICIT_SOURCE_DEADLINE', datetime.date(2000, 1, 1))
-    with pytest.raises(ValueError, match='source required'):
-        catalog.validate(doc, allow_legacy_implicit_source=True)
+def test_retired_implicit_source_option_is_rejected():
+    with pytest.raises(SystemExit) as error:
+        catalog.main(['validate', '--allow-legacy-implicit-source'])
+    assert error.value.code == 2
 
 
 def test_repository_name_must_normalize_to_identifier():

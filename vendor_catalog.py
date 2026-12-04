@@ -1,20 +1,12 @@
 """Read-only recommended baselines; consumer locks remain independent."""
 from __future__ import annotations
 
-import argparse, copy, datetime, json, keyword, re, sys, warnings
+import argparse, copy, json, keyword, re, sys
 from pathlib import Path
 
 import vendor_sync
 
 SCHEMA = "vendor-catalog/1"
-# Consumer-held catalog snapshots (for example Ironmate) may omit source until this date.
-LEGACY_IMPLICIT_SOURCE_DEADLINE = datetime.date(2027, 4, 1)
-
-
-def legacy_implicit_source_allowed(allow_flag: bool) -> bool:
-    if datetime.date.today() > LEGACY_IMPLICIT_SOURCE_DEADLINE:
-        return False
-    return allow_flag
 
 
 def normalized_module_name(repo_name: str) -> str:
@@ -23,10 +15,6 @@ def normalized_module_name(repo_name: str) -> str:
     if not module.isidentifier() or keyword.iskeyword(module):
         raise ValueError(f"repository name does not normalize to a valid Python identifier: {repo_name}")
     return module
-
-
-def _legacy_implicit_source(repo: str) -> str:
-    return repo.split("/")[1] + ".py"
 
 
 def _validate_source(source) -> str:
@@ -49,13 +37,12 @@ def validate_pin_commits(normalized_catalog):
     return normalized_catalog
 
 
-def validate(catalog, *, allow_legacy_implicit_source: bool = False, verify_pins: bool = False):
+def validate(catalog, *, verify_pins: bool = False):
     """Validate and return a normalized copy, never modifying caller data."""
     if not isinstance(catalog, dict) or set(catalog) != {"schema", "tools"} or catalog["schema"] != SCHEMA:
         raise ValueError("expected vendor-catalog/1")
     if not isinstance(catalog["tools"], list) or not catalog["tools"]:
         raise ValueError("tools must be a nonempty list")
-    legacy_ok = legacy_implicit_source_allowed(allow_legacy_implicit_source)
     result = copy.deepcopy(catalog)
     seen = set()
     normalized_repos: dict[str, str] = {}
@@ -74,19 +61,7 @@ def validate(catalog, *, allow_legacy_implicit_source: bool = False, verify_pins
         if prior is not None and prior != repo_key:
             raise ValueError("normalized repository module name collision")
         normalized_repos[module] = repo_key
-        if "source" in tool:
-            source = _validate_source(tool["source"])
-        elif legacy_ok:
-            source = _legacy_implicit_source(repo)
-            tool["source"] = source
-            warnings.warn(
-                f"implicit source for {repo} is deprecated; set source explicitly "
-                f"(required after {LEGACY_IMPLICIT_SOURCE_DEADLINE.isoformat()})",
-                DeprecationWarning,
-                stacklevel=2,
-            )
-        else:
-            raise ValueError("source required")
+        source = _validate_source(tool.get("source"))
         vendor_sync._hex(tool["commit"], 40)
         if not isinstance(tool["reason"], str) or not tool["reason"].strip():
             raise ValueError("recommendation reason required")
@@ -159,17 +134,10 @@ def main(argv=None):
     parser.add_argument("--catalog", default="vendor-catalog.json",help="vendor catalog JSON (default: %(default)s)")
     parser.add_argument("--lock",help="consumer vendor lock to compare (compare)")
     parser.add_argument("--consumer",help="consumer repository, OWNER/REPO (compare)")
-    parser.add_argument(
-        "--allow-legacy-implicit-source",
-        action="store_true",
-        help="accept omitted source using the retired <repository>.py default (consumer snapshots until "
-        f"{LEGACY_IMPLICIT_SOURCE_DEADLINE.isoformat()})",
-    )
     args = parser.parse_args(argv)
     try:
         catalog = validate(
             json.loads(Path(args.catalog).read_text(encoding="utf-8")),
-            allow_legacy_implicit_source=args.allow_legacy_implicit_source,
             verify_pins=(args.mode == "validate"),
         )
         if args.mode == "compare":

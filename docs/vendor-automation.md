@@ -476,12 +476,9 @@ python vendor_catalog.py compare --lock vendor.lock.json --consumer owner/consum
 python vendor_catalog.py verify
 ```
 
-Consumer-held catalog snapshots (for example copied into a child repository) may
-call `validate --allow-legacy-implicit-source` until **2027-04-01** to accept
-omitted `source` fields using the retired `<repository>.py` default; each
-omission emits a `DeprecationWarning`. After that date the flag is ignored and
-omitted `source` is always an error. The parent `vendor-catalog.json` must
-always declare `source` explicitly.
+The parent `vendor-catalog.json` and consumer-held catalog snapshots must
+always declare `source` explicitly. Missing paths are rejected; callers must
+migrate their data rather than infer a path from the repository name.
 
 `validate` and `compare` are offline. `verify` reads public Git objects into a
 throwaway bare repository through `vendor_sync.inspect_source`; it requires Git.

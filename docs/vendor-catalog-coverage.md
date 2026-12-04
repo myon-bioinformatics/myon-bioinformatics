@@ -25,9 +25,8 @@ source panel) are `enrolled` explicitly. BlueProbe is an Aoi subtree child (see 
 `child-heads.json`); the catalog still lists `blueprobe.py` for organization-wide
 coverage with `skipped(requires_sibling_module)` like QueRyu and PythDRagoras,
 not as a parent `vendor-consumers.json` lock. QueRyu (`queryu.py`) and PythDRagoras (`pythdragoras.py`) use
-`skipped(requires_external_package)`. A warn-only check for legacy implicit
-`source` defaults in child snapshots is deferred; use
-`validate --allow-legacy-implicit-source` until 2027-04-01 instead. Existing
+`skipped(requires_external_package)`. All catalog entries, including child snapshots, must explicitly declare
+`source`; missing paths are rejected. Existing
 gh_identity/xprobe recommended pins remain unchanged. Newly added entries select
 an exact inspected default-branch SHA explicitly; this is not automatic
 development-head promotion.
