@@ -95,3 +95,23 @@ def test_cli_reports_checked_repo_and_missing_repo(tmp_path):
     proc = subprocess.run(cmd[:-1] + [f"Synthetic={tmp_path / 'missing'}"],
                           text=True, capture_output=True, check=False)
     assert proc.returncode == 1 and "missing checkout" in proc.stdout
+
+
+def test_quer_yu_use_case_retires_missing_cache_share_entrypoint():
+    """The historical inventory keeps evidence, but advertises the current CLI."""
+    source = ROOT / "docs/cross-repository-use-cases.json"
+    data = json.loads(source.read_text(encoding="utf-8"))
+    items = [row for row in data["entries"]
+             if row["repository"] == "myon-bioinformatics/QueRyu"]
+    assert len(items) == 1
+    item = items[0]
+    expected = "python queryu.py share --cache <CACHE> query --group <GROUP>"
+    assert item["entrypoint"] == expected
+    assert item["entrypoint_checked_at"] == "2026-12-04"
+    assert item["entrypoint_source_sha"] == "22fee9ced062c723dc717053f60c6a6c002ff9a2"
+    assert data["observed_date"] == "2026-10-21"
+    assert item["observed_head"] != item["entrypoint_source_sha"]
+    prose = (ROOT / "docs/cross-repository-use-cases.md").read_text(encoding="utf-8")
+    assert "`" + expected + "`" in prose
+    assert "cache_share.py" not in prose
+    assert "cache_share.py" not in source.read_text(encoding="utf-8")
