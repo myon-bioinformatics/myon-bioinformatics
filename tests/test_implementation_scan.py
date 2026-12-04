@@ -1,0 +1,99 @@
+"""Regression for the fail-closed offline ownership gate."""
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+import implementation_scan as scanner
+
+
+def setup_repo(tmp_path):
+    root = tmp_path / "repo"
+    (root / "vendor").mkdir(parents=True)
+    (root / "src").mkdir()
+    payload = b"def canonical():\n    return 1\n"
+    (root / "vendor/source.py").write_bytes(payload)
+    (root / "vendor.lock.json").write_text(json.dumps({"schema": "vendor-lock/1", "files": [
+        {"repository": "owner/shared", "source": "source.py", "destination": "vendor/source.py",
+         "commit": "a" * 40, "sha256": hashlib.sha256(payload).hexdigest()}
+    ]}))
+    policy = {"consumer": "user/repo", "owners": [{
+        "owner": "owner/shared", "source": "source.py", "vendor": "vendor/source.py",
+        "canonical_symbols": ["canonical"], "retired_paths": ["**/old.py"],
+        "retired_symbols": [{"glob": "src/*.py", "kind": "function", "name": "canonical"}]
+    }]}
+    contract = tmp_path / "rules.json"
+    contract.write_text(json.dumps({"schema": scanner.SCHEMA, "policies": [policy]}))
+    return root, contract, policy
+
+
+def test_parent_contract_is_valid_and_passes():
+    policies = scanner.read_contract(ROOT / "docs/implementation-ownership.json")["policies"]
+    current = next(p for p in policies if p["consumer"] == "myon-bioinformatics/myon-bioinformatics")
+    assert scanner.scan(ROOT, current) == []
+    assert len(policies) >= 5
+
+
+def test_locked_vendor_and_cli(tmp_path, capsys):
+    root, contract, policy = setup_repo(tmp_path)
+    assert scanner.scan(root, policy) == []
+    assert scanner.main(["--contract", str(contract), "--checkout", f"user/repo={root}"]) == 0
+    assert '"status": "pass"' in capsys.readouterr().out
+
+
+def test_retired_path_and_duplicated_implementation_fail(tmp_path, capsys):
+    root, contract, policy = setup_repo(tmp_path)
+    (root / "src/old.py").write_text("pass\n")
+    (root / "src/rogue.py").write_text("def canonical():\n    return 5\n")
+    kinds = {finding["kind"] for finding in scanner.scan(root, policy)}
+    assert kinds == {"retired-path", "independent-implementation"}
+    assert scanner.main(["--contract", str(contract), "--checkout", f"user/repo={root}"]) == 1
+    assert '"status": "fail"' in capsys.readouterr().out
+
+
+def test_mutated_or_unpinned_vendor_fails(tmp_path):
+    root, _, policy = setup_repo(tmp_path)
+    (root / "vendor/source.py").write_text("def canonical(): return 2\n")
+    assert "modified-vendor-bytes" in {f["kind"] for f in scanner.scan(root, policy)}
+    lock = json.loads((root / "vendor.lock.json").read_text())
+    lock["files"][0]["source"] = "wrong.py"
+    (root / "vendor.lock.json").write_text(json.dumps(lock))
+    assert "wrong-vendor-owner-or-pin" in {f["kind"] for f in scanner.scan(root, policy)}
+
+
+def test_invalid_contract_and_missing_checkout_fail_closed(tmp_path, capsys):
+    root, contract, policy = setup_repo(tmp_path)
+    policy["owners"][0]["retired_paths"] = ["../bad.py"]
+    contract.write_text(json.dumps({"schema": scanner.SCHEMA, "policies": [policy]}))
+    assert scanner.main(["--contract", str(contract), "--checkout", f"user/repo={root}"]) == 2
+    assert "unsafe relative" in capsys.readouterr().err
+    assert scanner.main(["--contract", str(ROOT / "docs/implementation-ownership.json")]) == 2
+
+
+def test_discovery_is_nonblocking(tmp_path, capsys):
+    root, contract, _ = setup_repo(tmp_path)
+    code = ("    first = [i for i in range(20)]\n"
+            "    second = [i * i for i in first if i > 4]\n"
+            "    return sum(second) + len(first)\n")
+    (root / "src/a.py").write_text("def alpha():\n" + code)
+    (root / "src/b.py").write_text("def beta():\n" + code)
+    assert scanner.main(["--contract", str(contract), "--checkout", f"user/repo={root}", "--discover"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert any({row["symbol"] for row in entry["locations"]} == {"alpha", "beta"}
+               and entry["nonblocking"] for entry in data["candidate_clones"])
+
+
+def test_does_not_execute_target_sources(tmp_path):
+    root, _, policy = setup_repo(tmp_path)
+    (root / "src/other.py").write_text("raise RuntimeError('should never execute')\n")
+    assert scanner.scan(root, policy) == []
+
+
+def test_canonical_scanner_is_in_existing_ci_job():
+    workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+    assert "python -S scripts/implementation_scan.py --checkout myon-bioinformatics/myon-bioinformatics=." in workflow
+    assert workflow.count('"docs/implementation-ownership.json"') == 2

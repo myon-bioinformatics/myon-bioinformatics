@@ -1,0 +1,135 @@
+{
+  "schema": "implementation-ownership/1",
+  "policies": [
+    {
+      "consumer": "myon-bioinformatics/myon-bioinformatics",
+      "owners": [
+        {
+          "owner": "myon-bioinformatics/QueRyu",
+          "source": "queryu.py",
+          "vendor": "vendor/queryu.py",
+          "canonical_symbols": [
+            "_share_query"
+          ],
+          "retired_paths": [
+            "cache_share.py",
+            "**/cache_share.py"
+          ],
+          "retired_symbols": [
+            {
+              "glob": "*.py",
+              "kind": "function",
+              "name": "_share_query"
+            }
+          ]
+        },
+        {
+          "owner": "myon-bioinformatics/ONTO",
+          "source": "knowledgegraph.py",
+          "vendor": "vendor/onto_knowledgegraph.py",
+          "retired_paths": [
+            "knowledgegraph.py",
+            "**/knowledgegraph.py"
+          ],
+          "retired_symbols": [
+            {
+              "glob": "*.py",
+              "kind": "function",
+              "name": "relation_cycles"
+            }
+          ]
+        },
+        {
+          "owner": "myon-bioinformatics/OnTautoLogy",
+          "source": "ontautology.py",
+          "vendor": "vendor/ontautology.py",
+          "retired_paths": [
+            "ontautology.py",
+            "**/ontautology.py"
+          ]
+        }
+      ]
+    },
+    {
+      "consumer": "myon-bioinformatics/TalkCompress",
+      "owners": [
+        {
+          "owner": "myon-bioinformatics/ONTO",
+          "source": "typed_graph.py",
+          "vendor": "vendor/onto_typed_graph.py",
+          "canonical_symbols": [
+            "Graph",
+            "GraphError"
+          ],
+          "retired_paths": [
+            "shared/kgraph.py"
+          ],
+          "retired_symbols": [
+            {
+              "glob": "shared/*.py",
+              "kind": "class",
+              "name": "Graph"
+            },
+            {
+              "glob": "shared/*.py",
+              "kind": "function",
+              "name": "dependency_order"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "consumer": "myon-bioinformatics/DRAgoWing",
+      "owners": [
+        {
+          "owner": "myon-bioinformatics/DRAgoWing",
+          "source": "dragowing.py",
+          "canonical_symbols": [
+            "select_items"
+          ],
+          "retired_paths": [
+            "records.py",
+            "scripts/benchmark_record_selection.py"
+          ]
+        }
+      ]
+    },
+    {
+      "consumer": "myon-bioinformatics/QueRyu",
+      "owners": [
+        {
+          "owner": "myon-bioinformatics/QueRyu",
+          "source": "queryu.py",
+          "canonical_symbols": [
+            "_share_query"
+          ],
+          "retired_paths": [
+            "cache_share.py",
+            "scripts/benchmark_query_retention.py",
+            "scripts/benchmark_bundle_export.py"
+          ]
+        }
+      ]
+    },
+    {
+      "consumer": "myon-bioinformatics/PythDRagoras",
+      "owners": [
+        {
+          "owner": "myon-bioinformatics/PythDRagoras",
+          "source": "pythdragoras.py",
+          "canonical_symbols": [
+            "row_offsets"
+          ],
+          "retired_symbols": [
+            {
+              "glob": "pythlib/*.py",
+              "kind": "function",
+              "name": "row_offsets"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
