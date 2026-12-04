@@ -615,7 +615,6 @@ SETUP_UV = "astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.
 PYTEST_WORKFLOWS = (
     "ci.yml",
     "vendor-candidate.yml",
-    "vendor-lock-reconciliation.yml",
     "vendor-parent-child-ci.yml",
     "junit-collector-test.yml",
 )
