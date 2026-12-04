@@ -15,6 +15,8 @@ prepare() {
 }
 
 regenerate() {
+  # History-bearing work must start from the clean event checkout, before vendor edits.
+  if [[ -n "${BEFORE:-}" ]]; then bash -euo pipefail -c "$BEFORE"; fi
   python -S "$RUNNER_TEMP/vendor_sync.py" follow-main --root . > "$RUNNER_TEMP/follow.json"
   mapfile -t upgrade < <(python -S -c '
   import json,os

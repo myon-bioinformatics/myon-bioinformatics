@@ -17,6 +17,10 @@ on:
         description: "Tree of result-commit-sha; checkout identity, not full CI coverage"
         value: ${{ jobs.follow-main.outputs.result_tree_sha }}
     inputs:
+      before:
+        description: "Optional local history-preserving preparation before vendor sync; never push here"
+        type: string
+        default: ""
       after:
         description: "Bash after follow-main and uv lock (regenerate files that depend on the new code)"
         type: string
@@ -49,6 +53,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: ${{ inputs.before != '' && '0' || '1' }}
       - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         with:
           version: "latest"
@@ -71,6 +77,7 @@ jobs:
         id: follow
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          BEFORE: ${{ inputs.before }}
           AFTER: ${{ inputs.after }}
           FOLLOW_MAIN_TOOLS: ${{ github.repository == 'myon-bioinformatics/myon-bioinformatics' && github.workspace || format('{0}/follow-main-parent', runner.temp) }}
         run: bash "$FOLLOW_MAIN_TOOLS/scripts/follow_main_workflow.sh" prepare
@@ -84,6 +91,7 @@ jobs:
         env:
           CHECK: ${{ inputs.check }}
           FOLLOW_MAIN_JUNIT_ENABLED: ${{ inputs.junit-report }}
+          BEFORE: ${{ inputs.before }}
           AFTER: ${{ inputs.after }}
           GITHUB_TOKEN: ${{ github.token }}
         run: bash "$RUNNER_TEMP/follow-main-regenerate.sh" gate
@@ -116,6 +124,7 @@ jobs:
             ${{ runner.temp }}/follow-main-source.txt
             ${{ runner.temp }}/follow-main-tool-sha.txt
             ${{ runner.temp }}/follow-main-workflows.patch
+            ${{ runner.temp }}/follow-main-before.json
           if-no-files-found: warn
           retention-days: 14
 

@@ -116,10 +116,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--max-attempts", type=int, default=3)
     args = parser.parse_args(argv)
     started = time.monotonic()
+    prepared = sha("HEAD")
+    precommitted = prepared != args.source_sha
+    preserve_history = precommitted or bool(os.environ.get("BEFORE", ""))
     record = {
         "schema": "follow-main/1", "status": "unverified", "pushed": False,
         "source_sha": args.source_sha, "tool_sha": args.tool_sha,
-        "base_sha": sha("HEAD"), "validated_commit_sha": None,
+        "base_sha": args.source_sha, "prepared_commit_sha": prepared,
+        "preserve_history": preserve_history, "validated_commit_sha": None,
         "validated_tree_sha": None, "final_commit_sha": None,
         "final_tree_sha": None, "check_runs": 0, "retry_count": 0,
         "elapsed_ms": None,
@@ -129,13 +133,20 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.max_attempts < 1 or args.max_attempts > 10:
             raise GuardError("invalid max-attempts")
+        if precommitted:
+            if git("merge-base", "--is-ancestor", args.source_sha, prepared,
+                   check=False).returncode:
+                raise GuardError("prepared history does not descend from event commit")
+            if git("diff", "--quiet", args.source_sha, prepared, "--", ".github/workflows",
+                   check=False).returncode:
+                raise GuardError("prepared commits modify protected root workflows")
         changes = prepare()
         if args.follow_json and args.follow_json.is_file():
             try:
                 record["sources"] = json.loads(args.follow_json.read_text(encoding="utf-8"))
             except (ValueError, OSError) as error:
                 raise GuardError("invalid follow-main evidence") from error
-        if not changes:
+        if not changes and not precommitted:
             record["status"] = "unchanged"
             return 0
         if os.environ.get("GITHUB_EVENT_NAME") != "schedule" or (
@@ -143,16 +154,23 @@ def main(argv: list[str] | None = None) -> int:
         ):
             record["status"] = "preview"
             # Check the exact preview candidate without pushing it.
-            commit_candidate()
+            if changes:
+                commit_candidate()
             run_check(os.environ.get("CHECK", ""), record)
             return 0
-        commit_candidate()
+        if changes:
+            commit_candidate()
         run_check(os.environ.get("CHECK", ""), record)
         for attempt in range(args.max_attempts):
-            git("fetch", "-q", "--no-tags", "--depth=100", "origin", "main")
+            depth = () if preserve_history else ("--depth=100",)
+            git("fetch", "-q", "--no-tags", *depth, "origin", "main")
             remote = sha("FETCH_HEAD")
             if not git("merge-base", "--is-ancestor", remote, "HEAD",
                        check=False).returncode == 0:
+                if preserve_history:
+                    # Never flatten subtree merge parents or replay a stale local plan.
+                    # The existing next scheduled run will start from the new main.
+                    raise GuardError("concurrent main update; history-preserving candidate not pushed")
                 # A main update changes the base. Rebuild generated files and
                 # amend the replayed commit before deciding whether to recheck.
                 git("-c", "user.name=github-actions[bot]",
