@@ -1100,22 +1100,22 @@ def test_launcher_primary_handshake_failure_survives_cleanup_permission_error(mo
     child = types.SimpleNamespace(pid=1234, returncode=None, stdout=None, stderr=None)
     child.poll = lambda: child.returncode
     child.kill = lambda: setattr(child, "returncode", -9)
-    child.communicate = lambda **kw: (b"", b"controlled diagnostic\n")
+    child.communicate = unittest.mock.Mock(side_effect=[
+        PermissionError(errno.EPERM, "controlled cleanup denial"),
+        (b"", b"controlled diagnostic\n")])
     child.send_signal = lambda *args: pytest.fail("must not signal after wrong handshake")
     monkeypatch.setattr(fleet_check.subprocess, "Popen", lambda *a, **kw: child)
     monkeypatch.setattr(fleet_check, "_read_signal_line", lambda *a: b"WRONG\n")
 
-    def denied(*args):
-        raise PermissionError(errno.EPERM, "controlled cleanup denial")
-
-    monkeypatch.setattr(fleet_check.os, "killpg", denied)
+    monkeypatch.setattr(fleet_check.os, "killpg",
+                        lambda *a: pytest.fail("test fixture must not signal a group"))
     with pytest.raises(AssertionError, match="launcher handshake") as failure:
         fleet_check._launcher_signal_case([], {}, "SIGINT", "SIGTERM", "", 0,
                                          observe_process=lambda pid: {"pid": pid, "pgid": 1234})
     assert isinstance(failure.value.__cause__, AssertionError)
     message = str(failure.value)
     for field in ("WRONG", "READY", "returncode", "elapsed_ms", "controlled diagnostic",
-                  "pgid", "before_cleanup", "killpg", "PermissionError"):
+                  "pgid", "before_cleanup", "communicate", "PermissionError"):
         assert field in message
     assert child.returncode == -9
 
@@ -1131,12 +1131,32 @@ def test_launcher_success_does_not_kill_finished_process_group(monkeypatch):
         child.returncode = 2
         return b"", b"terminated by signal SIGTERM\n"
 
+    def wait(**kw):
+        child.returncode = 2
+        return 2
+
+    child.wait = wait
     child.communicate = communicate
     monkeypatch.setattr(fleet_check.subprocess, "Popen", lambda *a, **kw: child)
     monkeypatch.setattr(fleet_check, "_read_signal_line", lambda *a: b"READY\n")
     monkeypatch.setattr(fleet_check.os, "killpg", lambda *a: pytest.fail("already finished"))
     fleet_check._launcher_signal_case([], {}, "SIGINT", "SIGTERM", "", 0)
     assert signals == [fleet_check.signal.SIGTERM]
+
+
+def test_launcher_fixture_release_uses_eof_not_process_group(monkeypatch):
+    child = subprocess.Popen(
+        [sys.executable, "-S", "-c", "import sys; sys.stdin.buffer.read(); print('released')"],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    monkeypatch.setattr(fleet_check.os, "killpg",
+                        lambda *a: pytest.fail("test fixture must not signal a group"), raising=False)
+    try:
+        stdout, stderr, errors = fleet_check._cleanup_signal_case(child)
+        assert (child.returncode, stdout, stderr, errors) == (0, b"released\n", b"", [])
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait(timeout=5)
 
 
 def test_fleet_check_launcher_contract_holds_for_the_parent_launcher(tmp_path, monkeypatch):
