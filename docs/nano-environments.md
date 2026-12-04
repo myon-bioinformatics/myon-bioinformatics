@@ -300,7 +300,7 @@ now separately measures one complete supported feature path:
 
 | Feature | Existing selection | Boundary |
 |---|---|---|
-| DRAgoWing overlap | `python -m dragowing --results <DIR> --out <OUT> --overlap-backend stdlib` | Requires the README's package-parent layout; [typed JSONL contract](https://github.com/myon-bioinformatics/DRAgoWing/blob/be2185b142aebcbedee97688fe08ee0092179472/docs/overlap-stdlib.md); report Markdown/Plotly needs remain |
+| DRAgoWing overlap | `python -m dragowing <DIR> --out <OUT> --overlap-backend stdlib` | Requires the README's package-parent layout; [typed JSONL contract](https://github.com/myon-bioinformatics/DRAgoWing/blob/be2185b142aebcbedee97688fe08ee0092179472/docs/overlap-stdlib.md); report Markdown/Plotly needs remain |
 | NagoyAction digest | `python scripts/collect_with_polars_min.py --deps min --cycle <CYCLE> <OUT>` | [Existing runner](https://github.com/myon-bioinformatics/NagoyAction/blob/11fc194f5257e090f2b2addd29f10fd8d6986cbe/scripts/collect_with_polars_min.py); requires Aoi layout/data and intentionally refuses installed Polars; not the full worker |
 | QueRyu numeric subset | `NUMPY_MIN_PURE=1` on the existing caller | Suppresses optional native loading; does not promise full NumPy/ranking equivalence |
 | gh_identity DOM lab | Existing `--export-html` mode | HTML export avoids Gradio; interactive UI and browser evaluation remain separate |

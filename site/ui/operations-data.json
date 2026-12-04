@@ -188,7 +188,7 @@
     "output": "index.html / propositions.html、optional PNG・SVG",
     "dep": "フル描画: Aoi連携・Plotly.js、画像はChromium。軽量HTML計数はstdlib。",
     "failure": "resultsディレクトリと2種のJSONL、dragowing package path、ブラウザ依存を確認。単なる抽出JSONはそのまま描画できない。",
-    "command": "python -m dragowing --results <results-directory> --out build/dragowing",
+    "command": "python -m dragowing <results-directory> --out build/dragowing",
     "note": "📖 README確認 / ▶️ 実行未検証",
     "pr": null,
     "current": "確定済み記録の可視化・レポート",

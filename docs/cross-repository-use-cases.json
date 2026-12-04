@@ -89,7 +89,7 @@
       "repository": "myon-bioinformatics/DRAgoWing",
       "stage": "可視化",
       "use_case": "保存結果をID・列・条件で選んで表示する",
-      "entrypoint": "python -m dragowing --results <DIR> --out <OUT> --id <ID>",
+      "entrypoint": "python -m dragowing <DIR> --out <OUT> --id <ID>",
       "connection": "選択結果を既存HTML表示と独自Markdown報告へ渡す。追加web-ui adapterは未検証",
       "status": "validated_existing",
       "verification": "c001 selected P1 HTML/native-stdlib parity; actual custom Markdown produces 51 reports under -S",
