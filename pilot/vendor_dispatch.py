@@ -26,6 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_MANIFEST = ROOT / "vendor-catalog.json"
 UV_FLOOR = (3, 11, 0)
 NODE_FLOOR = 26
+CI_PYTHON_FLOOR = (3, 12)
 NODE_SUFFIXES = {".js", ".cjs", ".mjs"}
 MAX_BYTES = 2_000_000
 USER_AGENT = "vendor-dispatch/1"
@@ -699,6 +700,28 @@ def current_env(assume_python, offline):
     )
 
 
+def verify_ci_checkout(expected_sha, env):
+    """Require an exact parent checkout and a live, supported CI runtime."""
+    if not re.fullmatch(r"[0-9a-f]{40}", expected_sha):
+        raise SystemExit("expected a full parent checkout SHA")
+    if env.python < CI_PYTHON_FLOOR or env.no_site or env.offline:
+        raise SystemExit("vendor lock CI requires Python >= 3.12 with site enabled and network access")
+    if env.node is None or env.node < NODE_FLOOR:
+        raise SystemExit(f"vendor lock CI requires Node >= {NODE_FLOOR}")
+    if not env.uv:
+        raise SystemExit("uv is not on PATH")
+    git_env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never")
+    try:
+        actual = subprocess.check_output(
+            ["git", "-C", str(ROOT), "rev-parse", "--verify", "HEAD^{commit}"],
+            text=True, encoding="utf-8", env=git_env, timeout=30,
+        ).strip()
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise SystemExit("cannot verify parent checkout") from exc
+    if actual != expected_sha:
+        raise SystemExit(f"parent checkout SHA mismatch: {actual!r} != {expected_sha!r}")
+
+
 def write_summary(report):
     path = os.environ.get("GITHUB_STEP_SUMMARY")
     if not path:
@@ -734,6 +757,8 @@ def write_summary(report):
 def build_parser():
     parser = argparse.ArgumentParser(description="Dispatch vendor-catalog entries from their GitHub coordinates")
     parser.add_argument("--manifest", default=os.fspath(DEFAULT_MANIFEST))
+    parser.add_argument("--verify-ci-lock", metavar="EXPECTED_PARENT_SHA",
+                        help="verify a lock using the exact parent checkout and required live CI runtime")
     parser.add_argument("--resolve-ref", default=None, help="main, or a 40-character commit. Default: each entry commit")
     parser.add_argument("--preserve-missing-catalog-sources", action="store_true",
                         help="on main-source 404 only, verify and retain catalog pins; report migration required; never applies to locks")
@@ -754,13 +779,22 @@ def main(argv=None):
         raise SystemExit("assume-python must be X.Y")
     if args.record and (args.dry_run or args.offline or args.assume_python):
         raise SystemExit("--record runs only for a real resolve on this interpreter")
+    if args.verify_ci_lock is not None and (
+        args.record or args.dry_run or args.offline or args.assume_python is not None
+        or args.resolve_ref is not None or args.preserve_missing_catalog_sources
+    ):
+        raise SystemExit("--verify-ci-lock only verifies recorded lock revisions")
+    env = current_env(args.assume_python, args.offline)
+    if args.verify_ci_lock is not None:
+        verify_ci_checkout(args.verify_ci_lock, env)
     manifest = Path(args.manifest)
     catalog = json.loads(manifest.read_text(encoding="utf-8"))
     if not isinstance(catalog, dict) or catalog.get("schema") not in (CATALOG_SCHEMA, LOCK_SCHEMA):
         raise SystemExit("manifest must be vendor-catalog/1 or vendor-lock/1")
     if not isinstance(entries_of(catalog), list):
         raise SystemExit("manifest has no entry list")
-    env = current_env(args.assume_python, args.offline)
+    if args.verify_ci_lock is not None and catalog["schema"] != LOCK_SCHEMA:
+        raise SystemExit("--verify-ci-lock requires vendor-lock/1")
     results = dispatch(
         catalog, env, args.resolve_ref, http_get, uv_install, dry_run=args.dry_run,
         preserve_missing_catalog_sources=args.preserve_missing_catalog_sources,

@@ -530,6 +530,55 @@ py-modules = ["xprobe"]
 """
 ENV = dispatch.Env((3, 11, 0), False, False, True, 26)
 
+class VendorCICheckoutTests(unittest.TestCase):
+    def test_verified_checkout_and_runtime(self):
+        env = ENV._replace(python=(3, 12, 0))
+        sha = "a" * 40
+        with patch.object(dispatch.subprocess, "check_output", return_value=sha + "\n") as git:
+            dispatch.verify_ci_checkout(sha, env)
+            self.assertEqual(git.call_args.args[0], [
+                "git", "-C", str(dispatch.ROOT), "rev-parse", "--verify", "HEAD^{commit}"])
+            self.assertEqual(git.call_args.kwargs["timeout"], 30)
+            with self.assertRaisesRegex(SystemExit, "SHA mismatch"):
+                dispatch.verify_ci_checkout("b" * 40, env)
+        with patch.object(dispatch.subprocess, "check_output", side_effect=OSError("missing git")):
+            with self.assertRaisesRegex(SystemExit, "cannot verify"):
+                dispatch.verify_ci_checkout(sha, env)
+
+    def test_invalid_runtime_and_sha_fail_before_git(self):
+        env = ENV._replace(python=(3, 12, 0))
+        with patch.object(dispatch.subprocess, "check_output") as git:
+            for invalid in (ENV, env._replace(no_site=True), env._replace(offline=True),
+                            env._replace(node=None), env._replace(node=25), env._replace(uv=False)):
+                with self.subTest(env=invalid), self.assertRaises(SystemExit):
+                    dispatch.verify_ci_checkout("a" * 40, invalid)
+            with self.assertRaises(SystemExit):
+                dispatch.verify_ci_checkout("abc", env)
+            git.assert_not_called()
+
+
+def test_ci_lock_mode_cannot_skip_or_rewrite(tmp_path, monkeypatch):
+    lock = tmp_path / "lock.json"
+    lock.write_text(json.dumps({"schema": dispatch.LOCK_SCHEMA, "files": []}), encoding="utf-8")
+    args = ["--manifest", str(lock), "--verify-ci-lock", "a" * 40]
+    monkeypatch.setattr(dispatch, "current_env", lambda *_: ENV._replace(python=(3, 12, 0)))
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    with patch.object(dispatch, "verify_ci_checkout") as verify, patch.object(dispatch, "dispatch", return_value=[]) as run:
+        for flags in (["--record"], ["--offline"], ["--dry-run"], ["--assume-python", "3.15"],
+                      ["--resolve-ref", "main"], ["--preserve-missing-catalog-sources"]):
+            with pytest.raises(SystemExit):
+                dispatch.main(args + flags)
+        verify.assert_not_called()
+        run.assert_not_called()
+        assert dispatch.main(args) == 0
+        verify.assert_called_once()
+        run.assert_called_once()
+        lock.write_text(json.dumps({"schema": dispatch.CATALOG_SCHEMA, "tools": []}), encoding="utf-8")
+        with pytest.raises(SystemExit, match="requires vendor-lock/1"):
+            dispatch.main(args)
+        assert run.call_count == 1
+
+
 class ExplicitModules(unittest.TestCase):
     def test_installed_module_uses_uv(self):
         self.assertEqual(dispatch.classify("xprobe.py", ENV, dispatch.Probe(PROJECT, None)).action, "uv")
