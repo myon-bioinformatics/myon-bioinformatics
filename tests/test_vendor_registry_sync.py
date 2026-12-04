@@ -584,3 +584,11 @@ def test_heartbeat_sources_have_only_reviewed_consumer_enrollments():
     assert queryu["default_enrollment"]["enrollment"] == "skipped"
     assert queryu["consumers"][nagoya] == {"enrollment": "enrolled", "reason": "reviewed_consumer_use"}
     assert vendor_consumers.compare(registry, load("vendor.lock.json"), parent)["matches"]
+
+def test_ironmate_unconsumed_environment_inventory_is_not_enrolled():
+    row = vendor_consumers.get_consumer(load("vendor-consumers.json"), IRONMATE)
+    assert not any(entry["repository"] == "myon-bioinformatics/yourself" for entry in row["entries"])
+    result = vendor_fleet_plan.plan(load("vendor-catalog.json"), load("vendor-consumers.json"),
+                                   active_consumers=[IRONMATE])
+    rows = [entry for entry in result["rows"] if entry["tool_repository"] == "myon-bioinformatics/yourself"]
+    assert len(rows) == 1 and rows[0]["action"] == "skipped"

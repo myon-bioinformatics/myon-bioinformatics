@@ -249,7 +249,13 @@
       "repository": "myon-bioinformatics/yourself",
       "commit": "69a77bc339b4c8a1bc780ad4d7ad470379fb6462",
       "source": "yourself.py",
-      "reason": "Explicit baseline selected from the inspected default branch for organization-wide single-file coverage; not an automatic promotion."
+      "reason": "Explicit baseline selected from the inspected default branch for organization-wide single-file coverage; not an automatic promotion.",
+      "consumers": {
+        "myon-bioinformatics/Ironmate": {
+          "enrollment": "skipped",
+          "reason": "no_runtime_consumer"
+        }
+      }
     },
     {
       "repository": "myon-bioinformatics/cli_args",
