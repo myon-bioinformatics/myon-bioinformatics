@@ -313,18 +313,6 @@
           "license": "vendor/xprobe-LICENSE"
         },
         {
-          "repository": "myon-bioinformatics/convert_img_fmt_to_webp-CUI-",
-          "source": "convert_img_fmt_to_webp(CUI).py",
-          "destination": "vendor/convert_img_fmt_to_webp(CUI).py",
-          "license": "vendor/convert_img_fmt_to_webp-CUI--LICENSE"
-        },
-        {
-          "repository": "myon-bioinformatics/convert_img_fmt_to_webp-GUI-",
-          "source": "convert_img_fmt_to_webp(GUI).py",
-          "destination": "vendor/convert_img_fmt_to_webp(GUI).py",
-          "license": "vendor/convert_img_fmt_to_webp-GUI--LICENSE"
-        },
-        {
           "repository": "myon-bioinformatics/myon-bioinformatics",
           "source": "browser_evidence.py",
           "destination": "vendor/browser_evidence.py"
@@ -348,18 +336,6 @@
           "repository": "myon-bioinformatics/myon-bioinformatics",
           "source": "vendor_stage.py",
           "destination": "vendor/vendor_stage.py"
-        },
-        {
-          "repository": "myon-bioinformatics/HelpYouBuildServer",
-          "source": "main.py",
-          "destination": "vendor/main.py",
-          "license": "vendor/HelpYouBuildServer-LICENSE"
-        },
-        {
-          "repository": "myon-bioinformatics/oci-cost-analysis",
-          "source": "oci-cost-analysis.py",
-          "destination": "vendor/oci-cost-analysis.py",
-          "license": "vendor/oci-cost-analysis-LICENSE"
         },
         {
           "repository": "myon-bioinformatics/yourself",
