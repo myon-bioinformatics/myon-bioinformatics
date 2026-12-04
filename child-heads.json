@@ -86,9 +86,8 @@
       "optional": {
         "repository_created_at": "2026-10-17T15:50:27Z"
       },
-      "pull_number": 106,
       "repository_id": 1423489570,
-      "sha": "e0c1a4eed45ab44c8f5130d7bb29636e21f9a8df"
+      "sha": "bfc1c7694345f4b1439332c50838a95369917f8c"
     },
     "myon-bioinformatics/SciSeqInfSuites": {
       "optional": {
