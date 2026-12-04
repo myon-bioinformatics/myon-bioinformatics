@@ -330,6 +330,11 @@
           "source": "ci/nano_apt.py",
           "destination": "vendor/nano_apt.py",
           "license": "vendor/CaChereCyCle-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/myon-bioinformatics",
+          "source": "ci_setup_junit.py",
+          "destination": "vendor/ci_setup_junit.py"
         }
       ]
     },
