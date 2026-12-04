@@ -2087,7 +2087,7 @@ def test_pages_moved_stages_are_direct_commands_and_cache_identity_includes_them
 def test_follow_main_optional_transport_preserves_the_safe_push_and_original_evidence():
     shared = yaml.safe_load((ROOT / ".github/workflows/reusable-follow-main.yml").read_text())
     steps = shared["jobs"]["follow-main"]["steps"]
-    assert shared["on"]["workflow_call"]["inputs"]["before"]["default"] == ""
+    assert shared[True]["workflow_call"]["inputs"]["before"]["default"] == ""
     assert steps[0]["with"]["fetch-depth"] == "${{ inputs.before != '' && '0' || '1' }}"
     by_id = {step.get("id"): step for step in steps}
     assert by_id["follow"]["env"]["BEFORE"] == "${{ inputs.before }}"
