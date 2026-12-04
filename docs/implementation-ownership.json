@@ -172,7 +172,7 @@
       "owners": [
         {
           "owner": "myon-bioinformatics/PythDRagoras",
-          "source": "pythdragoras.py",
+          "source": "pythlib/bit_representation.py",
           "canonical_symbols": [
             "row_offsets"
           ],

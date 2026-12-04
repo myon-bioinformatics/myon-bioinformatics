@@ -151,6 +151,9 @@ def scan(root, policy):
                                      "path": candidate.relative_to(root).as_posix()})
         if rule.get("retired_symbols"):
             for rel, path in python_files(root):
+                if owner == policy["consumer"] and rel == source:
+                    # Canonical local implementation is never its own duplicate.
+                    continue
                 rules = [r for r in rule["retired_symbols"] if fnmatch.fnmatchcase(rel, r["glob"])]
                 if not rules:
                     continue

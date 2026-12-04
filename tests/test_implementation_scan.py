@@ -161,3 +161,17 @@ def test_queryu_retired_archive_implementations_use_locked_cccc(tmp_path):
     source.write_text(kept)
     (root / owner["vendor"]).write_bytes(payload + b"# tampered\n")
     assert "modified-vendor-bytes" in {f["kind"] for f in scanner.scan(root, queryu)}
+
+
+def test_self_owned_canonical_function_is_not_falsely_flagged(tmp_path):
+    root = tmp_path / "owner"
+    (root / "pythlib").mkdir(parents=True)
+    (root / "pythlib/bit_representation.py").write_text("def row_offsets(w, h): return ([], 0)\n")
+    policy = {"consumer": "user/repo", "owners": [{
+        "owner": "user/repo", "source": "pythlib/bit_representation.py",
+        "canonical_symbols": ["row_offsets"],
+        "retired_symbols": [{"glob": "pythlib/*.py", "kind": "function", "name": "row_offsets"}]
+    }]}
+    assert scanner.scan(root, policy) == []
+    (root / "pythlib/duplicate.py").write_text("def row_offsets(w, h): return None\n")
+    assert [f["path"] for f in scanner.scan(root, policy)] == ["pythlib/duplicate.py"]
