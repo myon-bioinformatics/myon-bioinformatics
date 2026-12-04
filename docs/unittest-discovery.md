@@ -103,10 +103,8 @@ a side-effect-free source search.
 
 ## In-process selection follow-up
 
-The original CLI audit remains unchanged. A repository-local follow-up now
-validates standard `TestLoader` selection on `RuntimePlanTests`, with a matching
-trial on cli_args's audited stdlib compatibility tests. See
-[testloader-selection-experiment.md](testloader-selection-experiment.md) for the
-executable recipe, error/zero guards, parity evidence and measurements.
-No common runner, source cache, additional CI job or fleet rollout is added;
-no runtime improvement has been established.
+The original CLI audit remains unchanged. A standard `TestLoader` selection
+trial (2026-11-05) established no runtime improvement and was not rolled out.
+Its one maintained recipe is SciSeqInfSuites
+[`experiments/testloader_probe.py`](https://github.com/myon-bioinformatics/SciSeqInfSuites/blob/main/experiments/testloader_probe.py)
+with its regression tests; the parent and cli_args copies were retired.
