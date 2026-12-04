@@ -1974,8 +1974,8 @@ def test_follow_main_failure_routes_attempt_scoped_candidate_evidence_to_shared_
     assert "github.run_attempt" in collector["with"]["output-artifact"]
     job = shared["jobs"]["follow-main"]
     assert job["outputs"]["tested_commit_sha"] == "${{ steps.gate.outputs.tested_commit_sha }}"
-    upload = next(s for s in job["steps"] if s.get("name") == "Preserve candidate JUnit on failure")
-    assert upload["if"] == "${{ !cancelled() && inputs.junit-report && failure() }}"
+    upload = next(s for s in job["steps"] if s.get("name") == "Preserve candidate JUnit")
+    assert upload["if"] == "${{ !cancelled() && inputs.junit-report && (failure() || steps.gate.outputs.tested_commit_sha != '') }}"
     assert upload["with"]["name"] == "junit-follow-main-${{ github.run_attempt }}"
     assert upload["with"]["path"] == "${{ runner.temp }}/follow-main-junit.xml"
     assert upload["with"]["if-no-files-found"] == "warn"
