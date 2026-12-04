@@ -15,6 +15,10 @@ on:
         description: "Raw JUnit artifacts from this workflow run"
         type: string
         default: "junit-*"
+      transport-artifacts:
+        description: "Optional exact artifact-name/member.json paths (max 16 files, 4 archives)"
+        type: string
+        default: "[]"
       output-artifact:
         type: string
         default: "failure-identity"
@@ -35,7 +39,7 @@ jobs:
   collect:
     if: ${{ !cancelled() && (!inputs.log-only || inputs.producer-failed) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 17  # Existing collection/handoff plus five bounded optional steps.
+    timeout-minutes: 19  # Existing collection/handoff plus bounded opt-in transport.
     steps:
       - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         with:
@@ -191,7 +195,7 @@ jobs:
       # Only already-published collector JSON is eligible; never read raw logs or XML.
       - name: Fetch pinned TalkCompress transport
         id: talkcompress
-        if: ${{ !cancelled() && hashFiles('identity/collection.json', 'identity/timing.json', 'handoff/handoff.json') != '' }}
+        if: ${{ !cancelled() && (hashFiles('identity/collection.json', 'identity/timing.json', 'handoff/handoff.json') != '' || inputs.transport-artifacts != '[]') }}
         continue-on-error: true
         timeout-minutes: 1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -233,8 +237,22 @@ jobs:
           python -S shared-talkcompress/talkcompress.py pack-json --mode encode
           --input handoff/handoff.json --output transport-handoff.packet.json
           --fine-grained --require-zlib-saving
+      - name: Pack declared JSON artifacts
+        id: pack_extra
+        if: ${{ !cancelled() && steps.talkcompress.outcome == 'success' && inputs.transport-artifacts != '[]' }}
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONPATH: shared-collector/vendor:shared-talkcompress
+          SOURCE_REPOSITORY: ${{ github.repository }}
+          SOURCE_RUN_ID: ${{ github.run_id }}
+          SOURCE_RUN_ATTEMPT: ${{ github.run_attempt }}
+          SOURCE_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          TRANSPORT_ARTIFACTS: ${{ inputs.transport-artifacts }}
+        run: python -S shared-collector/scripts/ci_failure_handoff.py pack-declared-artifacts
       - name: Preserve optional verified transport
-        if: ${{ !cancelled() && steps.talkcompress.outcome == 'success' && steps.pack_collection.outcome != 'failure' && steps.pack_timing.outcome != 'failure' && steps.pack_handoff.outcome != 'failure' && hashFiles('transport-collection.packet.json', 'transport-timing.packet.json', 'transport-handoff.packet.json') != '' }}
+        if: ${{ !cancelled() && steps.talkcompress.outcome == 'success' && steps.pack_collection.outcome != 'failure' && steps.pack_timing.outcome != 'failure' && steps.pack_handoff.outcome != 'failure' && (hashFiles('transport-collection.packet.json', 'transport-timing.packet.json', 'transport-handoff.packet.json') != '' || (steps.pack_extra.outcome == 'success' && hashFiles('transport-extra/*.packet.json') != '')) }}
         continue-on-error: true
         timeout-minutes: 1
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -244,5 +262,6 @@ jobs:
             transport-collection.packet.json
             transport-timing.packet.json
             transport-handoff.packet.json
+            transport-extra/
           if-no-files-found: error
           retention-days: 14
