@@ -61,12 +61,12 @@ concurrency:
 env:
   # 📌 PSWB (PySaiyanWeBoo): the reference pin for every guide page; move it here and re-pin the callers.
   #    The parent's pyproject.toml pages group (the audit pages) holds the same string (tests/test_workflows.py);
-  #    each repository's own pin may trail it on PySaiyanWeBoo main (🟡) but never leave main (❌).
+  #    Update PSWB and the BrowserTestKit overlay provider together when their import contract changes.
   # ♻️ The CaChereCyCle commit whose store (icons and favicons, Base64 in JSONL) guide_brand reads.
   CACHERECYCLE: "3eb4a41f420a556331853129bb97655cfd8b1b88"
-  PSWB: "pysaiyanweboo @ git+https://github.com/myon-bioinformatics/PySaiyanWeBoo@main"
+  PSWB: "pysaiyanweboo @ git+https://github.com/myon-bioinformatics/PySaiyanWeBoo@977d6c0fbf0fe270658761bcc260bcb7b136ef92"
   # BrowserTestKit serves the same publication tree for the guide overlay.
-  BTK: "browser-test-kit-tools @ git+https://github.com/myon-bioinformatics/BrowserTestKit@main"
+  BTK: "browser-test-kit-tools @ git+https://github.com/myon-bioinformatics/BrowserTestKit@e787027a0a8e5dc952ec99184b1ee0b1ed923653"
 
 jobs:
   build:
@@ -409,7 +409,7 @@ jobs:
 
   deploy:
     needs: verify
-    # A push to the caller's default branch, or a scheduled run on it: a guide follows PySaiyanWeBoo@main and the code it reads
+    # A push to the caller's default branch, or a scheduled run on it: a guide follows PySaiyanWeBoo@977d6c0fbf0fe270658761bcc260bcb7b136ef92 and the code it reads
     # (its 🧩 機能一覧) without a change to its spec; a build step regenerates its site on any run.
     if: github.ref_name == github.event.repository.default_branch && (github.event_name == 'push' || github.event_name == 'schedule' || inputs.build != '')
     environment:
