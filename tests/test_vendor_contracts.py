@@ -240,6 +240,11 @@ POST_BASELINE_REPLACEMENTS = {
             {"repository":"myon-bioinformatics/video2audio_gui","source":"video2audio_gui.py","destination":"vendor/video2audio_gui.py","license":"vendor/video2audio_gui-LICENSE"},
             {"repository":"myon-bioinformatics/audio_any2any_gui","source":"audio_any2any_gui.py","destination":"vendor/audio_any2any_gui.py","license":"vendor/audio_any2any_gui-LICENSE"},
             {"repository":"myon-bioinformatics/video_to_image_gui","source":"video_to_image_gui.py","destination":"vendor/video_to_image_gui.py","license":"vendor/video_to_image_gui-LICENSE"},
+            # Archived sources removed by the 2026-12-04 direct-main retirement; historical locks only.
+            {"repository":"myon-bioinformatics/convert_img_fmt_to_webp-CUI-","source":"convert_img_fmt_to_webp(CUI).py","destination":"vendor/convert_img_fmt_to_webp(CUI).py","license":"vendor/convert_img_fmt_to_webp-CUI--LICENSE"},
+            {"repository":"myon-bioinformatics/convert_img_fmt_to_webp-GUI-","source":"convert_img_fmt_to_webp(GUI).py","destination":"vendor/convert_img_fmt_to_webp(GUI).py","license":"vendor/convert_img_fmt_to_webp-GUI--LICENSE"},
+            {"repository":"myon-bioinformatics/HelpYouBuildServer","source":"main.py","destination":"vendor/main.py","license":"vendor/HelpYouBuildServer-LICENSE"},
+            {"repository":"myon-bioinformatics/oci-cost-analysis","source":"oci-cost-analysis.py","destination":"vendor/oci-cost-analysis.py","license":"vendor/oci-cost-analysis-LICENSE"},
             # Ironmate #342 keeps the Office formats; the image, pixel-grid and flow tools that read these went to
             # PySaiyanWeBoo / ascii_artist, so the flow sample, pillow_min and the PySaiyanWeBoo copies go too.
             {"repository": "myon-bioinformatics/ascii_artist", "source": "examples/pr-flow.json", "destination": "examples/flow.json"},

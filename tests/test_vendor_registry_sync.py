@@ -92,6 +92,7 @@ def test_current_ironmate_has_only_cccc_nano_apt_owner_and_license():
 def test_archived_ironmate_vendor_sources_are_not_in_live_registry():
     row = vendor_consumers.get_consumer(load('vendor-consumers.json'), IRONMATE)
     retired = ["myon-bioinformatics/LINENotifyAPI_Template","myon-bioinformatics/niconicoSearchAPI_Template","myon-bioinformatics/scapy_GUI_for_Beginners","myon-bioinformatics/python3nmap_GUI_for_Beginners","myon-bioinformatics/GitHub_api_Template","myon-bioinformatics/Qiita_API_Template","myon-bioinformatics/cumlative_usage","myon-bioinformatics/image_ext_converter_gui","myon-bioinformatics/video2audio_gui","myon-bioinformatics/audio_any2any_gui","myon-bioinformatics/video_to_image_gui"]
+    retired += ["myon-bioinformatics/convert_img_fmt_to_webp-CUI-","myon-bioinformatics/convert_img_fmt_to_webp-GUI-","myon-bioinformatics/HelpYouBuildServer","myon-bioinformatics/oci-cost-analysis"]
     assert not any(entry['repository'] in retired for entry in row['entries'])
 
 
@@ -102,8 +103,11 @@ def test_retired_sources_are_not_proposed_for_reenrollment():
         rows = [x for x in result['rows'] if x['tool_repository'] ==
                 'myon-bioinformatics/myon-bioinformatics' and x['source'] == source]
         assert len(rows) == 1 and rows[0]['action'] == 'skipped'
-    assert result['counts']['registered'] == 19   # eleven unused sources retired across Ironmate #310/#313, pillow_min in #342
-    assert result['counts']['skipped'] == 32   # includes the two new parent-only catalog sources
+    retired = ["myon-bioinformatics/convert_img_fmt_to_webp-CUI-","myon-bioinformatics/convert_img_fmt_to_webp-GUI-","myon-bioinformatics/HelpYouBuildServer","myon-bioinformatics/oci-cost-analysis"]
+    for repository in retired:
+        rows = [row for row in result['rows'] if row['tool_repository'] == repository]
+        assert rows and all(row['action'] == 'skipped' for row in rows)
+    # Check policy and identities instead of totals that change with unrelated catalog additions.
     py_launch = [x for x in result['rows'] if x['source'] == 'py_launch.cjs']
     assert len(py_launch) == 1
     assert py_launch[0]['action'] == 'registered'
@@ -134,6 +138,10 @@ def test_web_ui_flow_workspace_lock_is_not_accepted_after_the_move_to_ascii_arti
         'myon-bioinformatics/video2audio_gui',
         'myon-bioinformatics/audio_any2any_gui',
         'myon-bioinformatics/video_to_image_gui',
+        'myon-bioinformatics/convert_img_fmt_to_webp-CUI-',
+        'myon-bioinformatics/convert_img_fmt_to_webp-GUI-',
+        'myon-bioinformatics/HelpYouBuildServer',
+        'myon-bioinformatics/oci-cost-analysis',
     }
     # 🧹 Ironmate #342 (Office only) dropped the PySaiyanWeBoo copies, the flow sample and pillow_min.
     assert sorted((x['repository'], x['source']) for x in result['missing']) == [
