@@ -5,7 +5,13 @@
       "repository": "myon-bioinformatics/gh_identity",
       "commit": "bc31ba5598c5e7e3ad14be29d2f47bdbd5f72841",
       "source": "gh_identity.py",
-      "reason": "Review the merged gh_identity tree-identity contract (upstream push CI run 47224160514 succeeded); verify gh_ops and duplicate-files in the disposable parent candidate before adoption."
+      "reason": "Review the merged gh_identity tree-identity contract (upstream push CI run 47224160514 succeeded); verify gh_ops and duplicate-files in the disposable parent candidate before adoption.",
+      "consumers": {
+        "myon-bioinformatics/PySaiyanWeBoo": {
+          "enrollment": "enrolled",
+          "reason": "reviewed_consumer_use"
+        }
+      }
     },
     {
       "repository": "myon-bioinformatics/xprobe",

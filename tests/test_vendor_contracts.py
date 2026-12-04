@@ -226,7 +226,8 @@ POST_BASELINE_ENROLLMENTS = {
     # fleet_check from the unpack above. Both destinations stay out of observations that predate those merges.
     "myon-bioinformatics/BrowserTestKit": {"vendor/cli_args.py", "vendor/cli_args-LICENSE"},
     "myon-bioinformatics/PySaiyanWeBoo": {
-        "vendor/fleet_check.py", "vendor/cli_args.py", "vendor/cli_args-LICENSE"},
+        "vendor/fleet_check.py", "vendor/cli_args.py", "vendor/cli_args-LICENSE",
+        "vendor/gh_identity.py", "vendor/gh_identity-LICENSE"},
 }
 
 
