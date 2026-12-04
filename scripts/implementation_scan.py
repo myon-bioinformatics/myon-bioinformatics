@@ -142,6 +142,10 @@ def scan(root, policy):
 
         for pattern in rule.get("retired_paths", []):
             for candidate in sorted(root.glob(pattern)):
+                # A fixed-SHA canonical vendor is allowed even when its basename
+                # matches a retired independent implementation pattern.
+                if vendor and candidate == source_path(root, vendor):
+                    continue
                 if candidate.is_file() or candidate.is_symlink():
                     findings.append({"kind": "retired-path", "owner": owner,
                                      "path": candidate.relative_to(root).as_posix()})
