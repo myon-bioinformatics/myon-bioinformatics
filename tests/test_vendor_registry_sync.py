@@ -152,6 +152,7 @@ def test_web_ui_flow_workspace_lock_is_not_accepted_after_the_move_to_ascii_arti
     assert sorted((x['repository'], x['source']) for x in result['missing']) == [
         ('myon-bioinformatics/CaChereCyCle', 'LICENSE'),
         ('myon-bioinformatics/CaChereCyCle', 'ci/nano_apt.py'),
+        ('myon-bioinformatics/myon-bioinformatics', 'ci_setup_junit.py'),
         ('myon-bioinformatics/myon-bioinformatics', 'fleet_check.py')]
 
 
