@@ -151,13 +151,21 @@ def scan(root, policy):
                                      "path": candidate.relative_to(root).as_posix()})
         if rule.get("retired_symbols"):
             for rel, path in python_files(root):
-                if owner == policy["consumer"] and rel == source:
-                    # Canonical local implementation is never its own duplicate.
-                    continue
                 rules = [r for r in rule["retired_symbols"] if fnmatch.fnmatchcase(rel, r["glob"])]
                 if not rules:
                     continue
-                for name, kind, node in symbols(path.read_text(encoding="utf-8"), rel):
+                # Only a unique declared canonical definition is exempt, never
+                # the entire provider file or repeated definitions within it.
+                canonical_names = (set(rule.get("canonical_symbols", []))
+                                   if owner == policy["consumer"] and rel == source else set())
+                definitions = list(symbols(path.read_text(encoding="utf-8"), rel))
+                counts = defaultdict(int)
+                for name, kind, _ in definitions:
+                    if name in canonical_names:
+                        counts[name, kind] += 1
+                for name, kind, node in definitions:
+                    if name in canonical_names and counts[name, kind] == 1:
+                        continue
                     if any(r["name"] == name and r["kind"] == kind for r in rules):
                         findings.append({"kind": "independent-implementation", "owner": owner,
                                          "path": rel, "line": node.lineno, "symbol": name})

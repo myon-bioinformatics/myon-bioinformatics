@@ -175,3 +175,43 @@ def test_self_owned_canonical_function_is_not_falsely_flagged(tmp_path):
     assert scanner.scan(root, policy) == []
     (root / "pythlib/duplicate.py").write_text("def row_offsets(w, h): return None\n")
     assert [f["path"] for f in scanner.scan(root, policy)] == ["pythlib/duplicate.py"]
+
+
+def test_retired_symbol_reintroduced_in_canonical_file_is_rejected(tmp_path, capsys):
+    policies = scanner.read_contract(ROOT / "docs/implementation-ownership.json")["policies"]
+    policy = next(p for p in policies if p["consumer"] == "myon-bioinformatics/Ironmate")
+    rule = next(r for r in policy["owners"] if r["source"] == "ironlib/pptx_mapping.py")
+    root = tmp_path / "ironmate"
+    source = root / rule["source"]
+    source.parent.mkdir(parents=True)
+    kept = "".join(f"def {name}(): pass\n" for name in rule["canonical_symbols"])
+    source.write_text(kept)
+    assert scanner.scan(root, policy) == []
+    contract = tmp_path / "rules.json"
+    contract.write_text(json.dumps({"schema": scanner.SCHEMA, "policies": [policy]}))
+    args = ["--contract", str(contract), "--current-checkout", f"{policy['consumer']}={root}"]
+    assert scanner.main(args) == 0
+    capsys.readouterr()
+    # Inject a real registered retired symbol into the allowed provider file.
+    source.write_text(kept + "def _write_connector(): pass\n")
+    assert scanner.main(args) == 1
+    findings = json.loads(capsys.readouterr().out)["checked"][policy["consumer"]]["findings"]
+    assert [(f["kind"], f["path"], f["symbol"]) for f in findings] == [
+        ("independent-implementation", rule["source"], "_write_connector")]
+    source.write_text(kept)
+    assert scanner.main(args) == 0
+
+
+def test_canonical_file_does_not_exempt_repeated_definition(tmp_path):
+    source = tmp_path / "provider.py"
+    policy = {"consumer": "user/repo", "owners": [{
+        "owner": "user/repo", "source": "provider.py", "canonical_symbols": ["compute"],
+        "retired_symbols": [{"glob": "*.py", "kind": "function", "name": "compute"}]
+    }]}
+    source.write_text("def compute(): return 1\n")
+    assert scanner.scan(tmp_path, policy) == []
+    source.write_text("def compute(): return 1\ndef compute(): return 2\n")
+    findings = scanner.scan(tmp_path, policy)
+    assert [(f["kind"], f["symbol"], f["line"]) for f in findings] == [
+        ("independent-implementation", "compute", 1),
+        ("independent-implementation", "compute", 2)]
