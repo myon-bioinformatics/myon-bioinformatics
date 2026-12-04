@@ -1081,6 +1081,64 @@ def test_fleet_check_node_parity_runs_the_same_python(tmp_path, monkeypatch):
     assert json.loads(via_python[1]) == {"argv": ["a b", "--x=ü"], "stdin": "こんにちは\n", "nosite": 1}
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX pipe selector contract")
+def test_launcher_handshake_read_is_bounded_and_does_not_overread():
+    read_fd, write_fd = os.pipe()
+    with os.fdopen(read_fd, "rb") as stream, os.fdopen(write_fd, "wb", buffering=0) as writer:
+        writer.write(b"READY\nACK\n")
+        assert fleet_check._read_signal_line(stream, 1) == b"READY\n"
+        assert fleet_check._read_signal_line(stream, 1) == b"ACK\n"
+        writer.write(b"partial")
+        with pytest.raises(TimeoutError, match="received b'partial'"):
+            fleet_check._read_signal_line(stream, 0.1)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX signal contract")
+def test_launcher_primary_handshake_failure_survives_cleanup_permission_error(monkeypatch):
+    import errno
+
+    child = types.SimpleNamespace(pid=1234, returncode=None, stdout=None, stderr=None)
+    child.poll = lambda: child.returncode
+    child.kill = lambda: setattr(child, "returncode", -9)
+    child.communicate = lambda **kw: (b"", b"controlled diagnostic\n")
+    child.send_signal = lambda *args: pytest.fail("must not signal after wrong handshake")
+    monkeypatch.setattr(fleet_check.subprocess, "Popen", lambda *a, **kw: child)
+    monkeypatch.setattr(fleet_check, "_read_signal_line", lambda *a: b"WRONG\n")
+
+    def denied(*args):
+        raise PermissionError(errno.EPERM, "controlled cleanup denial")
+
+    monkeypatch.setattr(fleet_check.os, "killpg", denied)
+    with pytest.raises(AssertionError, match="launcher handshake") as failure:
+        fleet_check._launcher_signal_case([], {}, "SIGINT", "SIGTERM", "", 0,
+                                         observe_process=lambda pid: {"pid": pid, "pgid": 1234})
+    assert isinstance(failure.value.__cause__, AssertionError)
+    message = str(failure.value)
+    for field in ("WRONG", "READY", "returncode", "elapsed_ms", "controlled diagnostic",
+                  "pgid", "before_cleanup", "killpg", "PermissionError"):
+        assert field in message
+    assert child.returncode == -9
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX signal contract")
+def test_launcher_success_does_not_kill_finished_process_group(monkeypatch):
+    child = types.SimpleNamespace(pid=1234, returncode=None, stdout=None, stderr=None)
+    child.poll = lambda: child.returncode
+    signals = []
+    child.send_signal = signals.append
+
+    def communicate(**kw):
+        child.returncode = 2
+        return b"", b"terminated by signal SIGTERM\n"
+
+    child.communicate = communicate
+    monkeypatch.setattr(fleet_check.subprocess, "Popen", lambda *a, **kw: child)
+    monkeypatch.setattr(fleet_check, "_read_signal_line", lambda *a: b"READY\n")
+    monkeypatch.setattr(fleet_check.os, "killpg", lambda *a: pytest.fail("already finished"))
+    fleet_check._launcher_signal_case([], {}, "SIGINT", "SIGTERM", "", 0)
+    assert signals == [fleet_check.signal.SIGTERM]
+
+
 def test_fleet_check_launcher_contract_holds_for_the_parent_launcher(tmp_path, monkeypatch):
     monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
     fleet_check.node.cache_clear()
