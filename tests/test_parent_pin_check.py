@@ -312,7 +312,7 @@ def test_reusable_layout_smoke_uses_declarative_parent_checkout() -> None:
     assert fetch["with"]["repository"] == PARENT_REPOSITORY
     assert fetch["with"]["ref"] == "main"
     assert fetch["with"]["path"] == "parent-pin-tool"
-    assert fetch["with"]["sparse-checkout"] == PARENT_PIN_TOOL_PATH
+    assert fetch["with"]["sparse-checkout"].split() == [PARENT_PIN_TOOL_PATH, "vendor/cli_args.py"]
     assert fetch["with"]["sparse-checkout-cone-mode"] == "false"
     assert fetch["with"]["persist-credentials"] == "false"
     assert all("curl " not in step.get("run", "") for step in steps)

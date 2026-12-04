@@ -44,20 +44,22 @@ from __future__ import annotations
 import argparse, base64, contextlib, difflib, fnmatch, importlib.util, json, os, re, shutil, signal, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
 from dataclasses import dataclass, field; from datetime import datetime, timezone; from pathlib import Path; from typing import Any, Callable, Mapping, Optional
 
-def _load_adjacent_gh_identity():
+def _load_adjacent(name: str):
     base = Path(__file__).resolve().parent
     # Parent checkout uses vendor/; installed consumers use the adjacent copy.
-    path = base / "gh_identity.py"
+    path = base / f"{name}.py"
     if not path.is_file():
-        path = base / "vendor" / "gh_identity.py"
-    spec = importlib.util.spec_from_file_location("_canonical_gh_ops_identity", path)
+        path = base / "vendor" / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(f"_canonical_gh_ops_{name}", path)
     if spec is None or spec.loader is None:
-        raise ImportError(f"cannot load vendored gh_identity from {path}")
+        raise ImportError(f"cannot load vendored {name} from {path}")
     module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module  # dataclasses look their defining module up while it loads
     spec.loader.exec_module(module)
     return module
 
-gh_identity = _load_adjacent_gh_identity()
+gh_identity = _load_adjacent("gh_identity")
+cli_args = _load_adjacent("cli_args")
 
 API_ROOT = "https://api.github.com"
 PASSING_CONCLUSIONS = frozenset({"success", "neutral", "skipped"})
@@ -3844,24 +3846,10 @@ def url_search(query: str, *, kind: str = "code") -> dict:
     return {"ok": True, "web": web, "api": api}
 
 
-# Vendored from cli_args.py. Refresh with python scripts/sync_github_file_urls.py.
-def github_file_urls(repository: str, ref: str, path: str) -> dict[str, str]:
-    """Encode unescaped GitHub file coordinates. Slashes delimit paths but belong to one query value."""
-    from urllib.parse import quote
-
-    file_path = quote(path, safe="/")
-    revision = quote(ref, safe="/")
-    return {
-        "blob": f"https://github.com/{repository}/blob/{revision}/{file_path}",
-        "raw": f"https://raw.githubusercontent.com/{repository}/{revision}/{file_path}",
-        "contents_api": f"https://api.github.com/repos/{repository}/contents/{file_path}?ref={quote(ref, safe='')}",
-    }
-
-
 def url_raw(repo: str, ref: str, path: str) -> dict:
     """Direct raw-content URL for ``path`` at ``ref``, and the equivalent REST contents URL."""
     repo = _repo(repo)
-    urls = github_file_urls(repo, ref, path)
+    urls = cli_args.github_file_urls(repo, ref, path)
     return {"ok": True, "web": urls["raw"], "api": urls["contents_api"]}
 
 

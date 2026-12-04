@@ -378,7 +378,3 @@ def test_known_oversize_is_refused(kind, tmp_path, monkeypatch):
     with server(body) as url:
         ok, _ = execute(kind, url, body, tmp_path, monkeypatch, cap=1024)
     assert not ok and not list(tmp_path.iterdir())
-
-def test_standalone_github_url_formatters_match_the_pinned_source():
-    from scripts.sync_github_file_urls import sync
-    assert sync(check=True) == [], "run python scripts/sync_github_file_urls.py"

@@ -2,8 +2,14 @@
 """Scan a checkout for commit pins to the parent repository (stdlib only)."""
 from __future__ import annotations
 
-import argparse, base64, fnmatch, json, os, re, sys
+import argparse, base64, fnmatch, importlib.util, json, os, re, sys
 from pathlib import Path; from typing import Any, Sequence; from urllib.error import HTTPError, URLError; from urllib.parse import quote; from urllib.request import Request, urlopen
+
+# URL coordinates come from the enrolled provider, vendor/cli_args.py (checked out beside this tool).
+_cli_spec = importlib.util.spec_from_file_location("_parent_pin_cli_args", Path(__file__).resolve().parents[1] / "vendor/cli_args.py")
+_cli_args = importlib.util.module_from_spec(_cli_spec)
+sys.modules[_cli_spec.name] = _cli_args
+_cli_spec.loader.exec_module(_cli_args)
 
 PARENT_REPOSITORY = "myon-bioinformatics/myon-bioinformatics"
 PARENT_PIN_TOOL_PATH = "tools/parent_pin_check.py"
@@ -140,24 +146,6 @@ def _is_parent_pr_ref_path(rel: str) -> bool:
 
 def _main_atom_url(repository: str, branch: str = "main") -> str:
     return f"https://github.com/{repository}/commits/{quote(branch, safe='')}.atom"
-
-
-# Vendored from cli_args.py. Refresh with python scripts/sync_github_file_urls.py.
-def github_file_urls(repository: str, ref: str, path: str) -> dict[str, str]:
-    """Encode unescaped GitHub file coordinates. Slashes delimit paths but belong to one query value."""
-    from urllib.parse import quote
-
-    file_path = quote(path, safe="/")
-    revision = quote(ref, safe="/")
-    return {
-        "blob": f"https://github.com/{repository}/blob/{revision}/{file_path}",
-        "raw": f"https://raw.githubusercontent.com/{repository}/{revision}/{file_path}",
-        "contents_api": f"https://api.github.com/repos/{repository}/contents/{file_path}?ref={quote(ref, safe='')}",
-    }
-
-
-def _raw_file_url(repository: str, ref: str, path: str) -> str:
-    return github_file_urls(repository, ref, path)["raw"]
 
 
 def _parse_first_atom_entry_commit(atom_xml: str) -> str:
@@ -585,7 +573,7 @@ def _fetch_repository_file(
 ) -> str | None:
     """Fetch a repository file from raw.githubusercontent.com (no authentication)."""
     _ = token
-    url = _raw_file_url(repository, ref, path)
+    url = _cli_args.github_file_urls(repository, ref, path)["raw"]
     try:
         return _http_get_text(url, token=None)
     except ParentPinError as error:

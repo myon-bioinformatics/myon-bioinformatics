@@ -25,8 +25,14 @@ Stdlib only; runs under `python -S`. Exit codes: 0 OK; 1 mismatch or license not
 """
 from __future__ import annotations
 
-import argparse, base64, hashlib, json, re, shlex, subprocess, sys
+import argparse, base64, hashlib, importlib.util, json, re, shlex, subprocess, sys
 from pathlib import Path, PurePosixPath; from urllib.parse import quote; from urllib.request import Request, urlopen
+
+# URL coordinates come from the enrolled provider, vendor/cli_args.py (checked out beside this tool).
+_cli_spec = importlib.util.spec_from_file_location("_js_adopt_cli_args", Path(__file__).resolve().parent / "vendor/cli_args.py")
+_cli_args = importlib.util.module_from_spec(_cli_spec)
+sys.modules[_cli_spec.name] = _cli_args
+_cli_spec.loader.exec_module(_cli_args)
 
 SCHEMA = "js-adopt/1"
 LOCK = "js.lock.json"
@@ -44,24 +50,6 @@ NPM_REGISTRY = "https://registry.npmjs.org/"
 
 class LicenseNotAllowed(Exception):
     """The stated SPDX license is outside the allow list and was not reviewed."""
-
-
-# Vendored from cli_args.py. Refresh with python scripts/sync_github_file_urls.py.
-def github_file_urls(repository: str, ref: str, path: str) -> dict[str, str]:
-    """Encode unescaped GitHub file coordinates. Slashes delimit paths but belong to one query value."""
-    from urllib.parse import quote
-
-    file_path = quote(path, safe="/")
-    revision = quote(ref, safe="/")
-    return {
-        "blob": f"https://github.com/{repository}/blob/{revision}/{file_path}",
-        "raw": f"https://raw.githubusercontent.com/{repository}/{revision}/{file_path}",
-        "contents_api": f"https://api.github.com/repos/{repository}/contents/{file_path}?ref={quote(ref, safe='')}",
-    }
-
-
-def raw_url(repository: str, ref: str, path: str) -> str:
-    return github_file_urls(repository, ref, path)["raw"]
 
 
 def cdn_url(entry: dict) -> str:
@@ -223,7 +211,7 @@ def add(lock: dict, root: Path, repository: str, ref: str, path: str, dest: str,
         raise ValueError(f"invalid name: {name!r}")
     if not license_ok(license, strict=True) and not allow_license:
         raise LicenseNotAllowed(f"license {license!r} is not in the allow list; review it and pass --allow-license")
-    url = raw_url(repository, ref, path)
+    url = _cli_args.github_file_urls(repository, ref, path)["raw"]
     data = fetch(url)
     destination = f"{dest.rstrip('/')}/{PurePosixPath(path).name}"
     target = root / destination
