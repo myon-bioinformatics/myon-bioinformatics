@@ -248,3 +248,22 @@ and artifact origin must still be verified by existing consumers.
 The existing collector test workflow uses the same provider pin, exercises
 actual collector output, tests a synthetic positive compression case and
 checks raw fallback. No new workflow or runtime dependency.
+
+### Declared JSON from existing artifacts (opt-in)
+
+A caller may declare reviewed JSON files by exact artifact name and archive-relative member name.
+Example for Ironmate's existing native OOXML before/after fixture, distinct from Marp observations:
+
+```yaml
+transport-artifacts: '["marp-openxml-observations/pptx-web-review/review-manifest.json","marp-openxml-observations/marp-openxml-inspection.json","marp-openxml-observations/marp-openxml/manifest.json","marp-openxml-observations/marp-mermaid-observation.json"]'
+```
+
+Confirm the archive-relative names and data suitability before enabling the input.
+The shared collector uses its existing gh_identity checkout and the pinned TalkCompress API;
+each named archive is downloaded at most once (four archives, 16 members, 8 MiB compressed total).
+Artifact metadata does not identify the producing attempt on retries, so only attempt 1 is eligible.
+Exact run/head SHA, archive digest, unique bounded members and verified byte roundtrip are required.
+Source payloads are not printed or extracted to archive paths. Costs and dispositions are logged;
+profitable packets and their provenance manifest join the existing optional transport artifact.
+Missing, invalid or unprofitable members keep their original artifact. No declaration adds no archive reads.
+This remains optional, bounded byte transport; it does not prove token savings or CI acceleration.

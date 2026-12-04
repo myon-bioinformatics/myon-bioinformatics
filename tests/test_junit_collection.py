@@ -613,3 +613,76 @@ def test_transport_can_win_against_zlib_with_bounded_shared_lexemes(tmp_path):
     _talkcompress_cli(tmp_path, "decode", packet, restored)
     assert restored.read_bytes() == raw
     assert source.read_bytes() == raw
+
+@pytest.mark.parametrize("attempt", ["1", "2"])
+def test_declared_transport_exact_members_and_one_archive(tmp_path, monkeypatch, capsys, attempt):
+    import hashlib
+    import io
+    import random
+    import types
+    import zipfile
+    from contextlib import nullcontext
+
+    provider = os.environ.get("TALKCOMPRESS_SOURCE")
+    if not provider:
+        pytest.skip("Set TALKCOMPRESS_SOURCE to the reviewed provider checkout")
+    monkeypatch.syspath_prepend(str(Path(provider).resolve()))
+    from talkcompress import unpack_json
+    rng = random.Random(42)
+    def term(n):
+        return "".join(rng.choices("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", k=n))
+    repeated = term(3200)
+    raw = (json.dumps([{"subject": repeated, "detail": term(35000)} for _ in range(4)],
+                      ensure_ascii=False, indent=2) + "\r\n").encode()
+    stream = io.BytesIO()
+    with zipfile.ZipFile(stream, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("pptx-web-review/review-manifest.json", raw)
+        archive.writestr("small.json", b"{}")
+        archive.writestr("invalid.json", b"not json")
+    data = stream.getvalue()
+    head = "a" * 40
+    repo = "myon-bioinformatics/Ironmate"
+    calls = []
+    fake = types.SimpleNamespace(
+        Error=RuntimeError,
+        operation=lambda **kwargs: nullcontext(),
+        artifacts=lambda *args, **kwargs: {"complete": True, "repository": repo, "run_id": 123,
+            "artifacts": [{"name": "marp-openxml-observations", "artifact_id": 4,
+                           "head_sha": head, "expired": False, "size_in_bytes": len(data)}]},
+    )
+    def archive(*args, **kwargs):
+        calls.append(args)
+        return {"repository": repo, "run_id": 123, "artifact_id": 4,
+                "name": "marp-openxml-observations", "head_sha": head,
+                "sha256": hashlib.sha256(data).hexdigest(), "data": data}
+    fake.artifact_archive = archive
+    monkeypatch.setitem(sys.modules, "gh_identity", fake)
+    spec = importlib.util.spec_from_file_location("declared_transport_dispatcher", DISPATCHER.resolve())
+    dispatcher = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(dispatcher)
+    monkeypatch.chdir(tmp_path)
+    for key, value in {
+        "SOURCE_REPOSITORY": repo, "SOURCE_RUN_ID": "123", "SOURCE_RUN_ATTEMPT": attempt,
+        "SOURCE_HEAD_SHA": head, "TRANSPORT_ARTIFACTS": json.dumps([
+            "marp-openxml-observations/pptx-web-review/review-manifest.json",
+            "marp-openxml-observations/small.json",
+            "marp-openxml-observations/invalid.json",
+            "marp-openxml-observations/missing.json"]),
+    }.items():
+        monkeypatch.setenv(key, value)
+    dispatcher.pack_declared_artifacts()
+    report = json.loads(capsys.readouterr().out)
+    if attempt == "2":
+        assert report["reason"] == "artifact_attempt_not_attested"
+        assert not calls and not Path("transport-extra").exists()
+        return
+    assert len(calls) == 1
+    rows = report["results"]
+    assert rows[0]["status"] == "verified_packet"
+    assert rows[0]["source_sha256"] == hashlib.sha256(raw).hexdigest()
+    assert unpack_json((Path("transport-extra") / rows[0]["packet"]).read_bytes()) == raw
+    assert rows[1]["status"] == "no_saving"
+    assert rows[2]["status"] == "invalid_or_unavailable_member"
+    assert rows[3]["status"] == "missing_or_duplicate"
+    assert len(list(Path("transport-extra").glob("*.packet.json"))) == 1
+    assert repeated not in json.dumps(report)
