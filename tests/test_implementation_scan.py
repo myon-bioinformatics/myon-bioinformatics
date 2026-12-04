@@ -97,3 +97,37 @@ def test_canonical_scanner_is_in_existing_ci_job():
     workflow = (ROOT / ".github/workflows/ci.yml").read_text()
     assert "python -S scripts/implementation_scan.py --checkout myon-bioinformatics/myon-bioinformatics=." in workflow
     assert workflow.count('"docs/implementation-ownership.json"') == 2
+
+
+def test_current_checkout_mode_distinguishes_unenrolled_from_pass(tmp_path, capsys):
+    root, contract, _ = setup_repo(tmp_path)
+    args = ["--contract", str(contract)]
+    assert scanner.main(args + ["--current-checkout", f"user/other={root}"]) == 0
+    assert json.loads(capsys.readouterr().out)["checked"]["user/other"]["status"] == "not-enrolled"
+    assert scanner.main(args + ["--checkout", f"user/other={root}"]) == 2
+    capsys.readouterr()
+    (root / "src/old.py").write_text("pass\n")
+    assert scanner.main(args + ["--current-checkout", f"user/repo={root}"]) == 1
+    assert json.loads(capsys.readouterr().out)["checked"]["user/repo"]["status"] == "fail"
+
+
+def test_ownership_gate_runs_for_code_only_changes_in_existing_actionlint_job():
+    import yaml
+    workflow = yaml.safe_load((ROOT / ".github/workflows/reusable-actionlint.yml").read_text())
+    steps = workflow["jobs"]["actionlint"]["steps"]
+    checkout = next(s for s in steps if s.get("name") == "Checkout workflow adapter at the calling workflow revision")
+    assert "/scripts/implementation_scan.py" in checkout["with"]["sparse-checkout"]
+    assert "/docs/implementation-ownership.json" in checkout["with"]["sparse-checkout"]
+    gate = next(s for s in steps if s.get("name") == "Enforce registered implementation ownership")
+    assert '--current-checkout "$GITHUB_REPOSITORY=."' in gate["run"]
+    assert "if" not in gate and "continue-on-error" not in gate
+    assert steps.index(checkout) < steps.index(gate) < next(i for i, s in enumerate(steps) if s.get("id") == "files")
+
+
+def test_dependency_checkout_is_not_scanned_as_consumer(tmp_path):
+    root, _, policy = setup_repo(tmp_path)
+    dependency = root / ".rfp-deps/parent/src"
+    dependency.mkdir(parents=True)
+    (dependency / "other.py").write_text("def canonical(): return 42\n")
+    assert not any(name.startswith(".rfp-deps/") for name, _ in scanner.python_files(root))
+    assert scanner.scan(root, policy) == []

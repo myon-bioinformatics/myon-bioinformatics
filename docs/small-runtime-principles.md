@@ -762,3 +762,15 @@ convention. Preserve actual exit status and distinguish inventory from tests.
 監査自体は再実行せず、enforce-rfpの失敗判定、読み取り権限、標準出力を維持する。
 成果物は個別のcheck runとattemptで区別し、指定した2ファイル以外のhidden filesを収集しない。
 パケットはあくまで任意の追加伝送であり、原本・監査の合否を置換しない。
+
+
+### Enforcing retired implementation ownership
+
+`docs/implementation-ownership.json` records reviewed canonical sources, required
+locked vendor symbols and retired paths/symbols. The existing
+`reusable-actionlint.yml` job checks the registered calling repository before
+workflow-file selection, including code-only changes when the job runs.
+Registered violations fail independently of the workflow RFP audit setting.
+Unregistered repositories emit `not-enrolled`, not a claim of verified
+ownership. Explicit offline `--checkout OWNER/REPO=PATH` requests reject
+unknown repositories. AST duplicate discovery remains advisory.

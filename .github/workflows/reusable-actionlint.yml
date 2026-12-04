@@ -35,8 +35,14 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             /scripts/ci_actionlint.py
+            /scripts/implementation_scan.py
+            /docs/implementation-ownership.json
             /vendor/cli_args.py
           sparse-checkout-cone-mode: false
+      - name: Enforce registered implementation ownership
+        run: >-
+          python3 -S -P .rfp-deps/parent/scripts/implementation_scan.py
+          --current-checkout "$GITHUB_REPOSITORY=."
       - name: Select workflow files
         id: files
         env:

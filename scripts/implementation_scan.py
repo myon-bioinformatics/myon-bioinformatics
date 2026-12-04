@@ -16,7 +16,7 @@ from collections import defaultdict
 from pathlib import Path
 
 SCHEMA = "implementation-ownership/1"
-SKIP = {".git", ".venv", ".test-deps", "__pycache__", "vendor", "tests", "docs", "build", "dist", "reports"}
+SKIP = {".git", ".venv", ".test-deps", ".rfp-deps", "__pycache__", "vendor", "tests", "docs", "build", "dist", "reports"}
 SHA40 = re.compile(r"[0-9a-f]{40}\Z")
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 
@@ -185,20 +185,30 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--contract", type=Path,
                         default=Path(__file__).resolve().parents[1] / "docs/implementation-ownership.json")
-    parser.add_argument("--checkout", action="append", default=[], metavar="OWNER/REPO=PATH")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--checkout", action="append", default=[], metavar="OWNER/REPO=PATH")
+    mode.add_argument("--current-checkout", metavar="OWNER/REPO=PATH",
+                      help="check the current CI caller; report not-enrolled for an unregistered repository")
     parser.add_argument("--discover", action="store_true", help="report AST clones without blocking")
     args = parser.parse_args(argv)
     try:
         policies = {record["consumer"]: record for record in read_contract(args.contract)["policies"]}
-        if not args.checkout:
-            raise ValueError("at least one --checkout OWNER/REPO=PATH is required")
         checkouts = {}
-        for entry in args.checkout:
-            name, separator, path = entry.partition("=")
-            if not separator or not path or name not in policies or name in checkouts:
-                raise ValueError(f"invalid, unknown or duplicate checkout: {entry!r}")
-            checkouts[name] = Path(path).resolve()
         checked = {}
+        for entry in ([args.current_checkout] if args.current_checkout is not None else args.checkout):
+            name, separator, path = entry.partition("=")
+            if (not separator or not path or name in checkouts or
+                    not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", name)):
+                raise ValueError(f"invalid or duplicate checkout: {entry!r}")
+            root = Path(path).resolve()
+            if name not in policies:
+                if args.current_checkout is None:
+                    raise ValueError(f"unknown checkout: {entry!r}")
+                if not root.is_dir():
+                    raise ValueError(f"missing checkout: {root}")
+                checked[name] = {"status": "not-enrolled", "findings": []}
+                continue
+            checkouts[name] = root
         for name, root in sorted(checkouts.items()):
             problems = scan(root, policies[name])
             checked[name] = {"status": "fail" if problems else "pass", "findings": problems}

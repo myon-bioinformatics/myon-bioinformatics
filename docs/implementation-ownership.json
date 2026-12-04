@@ -130,6 +130,154 @@
           ]
         }
       ]
+    },
+    {
+      "consumer": "myon-bioinformatics/Ironmate",
+      "owners": [
+        {
+          "owner": "myon-bioinformatics/Ironmate",
+          "source": "ironlib/pptx_mapping.py",
+          "canonical_symbols": [
+            "write_slide_xml",
+            "describe_slide"
+          ],
+          "retired_paths": [
+            "ironlib/pptx/**/*.py"
+          ],
+          "retired_symbols": [
+            {
+              "glob": "ironlib/pptx_mapping.py",
+              "kind": "function",
+              "name": "_write_connector"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "consumer": "myon-bioinformatics/markdown",
+      "owners": [
+        {
+          "owner": "myon-bioinformatics/cli_args",
+          "source": "cli_args.py",
+          "vendor": "vendor/cli_args.py",
+          "canonical_symbols": [
+            "load_vendored"
+          ],
+          "retired_symbols": [
+            {
+              "glob": "scripts/ci_checks.py",
+              "kind": "function",
+              "name": "_load_vendored"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "consumer": "myon-bioinformatics/ascii_artist",
+      "owners": [
+        {
+          "owner": "myon-bioinformatics/cli_args",
+          "source": "cli_args.py",
+          "vendor": "vendor/cli_args.py",
+          "canonical_symbols": [
+            "run_command",
+            "load_vendored"
+          ],
+          "retired_symbols": [
+            {
+              "glob": "scripts/ci_checks.py",
+              "kind": "function",
+              "name": "_run"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "consumer": "myon-bioinformatics/ONTO",
+      "owners": [
+        {
+          "owner": "myon-bioinformatics/cli_args",
+          "source": "cli_args.py",
+          "vendor": "vendor/cli_args.py",
+          "canonical_symbols": [
+            "run_command"
+          ],
+          "retired_symbols": [
+            {
+              "glob": "scripts/ci_checks.py",
+              "kind": "function",
+              "name": "_run"
+            },
+            {
+              "glob": "scripts/ci_checks.py",
+              "kind": "function",
+              "name": "cmd_consumer_unittest"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "consumer": "myon-bioinformatics/TaxOntOy",
+      "owners": [
+        {
+          "owner": "myon-bioinformatics/cli_args",
+          "source": "cli_args.py",
+          "vendor": "vendor/cli_args.py",
+          "canonical_symbols": [
+            "run_command",
+            "run_command_bytes"
+          ],
+          "retired_symbols": [
+            {
+              "glob": "scripts/ci_checks.py",
+              "kind": "function",
+              "name": "_run"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "consumer": "myon-bioinformatics/TopOntoLogy",
+      "owners": [
+        {
+          "owner": "myon-bioinformatics/cli_args",
+          "source": "cli_args.py",
+          "vendor": "vendor/cli_args.py",
+          "canonical_symbols": [
+            "run_command",
+            "run_command_bytes"
+          ],
+          "retired_symbols": [
+            {
+              "glob": "scripts/ci_checks.py",
+              "kind": "function",
+              "name": "_run"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "consumer": "myon-bioinformatics/cli_args",
+      "owners": [
+        {
+          "owner": "myon-bioinformatics/cli_args",
+          "source": "cli_args.py",
+          "canonical_symbols": [
+            "run_command",
+            "run_command_bytes",
+            "load_vendored"
+          ],
+          "retired_paths": [
+            "scripts/parent_vendor_tools_resolve.py"
+          ]
+        }
+      ]
     }
   ]
 }
