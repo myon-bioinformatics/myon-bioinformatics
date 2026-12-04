@@ -151,14 +151,6 @@ def test_queryu_retired_archive_implementations_use_locked_cccc(tmp_path):
     kept = "def _share_query(): pass\ndef _bundle_members(archive): pass\nclass Cache:\n    def get(self): pass\n"
     source.write_text(kept)
     assert scanner.scan(root, queryu) == []
-    for entry in owner["retired_symbols"]:
-        declaration = (f"class {entry['name']}: pass\n" if entry["kind"] == "class"
-                       else f"def {entry['name']}(): pass\n")
-        source.write_text(kept + declaration)
-        findings = scanner.scan(root, queryu)
-        assert [(f["kind"], f["symbol"]) for f in findings] == [
-            ("independent-implementation", entry["name"])]
-    source.write_text(kept)
     (root / owner["vendor"]).write_bytes(payload + b"# tampered\n")
     assert "modified-vendor-bytes" in {f["kind"] for f in scanner.scan(root, queryu)}
 
@@ -177,31 +169,6 @@ def test_self_owned_canonical_function_is_not_falsely_flagged(tmp_path):
     assert [f["path"] for f in scanner.scan(root, policy)] == ["pythlib/duplicate.py"]
 
 
-def test_retired_symbol_reintroduced_in_canonical_file_is_rejected(tmp_path, capsys):
-    policies = scanner.read_contract(ROOT / "docs/implementation-ownership.json")["policies"]
-    policy = next(p for p in policies if p["consumer"] == "myon-bioinformatics/Ironmate")
-    rule = next(r for r in policy["owners"] if r["source"] == "ironlib/pptx_mapping.py")
-    root = tmp_path / "ironmate"
-    source = root / rule["source"]
-    source.parent.mkdir(parents=True)
-    kept = "".join(f"def {name}(): pass\n" for name in rule["canonical_symbols"])
-    source.write_text(kept)
-    assert scanner.scan(root, policy) == []
-    contract = tmp_path / "rules.json"
-    contract.write_text(json.dumps({"schema": scanner.SCHEMA, "policies": [policy]}))
-    args = ["--contract", str(contract), "--current-checkout", f"{policy['consumer']}={root}"]
-    assert scanner.main(args) == 0
-    capsys.readouterr()
-    # Inject a real registered retired symbol into the allowed provider file.
-    source.write_text(kept + "def _write_connector(): pass\n")
-    assert scanner.main(args) == 1
-    findings = json.loads(capsys.readouterr().out)["checked"][policy["consumer"]]["findings"]
-    assert [(f["kind"], f["path"], f["symbol"]) for f in findings] == [
-        ("independent-implementation", rule["source"], "_write_connector")]
-    source.write_text(kept)
-    assert scanner.main(args) == 0
-
-
 def test_canonical_file_does_not_exempt_repeated_definition(tmp_path):
     source = tmp_path / "provider.py"
     policy = {"consumer": "user/repo", "owners": [{
@@ -215,3 +182,81 @@ def test_canonical_file_does_not_exempt_repeated_definition(tmp_path):
     assert [(f["kind"], f["symbol"], f["line"]) for f in findings] == [
         ("independent-implementation", "compute", 1),
         ("independent-implementation", "compute", 2)]
+
+
+def _retirement_cases():
+    """Every registered prohibition gets a separate JUnit case."""
+    policies = scanner.read_contract(ROOT / "docs/implementation-ownership.json")["policies"]
+    for policy in policies:
+        for owner in policy["owners"]:
+            prefix = f"{policy['consumer']}:{owner['owner']}:{owner['source']}"
+            for pattern in owner.get("retired_paths", []):
+                yield pytest.param(policy, owner, "retired-path", pattern, None,
+                                   id=f"{prefix}:path:{pattern}")
+            for symbol in owner.get("retired_symbols", []):
+                yield pytest.param(policy, owner, "independent-implementation", symbol["glob"], symbol,
+                                   id=f"{prefix}:{symbol['kind']}:{symbol['glob']}:{symbol['name']}")
+
+
+@pytest.mark.parametrize("policy,owner,kind,pattern,symbol", list(_retirement_cases()))
+def test_each_registered_retirement_rejects_recurrence(tmp_path, capsys, policy, owner, kind, pattern, symbol):
+    # Build a minimal clean checkout for the entire real policy, including
+    # required vendor identities. No actual repository source is executed.
+    root = tmp_path / "repo"
+    root.mkdir()
+    rows = []
+    for rule in policy["owners"]:
+        path = root / (rule.get("vendor") or rule["source"])
+        path.parent.mkdir(parents=True, exist_ok=True)
+        payload = ("# fixture\n" + "".join(f"def {name}(): pass\n"
+                   for name in rule.get("canonical_symbols", []))).encode()
+        assert not path.exists(), f"overlapping provider fixture: {path}"
+        path.write_bytes(payload)
+        if rule.get("vendor"):
+            rows.append({"repository": rule["owner"], "source": rule["source"],
+                         "destination": rule["vendor"], "commit": "a" * 40,
+                         "sha256": hashlib.sha256(payload).hexdigest()})
+    (root / "vendor.lock.json").write_text(json.dumps({"schema": "vendor-lock/1", "files": rows}))
+    contract = tmp_path / "contract.json"
+    contract.write_text(json.dumps({"schema": scanner.SCHEMA, "policies": [policy]}))
+    args = ["--contract", str(contract), "--current-checkout", f"{policy['consumer']}={root}"]
+
+    def observe():
+        rc = scanner.main(args)
+        report = json.loads(capsys.readouterr().out)["checked"][policy["consumer"]]
+        return rc, report
+
+    # Only the glob forms in the actual registry are used here. An unsupported
+    # future pattern must receive an explicit witness, never a silent skip.
+    assert not any(char in pattern for char in "?[]"), f"provide a witness for {pattern}"
+    rel = pattern.replace("**", "probe_scope").replace("*", "probe_copy")
+    target = root / rel
+    target.parent.mkdir(parents=True, exist_ok=True)
+    original = target.read_bytes() if target.is_file() else None
+    assert observe() == (0, {"status": "pass", "findings": []})
+
+    if symbol is None:
+        assert original is None, f"retired path overlaps a fixture: {rel}"
+        target.write_bytes(b"# deliberately resurrected path\n")
+    else:
+        definition = (f"class {symbol['name']}: pass\n" if symbol["kind"] == "class"
+                      else f"def {symbol['name']}(): pass\n")
+        target.write_bytes((original or b"") + b"\n" + definition.encode())
+
+    rc, report = observe()
+    assert rc == 1 and report["status"] == "fail"
+    expected = {"kind": kind, "owner": owner["owner"], "path": rel}
+    if symbol is not None:
+        expected["symbol"] = symbol["name"]
+    assert any(all(f.get(key) == value for key, value in expected.items())
+               for f in report["findings"]), (expected, report)
+
+    # Removal must restore the clean control, then recurrence must fail again.
+    mutant = target.read_bytes()
+    if original is None:
+        target.unlink()
+    else:
+        target.write_bytes(original)
+    assert observe() == (0, {"status": "pass", "findings": []})
+    target.write_bytes(mutant)
+    assert observe() == (rc, report)
