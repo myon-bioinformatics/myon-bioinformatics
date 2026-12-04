@@ -221,6 +221,12 @@ POST_BASELINE_ENROLLMENTS = {
     "myon-bioinformatics/PySaiyanWeBoo": {
         "vendor/fleet_check.py", "vendor/cli_args.py", "vendor/cli_args-LICENSE",
         "vendor/gh_identity.py", "vendor/gh_identity-LICENSE"},
+    # SakAnalytics adopted gh_identity and PythDRagoras after its frozen observation.
+    "myon-bioinformatics/SakAnalytics": {"vendor/gh_identity.py", "vendor/gh_identity-LICENSE",
+                                         "vendor/pythdragoras.py", "vendor/PythDRagoras-LICENSE"},
+    # TaxOntOy / TopOntoLogy adopted ONTO's onto_path resolver (parent daf45b4) after their frozen observations.
+    "myon-bioinformatics/TaxOntOy": {"taxolib/onto_path.py", "taxolib/ONTO-LICENSE"},
+    "myon-bioinformatics/TopOntoLogy": {"topolib/onto_path.py", "topolib/ONTO-LICENSE"},
 }
 
 
