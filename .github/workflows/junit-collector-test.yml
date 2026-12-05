@@ -5,6 +5,7 @@ on:
       - ".github/workflows/*junit*"
       - "tests/test_junit_collection.py"
       - "scripts/ci_failure_handoff.py"
+      - "ci_setup_junit.py"
       - "tests/test_ci_failure_dispatch_contract.py"
       - "pyproject.toml"
       - "uv.lock"
@@ -13,6 +14,7 @@ on:
       - ".github/workflows/*junit*"
       - "tests/test_junit_collection.py"
       - "scripts/ci_failure_handoff.py"
+      - "ci_setup_junit.py"
       - "tests/test_ci_failure_dispatch_contract.py"
       - "pyproject.toml"
       - "uv.lock"
@@ -41,7 +43,6 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             /erroroadrunner.py
-            /scripts/ci_setup_junit.py
             /errlib/
             /pyproject.toml
           sparse-checkout-cone-mode: false

@@ -174,7 +174,9 @@ consume the handoff, repair the owning repository, and verify the next CI run.
 
 ### Recovery JUnit intake ticket
 
-The recovery path invokes the existing Err-o-RoadRunner `scripts/ci_setup_junit.py`
+The recovery path invokes the parent-owned `ci_setup_junit.py` from the same
+verified workflow revision as the dispatcher (no dependency on the investigator's
+vendor layout)
 with `--error-type EvidenceMissing` for an observed collection failure, and
 `--error-type CIJobError` for confirmed failed job IDs and conclusions from the
 exact run attempt. `ci.recovery.run-<id>.attempt-<n>` distinguishes the suite from

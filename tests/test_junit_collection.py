@@ -469,8 +469,9 @@ def test_setup_log_recovery_uses_exact_attempt_and_real_investigator(tmp_path, j
     for name in ("erroroadrunner.py", "pyproject.toml"):
         shutil.copyfile(source / name, provider / name)
     shutil.copytree(source / "errlib", provider / "errlib", ignore=shutil.ignore_patterns("__pycache__"))
-    (provider / "scripts").mkdir()
-    shutil.copyfile(source / "scripts/ci_setup_junit.py", provider / "scripts/ci_setup_junit.py")
+    # The recovery writer is owned by this parent checkout, not the investigator.
+    assert not (provider / "scripts").exists()
+    assert not (provider / "vendor").exists()
     # Use the enrolled provider and command runner; replace only the external
     # GitHub transport so exact attempt/job/SHA checks execute in gh_identity.
     cli = WORKFLOW.parents[2] / "vendor"

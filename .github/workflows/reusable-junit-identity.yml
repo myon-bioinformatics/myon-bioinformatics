@@ -69,6 +69,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             /scripts/ci_failure_handoff.py
+            /ci_setup_junit.py
             /vendor/gh_identity.py
             /vendor/cli_args.py
           sparse-checkout-cone-mode: false
@@ -99,7 +100,6 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             /erroroadrunner.py
-            /scripts/ci_setup_junit.py
             /errlib/
             /pyproject.toml
           sparse-checkout-cone-mode: false
