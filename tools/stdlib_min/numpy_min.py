@@ -1,6 +1,6 @@
 """numpy の最小版。scripts/shrink_module.py が生成した。手で直さない。
 
-入口: dragowing/draglib/overlap.py:load_overlap, queryu/queryulib/suggest.py:suggest
+入口: dragowing/dragowing.py:load_overlap, queryu/queryulib/suggest.py:suggest
 使う名前: abs, any, argsort, asarray, divide, flatnonzero, float32, frombuffer, inf, int8, linalg.norm, linalg.svd, log, nan_to_num, ndarray, ones, packbits, sign, uint8, unpackbits, zeros, zeros_like
 """
 from __future__ import annotations
