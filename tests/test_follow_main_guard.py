@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -45,14 +46,17 @@ class FollowMainGuardTests(unittest.TestCase):
         git(repo, "config", "user.name", "Test")
         git(repo, "config", "user.email", "test@example.invalid")
 
-    def run_gate(self, check="true", event="schedule", ref="refs/heads/main", *, junit=False):
+    def run_gate(self, check="true", event="schedule", ref="refs/heads/main", *, junit=False, before=""):
         audit = self.root / "audit.json"
         env = os.environ.copy()
         env.update({"CHECK": check, "GITHUB_EVENT_NAME": event,
-                    "GITHUB_REF": ref, "RUNNER_TEMP": str(self.root),
+                    "GITHUB_REF": ref, "RUNNER_TEMP": str(self.root), "BEFORE": before,
                     "FOLLOW_MAIN_JUNIT_ENABLED": str(junit).lower(),
                     "GITHUB_OUTPUT": str(self.root / "gate-output")})
         (self.root / "gate-output").unlink(missing_ok=True)
+        if before:
+            env.pop("VIRTUAL_ENV", None)
+            env.pop("UV_PROJECT_ENVIRONMENT", None)
         p = subprocess.run([sys.executable, "-S", str(SCRIPT),
                             "--audit", str(audit),
                             "--regenerate", str(self.root / "regenerate.sh"),
@@ -337,6 +341,78 @@ class FollowMainGuardTests(unittest.TestCase):
         self.assertEqual(self.remote_head(), remote)
         self.assertEqual(git(self.repo, "rev-parse", "HEAD"), candidate)
         self.assertEqual(git(self.repo, "rev-parse", "HEAD^2"), child)
+
+    def native_regeneration(self, child):
+        (self.root / "regenerate.sh").write_text(
+            'if [ "${1:-}" = stage ]; then exit 0; fi\n'
+            'git -c user.name=Test -c user.email=test@example.invalid subtree add '
+            '--prefix=child ' + shlex.quote(str(self.root / "child")) + ' ' + child + '\n')
+
+    def test_history_preflight_replans_before_first_check(self):
+        candidate, child = self.subtree_candidate()
+        self.native_regeneration(child)
+        self.concurrent_commit()
+        remote = self.remote_head()
+        p, a = self.run_gate(check="test -f concurrent.txt && test -f child/child.txt",
+                             before="native")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(a["status"], "pushed")
+        self.assertEqual(a["check_runs"], 1)
+        self.assertEqual(a["base_sha"], remote)
+        self.assertEqual(len(a["history_replans"]), 1)
+        self.assertEqual(a["history_replans"][0]["discarded_commit_sha"], candidate)
+        self.assertEqual(a["history_replans"][0]["check_runs"], 0)
+        self.assertEqual(git(self.remote, "rev-parse", "main^1"), remote)
+        self.assertEqual(git(self.remote, "rev-parse", "main^2"), child)
+        self.assertEqual(a["validated_tree_sha"], a["final_tree_sha"])
+
+    def test_history_push_race_replans_and_keeps_previous_junit(self):
+        candidate, child = self.subtree_candidate()
+        self.native_regeneration(child)
+        git(self.root, "clone", "-q", str(self.remote), str(self.other))
+        self.configure(self.other)
+        (self.other / "concurrent.txt").write_text("remote\n")
+        git(self.other, "add", ".")
+        git(self.other, "commit", "-qm", "concurrent")
+        remote = git(self.other, "rev-parse", "HEAD")
+        command = (
+            'if [ ! -f concurrent.txt ]; then git -C ' + shlex.quote(str(self.other))
+            + ' push -q origin HEAD:main; fi; '
+            'printf "<testsuite name=\\"%s\\"/>" "$(git rev-parse HEAD)" '
+            '> "$RUNNER_TEMP/follow-main-junit.xml"'
+        )
+        p, a = self.run_gate(check=command, before="native", junit=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(a["status"], "pushed")
+        self.assertEqual(a["check_runs"], 2)
+        self.assertEqual(a["retry_count"], 1)
+        self.assertEqual([row["commit_sha"] for row in a["check_history"]],
+                         [candidate, self.remote_head()])
+        old = self.root / "follow-main-attempts/1/follow-main-junit.xml"
+        self.assertIn(candidate, old.read_text())
+        self.assertIn(self.remote_head(), (self.root / "follow-main-junit.xml").read_text())
+        self.assertEqual(a["history_replans"][0]["junit_commit_sha"], candidate)
+        self.assertEqual(a["junit_commit_sha"], self.remote_head())
+        self.assertEqual(git(self.remote, "rev-parse", "main^1"), remote)
+        self.assertEqual(git(self.remote, "rev-parse", "main^2"), child)
+
+    def test_history_replan_refuses_changed_workflow_contract(self):
+        candidate, child = self.subtree_candidate()
+        self.native_regeneration(child)
+        git(self.root, "clone", "-q", str(self.remote), str(self.other))
+        self.configure(self.other)
+        path = self.other / ".github/workflows/ci.yml"
+        path.parent.mkdir(parents=True)
+        path.write_text("name: new contract\n")
+        git(self.other, "add", ".")
+        git(self.other, "commit", "-qm", "changed workflow")
+        git(self.other, "push", "-q", "origin", "HEAD:main")
+        remote = self.remote_head()
+        p, a = self.run_gate(before="native")
+        self.assertNotEqual(p.returncode, 0, p.stderr)
+        self.assertIn("workflow contract", a["error"])
+        self.assertEqual(a["check_runs"], 0)
+        self.assertEqual(self.remote_head(), remote)
 
     def test_precommitted_root_workflows_cannot_bypass_gate(self):
         self.add(".github/workflows/ci.yml", "name: changed\n")

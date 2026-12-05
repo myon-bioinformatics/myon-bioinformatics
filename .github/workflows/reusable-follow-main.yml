@@ -125,6 +125,7 @@ jobs:
             ${{ runner.temp }}/follow-main-tool-sha.txt
             ${{ runner.temp }}/follow-main-workflows.patch
             ${{ runner.temp }}/follow-main-before.json
+            ${{ runner.temp }}/follow-main-attempts/
           if-no-files-found: warn
           retention-days: 14
 

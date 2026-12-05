@@ -9,8 +9,10 @@ import argparse
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 
@@ -58,6 +60,114 @@ def junit_report() -> Path | None:
     return Path(os.environ["RUNNER_TEMP"]) / "follow-main-junit.xml"
 
 
+def load_sources(path: Path | None, record: dict) -> None:
+    if path and path.is_file():
+        try:
+            record["sources"] = json.loads(path.read_text(encoding="utf-8"))
+        except (ValueError, OSError) as error:
+            raise GuardError("invalid follow-main evidence") from error
+
+
+def archive_history_attempt(record: dict, remote: str) -> None:
+    """Retain evidence from the old candidate under its own identity."""
+    temp = Path(os.environ["RUNNER_TEMP"])
+    number = len(record["history_replans"]) + 1
+    dest = temp / "follow-main-attempts" / str(number)
+    dest.mkdir(parents=True, exist_ok=False)
+    row = {key: record[key] for key in (
+        "base_sha", "prepared_commit_sha", "validated_commit_sha",
+        "validated_tree_sha", "last_check_commit_sha", "last_check_tree_sha",
+        "last_check_exit_code", "junit_commit_sha", "check_runs")}
+    row.update(next_base_sha=remote, discarded_commit_sha=sha("HEAD"),
+               discarded_tree_sha=sha("HEAD^{tree}"), evidence=str(number))
+    record["history_replans"].append(row)
+    for name in ("follow.json", "follow-main-before.json", "follow-main-workflows.patch",
+                 "follow-main-junit.xml"):
+        source = temp / name
+        if source.is_symlink():
+            raise GuardError("unexpected symlink in candidate evidence")
+        if source.is_file():
+            shutil.copyfile(source, dest / name)
+            source.unlink()
+    for key in ("validated_commit_sha", "validated_tree_sha", "junit_commit_sha",
+                "final_commit_sha", "final_tree_sha"):
+        record[key] = None
+    record.pop("sources", None)
+
+
+def enter_retry_worktree(remote: str, worktrees: list[Path]) -> None:
+    """Use a clean checkout and project environment, keeping only tool caches."""
+    previous = Path.cwd()
+    env_paths = {}
+    for key in ("VIRTUAL_ENV", "UV_PROJECT_ENVIRONMENT"):
+        value = os.environ.get(key)
+        if value:
+            try:
+                env_paths[key] = (previous / value).resolve().relative_to(previous)
+            except ValueError:
+                raise GuardError("external project environment cannot be replayed") from None
+    path = Path(tempfile.mkdtemp(prefix="follow-main-retry-", dir=os.environ["RUNNER_TEMP"]))
+    worktrees.append(path)
+    git("worktree", "add", "--quiet", "--detach", str(path), remote)
+    os.chdir(path)
+    if "GITHUB_WORKSPACE" in os.environ:
+        os.environ["GITHUB_WORKSPACE"] = str(path)
+    for key, relative in env_paths.items():
+        os.environ[key] = str(path / relative)
+    paths = []
+    for value in os.environ.get("PATH", "").split(os.pathsep):
+        try:
+            relative = Path(value).relative_to(previous)
+        except ValueError:
+            paths.append(value)
+        else:
+            paths.append(str(path / relative))
+    os.environ["PATH"] = os.pathsep.join(paths)
+    if "VIRTUAL_ENV" in env_paths:
+        # setup-uv activated a checkout-local venv; recreate it using the
+        # already selected interpreter. Do not import installed old packages.
+        result = subprocess.run(["uv", "venv", "--python", str(Path(sys.executable).resolve()),
+                                 os.environ["VIRTUAL_ENV"]])
+        if result.returncode:
+            raise GuardError("cannot prepare retry project environment")
+
+
+def replan_history(remote: str, args, record: dict, worktrees: list[Path]) -> bool:
+    """Invoke native preparation again, never rebase a subtree history."""
+    if git("merge-base", "--is-ancestor", record["base_sha"], remote, check=False).returncode:
+        raise GuardError("remote main does not descend from the prepared base")
+    if git("diff", "--quiet", record["base_sha"], remote, "--", ".github/workflows",
+           check=False).returncode:
+        raise GuardError("concurrent main changed the workflow contract")
+    if dirty():
+        raise GuardError("cannot replan a dirty candidate")
+    archive_history_attempt(record, remote)
+    enter_retry_worktree(remote, worktrees)
+    record["base_sha"] = remote
+    result = subprocess.run(["bash", "-euo", "pipefail", str(args.regenerate)])
+    if result.returncode:
+        raise GuardError("native regeneration on latest main failed")
+    prepared = sha("HEAD")
+    record["prepared_commit_sha"] = prepared
+    if git("merge-base", "--is-ancestor", remote, prepared, check=False).returncode:
+        raise GuardError("reprepared history does not descend from latest main")
+    if git("diff", "--quiet", remote, prepared, "--", ".github/workflows",
+           check=False).returncode:
+        raise GuardError("reprepared commits modify protected root workflows")
+    changed = prepare()
+    load_sources(args.follow_json, record)
+    if changed:
+        commit_candidate()
+    if dirty():
+        raise GuardError("repreparation left an uncommitted change")
+    if sha("HEAD") == remote:
+        return False
+    result = subprocess.run(["bash", "-euo", "pipefail", str(args.regenerate), "stage"])
+    if result.returncode:
+        raise GuardError("restaging on latest main failed")
+    return True
+
+
 def run_check(command: str, audit: dict) -> None:
     if not command.strip():
         raise GuardError("check is required for an automatic push")
@@ -73,8 +183,12 @@ def run_check(command: str, audit: dict) -> None:
     report = junit_report()
     if report is not None:
         report.unlink(missing_ok=True)
+    started = time.monotonic()
     result = subprocess.run(["bash", "-euo", "pipefail", "-c", command])
     audit["check_runs"] += 1
+    audit["check_history"].append({"commit_sha": commit, "tree_sha": tree,
+                                   "exit_code": result.returncode,
+                                   "elapsed_ms": int((time.monotonic() - started) * 1000)})
     audit["last_check_exit_code"] = result.returncode
     unchanged = not dirty() and sha("HEAD") == commit and sha("HEAD^{tree}") == tree
     if report is not None and report.is_symlink():
@@ -116,6 +230,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--max-attempts", type=int, default=3)
     args = parser.parse_args(argv)
     started = time.monotonic()
+    initial_workspace = Path.cwd()
+    initial_env = {key: os.environ.get(key) for key in
+                   ("GITHUB_WORKSPACE", "VIRTUAL_ENV", "UV_PROJECT_ENVIRONMENT", "PATH")}
+    worktrees: list[Path] = []
     prepared = sha("HEAD")
     precommitted = prepared != args.source_sha
     preserve_history = precommitted or bool(os.environ.get("BEFORE", ""))
@@ -126,7 +244,7 @@ def main(argv: list[str] | None = None) -> int:
         "preserve_history": preserve_history, "validated_commit_sha": None,
         "validated_tree_sha": None, "final_commit_sha": None,
         "final_tree_sha": None, "check_runs": 0, "retry_count": 0,
-        "elapsed_ms": None,
+        "elapsed_ms": None, "check_history": [], "history_replans": [],
         "last_check_commit_sha": None, "last_check_tree_sha": None,
         "last_check_exit_code": None, "junit_commit_sha": None,
     }
@@ -141,11 +259,7 @@ def main(argv: list[str] | None = None) -> int:
                    check=False).returncode:
                 raise GuardError("prepared commits modify protected root workflows")
         changes = prepare()
-        if args.follow_json and args.follow_json.is_file():
-            try:
-                record["sources"] = json.loads(args.follow_json.read_text(encoding="utf-8"))
-            except (ValueError, OSError) as error:
-                raise GuardError("invalid follow-main evidence") from error
+        load_sources(args.follow_json, record)
         if not changes and not precommitted:
             record["status"] = "unchanged"
             return 0
@@ -160,7 +274,9 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if changes:
             commit_candidate()
-        run_check(os.environ.get("CHECK", ""), record)
+        native_replan = preserve_history and bool(os.environ.get("BEFORE", "").strip())
+        if not native_replan:
+            run_check(os.environ.get("CHECK", ""), record)
         for attempt in range(args.max_attempts):
             depth = () if preserve_history else ("--depth=100",)
             git("fetch", "-q", "--no-tags", *depth, "origin", "main")
@@ -168,27 +284,33 @@ def main(argv: list[str] | None = None) -> int:
             if not git("merge-base", "--is-ancestor", remote, "HEAD",
                        check=False).returncode == 0:
                 if preserve_history:
-                    # Never flatten subtree merge parents or replay a stale local plan.
-                    # The existing next scheduled run will start from the new main.
-                    raise GuardError("concurrent main update; history-preserving candidate not pushed")
-                # A main update changes the base. Rebuild generated files and
-                # amend the replayed commit before deciding whether to recheck.
-                git("-c", "user.name=github-actions[bot]",
-                    "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com",
-                    "rebase", "-q", "FETCH_HEAD")
-                result = subprocess.run(["bash", "-euo", "pipefail",
-                                         str(args.regenerate)])
-                if result.returncode:
-                    raise GuardError("regeneration after rebase failed")
-                changed = prepare()
-                if changed:
-                    commit_candidate(amend=True)
-                if dirty():
-                    raise GuardError("regeneration left an uncommitted change")
-                if sha("HEAD^{tree}") != record["validated_tree_sha"]:
-                    run_check(os.environ.get("CHECK", ""), record)
+                    if not native_replan:
+                        raise GuardError("concurrent main update; history-preserving candidate not pushed")
+                    if not replan_history(remote, args, record, worktrees):
+                        record["status"] = "unchanged"
+                        return 0
                 else:
-                    record["validated_commit_sha"] = sha("HEAD")
+                    # Replay only ordinary (non-history-bearing) vendor changes.
+                    git("-c", "user.name=github-actions[bot]",
+                        "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com",
+                        "rebase", "-q", "FETCH_HEAD")
+                    result = subprocess.run(["bash", "-euo", "pipefail",
+                                             str(args.regenerate)])
+                    if result.returncode:
+                        raise GuardError("regeneration after rebase failed")
+                    changed = prepare()
+                    if changed:
+                        commit_candidate(amend=True)
+                    if dirty():
+                        raise GuardError("regeneration left an uncommitted change")
+                    if sha("HEAD^{tree}") != record["validated_tree_sha"]:
+                        run_check(os.environ.get("CHECK", ""), record)
+                    else:
+                        record["validated_commit_sha"] = sha("HEAD")
+            # Fetch before the expensive native check. A push race starts another
+            # bounded attempt; ancestry-sensitive checks never reuse tree-only results.
+            if native_replan and record["validated_commit_sha"] != sha("HEAD"):
+                run_check(os.environ.get("CHECK", ""), record)
             if dirty() or sha("HEAD^{tree}") != record["validated_tree_sha"]:
                 raise GuardError("final tree differs from validated tree")
             record["final_commit_sha"] = sha("HEAD")
@@ -225,6 +347,15 @@ def main(argv: list[str] | None = None) -> int:
                       and os.environ.get("GITHUB_REF", "refs/heads/main") == "refs/heads/main"):
                     output.write("result_commit_sha=" + record["base_sha"] + "\n")
                     output.write("result_tree_sha=" + sha("HEAD^{tree}") + "\n")
+        os.chdir(initial_workspace)
+        for key, value in initial_env.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+        for path in reversed(worktrees):
+            # Remove only disposable, locally created retry worktrees.
+            git("worktree", "remove", "--force", str(path), check=False)
 
 
 if __name__ == "__main__":
