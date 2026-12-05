@@ -459,7 +459,6 @@ def compare_pr_head_identity(repo: str, number: int, local: dict, *, client: Cli
             "base_ref": status.get("base_ref")}
 
 
-
 def _check_runs(client: Client, repo: str, sha: str) -> list:
     return client.paginate(f"/repos/{repo}/commits/{sha}/check-runs", key="check_runs")
 
@@ -1863,7 +1862,6 @@ def issue_edit(repo: str, number: int, *, title: str | None = None, state: str |
             "reason": "" if verified else "Issue fields do not match the requested values after the update"}
 
 
-
 def _pr_retarget_snapshot(pr: dict) -> dict:
     base = pr.get("base") or {}
     head = pr.get("head") or {}
@@ -2284,7 +2282,6 @@ def file_put(repo: str, path: str, *, content: bytes, branch: str, message: str,
 
 _COMMIT_FILES_MAX = 100
 _COMMIT_FILE_BYTES = 10 * 1024 * 1024
-
 
 
 def _commit_files_path(path: Any) -> str:
@@ -3179,12 +3176,6 @@ def _subtree_commit_exists(cwd: Any, sha: str | None, *, run: Callable[..., Any]
     return done.returncode == 0 and done.stdout.strip() == "commit"
 
 
-def _subtree_available(cwd: Any, *, run: Callable[..., Any], timeout: float) -> bool:
-    """Vendored availability check. ``run`` and ``timeout`` stay for existing callers."""
-    del run, timeout
-    return gh_identity._git_subtree_available(cwd)
-
-
 class _StderrTee:
     """Record bytes read from a git stderr pipe, then close the real pipe."""
 
@@ -3372,7 +3363,7 @@ def subtree_push_plan(prefix: str, remote: str, branch: str, *, source: str = "H
     kind = _subtree_git(cwd, ["cat-file", "-t", f"{source_sha}:{prefix}"], run=run, timeout=timeout, ok=(0, 1, 128))
     if kind.returncode != 0 or kind.stdout.strip() != "tree":
         raise ValueError("prefix not found at HEAD")
-    if not _subtree_available(cwd, run=run, timeout=timeout):
+    if not gh_identity._git_subtree_available(cwd):
         raise SubtreePushError("subtree_unavailable")
 
     candidates = [compare_ref] if compare_ref is not None else list(_SUBTREE_COMPARE_FALLBACKS)

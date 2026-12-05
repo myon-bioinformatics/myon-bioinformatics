@@ -286,3 +286,135 @@ resource limits, repeated work and serial/parallel equivalence before changes.
 For a positive exact attempt already returned by `gh_identity.workflow_run_discovery()`, pass that actual envelope to `ci_timing` with the existing complete jobs observation. This avoids a duplicate run API read. Partial discovery is explicitly recorded; it proves the matching observed row only, never complete fleet coverage. The existing exact-run input remains valid.
 
 `ci_junit_timing_receipt(artifact, repository=..., head_sha=..., run_id=..., attempt=...)` reads the existing `timing.json` member returned by gh_identity.artifact_file. It checks member/digest, repository/SHA/run/collection-attempt, counts and completeness. It publishes only measured counts and seconds with original artifact identity, never case names, error paths or raw logs. The existing Err-o-RoadRunner `slow_cases` ranking is projected per report as `slow_case_seconds` (at most 20 measured values in original descending order), with `slow_case_timing_state` (`recorded`, `not_collected`, or `unverifiable`). Missing or invalid ranking evidence is null independently of valid aggregate counts/seconds; measured zero and an empty measured-case ranking remain distinct from missing evidence. The ordinal within that artifact/report is not a stable testcase ID across attempts. Producer attempt provenance is not inferred from the collection attempt. No additional XML aggregation or network client is introduced.
+
+### Design target: execution history and self-adversarial CI
+
+This section is an implementation/acceptance contract, not a claim that the
+entire fleet already emits these observations. Extend the existing fleet
+records and operation view; do not add another dashboard, registry, scheduler,
+workflow per repository, or independent graph implementation.
+
+**Objective:** one automatically triggered CI attempt should report as many
+independent deficiencies as its available evidence permits, including gaps in
+its own detectors. A failed prerequisite may block a dependent operation, but
+must not hide independent checks or be recorded as their success. Do not
+publish invalid outputs or bypass a safety gate to obtain more observations.
+
+#### Planned graph, observed graph, and history
+
+Keep the declared design and observations separate. The design comes from
+reviewed workflow/pipeline definitions and explicit capability contracts, not
+from inferring dependencies from a successful run or display names. Use the
+existing fleet identifiers, basis/state/compare conventions and append-only
+observations.
+
+| Class | Identity / evidence |
+| --- | --- |
+| Capability | reviewed owner, canonical API or explicitly missing capability, acceptance contract |
+| Workflow revision / expected job or step | repository identity, commit/tree, workflow path, declared job/step ID, matrix axes when applicable |
+| Attempt / observed job or step | repository identity, head SHA, event, run ID, attempt, actual job ID and step number |
+| Artifact / checkpoint | producer attempt, content digest, inputs and declared output identity; a cache hit alone is not verification |
+| Probe / mutation | target revision, operator, seed and candidate identity, source and mutant digests, expected result, actual observation |
+| Finding / resolution | explicit rule ID, evidence references, affected capability and owner, fix revision and later regression observation |
+
+Represent expected dependency, responsibility, verification, production and
+derivation relations separately; retain their asserting records. Use the
+existing fleet impact edge direction (prerequisite to affected target); the
+adapter to ONTO execution conformance must reverse that direction for the
+explicit dependent-to-prerequisite predicate. Do not pass the entire fleet
+relation graph as an execution DAG. The expected graph is scoped to the
+actual event, conditions, matrix and reviewed revision. Preserve unresolved
+mappings and ambiguous ordering as incomplete, not guessed. Concurrent
+independent jobs may finish in either order; equal timestamps do not prove
+an execution order. A rerun or a later SHA adds observations, never rewrites
+the prior attempt or silently combines it with another.
+
+#### One-attempt collection and terminal gate
+
+1. Build the expected plan once from the reviewed declarations. Record
+   required capabilities, probes, outputs and source identities.
+2. Execute independent work and bounded negative probes in the existing CI.
+   Preserve fail-fast only where execution cannot safely continue. Record
+   blocked, skipped, cancelled, timed-out, missing and uncollected evidence
+   distinctly; retain actual producer conclusions.
+3. Collect already-produced native job observations, JUnit, receipts, and
+   artifact identities even after a preceding failure where the runner allows
+   it. Reuse the existing failure-identity / producer-failed handoff.
+4. Check run identity, exact source/inputs/output digest, dependencies and
+   verified restorations. Do not equate an expired artifact, absent receipt,
+   missing page, no selected tests or failed setup with a clean result.
+5. Aggregate *all available* findings once, then fail the existing final
+   verification gate for required unsatisfied or incomplete obligations.
+   Report implementation failure, detection gap (surviving fault), detector
+   error, missing required capability, missing/ambiguous evidence, blocked
+   work, and non-applicability separately. A gap is a candidate unless its
+   acceptance contract and observation actually establish the missing
+   behavior. A lost/cancelled runner can prevent collection; the next
+   automatic observation must preserve the incomplete attempt.
+6. Link findings to the existing fleet report / operation view, with
+   drill-down from capability to expected step, actual attempt, probe and
+   original evidence. Link later repair and regression evidence instead of
+   deleting the finding. No green status may depend on suppressing a finding.
+
+#### Adversarial checks against our own mechanisms
+
+Use xprobe as the provider of mutation generation and detection metrics,
+including its existing `python_ast_mutation_catalog`,
+`probe_reference_mutations` and `detection_metrics` APIs. Caller-owned
+acceptance oracles define expected behavior. In disposable, bounded
+fixtures/checkouts with no publication, credentials or persistent state,
+first verify the unchanged baseline and then inject:
+
+| Injected condition | Required observable outcome |
+| --- | --- |
+| Removed/reversed dependency or unknown/duplicate step ID | design/observation mismatch; affected dependent work cannot be certified |
+| Renamed/moved provider, retired import or alternate independent implementation | migration/coupling finding, or an explicitly supported independent arrangement |
+| Wrong run/attempt/SHA, mismatched artifact digest or stale checkpoint | provenance/restoration rejected, no inherited success |
+| Missing/empty/truncated JUnit or setup failure before report creation | incomplete or producer failure, never a pass |
+| Disabled assertion, inverted detector predicate, swallowed exception, fabricated green result | independent known-positive control fails or mutation survives; record a detector gap/error |
+| Normal fixture and equivalent/no-op mutation | no fabricated fault detection; equivalent/unselected/inconclusive cases separately counted |
+| Several independent injected faults in one attempt | all selected conclusive findings retained, with separately identified blocked checks |
+| Repair and replay of a previous surviving mutant | new detection evidence linked to original finding, original history unchanged |
+
+Use independently specified positive and negative controls rather than letting
+a mutated detector validate its own output. Test the collector/aggregator and
+final gate too. Candidate coverage and conclusive detection rates must both
+be shown; an incomplete mutation campaign cannot certify the whole required
+scope. Preserve seed, bounds, unselected candidates and observation coverage.
+Use small required suites on changed contracts, with broader coverage in
+existing automatic scheduled workflows; do not create another manual lane.
+
+#### Responsibility-first placement and first integration
+
+- ONTO owns reusable graph structure and dependency conformance:
+  [typed_graph.py at 9f867d6](https://github.com/myon-bioinformatics/ONTO/blob/9f867d692146c008012ca06365d6a18b735f7730/ontolib/typed_graph.py).
+  Its existing `execution_conformance` accepts caller-verified completion
+  observations and verified restoration IDs; it does not independently verify
+  run identity, artifact bytes or cache contents. Extend generic behavior
+  there only if an acceptance test demonstrates a missing generic operation.
+- [xprobe at 97cc7dd](https://github.com/myon-bioinformatics/xprobe/blob/97cc7dd5c9e350328d6e2cd449b400586f15cb85/README.md)
+  owns the fault catalog, reference mutation and detector metrics. Reuse the
+  existing source-pin mechanism; do not implement new mutation logic here.
+- [NagoyAction at ab88577](https://github.com/myon-bioinformatics/NagoyAction/blob/ab885778723891f029162a476e649aa63622bb03/README.md)
+  owns general declarative orchestration and receipts; native Actions owns
+  matrices and needs. gh_identity owns GitHub observation reads; CaChereCyCle
+  owns cache policy/verification within its actual supported contracts.
+- Err-o-RoadRunner owns failure diagnosis and existing failure handoffs,
+  not workflow execution or speculative repairs. BrowserTestKit / BlueProbe
+  own their respective browser and structural checks.
+- The parent owns fleet-specific vocabulary, receipt adapters, source pins,
+  cross-repository aggregation and existing Pages publication. Integrate into
+  `fleet_records.py`, `ci_status.py`, `vendor_fleet_plan.py` and existing
+  operation view only as required; PSWB/DRAgoWing render, not diagnose.
+  Actual domain contracts and raw observations stay with their producers.
+
+First acceptance slice: one existing CI workflow, with two independent
+branches and a dependent join; exact run/attempt evidence; a verified
+restoration and a rejected one; multiple seeded faults; one deliberately
+weakened detector; a final aggregate that retains every available finding.
+Pin and register the needed ONTO/xprobe provider files via the existing
+reviewed distribution mechanism before calling them from production.
+Validate on Python 3.12 and 3.15, compare equivalent results, and exercise
+real existing CI before expanding to the public non-archived fleet.
+The existing parent vendor does not yet include `typed_graph.py` at the
+reviewed snapshot; this design does not claim that integration is complete.

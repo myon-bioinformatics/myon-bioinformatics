@@ -1,7 +1,8 @@
 """Fail-closed push gate for reusable-follow-main (Python 3.11+, stdlib only).
 
 The checked Git tree must equal the pushed tree. On concurrent main updates we
-regenerate and recheck only when that tree changes. No forced pushes.
+replan native history on the latest base and check the new commit. Only ordinary
+vendor candidates may reuse a check by exact tree identity. No forced pushes.
 """
 from __future__ import annotations
 
@@ -77,7 +78,8 @@ def archive_history_attempt(record: dict, remote: str) -> None:
     row = {key: record[key] for key in (
         "base_sha", "prepared_commit_sha", "validated_commit_sha",
         "validated_tree_sha", "last_check_commit_sha", "last_check_tree_sha",
-        "last_check_exit_code", "junit_commit_sha", "check_runs")}
+        "last_check_exit_code", "junit_commit_sha", "check_runs", "check_elapsed_ms",
+        "conflict_phase")}
     row.update(next_base_sha=remote, discarded_commit_sha=sha("HEAD"),
                discarded_tree_sha=sha("HEAD^{tree}"), evidence=str(number))
     record["history_replans"].append(row)
@@ -184,11 +186,16 @@ def run_check(command: str, audit: dict) -> None:
     if report is not None:
         report.unlink(missing_ok=True)
     started = time.monotonic()
-    result = subprocess.run(["bash", "-euo", "pipefail", "-c", command])
+    exit_code = None
     audit["check_runs"] += 1
-    audit["check_history"].append({"commit_sha": commit, "tree_sha": tree,
-                                   "exit_code": result.returncode,
-                                   "elapsed_ms": int((time.monotonic() - started) * 1000)})
+    try:
+        result = subprocess.run(["bash", "-euo", "pipefail", "-c", command])
+        exit_code = result.returncode
+    finally:
+        elapsed = int((time.monotonic() - started) * 1000)
+        audit["check_elapsed_ms"] += elapsed
+        audit["check_history"].append({"commit_sha": commit, "tree_sha": tree,
+                                       "exit_code": exit_code, "elapsed_ms": elapsed})
     audit["last_check_exit_code"] = result.returncode
     unchanged = not dirty() and sha("HEAD") == commit and sha("HEAD^{tree}") == tree
     if report is not None and report.is_symlink():
@@ -201,6 +208,18 @@ def run_check(command: str, audit: dict) -> None:
         raise GuardError("check changed repository contents or HEAD")
     audit["validated_commit_sha"] = commit
     audit["validated_tree_sha"] = tree
+
+
+def fetch_remote(preserve_history: bool) -> str:
+    depth = () if preserve_history else ("--depth=100",)
+    git("fetch", "-q", "--no-tags", *depth, "origin", "main")
+    return sha("FETCH_HEAD")
+
+
+def require_history_base(remote: str, record: dict, phase: str) -> None:
+    if git("merge-base", "--is-ancestor", remote, "HEAD", check=False).returncode:
+        record["conflict_phase"] = phase
+        raise GuardError("concurrent main update; history-preserving candidate not pushed")
 
 
 def commit_candidate(amend: bool = False) -> None:
@@ -244,7 +263,9 @@ def main(argv: list[str] | None = None) -> int:
         "preserve_history": preserve_history, "validated_commit_sha": None,
         "validated_tree_sha": None, "final_commit_sha": None,
         "final_tree_sha": None, "check_runs": 0, "retry_count": 0,
-        "elapsed_ms": None, "check_history": [], "history_replans": [],
+        "elapsed_ms": None, "check_elapsed_ms": 0,
+        "precheck_remote_sha": None, "conflict_phase": None,
+        "check_history": [], "history_replans": [],
         "last_check_commit_sha": None, "last_check_tree_sha": None,
         "last_check_exit_code": None, "junit_commit_sha": None,
     }
@@ -275,17 +296,25 @@ def main(argv: list[str] | None = None) -> int:
         if changes:
             commit_candidate()
         native_replan = preserve_history and bool(os.environ.get("BEFORE", "").strip())
+        if preserve_history:
+            report = junit_report()
+            if report is not None:
+                report.unlink(missing_ok=True)
+            record["precheck_remote_sha"] = fetch_remote(True)
+            if not native_replan:
+                require_history_base(record["precheck_remote_sha"], record, "before_check")
         if not native_replan:
             run_check(os.environ.get("CHECK", ""), record)
         for attempt in range(args.max_attempts):
-            depth = () if preserve_history else ("--depth=100",)
-            git("fetch", "-q", "--no-tags", *depth, "origin", "main")
-            remote = sha("FETCH_HEAD")
+            remote = (record["precheck_remote_sha"] if native_replan and attempt == 0
+                      else fetch_remote(preserve_history))
             if not git("merge-base", "--is-ancestor", remote, "HEAD",
                        check=False).returncode == 0:
                 if preserve_history:
+                    phase = "after_check" if record["check_runs"] else "before_check"
                     if not native_replan:
-                        raise GuardError("concurrent main update; history-preserving candidate not pushed")
+                        require_history_base(remote, record, phase)
+                    record["conflict_phase"] = phase
                     if not replan_history(remote, args, record, worktrees):
                         record["status"] = "unchanged"
                         return 0
@@ -310,6 +339,13 @@ def main(argv: list[str] | None = None) -> int:
             # Fetch before the expensive native check. A push race starts another
             # bounded attempt; ancestry-sensitive checks never reuse tree-only results.
             if native_replan and record["validated_commit_sha"] != sha("HEAD"):
+                # Native regeneration can itself take time. Recheck the base
+                # before spending the full validation budget on this candidate.
+                latest = fetch_remote(True) if record["history_replans"] else remote
+                if git("merge-base", "--is-ancestor", latest, "HEAD", check=False).returncode:
+                    record["conflict_phase"] = "before_check"
+                    record["retry_count"] += 1
+                    continue
                 run_check(os.environ.get("CHECK", ""), record)
             if dirty() or sha("HEAD^{tree}") != record["validated_tree_sha"]:
                 raise GuardError("final tree differs from validated tree")
@@ -324,6 +360,8 @@ def main(argv: list[str] | None = None) -> int:
             if not any(marker in failure for marker in
                        ("rejected", "fetch first", "non-fast-forward", "stale info")):
                 raise GuardError("push failed for a reason other than concurrent update")
+            if preserve_history:
+                record["conflict_phase"] = "after_check"
             record["retry_count"] += 1
         raise GuardError("concurrent main updates exhausted retry limit")
     except (GuardError, OSError, subprocess.SubprocessError) as error:

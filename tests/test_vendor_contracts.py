@@ -1,4 +1,4 @@
-"""Vendor registry contracts: enrollment, baselines, observation transitions, snapshots, packaging, renames and recreate failures."""
+"""Vendor registry contracts: enrollment, baselines, snapshots, packaging, renames and recreate failures."""
 
 import copy
 import hashlib
@@ -29,6 +29,10 @@ from repo_cli import load_cli_args
 
 
 _cli_args = load_cli_args()
+def digest(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
 Command = _cli_args.Command
 run_command = _cli_args.run_command
 
@@ -116,7 +120,7 @@ PSWB_OBSERVATION_CONTEXT = json.loads(
     (ROOT / 'tests/fixtures/pswb_consumer_observation_context_20261113.json').read_text())
 # Children audited at their merged main and re-observed after a contract transition: the four njs_launch children
 # (2026-11-14) and Ironmate's flow contract from ascii_artist (2026-11-15). Their adopted locks equal the reviewed
-# target fixtures; the retired transitions stay in the same fixture (recorded_before_reobservation).
+# target fixtures; the retired transitions stay in the same fixture.
 REOBSERVED = json.loads((ROOT / 'tests/fixtures/child_reobservations.json').read_text())
 LATEST_FIXTURES.update({name: {**row, 'lock': row.get('lock') or json.loads((ROOT / row['lock_fixture']).read_text())}
                         for name, row in REOBSERVED['adopted'].items()})
@@ -163,13 +167,6 @@ def pre_refresh_registry(registry):
 def recorded_transition_registry():
     """Use the actual immutable parent contract, not a reconstruction of today's registry."""
     return copy.deepcopy(REOBSERVED["recorded"]["registry"])
-
-
-def recorded_before_reobservation():
-    """child-heads.json and the observation transitions as they stood before those re-observations."""
-    heads = pre_refresh_heads()
-    heads['heads'].update(copy.deepcopy(REOBSERVED['recorded']['heads']))
-    return heads, copy.deepcopy(REOBSERVED['recorded']['transitions'])
 
 
 # Registry entries enrolled after the 2026-10-29 observation. The parent registry
@@ -703,115 +700,6 @@ def test_explicit_source_validation_keeps_network_pin_verification(monkeypatch):
     assert len(checked) == 1
 
 
-# ═══ · vendor observation transitions ════════════════════════════════════════════════════════════════════
-# Frozen observations retain strict byte audits during an explicit contract replacement.
-
-NAME = 'myon-bioinformatics/Ironmate'
-
-def inputs():
-    load = lambda p: json.loads((ROOT / p).read_text())
-    heads, transitions = recorded_before_reobservation()   # the transition itself is retired; its mechanism still is tested
-    return (recorded_transition_registry(), heads, transitions, load('tests/fixtures/ironmate-observation-transition-old.lock.json'))
-
-def resolve(registry, heads, manifest, lock, selected=None):
-    with patch.object(sync, '_load_recorded_child_lock', return_value=lock):
-        return sync._registry_for_recorded_transitions(registry, heads, manifest,
-                                                       [NAME] if selected is None else selected)
-
-def test_exact_old_observation_uses_old_contract_without_mutating_target():
-    registry, heads, manifest, lock = inputs(); original = copy.deepcopy(registry)
-    result, reports = resolve(registry, heads, manifest, lock)
-    assert registry == original
-    assert consumers.compare(result, lock, NAME)['matches']
-    assert not consumers.compare(registry, lock, NAME)['matches']
-    assert reports[0]['recorded_sha'] == heads['heads'][NAME]['sha']
-
-@pytest.mark.parametrize('change', ['digest','source','missing','mixed'])
-def test_changed_old_lock_fails_closed(change):
-    registry, heads, manifest, lock = inputs()
-    if change == 'digest': lock['files'][0]['sha256'] = '0' * 64
-    if change == 'source': lock['files'][0]['source'] = 'other.py'
-    if change == 'missing': lock['files'].pop()
-    if change == 'mixed': lock['files'].append(copy.deepcopy(lock['files'][0]))
-    with pytest.raises(ValueError, match='lock changed'): resolve(registry, heads, manifest, lock)
-
-def test_unknown_observation_cannot_use_old_contract():
-    registry, heads, manifest, lock = inputs(); heads['heads'][NAME]['sha'] = '1' * 40
-    result, reports = resolve(registry, heads, manifest, lock)
-    assert not reports and not consumers.compare(result, lock, NAME)['matches']
-
-def test_identity_change_is_rejected():
-    registry, heads, manifest, lock = inputs(); heads['heads'][NAME]['repository_id'] += 1
-    with pytest.raises(ValueError, match='repository id'): resolve(registry, heads, manifest, lock)
-
-def test_changed_desired_contract_is_rejected():
-    registry, heads, manifest, lock = inputs()
-    next(c for c in registry['consumers'] if c['repository'] == NAME)['entries'][0]['source'] = 'other.py'
-    with pytest.raises(ValueError, match='target contract'): resolve(registry, heads, manifest, lock)
-
-def test_unmonitored_repo_is_never_read():
-    registry, heads, manifest, lock = inputs()
-    with patch.object(sync, '_load_recorded_child_lock', side_effect=AssertionError('unexpected fetch')):
-        _, reports = sync._registry_for_recorded_transitions(registry, heads, manifest, [])
-    assert not reports
-
-def test_failed_read_is_not_converted_to_permission():
-    registry, heads, manifest, lock = inputs()
-    with patch.object(sync, '_load_recorded_child_lock', side_effect=ValueError('unavailable')):
-        with pytest.raises(ValueError, match='unavailable'):
-            sync._registry_for_recorded_transitions(registry, heads, manifest, [NAME])
-
-@pytest.mark.parametrize('bad', ['source', 'child', 'clean', 'unmerged'])
-def test_selected_old_contract_still_rejects_tampered_bytes(bad):
-    registry, heads, manifest, lock = inputs()
-    registry, _ = resolve(registry, heads, manifest, lock)
-    # Use one exact entry to exercise the unchanged source and placed-byte audit.
-    item = copy.deepcopy(lock['files'][0]); data = b'reviewed source bytes\n'
-    item['sha256'] = hashlib.sha256(data).hexdigest(); item['blob_sha'] = sync.git_blob(data)
-    lock = {'schema': 'vendor-lock/1', 'files': [item]}
-    consumer = consumers.get_consumer(registry, NAME)
-    consumer['entries'] = [{k:item[k] for k in ('repository','source','destination')}]
-    registry = {'schema':'vendor-consumers/1', 'consumers':[consumer]}
-    def snapshot(repo, revision, paths):
-        source = repo == item['repository']; blobdata = data
-        if (source and bad == 'source') or (not source and bad == 'child'): blobdata += b'tamper'
-        return revision, {p:(sync.git_blob(blobdata), blobdata) for p in paths}
-    with patch.object(sync,'_load_recorded_child_lock',return_value=lock), \
-         patch.object(sync,'_ensure_public_source_repository'), \
-         patch.object(sync,'commit_merged_into_default', side_effect=ValueError('source not merged') if bad == 'unmerged' else None), \
-         patch.object(sync,'_public_git_snapshot',side_effect=snapshot):
-        report = sync.audit_adopted_child_files(registry, heads, [NAME])
-    assert report['failure_count'] == (0 if bad == 'clean' else 1)
-
-def test_new_observation_uses_desired_contract_without_transition():
-    registry, heads, manifest, _ = inputs()
-    heads['heads'][NAME]['sha'] = '2' * 40
-    lock = json.loads((ROOT/'tests/fixtures/ironmate-flow-ascii-artist.lock.json').read_text())
-    result, reports = resolve(registry, heads, manifest, lock)
-    assert not reports and consumers.compare(result, lock, NAME)['matches']
-
-def test_parent_run_exposes_transition_and_still_invokes_old_contract_audit(monkeypatch, tmp_path):
-    old = _registry(); desired = _registry()
-    desired['consumers'][0]['entries'][0]['source'] = 'replacement.py'
-    observed = {'schema':'vendor-lock/1','files': [{**old['consumers'][0]['entries'][0], 'ref':'3'*40, 'commit':'3'*40, 'blob_sha':'4'*40, 'sha256':'5'*64}]}
-    original_resolver = sync._registry_for_recorded_transitions
-    def resolver(*args, **kwargs):
-        with patch.object(sync, '_load_recorded_child_lock', return_value=observed):
-            return original_resolver(*args, **kwargs)
-    monkeypatch.setattr(sync, '_registry_for_recorded_transitions', resolver)
-    manifest = {'schema':'vendor-observation-transitions/1','transitions':[{
-        'consumer':CHILD,'repository_id':5,'recorded_sha':'1'*40,
-        'lock_sha256':sync._transition_digest(observed),
-        'target_consumer_sha256':sync._transition_digest(consumers.get_consumer(desired,CHILD)),
-        'old_entries':old['consumers'][0]['entries'], 'reason':'test reviewed replacement',
-    }]}
-    (tmp_path/'vendor-observation-transitions.json').write_text(json.dumps(manifest))
-    report, seen = _run(monkeypatch,tmp_path,desired,adopted=old)
-    assert report['failure_count'] == 0
-    assert report['observation_transitions'][0]['consumer'] == CHILD
-    assert seen['registry'] == old
-
-
 # ═══ · vendor pending enrollment ═════════════════════════════════════════════════════════════════════════
 # PR-added registry entries are pending enrollment until the child adopts them.
 
@@ -1260,119 +1148,10 @@ def test_bare_fetch_first_parent_delegates_to_gh_identity(tmp_path, monkeypatch)
     assert seen and all(k["git_runner"] is sync._parent_git_runner and k["exact"] for k in seen)
 
 
-# ═══ · mcp pswb observation transition ═══════════════════════════════════════════════════════════════════
-# Frozen observations retain strict byte audits during an explicit contract replacement.
-
-MCP_PSWB_OBSERVATION_TRANSITION_NAME = 'myon-bioinformatics/mcp-toolcall-lab'
-
-def inputs_mcp_pswb_observation_transition():
-    load = lambda p: json.loads((ROOT / p).read_text())
-    heads, transitions = recorded_before_reobservation()   # the transition itself is retired; its mechanism still is tested
-    return (recorded_transition_registry(), heads, transitions, load('tests/fixtures/mcp-pswb-observation-old.lock.json'))
-
-def resolve_mcp_pswb_observation_transition(registry, heads, manifest, lock, selected=None):
-    with patch.object(sync, '_load_recorded_child_lock', return_value=lock):
-        return sync._registry_for_recorded_transitions(registry, heads, manifest,
-                                                       [MCP_PSWB_OBSERVATION_TRANSITION_NAME] if selected is None else selected)
-
-def test_exact_old_observation_uses_old_contract_without_mutating_target_mcp_pswb_observation_transition():
-    registry, heads, manifest, lock = inputs_mcp_pswb_observation_transition(); original = copy.deepcopy(registry)
-    result, reports = resolve_mcp_pswb_observation_transition(registry, heads, manifest, lock)
-    assert registry == original
-    assert consumers.compare(result, lock, MCP_PSWB_OBSERVATION_TRANSITION_NAME)['matches']
-    assert not consumers.compare(registry, lock, MCP_PSWB_OBSERVATION_TRANSITION_NAME)['matches']
-    assert reports[0]['recorded_sha'] == heads['heads'][MCP_PSWB_OBSERVATION_TRANSITION_NAME]['sha']
-
-@pytest.mark.parametrize('change', ['digest','source','missing','mixed'])
-def test_changed_old_lock_fails_closed_mcp_pswb_observation_transition(change):
-    registry, heads, manifest, lock = inputs_mcp_pswb_observation_transition()
-    if change == 'digest': lock['files'][0]['sha256'] = '0' * 64
-    if change == 'source': lock['files'][0]['source'] = 'other.py'
-    if change == 'missing': lock['files'].pop()
-    if change == 'mixed': lock['files'].append(copy.deepcopy(lock['files'][0]))
-    with pytest.raises(ValueError, match='lock changed'): resolve_mcp_pswb_observation_transition(registry, heads, manifest, lock)
-
-def test_unknown_observation_cannot_use_old_contract_mcp_pswb_observation_transition():
-    registry, heads, manifest, lock = inputs_mcp_pswb_observation_transition(); heads['heads'][MCP_PSWB_OBSERVATION_TRANSITION_NAME]['sha'] = '1' * 40
-    result, reports = resolve_mcp_pswb_observation_transition(registry, heads, manifest, lock)
-    assert not reports and not consumers.compare(result, lock, MCP_PSWB_OBSERVATION_TRANSITION_NAME)['matches']
-
-def test_identity_change_is_rejected_mcp_pswb_observation_transition():
-    registry, heads, manifest, lock = inputs_mcp_pswb_observation_transition(); heads['heads'][MCP_PSWB_OBSERVATION_TRANSITION_NAME]['repository_id'] += 1
-    with pytest.raises(ValueError, match='repository id'): resolve_mcp_pswb_observation_transition(registry, heads, manifest, lock)
-
-def test_changed_desired_contract_is_rejected_mcp_pswb_observation_transition():
-    registry, heads, manifest, lock = inputs_mcp_pswb_observation_transition()
-    next(c for c in registry['consumers'] if c['repository'] == MCP_PSWB_OBSERVATION_TRANSITION_NAME)['entries'][0]['source'] = 'other.py'
-    with pytest.raises(ValueError, match='target contract'): resolve_mcp_pswb_observation_transition(registry, heads, manifest, lock)
-
-def test_unmonitored_repo_is_never_read_mcp_pswb_observation_transition():
-    registry, heads, manifest, lock = inputs_mcp_pswb_observation_transition()
-    with patch.object(sync, '_load_recorded_child_lock', side_effect=AssertionError('unexpected fetch')):
-        _, reports = sync._registry_for_recorded_transitions(registry, heads, manifest, [])
-    assert not reports
-
-def test_failed_read_is_not_converted_to_permission_mcp_pswb_observation_transition():
-    registry, heads, manifest, lock = inputs_mcp_pswb_observation_transition()
-    with patch.object(sync, '_load_recorded_child_lock', side_effect=ValueError('unavailable')):
-        with pytest.raises(ValueError, match='unavailable'):
-            sync._registry_for_recorded_transitions(registry, heads, manifest, [MCP_PSWB_OBSERVATION_TRANSITION_NAME])
-
-@pytest.mark.parametrize('bad', ['source', 'child', 'clean', 'unmerged'])
-def test_selected_old_contract_still_rejects_tampered_bytes_mcp_pswb_observation_transition(bad):
-    registry, heads, manifest, lock = inputs_mcp_pswb_observation_transition()
-    registry, _ = resolve_mcp_pswb_observation_transition(registry, heads, manifest, lock)
-    # Use one exact entry to exercise the unchanged source and placed-byte audit.
-    item = copy.deepcopy(lock['files'][0]); data = b'reviewed source bytes\n'
-    item['sha256'] = hashlib.sha256(data).hexdigest(); item['blob_sha'] = sync.git_blob(data)
-    lock = {'schema': 'vendor-lock/1', 'files': [item]}
-    consumer = consumers.get_consumer(registry, MCP_PSWB_OBSERVATION_TRANSITION_NAME)
-    consumer['entries'] = [{k:item[k] for k in ('repository','source','destination')}]
-    registry = {'schema':'vendor-consumers/1', 'consumers':[consumer]}
-    def snapshot(repo, revision, paths):
-        source = repo == item['repository']; blobdata = data
-        if (source and bad == 'source') or (not source and bad == 'child'): blobdata += b'tamper'
-        return revision, {p:(sync.git_blob(blobdata), blobdata) for p in paths}
-    with patch.object(sync,'_load_recorded_child_lock',return_value=lock), \
-         patch.object(sync,'_ensure_public_source_repository'), \
-         patch.object(sync,'commit_merged_into_default', side_effect=ValueError('source not merged') if bad == 'unmerged' else None), \
-         patch.object(sync,'_public_git_snapshot',side_effect=snapshot):
-        report = sync.audit_adopted_child_files(registry, heads, [MCP_PSWB_OBSERVATION_TRANSITION_NAME])
-    assert report['failure_count'] == (0 if bad == 'clean' else 1)
-
-def test_new_observation_uses_desired_contract_without_transition_mcp_pswb_observation_transition():
-    registry, heads, manifest, _ = inputs_mcp_pswb_observation_transition()
-    heads['heads'][MCP_PSWB_OBSERVATION_TRANSITION_NAME]['sha'] = '2' * 40
-    # The PSWB-only stage remains historical; desired topology now includes njs_launch.
-    historical = json.loads((ROOT/'tests/fixtures/mcp-pswb-observation-new.lock.json').read_text())
-    assert not consumers.compare(registry, historical, MCP_PSWB_OBSERVATION_TRANSITION_NAME)['matches']
-    lock = json.loads((ROOT/'tests/fixtures/njs-mcp-toolcall-lab-new.lock.json').read_text())
-    result, reports = resolve_mcp_pswb_observation_transition(registry, heads, manifest, lock)
-    assert not reports and consumers.compare(result, lock, MCP_PSWB_OBSERVATION_TRANSITION_NAME)['matches']
-
-
 # ═══ · njs observation transitions ═══════════════════════════════════════════════════════════════════════
-# Retired on 2026-11-14 once the merged children were re-observed: these keep testing the exact old observations.
+# Retired on 2026-11-14 once the merged children were re-observed: the frozen locks stay as evidence.
 
-REPOS=['mcp-toolcall-lab','PySaiyanWeBoo','markdown','xprobe']
 def load(p): return json.loads((ROOT/p).read_text())
-@pytest.mark.parametrize('repo',REPOS)
-def test_exact_old_and_desired_new_contracts(repo):
- name='myon-bioinformatics/'+repo
- r=recorded_transition_registry(); h,t=recorded_before_reobservation()
- old=load('tests/fixtures/njs-'+repo+'-old.lock.json');new=load('tests/fixtures/njs-'+repo+'-new.lock.json');before=copy.deepcopy(r)
- assert c.compare(r,new,name)['matches']
- assert not c.compare(r,old,name)['matches']
- with patch.object(s,'_load_recorded_child_lock',return_value=old):
-  restored,reports=s._registry_for_recorded_transitions(r,h,t,[name])
- assert r==before and len(reports)==1 and c.compare(restored,old,name)['matches']
- changed=copy.deepcopy(old); changed['files'][0]['sha256']='0'*64
- with patch.object(s,'_load_recorded_child_lock',return_value=changed),pytest.raises(ValueError,match='lock changed'):
-  s._registry_for_recorded_transitions(r,h,t,[name])
- h['heads'][name]['sha']='1'*40
- with patch.object(s,'_load_recorded_child_lock',side_effect=AssertionError('new observation must not use transition')):
-  actual,reports=s._registry_for_recorded_transitions(r,h,t,[name])
- assert not reports and c.compare(actual,new,name)['matches'] and not c.compare(actual,old,name)['matches']
 
 def test_pswb_cleanup_predates_launcher_migration():
     base=load('tests/fixtures/njs-PySaiyanWeBoo-adopted-base.lock.json')
@@ -1391,7 +1170,7 @@ def test_mcp_prior_pswb_transition_keeps_same_frozen_lock():
     assert row['recorded_sha']=='cd04472040f0db991c5138144c01f56a2b79e44b'
     assert row['lock_sha256']=='40496c0e700ff3c4894541bc87dca28c6755b0ed0065cb5a740ec0c0e1583135'
     old=load('tests/fixtures/njs-mcp-toolcall-lab-old.lock.json')
-    assert s._transition_digest(old)==row['lock_sha256']
+    assert digest(old)==row['lock_sha256']
     assert {'vendor/web_ui.py','vendor/node_launch.py'} <= {e['destination'] for e in old['files']}
 
 
@@ -1409,41 +1188,33 @@ def test_refreshed_observation_matches_merged_lock(name):
     assert_reviewed_or_advanced(heads, name, snapshot["sha"])
     assert observed["repository_id"] == snapshot["repository_id"]
     lock = sync.validate(snapshot["lock"])
-    assert sync._transition_digest(lock) == snapshot["lock_sha256"]
+    assert digest(lock) == snapshot["lock_sha256"]
     registry = restore_retired(registry, name, lock)
     assert consumers.compare(before_later_enrollments(registry, name, lock), lock, name)["matches"]
     if name != sync.PARENT_REPOSITORY:
         assert sync.pinned_or_following_main(lock)
 
 
-def test_current_transitions_and_aoi_observation_are_consistent():
+def test_aoi_observation_matches_its_frozen_snapshot():
     registry = json.loads((ROOT / 'vendor-consumers.json').read_text())
     heads = json.loads((ROOT / 'child-heads.json').read_text())
-    transitions = json.loads((ROOT / 'vendor-observation-transitions.json').read_text())
-    for row in transitions['transitions']:
-        assert sync._transition_digest(consumers.get_consumer(registry, row['consumer'])) == row['target_consumer_sha256']
     name = 'myon-bioinformatics/Aoi'
-    assert name not in {row['consumer'] for row in transitions['transitions']}
     snapshot = LATEST_REFRESH[name]
     assert_reviewed_or_advanced(heads, name, snapshot['sha'])
     assert heads['heads'][name]['repository_id'] == snapshot['repository_id']
-    assert sync._transition_digest(snapshot['lock']) == snapshot['lock_sha256']
-    with patch.object(sync, '_load_recorded_child_lock', side_effect=AssertionError('retired observation read')):
-        resolved, reports = sync._registry_for_recorded_transitions(registry, heads, transitions, [name])
-    assert reports == []
-    frozen_registry = before_later_enrollments(resolved, name, snapshot['lock'])
+    assert digest(snapshot['lock']) == snapshot['lock_sha256']
+    frozen_registry = before_later_enrollments(registry, name, snapshot['lock'])
     assert consumers._compare_exact(frozen_registry, snapshot['lock'], name)['matches']
 
 
 load_pswb_consumer_migration = lambda path: json.loads((ROOT / path).read_text())
 PSWB_CONSUMER_MIGRATION_NEW = load_pswb_consumer_migration('tests/fixtures/pswb_consumer_migration_20261113.json')
-OLD = load_pswb_consumer_migration('tests/fixtures/pswb_consumer_old_locks_20261113.json')
 
 
 @pytest.mark.parametrize('name', PSWB_CONSUMER_MIGRATION_NEW)
 def test_merged_lock_matches_its_historical_topology(name):
     snapshot = PSWB_CONSUMER_MIGRATION_NEW[name]
-    assert sync._transition_digest(snapshot['lock']) == snapshot['lock_sha256']
+    assert digest(snapshot['lock']) == snapshot['lock_sha256']
     registry = (copy.deepcopy(PSWB_OBSERVATION_CONTEXT['registry'])
                 if name in PSWB_OBSERVATION_CONTEXT['heads']['heads']
                 else pre_refresh_registry(load_pswb_consumer_migration('vendor-consumers.json')))
@@ -1464,28 +1235,6 @@ def test_merged_lock_matches_its_historical_topology(name):
     changed = copy.deepcopy(snapshot['lock'])
     changed['files'].pop()
     assert not consumers.compare(registry, changed, name)['matches']
-
-
-@pytest.mark.parametrize('name', OLD)
-def test_only_exact_historical_observation_uses_old_contract(name):
-    registry = copy.deepcopy(PSWB_OBSERVATION_CONTEXT['registry'])
-    heads = copy.deepcopy(PSWB_OBSERVATION_CONTEXT['heads'])
-    transitions = copy.deepcopy(PSWB_OBSERVATION_CONTEXT['transitions'])
-    with patch.object(sync, '_load_recorded_child_lock', return_value=OLD[name]):
-        old_registry, reports = sync._registry_for_recorded_transitions(registry, heads, transitions, [name])
-    assert len(reports) == 1
-    assert consumers.compare(old_registry, OLD[name], name)['matches']
-    assert not consumers.compare(registry, OLD[name], name)['matches']
-    tampered = copy.deepcopy(OLD[name])
-    tampered['files'][0]['sha256'] = '0' * 64
-    with patch.object(sync, '_load_recorded_child_lock', return_value=tampered):
-        with pytest.raises(ValueError, match='lock changed'):
-            sync._registry_for_recorded_transitions(registry, heads, transitions, [name])
-    heads['heads'][name]['sha'] = PSWB_CONSUMER_MIGRATION_NEW[name]['sha']
-    with patch.object(sync, '_load_recorded_child_lock', side_effect=AssertionError('old lock read')):
-        new_registry, reports = sync._registry_for_recorded_transitions(registry, heads, transitions, [name])
-    assert reports == []
-    assert consumers.compare(new_registry, PSWB_CONSUMER_MIGRATION_NEW[name]['lock'], name)['matches']
 
 
 # ═══ · repository rename bridge ══════════════════════════════════════════════════════════════════════════

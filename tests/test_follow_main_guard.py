@@ -74,7 +74,7 @@ class FollowMainGuardTests(unittest.TestCase):
     def remote_head(self):
         return git(self.remote, "rev-parse", "refs/heads/main")
 
-    def concurrent_commit(self, empty=False):
+    def concurrent_commit(self, empty=False, *, push=True):
         git(self.root, "clone", "-q", str(self.remote), str(self.other))
         self.configure(self.other)
         if empty:
@@ -83,7 +83,8 @@ class FollowMainGuardTests(unittest.TestCase):
             (self.other / "concurrent.txt").write_text("remote\n")
             git(self.other, "add", ".")
             git(self.other, "commit", "-q", "-m", "concurrent")
-        git(self.other, "push", "-q", "origin", "HEAD:main")
+        if push:
+            git(self.other, "push", "-q", "origin", "HEAD:main")
 
     def prepare_staging(self, *, requested=True, ignored=True):
         self.add(".github/workflows/ci.yml",
@@ -335,12 +336,39 @@ class FollowMainGuardTests(unittest.TestCase):
         self.assertEqual(self.remote_head(), self.initial)
         self.concurrent_commit()
         remote = self.remote_head()
-        p, a = self.run_gate()
+        p, a = self.run_gate(check="exit 99", junit=True)
         self.assertNotEqual(p.returncode, 0)
         self.assertIn("history-preserving", a["error"])
+        self.assertEqual(a["conflict_phase"], "before_check")
+        self.assertEqual(a["precheck_remote_sha"], remote)
+        self.assertEqual(a["check_runs"], 0)
+        self.assertEqual(a["check_elapsed_ms"], 0)
+        self.assertIsNone(a["junit_commit_sha"])
+        self.assertFalse((self.root / "follow-main-junit.xml").exists())
         self.assertEqual(self.remote_head(), remote)
         self.assertEqual(git(self.repo, "rev-parse", "HEAD"), candidate)
         self.assertEqual(git(self.repo, "rev-parse", "HEAD^2"), child)
+
+    def test_subtree_race_without_native_replan_retains_junit(self):
+        candidate, child = self.subtree_candidate()
+        self.concurrent_commit(push=False)
+        remote = git(self.other, "rev-parse", "HEAD")
+        check = ('printf "<testsuite/>" > "$RUNNER_TEMP/follow-main-junit.xml"; '
+                 'git -C ' + shlex.quote(str(self.other)) + ' push -q origin HEAD:main')
+        p, a = self.run_gate(check=check, junit=True)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertEqual(a["conflict_phase"], "after_check")
+        self.assertEqual(a["precheck_remote_sha"], self.initial)
+        self.assertEqual(a["check_runs"], 1)
+        self.assertEqual(a["check_elapsed_ms"], a["check_history"][0]["elapsed_ms"])
+        self.assertEqual(a["last_check_exit_code"], 0)
+        self.assertEqual(a["validated_commit_sha"], candidate)
+        self.assertEqual(a["junit_commit_sha"], candidate)
+        self.assertTrue((self.root / "follow-main-junit.xml").is_file())
+        self.assertFalse(a["pushed"])
+        self.assertEqual(self.remote_head(), remote)
+        self.assertEqual(git(self.repo, "rev-parse", "HEAD^2"), child)
+        self.assertNotIn("result_commit_sha=", (self.root / "gate-output").read_text())
 
     def native_regeneration(self, child):
         (self.root / "regenerate.sh").write_text(
@@ -362,6 +390,9 @@ class FollowMainGuardTests(unittest.TestCase):
         self.assertEqual(len(a["history_replans"]), 1)
         self.assertEqual(a["history_replans"][0]["discarded_commit_sha"], candidate)
         self.assertEqual(a["history_replans"][0]["check_runs"], 0)
+        self.assertEqual(a["history_replans"][0]["conflict_phase"], "before_check")
+        self.assertEqual(a["history_replans"][0]["check_elapsed_ms"], 0)
+        self.assertEqual(a["precheck_remote_sha"], remote)
         self.assertEqual(git(self.remote, "rev-parse", "main^1"), remote)
         self.assertEqual(git(self.remote, "rev-parse", "main^2"), child)
         self.assertEqual(a["validated_tree_sha"], a["final_tree_sha"])
@@ -386,6 +417,8 @@ class FollowMainGuardTests(unittest.TestCase):
         self.assertEqual(a["status"], "pushed")
         self.assertEqual(a["check_runs"], 2)
         self.assertEqual(a["retry_count"], 1)
+        self.assertEqual(a["history_replans"][0]["conflict_phase"], "after_check")
+        self.assertEqual(a["check_elapsed_ms"], sum(row["elapsed_ms"] for row in a["check_history"]))
         self.assertEqual([row["commit_sha"] for row in a["check_history"]],
                          [candidate, self.remote_head()])
         old = self.root / "follow-main-attempts/1/follow-main-junit.xml"
