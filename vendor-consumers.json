@@ -516,6 +516,26 @@
           "repository": "myon-bioinformatics/myon-bioinformatics",
           "source": "fleet_check.py",
           "destination": "vendor/fleet_check.py"
+        },
+        {
+          "repository": "myon-bioinformatics/cli_args",
+          "source": "cli_args.py",
+          "destination": "vendor/cli_args.py"
+        },
+        {
+          "repository": "myon-bioinformatics/cli_args",
+          "source": "LICENSE",
+          "destination": "vendor/cli_args-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/xprobe",
+          "source": "xprobe.py",
+          "destination": "vendor/xprobe.py"
+        },
+        {
+          "repository": "myon-bioinformatics/xprobe",
+          "source": "LICENSE",
+          "destination": "vendor/xprobe-LICENSE"
         }
       ]
     },
