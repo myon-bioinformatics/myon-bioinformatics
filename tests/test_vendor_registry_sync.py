@@ -86,7 +86,6 @@ def test_current_ironmate_has_only_cccc_nano_apt_owner_and_license():
     assert observed["repository_id"] == 1181998414
     assert len(observed["sha"]) == 40 and set(observed["sha"]) <= set("0123456789abcdef")
     assert observed["sha"] != "ec04f97ef96eb091130e1d2bb456926c3d3ce075"
-    assert load("vendor-observation-transitions.json")["transitions"] == []
 
 
 def test_archived_ironmate_vendor_sources_are_not_in_live_registry():
@@ -262,11 +261,9 @@ def test_current_planner_registration_matches_immutable_child_lock():
     assert hashlib.sha256(json.dumps(lock, sort_keys=True, separators=(",", ":")).encode()).hexdigest() == snapshot["lock_sha256"]
     registry = recorded_transition_registry()
     assert not vendor_consumers._compare_exact(registry, lock, MCP_TOOLCALL_LAB)["matches"]
-    from unittest.mock import patch
-    with patch.object(vendor_sync, '_load_recorded_child_lock', return_value=lock):
-        registry, reports = vendor_sync._registry_for_recorded_transitions(
-            registry, recorded_heads(), NJS_RECORDED['transitions'], [MCP_TOOLCALL_LAB])
-    assert len(reports) == 1 and reports[0]['recorded_sha'] == snapshot['sha']
+    transition = next(t for t in NJS_RECORDED['transitions']['transitions'] if t['consumer'] == MCP_TOOLCALL_LAB)
+    assert transition['recorded_sha'] == snapshot['sha']
+    next(c for c in registry['consumers'] if c['repository'] == MCP_TOOLCALL_LAB)['entries'] = copy.deepcopy(transition['old_entries'])
     assert vendor_consumers._compare_exact(registry, lock, MCP_TOOLCALL_LAB)["matches"]
     planner = [r for r in lock["files"] if r["destination"] == "vendor/vendor_fleet_plan.py"]
     assert len(planner) == 1
