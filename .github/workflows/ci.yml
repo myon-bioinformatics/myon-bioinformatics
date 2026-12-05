@@ -83,8 +83,7 @@ env:
 
 jobs:
   compare:
-    # Keep the existing check name; the shared action still owns the comparison.
-    if: github.event_name != 'schedule'
+    # Scheduled runs also check the latest uv-managed patch releases.
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
