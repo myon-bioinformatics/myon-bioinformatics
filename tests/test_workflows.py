@@ -571,6 +571,7 @@ def test_stdlib_smoke_runs_in_existing_supported_python_jobs():
         assert "python -S tests/stdlib_runtime_smoke.py" in smoke["run"]
         assert "pytest" not in smoke["run"]
         assert "if" not in smoke
+        assert "if" not in jobs[name]
     check_lock = next(step for step in jobs["pytest"]["steps"] if step.get("run") == "uv lock --check")
     assert "if" not in check_lock
     assert json.loads(jobs["failure-identity"]["with"]["expected-reports"]) == [
@@ -616,7 +617,8 @@ def test_launchers_share_primary_ci_and_keep_runtime_evidence():
         "compare", "pytest", "py-launch-catalog-network", "vendor-portability", "launcher-floor"}
     assert not (workflows / "python-result-parity.yml").exists()
     parity = jobs["compare"]
-    assert parity["if"] == "github.event_name != 'schedule'"
+    assert "if" not in parity
+    assert workflow["on"]["schedule"]
     compare = next(s for s in parity["steps"] if s.get("uses") == "./.github/actions/compare-python-results")
     assert compare["with"]["candidate-versions"] == "3.12"
     assert json.loads(compare["with"]["case"])["script"] == "tools/runtime_plan.py"

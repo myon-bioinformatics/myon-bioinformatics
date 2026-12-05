@@ -91,7 +91,8 @@ comparison, so retain the independent expected-value tests on 3.15.
 
 Each consumer owns its case in its own CI. The parent calls the shared action
 from the `compare` job in `.github/workflows/ci.yml`, on relevant PRs and main
-pushes. It does not need an independent workflow or manual run.
+pushes, and on its existing schedule. It does not need an independent workflow
+or manual run.
 Choose a bounded offline input and keep writes inside the assigned temporary
 directory. For version-specific, dependency-specific or platform-specific
 behavior, retain its own test. Retire an older-version assertion when the
@@ -102,6 +103,26 @@ consumer root, pass its workflow's case JSON to the parent tool:
 python3.15 /path/to/parent/tools/compare_python_results.py "$CASE_JSON" \
   --candidate python3.12
 ```
+
+### CPython 3.15.3 digest check
+
+The existing stdlib smoke jobs record the actual Python patch version and
+assert the SHA-256 of an ordinary output file through the parent parity helper.
+They also check `hashlib.file_digest()` on `io.BytesIO` at the start, in the
+middle, at EOF and beyond EOF.
+
+- Before the update, CPython 3.12 and 3.15.2 hash the entire in-memory buffer.
+- After uv supplies the final CPython 3.15.3 (scheduled for 2026-12-08) or a
+  later 3.15 patch, the same check expects the remaining bytes, including an
+  empty input at or beyond EOF. The ordinary output file still has the same
+  digest on both interpreters. Check the actual 3.15 patch version in the
+  smoke log and the existing runtime-planner comparison result.
+
+The [CPython backport](https://github.com/python/cpython/pull/163081) defines
+the stream behavior. [PEP 790](https://peps.python.org/pep-0790/#bugfix-releases)
+tracks the release date. GitHub Actions owns the schedule, the parent smoke
+test owns these expectations, and the shared parity action compares the
+runtime-planner result once the two managed interpreters are available.
 
 ## Explicit product scope
 

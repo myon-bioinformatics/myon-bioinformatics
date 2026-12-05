@@ -532,7 +532,7 @@ DRAgoWingの `graph_figure` / `series_figure` / `matrix_figure` 等へ、判定�
 
 ### 30リポジトリの役割と適用条件
 
-以下は2026-12-05に実ファイルを確認した固定SHAの能力・責務表であり、別の配布registryではない。実際の採用SHA・配布経路・来歴は既存のvendor/subtree契約で管理する。全30リポジトリが役割CIへ接続済みとは数えない。すべてのjobに30個をimportさせず、対象の役割で必要な提供元を選ぶ。未選択は適用外の理由、選択したのに取得・実行・検証できない能力は未検証または失敗として残す。
+以下は2026-12-05の実ファイル監査を基に、実装更新時に該当する確認SHAを更新する能力・責務表であり、別の配布registryではない。実際の採用SHA・配布経路・来歴は既存のvendor/subtree契約で管理する。全30リポジトリが役割CIへ接続済みとは数えない。すべてのjobに30個をimportさせず、対象の役割で必要な提供元を選ぶ。未選択は適用外の理由、選択したのに取得・実行・検証できない能力は未検証または失敗として残す。
 
 | リポジトリ・確認ソース | 既存API/経路 | CI構想での責務 | 必須になる条件 |
 | --- | --- | --- | --- |
@@ -563,7 +563,7 @@ DRAgoWingの `graph_figure` / `series_figure` / `matrix_figure` 等へ、判定�
 | [myon-bioinformatics.github.io @ f5108f5](https://github.com/myon-bioinformatics/myon-bioinformatics.github.io/blob/f5108f50da05f8af5fd5d17072a9c4b25613afb6/scripts/project_pages.py) | render / operations_panel / record_flow、front_page.py document | 公開された統合UIと利用者目線の受入 | 公開物のSHA照合、画面・Worker・複数部品の統合が対象のとき |
 | [Ironmate @ 9fd5356](https://github.com/myon-bioinformatics/Ironmate/blob/9fd53563928c64570d9667a5b872aed333b9ed63/ironmate.py) | xml / inspect / layout / xlsx の正規CLI | Office/OOXMLの実構造・識別子・編集可能性の受入 | Office出力や部分木複製が影響する変更時 |
 | [mcp-toolcall-lab @ 13b2c5c](https://github.com/myon-bioinformatics/mcp-toolcall-lab/blob/13b2c5c666662323bbff32281c25448064ba3f0a/src/mcp_toolcall_lab/catalog.py) | dispatch_tool / shared tool catalog | 道具呼出プロトコル・空結果とエラーの受入 | MCPの引数・返却契約や通信経路が対象のとき。offline mockと実HTTPを区別 |
-| [nvd_nist_known_vulns @ 12c550e](https://github.com/myon-bioinformatics/nvd_nist_known_vulns/blob/12c550edfdd4799c72830e5801e4f14e7a4aca1d/nvd_nist_known_vulns.py) | api_call / iter_cve_pages / fetch_cves / parse_cpe_name / calculate_cvss_base | CVEに結び付く公的な既知問題・対象製品・更新時点・対処参照の知識取得と再利用、CVSS計算 | 製品・依存の既知問題や対処を判断するとき。対処参照はraw応答で取得可能だが現在の要約出力では未保持。CVE0件・取得失敗・未評価を区別する |
+| [nvd_nist_known_vulns @ 00e467b](https://github.com/myon-bioinformatics/nvd_nist_known_vulns/blob/00e467b5c82e990710a143d393a04955df7b890c/nvd_nist_known_vulns.py) | format_cve_data / fetch_cves / parse_jsonl / read_jsonl、CPE/CVSS API | CVEに結び付く公的な既知問題・対象製品・更新時点・対処参照の知識取得と再利用、CVSS計算 | 製品・依存の既知問題や対処を判断するとき。references/configurationsを要約・CLI・JSONL readerまで保持し、CVE0件・取得失敗・未評価を区別する |
 | [SciSeqInfSuites @ add2fef](https://github.com/myon-bioinformatics/SciSeqInfSuites/blob/add2fef33a971262c4befc5b6f6ef4ea5352666f/seqlib/vacuum_reference.py) | isolated_pair_reference、vacuum_model.vacuum_evaluate、structure_tools.parse_structure | 科学計算の独立解析値・構造/数値の受入 | 科学系提供機能が影響するとき。CIの一般的critical pathを分子モデルから推定しない |
 | [FluidFullSpeedSimulation @ 74d6dcb](https://github.com/myon-bioinformatics/FluidFullSpeedSimulation/blob/74d6dcbee11cfbbb8d64df2e030874ddda2d648c/fluidfullspeedsimulation.py) | run_experiment / verify_all | 保存則・遅延・離散化の科学的受入 | FFSS利用側や数値実験が影響するとき。流れの模式図とCI実測を区別 |
 
@@ -578,7 +578,13 @@ NVDの役割には、公的に整理済みのソフトウェアの既知問題�
 - **適用条件を確認できる**: 自分の製品・版・構成と影響条件の照合根拠を保持する。製品名の類似やCPE文字列の構文検査だけでは成立しない。
 - **対処候補に根拠がある**: 修正・更新・回避策を示す一次資料と、その適用条件を保持する。候補の存在と実際の適用成功は別の命題にする。
 
-確認SHA `12c550e` の実装では、`api_call` / `iter_cve_pages` はNVDの応答をそのまま返すため、応答に含まれる `references`（URL・source・tags）や `configurations` を利用できる。一方、`format_cve_data` → `fetch_cves` → `nvd-cve-summary/1` の要約経路はこれらを保持していない。要約出力を使うconsumerへ対処参照を渡すには、正規提供元での保持と実consumerの回帰確認が必要であり、今回の責務定義だけで導入済みとは数えない。`parse_cpe_name` も構文・属性の解析までで、適用性の照合は行わない。NVDへの掲載をソフトウェア品質の格付けや推奨と解釈せず、一般のリリース情報はその製品の公式リリース資料から取得する。
+`api_call` / `iter_cve_pages` のraw応答に含まれる `references`（URL・source・tags）と `configurations` は、`format_cve_data` → `fetch_cves` → CLIの `nvd-cve-summary/1` → `parse_jsonl` / `read_jsonl` まで保持する。元のフィールドが欠けていれば要約にも追加せず、明示された `[]` はそのまま残す。正規化とJSONL readerは、明示的な `null` や保持対象の構造・型の不正を `ValueError` として拒否する。正規化では両フィールドをdeepcopyし、参照の順序・拡張情報、configurationsのAND/OR・否定・CPE条件・版の境界を保ち、元データと変更可能な入れ子を共有しない。
+
+欠けた応答配列や不正なCVE行・IDを黙って捨てて0件へ変換しない。CLIでは取得失敗を終了値1で返し、そのCPEの完了証跡を出さず、atomicな `--output` は既存ファイルを保持する。
+
+`query_complete` は指定queryの取得完了と件数の証跡であり、参照先の内容、対処の成功、製品への適用性を保証しない。`select_cpe_records` は完了証跡を確認してID・件数を集計する既存APIであり、詳細はreaderが返すCVEレコードで読む。`parse_cpe_name` も構文・属性の解析までで、適用性の照合は行わない。NVDへの掲載をソフトウェア品質の格付けや推奨と解釈せず、一般のリリース情報はその製品の公式リリース資料から取得する。
+
+現行の[consumer registry](../vendor-consumers.json)にNVDの外部runtime consumerは登録されていない。[catalog](../vendor-catalog.json)の旧Ironmate利用は `no_runtime_consumer` として除外され、[Ironmateのテスト](https://github.com/myon-bioinformatics/Ironmate/blob/97a745133f1168a2ba8134fc3fbb8516b8d63e56/tests/test_tooling.py)もNVDのvendor・旧fixtureの撤去を確認する。今回の受入範囲は正規提供元のAPI・CLI・JSONL readerまでで、別repoへの導入済みとは数えない。実consumerが採用する際に、その利用経路と既存の配布・来歴契約で回帰確認する。
 
 ### 実装状況と次の展開
 
