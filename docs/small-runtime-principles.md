@@ -519,6 +519,14 @@ still requires review and actual consumer evidence.
 
 ### Shared spine, independent branches
 
+For CI and test selection, apply the
+[role and proposition contract](fleet-records.md#role-and-proposition-based-ci).
+Bind stable roles to their canonical functions, declare unique obligations,
+and keep execution dependencies separate from semantic relations. Priority
+weights do not waive required tests; success, evidence coverage and density
+retain their populations, units and unknowns. The linked contract records
+all 30 repositories' specialist roles and the current deployment boundary.
+
 The cross-repository architecture is a **responsibility-first graph**, not a
 single framework into which all implementations must be folded. A small
 canonical capability can support many independent consumers. Keep domain work

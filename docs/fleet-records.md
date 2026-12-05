@@ -425,3 +425,153 @@ Validate on Python 3.12 and 3.15, compare equivalent results, and exercise
 real existing CI before expanding to the public non-archived fleet.
 The existing parent vendor does not yet include `typed_graph.py` at the
 reviewed snapshot; this design does not claim that integration is complete.
+
+
+## Role and proposition based CI
+
+この節は2026-12-05の責務整理と受入契約である。全30リポジトリの既存能力を調べ、必要な正規提供元を選んで既存CIへ接続する。**全30リポジトリへの新方式の展開は完了していない。** APIの存在、ローカルの統合試験、hosted CIでの実行、全利用側への導入は別々の証跡で判断する。
+
+### 概念と実装の境界
+
+ファイルの個数を検査対象の同一性にしない。役割には明示した関数の集合を結びつけ、一つの関数も複数の役割を担える。関数の場所・配布SHAは実装を特定するための情報であり、役割そのものではない。
+
+| 概念 | 宣言・照合する内容 | 正規の責務 |
+| --- | --- | --- |
+| Role / Implementation | 安定した役割IDと関数locatorの多対多対応 | ONTOの型付きグラフ。呼出側が対応を宣言する |
+| Proposition | 一意な命題ID、関係する役割、必須か否か、非負の集計重み | ドメインが命題を定義し、PythDRagorasが観測値の比較条件を評価する |
+| TestCase | 一意なケースID、検査する命題と条件、前提ケース、優先度の要因 | NagoyActionの既存依存処理と役割計画 |
+| Attempt / Observation | 検証済みscope、計画SHA、ケースID、実行状態、観測値 | 実行元が記録し、gh_identity等の既存経路で来歴を検証する |
+| Metric / View | 一意な命題の成否・未確定数・重み・単位付き密度、表示用グラフ | SakAnalyticsが計算し、DRAgoWing・PSWB等が表示する |
+
+宣言された関数locatorは、実際にその関数が呼ばれた証拠ではない。実呼出の確認には既存の試験・観測・変異証跡が必要である。関数名やファイル名の変更で役割を自動的に新設せず、役割・命題の意味を変更するときは定義を更新する。
+scopeやSHAの文字列一致だけでは出典を認証できない。呼出側が既存のsource・run・artifact照合で来歴を確認してから、役割reportへ渡す。
+
+実行前提の `needs` と、`implemented_by`・`checks`・`constrains` 等の意味関係を分ける。NagoyActionの役割計画では `test -> prerequisite` が `needs` の向きである。既存fleetの `prerequisite -> affected target` と接続するときは、意味を確認したadapterが向きを変換する。意味グラフに循環があっても実行DAGの循環とは限らず、ONTOの `concept_view` / `concept_memberships` は表示用の投影として扱う。
+
+### 受入命題
+
+以下は受入命題の定義であり、文書に書いただけでは実行済み・証明済みにならない。各利用側は対象revisionと具体的なケースを結びつけ、正例・負例の観測を残す。
+
+| 命題ID | 成立させる条件 | 反例・不足の扱い |
+| --- | --- | --- |
+| `canonical_owner` | 同じ汎用能力の正規提供元を一つに決め、利用側は検証済みの提供元を使う | 配布済みvendorを名前だけで独自重複と判断しない。別実装・旧経路は実利用側の移行後に削除する |
+| `unique_obligation` | 集計単位は宣言された一意な命題IDである | 同じ命題を複数の役割・ケースから参照しても、全体の命題数を増やさない |
+| `dependency_satisfied` | 各ケースの必要な前提が、完了または独立検証済み復元で満たされる | 前提の欠測・失敗・未検証復元では下流を検証済みにしない。前提IDが重複した場合は到達する下流も未検証に戻す |
+| `unknown_preserved` | 欠測と明示的な失敗、skip、blocked、cancelled、timeoutを区別する | 未観測を0秒、0件の失敗、成功へ変換しない。不正値は不明値と区別して拒否する |
+| `required_gate` | 必須命題がすべて成立し、必要な前提とID照合も有効である | 重み0の必須命題もゲート対象。必須命題が無い計画や未検証の必須命題は成功にしない |
+| `same_definition_attempt` | 比較対象の計画・重み・命題定義と実行scopeが明示されている | 異なるattempt・SHA・計画の観測を一つの試験結果へ混ぜない。定義変更は履歴上の変更として残す |
+| `lossless_evidence` | 圧縮前後の完全復元と出典・内容digestを検証できる | 圧縮量やtoken数だけでは証跡の正しさを認めない |
+| `single_execution` | 一つの役割契約を検証したnative結果から証跡を得る | JUnit生成や件数増加を目的に同じ全テストを繰り返さない。異なる環境・契約・revisionの試験は条件を明記する |
+
+PythDRagorasの `compare_condition(facts, condition)` は単一条件を `True`・`False`・`None` で返す。NagoyActionは、一つの命題に宣言された各条件を次のANDとして集約する。
+
+- 満たされたケースで一つでも条件が偽なら、命題は偽である。
+- 一つ以上の条件があり、すべてが検証済みの真なら、命題は真である。
+- 偽と確定した条件がなく、条件が無い、観測が無い、依存照合が不成立、または真だけでは確定できない場合は未確定である。
+
+失敗・未検証のケースに真の数値が残っていても、そのケースから命題の成立を認定しない。この処理は**宣言した観測条件の照合**であり、数学的定理の証明や、未試験の入力すべてに対する正しさの証明とは呼ばない。任意の論理式や推論を追加する必要が生じたら、PythDRagoras / OnTautoLogyの正規提供元を拡張する。
+
+### 優先度の区間とクリティカルパス
+
+時間だけで検査の重みを決めない。候補となる要因には、影響する役割・命題の範囲、前提の集中、関係の強さ、変更範囲、変異検出の不足、観測の不足、実測された時間・資源費用がある。因果関係・依存強度・時間上のクリティカルパスは別の量であり、次数や関数参照数だけから同一視しない。
+
+呼出側が要因 `j` の非負係数 `a_j` と、ケース `t` の正規化済み観測 `x_tj` を宣言する。観測値の範囲は `[0, 1]`、未観測は `None` とする。既知の要因集合を `K_t`、未知の集合を `U_t` とすると、優先度の下限・上限は次の通りである。
+
+$$
+L_t = \sum_{j \in K_t} a_j x_{tj}, \qquad
+H_t = L_t + \sum_{j \in U_t} a_j
+$$
+
+これは未知の値も宣言した範囲内にあるという前提での**優先度区間**であり、所要時間の推定区間や統計的信頼区間ではない。未知を既知の0として保存しない。単位・正規化方法・係数の根拠は呼出側が記録し、欠測の多さだけで改善を装わない。
+
+`role_test_plan` は既存の `dependency_batches` によるready layerの中で、必須の前提を含むケースを先に、次に `H_t` 降順・`L_t` 降順・ID順で並べる。すべてのケースを残し、前提を越えて並べ替えない。**このAPIは実行・並列化・テスト省略を行わない。** 必須集合は命題の必須宣言と前提の閉包から決まり、集計重みや優先係数が0でも消えない。
+
+時間上のクリティカルパスを要因に入れる場合、実際の実行DAG・attempt・時間の意味を確認した外部観測を渡す。NagoyActionの役割計画は、意味グラフやこの優先度区間からクリティカルパスを計算したとは主張しない。実行順・並列数・資源制約の判断は既存のネイティブCI / 実行制御に残す。
+
+### 成功率、被覆率、密度の母数
+
+宣言された一意な命題の集合を `P`、そのうち真偽が確定した集合を `C`、真になった集合を `S` とする。`N = |P|`、`n = |C|`、`k = |S|` である。
+
+$$
+\text{conditional success} = \frac{k}{n}, \qquad
+\text{observation coverage} = \frac{n}{N}
+$$
+
+前者は**確定した命題の中の成功率**、後者は**宣言した全命題に対する観測被覆率**である。成功率だけを見せない。分子・分母・全体数・未確定数 `N - n` を一緒に保存する。分母が0なら値は `None` であり、0%や100%に置き換えない。テスト選択後の観測集合へ全体の母数を縮めない。
+
+宣言した非負の命題重みを `w_p` とすると、加重版は次の通りである。
+
+$$
+\text{weighted success} =
+\frac{\sum_{p \in S} w_p}{\sum_{p \in C} w_p}, \qquad
+\text{weight coverage} =
+\frac{\sum_{p \in C} w_p}{\sum_{p \in P} w_p}
+$$
+
+SakAnalyticsの `weighted_observed_proportion` は件数と重みを別々に返す。重み0の命題も件数に残り、未確定質量は未知の各重みから直接加算する。加重率は浮動小数点演算であり、正確な整数件数の代わりにはしない。重みは集計の政策であり、必須命題の合否を免除しない。
+
+密度は明示した計数 `K` と観測量 `E` について `D = K / E` と定義する。SakAnalyticsの `observed_density` は密度が1を超えることを許し、`E=None` と `E=0` を別の理由付き未定義値にする。現在の役割reportは `unique_propositions/declared_role` を単位とし、予定命題密度と成立命題密度を分ける。一つの命題が複数の役割を制約していても、全体の分子では一度だけ数える。時間当たり・token当たり等へ変える場合は、単位・対象・観測期間を改めて宣言する。
+
+ケース件数、subtest件数、命題件数、実行回数は別の母数である。ONTOの今回のローカル検証（Python 3.12.16）では、pytest 9.1.1が **119個の一意な `<testcase>` と627個のsubtest** を報告し、XMLの `testsuite tests` 属性は746だった。同じ数を別名で合算しない。再試行も別attemptとして保管してから比較する。`role_test_report.status_counts` は `observed_rows_before_id_reconciliation` であり、重複を含み得る診断件数である。命題の成功率はID照合後の一意な集合から計算する。
+
+### ログ圧縮と表示の評価
+
+TalkCompressが担当するのは可逆な記録・伝送と費用測定であり、圧縮率からテストの正しさや結びつきの強さを推測しない。次の量を同じ条件で別々に測る。
+
+| 量 | 測る対象と条件 |
+| --- | --- |
+| UTF-8 bytes | 元ログと、実際に渡す直列化済みpacket全体のバイト列 |
+| 全封筒の費用 | payloadに加え、文法・辞書・コードブック・manifest・digest・escape等を含む実際の伝送全体 |
+| 実token数 | tokenizer名・版・encodingを固定して実際の入力文字列をencodeした個数。未導入なら `None` |
+| 完全復元 | 復元した元バイト列とdigestの一致。復元不能や欠落を件数減少として扱わない |
+| 時間・資源 | 同じ入力と実行条件で測ったencode/decode/観測の時間・メモリ。byte削減とは別の観測 |
+
+共有文法を複数記録へ配賦する場合は、その文法を相手が検証済みで保持していること、対象件数、初回配布費用を記録する。初回費用を消したpayloadだけの比較を全費用と呼ばない。byte数の削減、token数の削減、CI所要時間の短縮は相互に推論しない。
+
+DRAgoWingの `graph_figure` / `series_figure` / `matrix_figure` 等へ、判定済みの数値・関係種別・単位・出典・未知状態を渡す。PSWBは既存画面に組み立てる。色や線幅の見た目を関係強度の根拠にせず、模式例を実測の傾向として表示しない。新しい公開ページや描画エンジンは必要条件ではない。
+
+### 30リポジトリの役割と適用条件
+
+以下は2026-12-05に実ファイルを確認した固定SHAの能力・責務表であり、別の配布registryではない。実際の採用SHA・配布経路・来歴は既存のvendor/subtree契約で管理する。全30リポジトリが役割CIへ接続済みとは数えない。すべてのjobに30個をimportさせず、対象の役割で必要な提供元を選ぶ。未選択は適用外の理由、選択したのに取得・実行・検証できない能力は未検証または失敗として残す。
+
+| リポジトリ・確認ソース | 既存API/経路 | CI構想での責務 | 必須になる条件 |
+| --- | --- | --- | --- |
+| [ONTO @ 9f867d6](https://github.com/myon-bioinformatics/ONTO/blob/9f867d692146c008012ca06365d6a18b735f7730/ontolib/typed_graph.py) | Graph / execution_conformance | 役割・工程・前提・証跡の型と照合 | 複数工程の実行計画、欠落・重複・復元証跡を照合するとき |
+| [TaxOntOy @ 230310c](https://github.com/myon-bioinformatics/TaxOntOy/blob/230310c5fb5af9654ad3610fd93b7eb255c79b28/taxontoy.py) | validate_document / cover_waves / property_violations | 役割語彙・分類・関係のdomain/range | 分類や未分類・除外の根拠を監査するとき |
+| [TopOntoLogy @ 123a5df](https://github.com/myon-bioinformatics/TopOntoLogy/blob/123a5dfc54874325bace952bf0f634517136f063/topontology.py) | summarize / series_report / impact_report | 構造の推移、深さ、到達影響範囲 | 構造変更と影響先を選ぶとき。次数だけで実行時間を断定しない |
+| [OnTautoLogy @ 0a0cac8](https://github.com/myon-bioinformatics/OnTautoLogy/blob/0a0cac8fd2d022c1c5487e092d166aab8e3abaf3/ontautology.py) | check / reach / why / order / evaluate_facts / entailment | 根拠の段階と論理関係、部分観測の推論 | 仮説・導出・観測・証明を分け、関係を横断して説明するとき |
+| [PythDRagoras @ 97ecc8f](https://github.com/myon-bioinformatics/PythDRagoras/blob/97ecc8fed11dd89bdd64e2073c6aae93509b4010/pythlib/conditions.py) | compare_condition | 命題の比較条件、欠測を残す三値判定 | 観測値を明示した受入命題に照合するとき。season固有Polars処理は汎用CIに導入しない |
+| [SakAnalytics @ 6d2a497](https://github.com/myon-bioinformatics/SakAnalytics/blob/6d2a4975cc087eb332a22e0574c2618cc1520387/sakanalytics.py) | observed_proportion / weighted_observed_proportion / observed_density / describe | 成功率、未観測数、時間等の統計 | 同一母集団を集計するとき。重みや合否の政策は呼出側が宣言 |
+| [NagoyAction @ 1c44ca2](https://github.com/myon-bioinformatics/NagoyAction/blob/1c44ca26d6226825bb5d5da633d08818b9c11151/nagoyaction.py) | 既存pipeline/localci / actionlint --rfp | 実行順・依存・停止境界・宣言型CI | CIの役割計画を組み立てて実行・評価するとき |
+| [xprobe @ 8ce48e0](https://github.com/myon-bioinformatics/xprobe/blob/8ce48e0bc651fa0e877150f061ed6f05e1264f3a/xprobe.py) | probe_reference_mutations / verify_reference_mutation_receipt / pytest_receipt | 意図した欠陥・名前変更の試験と生の観測 | 契約/削除/配置変更の反例を試すとき。検出率の計算はSakAnalytics |
+| [Err-o-RoadRunner @ d63aea0](https://github.com/myon-bioinformatics/Err-o-RoadRunner/blob/d63aea073afbb39b17055ffc12072f05906de7e4/errlib/triage.py) | triage / artifact digest / junit_timing | 失敗の診断と申し送り、JUnit時間の観測 | 実行失敗または解釈不能な証跡があるとき。失敗時receipt不在を成功にしない |
+| [yourself @ 39753c3](https://github.com/myon-bioinformatics/yourself/blob/39753c368e7194080b6794200187797d07d2731f/yourself.py) | runtime_facts / resource_facts / session_facts / runner_fingerprint | そのattemptの環境・資源の観測 | 実行条件や比較可能性を記録するとき |
+| [cli_args @ 40cd9a3](https://github.com/myon-bioinformatics/cli_args/blob/40cd9a35391283228592c7a670e6cc558266e4f6/cli_args.py) | Command / run_command / run_cli | 構造化argvと子プロセスの結果保持 | 外部CLIを実行するとき。終了値・timeout・出力を上書きしない |
+| [gh_identity @ 9dd25cb](https://github.com/myon-bioinformatics/gh_identity/blob/9dd25cb21f8708b92479d3deb7908f8d654b153c/gh_identity.py) | source_identity / checks_for_sha / run / jobs / job_log / artifacts | GitHubのSHA・run・attempt・job・artifactの同定 | GitHubから実行履歴や成果物を読むとき |
+| [QueRyu @ f7d4f99](https://github.com/myon-bioinformatics/QueRyu/blob/f7d4f99af6ec97b87239950271dc7e994ec895e7/queryu.py) | Cache / acquire_required / fetch_many / verify_cache / export_bundle | 必要入力の取得・来歴・キャッシュ照合 | ネットワーク取得や保存済み観測の再利用が必要なとき |
+| [CaChereCyCle @ 3683c4b](https://github.com/myon-bioinformatics/CaChereCyCle/blob/3683c4bfea78ed476352f073bb80329744a6aebd/cacherecycle.py) | verify_stream / BinaryCache / inflate_verified / archive_write | バイト完全性・検証付き保管・アーカイブ | キャッシュ復元や成果物の保管/配布時 |
+| [TalkCompress @ 146d04d](https://github.com/myon-bioinformatics/TalkCompress/blob/146d04d86066740ce62e507d5edfb082ee382249/talkcompress.py) | make_update / apply_update / replay_updates / pack_json / measure_snapshot_matrix | 順序付き履歴と自己完結JSONの可逆伝送、実トークン計測 | 全封筒込みの費用を測り、復元を照合できるとき |
+| [DRAgoWing @ 2627fa1](https://github.com/myon-bioinformatics/DRAgoWing/blob/2627fa105f381fe67750a8dc22e841928c3c29fd/dragowing.py) | graph_figure / graph_lane_positions / series_figure / matrix_figure / bar_figure | 役割グラフ・実行経路・傾向の可視化 | 解釈済みのグラフ/数値を見せるとき。関係強度やcritical判定は入力として受ける |
+| [ascii_artist @ ae580cd](https://github.com/myon-bioinformatics/ascii_artist/blob/ae580cd3fe9cf80ea90510e8d1afe5ef5a64f4ea/ascii_artist.py) | Diagram / inventory / figure_template / make_figure / figure_html | 構造の表現と厳格な図仕様 | 模式図・チェックリスト・数直線等を既存の図契約で示すとき |
+| [markdown @ 4ba84a3](https://github.com/myon-bioinformatics/markdown/blob/4ba84a33c442e31fa83fd218aae9bf1a0920700a/markdown.py) | markdown_to_html / extract_code_blocks / table | 説明文・命題・証跡リンクの文書化 | 既存Markdown/レポートを表示・変換するとき。判定エンジンにしない |
+| [PySaiyanWeBoo @ d3d0911](https://github.com/myon-bioinformatics/PySaiyanWeBoo/blob/d3d0911a850280198034724a4b0271e524e7b5af/pysaiyanweboo.py) | render_document / page_document / repository_diagnostics_page / guide_site | 表示するページ・共通UIの組立 | 既存画面へ診断や指標を表示するとき。新規公開ページは必須でない |
+| [BlueProbe @ 237baf2](https://github.com/myon-bioinformatics/BlueProbe/blob/237baf2b4d17e051baf16bc31713b34a8478bebb/blueprobe.py) | HtmlTree.css / classify_document / inspect_snapshots / assets.observe | 生成HTMLと保存済みDOMの観測 | HTML/URL/静的構造を受入検証するとき |
+| [BrowserTestKit @ 19649d9](https://github.com/myon-bioinformatics/BrowserTestKit/blob/19649d9e37013c3a299bc6c754928e1cbfc0ba3a/README.md) | btklib.evidence_gif / btk.py observe, check-capture-evidence | 実ブラウザ・幾何・相互作用と画像証跡 | JS/CSS/重なり/はみ出しを確かめるとき。静的HTMLのみでブラウザ成功にしない |
+| [OneLaunchNumerousModules @ e088fd2](https://github.com/myon-bioinformatics/OneLaunchNumerousModules/blob/e088fd24a2cd2866f7dd7bb6c5a19195e559080e/olnm.py) | tools / show / run / doctor | 既存の道具を発見して起動 | 利用者やCI入口に適合する1コマンドが既にあるとき。必須ランナー化しない |
+| [Aoi @ ae816d0](https://github.com/myon-bioinformatics/Aoi/blob/ae816d063b24d1fd24464082916eac2ccb9a8e4a/aoi.py) | environment / command / launch | 兄弟機能を使う実利用経路と研究統合 | 複数提供元の組合せ・移設・環境経路を統合回帰するとき |
+| [myon-bioinformatics @ dd5350d](https://github.com/myon-bioinformatics/myon-bioinformatics/blob/dd5350d36668dcda79c7c73d549852a338dc19c7/fleet_records.py) | collect / ci_timing / ci_state、vendor_fleet_plan.py query | 30repoの対象・所有者・source pin・履歴の統治 | 横断方針と既存registryの検証/配布時。汎用集計器/runnerを親に再実装しない |
+| [myon-bioinformatics.github.io @ f5108f5](https://github.com/myon-bioinformatics/myon-bioinformatics.github.io/blob/f5108f50da05f8af5fd5d17072a9c4b25613afb6/scripts/project_pages.py) | render / operations_panel / record_flow、front_page.py document | 公開された統合UIと利用者目線の受入 | 公開物のSHA照合、画面・Worker・複数部品の統合が対象のとき |
+| [Ironmate @ 9fd5356](https://github.com/myon-bioinformatics/Ironmate/blob/9fd53563928c64570d9667a5b872aed333b9ed63/ironmate.py) | xml / inspect / layout / xlsx の正規CLI | Office/OOXMLの実構造・識別子・編集可能性の受入 | Office出力や部分木複製が影響する変更時 |
+| [mcp-toolcall-lab @ 13b2c5c](https://github.com/myon-bioinformatics/mcp-toolcall-lab/blob/13b2c5c666662323bbff32281c25448064ba3f0a/src/mcp_toolcall_lab/catalog.py) | dispatch_tool / shared tool catalog | 道具呼出プロトコル・空結果とエラーの受入 | MCPの引数・返却契約や通信経路が対象のとき。offline mockと実HTTPを区別 |
+| [nvd_nist_known_vulns @ 12c550e](https://github.com/myon-bioinformatics/nvd_nist_known_vulns/blob/12c550edfdd4799c72830e5801e4f14e7a4aca1d/nvd_nist_known_vulns.py) | calculate_cvss_base / fetch_cves / parse_jsonl | CVE/CVSSデータの取得・数式・入力契約の受入 | 脆弱性データを利用する変更時。CVE0件と取得失敗を別状態にする |
+| [SciSeqInfSuites @ add2fef](https://github.com/myon-bioinformatics/SciSeqInfSuites/blob/add2fef33a971262c4befc5b6f6ef4ea5352666f/seqlib/vacuum_reference.py) | isolated_pair_reference、vacuum_model.vacuum_evaluate、structure_tools.parse_structure | 科学計算の独立解析値・構造/数値の受入 | 科学系提供機能が影響するとき。CIの一般的critical pathを分子モデルから推定しない |
+| [FluidFullSpeedSimulation @ 74d6dcb](https://github.com/myon-bioinformatics/FluidFullSpeedSimulation/blob/74d6dcbee11cfbbb8d64df2e030874ddda2d648c/fluidfullspeedsimulation.py) | run_experiment / verify_all | 保存則・遅延・離散化の科学的受入 | FFSS利用側や数値実験が影響するとき。流れの模式図とCI実測を区別 |
+
+### 実装状況と次の展開
+
+- SakAnalyticsの [`weighted_observed_proportion` / `observed_density` はmain `6d2a497`](https://github.com/myon-bioinformatics/SakAnalytics/blob/6d2a4975cc087eb332a22e0574c2618cc1520387/sakanalytics.py) にある。計算だけを提供し、命題の政策・実行・証跡認証は引き受けない。
+- NagoyActionの [main `6a77195` の `nagoyalib/role_tests.py`](https://github.com/myon-bioinformatics/NagoyAction/blob/6a7719505f763558ec1198d01cebd73a68a3afb8/nagoyalib/role_tests.py) は `role_test_plan` / `role_test_report` のconsumer実装を担当する。呼出側が検証済みONTO `Graph` / `execution_conformance`、PythDRagoras `compare_condition`、SakAnalyticsの二つの数値APIを渡す。新しい兄弟import探索・scheduler・テスト実行器を加えない。既存RFPのPython 3.12・3.15行列で、xprobe・DRAgoWing・TalkCompressを含む26件の統合契約を一度ずつ実行し、native JUnitを既存failure collectorへ渡す。条件を満たした独立検査は先行失敗後も続行する。fixtureは模式入力と明記し、実CI性能や実token削減の測定とは数えない。利用側が導入するときには、この正規SHAを既存の配布経路に記録する。
+- ONTOの [main `38d622f` のCI](https://github.com/myon-bioinformatics/ONTO/blob/38d622f905dff2489e38c976fa5cb809b47c5d0b/.github/workflows/ci.yml) は、source unittest・source pytest・installed pytestの3回の全件実行を、installed consumerの1回に整理した。既存の `-I` / `-S` 契約試験とRDF/SHACLの任意依存検証を維持し、native `consumer.xml` を収集する。前提が満たされた独立検証は先行失敗後も実行し、元の失敗は保持する。実行回数の削減から未測定の速度倍率を主張しない。
+- xprobeは変異・receipt照合を、ONTOはグラフ・実行照合を所有する。削除済みの率計算をxprobeへ戻したり、同じグラフ処理を親や利用側に再実装したりしない。DRAgoWing等に残る重複候補は、実callersと正規提供元の契約を確認してから置き換える。
+
+展開は、対象CIの役割・必須命題・前提・一意IDを既存の宣言場所に記録し、現在のnative観測へ照合するところから進める。改変した計画SHA、重複前提、欠測・blocked、必須重み0、独立分岐の複数失敗、未検証キャッシュ復元を負例として確認する。Python版間の比較は、同じ計画定義・入力・測定条件の対応を示し、attempt自体は分ける。役割・命題reportを実運用の合否に接続していない段階では、自動強制・全30導入・性能改善を達成したとは報告しない。

@@ -50,6 +50,13 @@ to all workflows and child consumers, not just this repository.
 
 Apply the [specialist reuse baseline](docs/small-runtime-principles.md#at-least-one-specialist-reuse-per-active-repository): at least one real, regression-tested sibling capability per public non-archived repository beyond cli_args and generic fleet/launcher checks. Count existing calls before adding anything; prefer removing duplicate processing. Do not add an unused vendored file, compatibility layer or extra workflow to satisfy the target.
 
+Apply [role and proposition based CI](docs/fleet-records.md#role-and-proposition-based-ci)
+when changing CI or its tests: declare roles, unique propositions and execution
+prerequisites; preserve unknown evidence and mandatory gates regardless of
+weight; report success, coverage and density with their actual populations.
+Use only applicable providers from the 30-repository responsibility table;
+API availability is not proof of rollout or execution.
+
 ## CI composition and delegation (RFP)
 
 Apply [CI composition and responsibility boundaries](docs/small-runtime-principles.md#ci-composition-and-responsibility-boundaries-rfp)
