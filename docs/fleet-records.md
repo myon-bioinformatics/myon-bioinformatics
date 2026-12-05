@@ -563,9 +563,22 @@ DRAgoWingの `graph_figure` / `series_figure` / `matrix_figure` 等へ、判定�
 | [myon-bioinformatics.github.io @ f5108f5](https://github.com/myon-bioinformatics/myon-bioinformatics.github.io/blob/f5108f50da05f8af5fd5d17072a9c4b25613afb6/scripts/project_pages.py) | render / operations_panel / record_flow、front_page.py document | 公開された統合UIと利用者目線の受入 | 公開物のSHA照合、画面・Worker・複数部品の統合が対象のとき |
 | [Ironmate @ 9fd5356](https://github.com/myon-bioinformatics/Ironmate/blob/9fd53563928c64570d9667a5b872aed333b9ed63/ironmate.py) | xml / inspect / layout / xlsx の正規CLI | Office/OOXMLの実構造・識別子・編集可能性の受入 | Office出力や部分木複製が影響する変更時 |
 | [mcp-toolcall-lab @ 13b2c5c](https://github.com/myon-bioinformatics/mcp-toolcall-lab/blob/13b2c5c666662323bbff32281c25448064ba3f0a/src/mcp_toolcall_lab/catalog.py) | dispatch_tool / shared tool catalog | 道具呼出プロトコル・空結果とエラーの受入 | MCPの引数・返却契約や通信経路が対象のとき。offline mockと実HTTPを区別 |
-| [nvd_nist_known_vulns @ 12c550e](https://github.com/myon-bioinformatics/nvd_nist_known_vulns/blob/12c550edfdd4799c72830e5801e4f14e7a4aca1d/nvd_nist_known_vulns.py) | calculate_cvss_base / fetch_cves / parse_jsonl | CVE/CVSSデータの取得・数式・入力契約の受入 | 脆弱性データを利用する変更時。CVE0件と取得失敗を別状態にする |
+| [nvd_nist_known_vulns @ 12c550e](https://github.com/myon-bioinformatics/nvd_nist_known_vulns/blob/12c550edfdd4799c72830e5801e4f14e7a4aca1d/nvd_nist_known_vulns.py) | api_call / iter_cve_pages / fetch_cves / parse_cpe_name / calculate_cvss_base | CVEに結び付く公的な既知問題・対象製品・更新時点・対処参照の知識取得と再利用、CVSS計算 | 製品・依存の既知問題や対処を判断するとき。対処参照はraw応答で取得可能だが現在の要約出力では未保持。CVE0件・取得失敗・未評価を区別する |
 | [SciSeqInfSuites @ add2fef](https://github.com/myon-bioinformatics/SciSeqInfSuites/blob/add2fef33a971262c4befc5b6f6ef4ea5352666f/seqlib/vacuum_reference.py) | isolated_pair_reference、vacuum_model.vacuum_evaluate、structure_tools.parse_structure | 科学計算の独立解析値・構造/数値の受入 | 科学系提供機能が影響するとき。CIの一般的critical pathを分子モデルから推定しない |
 | [FluidFullSpeedSimulation @ 74d6dcb](https://github.com/myon-bioinformatics/FluidFullSpeedSimulation/blob/74d6dcbee11cfbbb8d64df2e030874ddda2d648c/fluidfullspeedsimulation.py) | run_experiment / verify_all | 保存則・遅延・離散化の科学的受入 | FFSS利用側や数値実験が影響するとき。流れの模式図とCI実測を区別 |
+
+### NVDによる既知問題・対処情報の再利用
+
+NVDの役割には、公的に整理済みのソフトウェアの既知問題を取得し、対象製品・版・影響条件と、ベンダーの修正や回避策への参照を再利用することを含める。同じ問題について毎回独自調査を始める負担を減らし、利用側は自分の構成への適用条件と必要な確認に集中する。[NISTの説明](https://nvd.nist.gov/general)では、NVDは公開CVEにCVSS・CWE・CPE等を付加するデータ源であり、脆弱性試験そのものは行わない。[参照情報](https://nvd.nist.gov/vuln/Vulnerability-Detail-Pages)には `Vendor Advisory` や `Patch` 等の分類がある。対処内容・修正版の根拠はリンク先のベンダー告知等までたどる。
+
+この役割をCIへ接続するときの受入命題は、次のように定義する。欠けた根拠は未確定として残す。
+
+- **出典を追跡できる**: CVE ID、取得元、対象製品・版、元の参照URLを取得結果から追跡できる。
+- **更新時点を説明できる**: CVEの `published` / `lastModified` と取得時刻を区別し、どの時点の知識を使ったか示せる。[CVE APIと変更履歴API](https://nvd.nist.gov/developers/vulnerabilities)の更新情報はCVE記録のものであり、一般の最新製品リリースを表すとは限らない。
+- **適用条件を確認できる**: 自分の製品・版・構成と影響条件の照合根拠を保持する。製品名の類似やCPE文字列の構文検査だけでは成立しない。
+- **対処候補に根拠がある**: 修正・更新・回避策を示す一次資料と、その適用条件を保持する。候補の存在と実際の適用成功は別の命題にする。
+
+確認SHA `12c550e` の実装では、`api_call` / `iter_cve_pages` はNVDの応答をそのまま返すため、応答に含まれる `references`（URL・source・tags）や `configurations` を利用できる。一方、`format_cve_data` → `fetch_cves` → `nvd-cve-summary/1` の要約経路はこれらを保持していない。要約出力を使うconsumerへ対処参照を渡すには、正規提供元での保持と実consumerの回帰確認が必要であり、今回の責務定義だけで導入済みとは数えない。`parse_cpe_name` も構文・属性の解析までで、適用性の照合は行わない。NVDへの掲載をソフトウェア品質の格付けや推奨と解釈せず、一般のリリース情報はその製品の公式リリース資料から取得する。
 
 ### 実装状況と次の展開
 
