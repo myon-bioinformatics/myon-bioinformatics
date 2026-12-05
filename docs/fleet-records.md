@@ -358,10 +358,14 @@ the prior attempt or silently combines it with another.
 
 #### Adversarial checks against our own mechanisms
 
-Use xprobe as the provider of mutation generation and detection metrics,
-including its existing `python_ast_mutation_catalog`,
-`probe_reference_mutations` and `detection_metrics` APIs. Caller-owned
-acceptance oracles define expected behavior. In disposable, bounded
+Use xprobe for mutation generation and receipt verification through
+`python_ast_mutation_catalog`, `probe_reference_mutations` and
+`verify_reference_mutation_receipt`. Use NagoyAction `reconcile_evidence_ids`
+to compare the independently declared evidence IDs with observations, and
+SakAnalytics `observed_proportion` for numeric proportions (zero observed
+denominator yields null). The caller declares acceptance thresholds and
+expected behavior; missing, duplicate, substituted, unexecuted and erroneous
+observations cannot certify completeness. Keep historical records unchanged. In disposable, bounded
 fixtures/checkouts with no publication, credentials or persistent state,
 first verify the unchanged baseline and then inject:
 
@@ -392,12 +396,15 @@ existing automatic scheduled workflows; do not create another manual lane.
   observations and verified restoration IDs; it does not independently verify
   run identity, artifact bytes or cache contents. Extend generic behavior
   there only if an acceptance test demonstrates a missing generic operation.
-- [xprobe at 97cc7dd](https://github.com/myon-bioinformatics/xprobe/blob/97cc7dd5c9e350328d6e2cd449b400586f15cb85/README.md)
-  owns the fault catalog, reference mutation and detector metrics. Reuse the
-  existing source-pin mechanism; do not implement new mutation logic here.
-- [NagoyAction at ab88577](https://github.com/myon-bioinformatics/NagoyAction/blob/ab885778723891f029162a476e649aa63622bb03/README.md)
-  owns general declarative orchestration and receipts; native Actions owns
-  matrices and needs. gh_identity owns GitHub observation reads; CaChereCyCle
+- [xprobe at 2d947f2](https://github.com/myon-bioinformatics/xprobe/blob/2d947f2d5e0122a7b5592a1ac28dc452f2065ece/README.md)
+  owns the fault catalog, mutation and source/plan-bound receipt verification,
+  not numerical aggregation. Reuse the existing source-pin mechanism; do not
+  implement new mutation logic here.
+- [SakAnalytics at 2ba6c0e](https://github.com/myon-bioinformatics/SakAnalytics/blob/2ba6c0e643d671801143a78c8603268a97f7b28e/README.md)
+  owns generic observed proportions, not detector policy or evidence validation.
+- [NagoyAction at 8f69dbc](https://github.com/myon-bioinformatics/NagoyAction/blob/8f69dbcda08aeeac0a889d024389818f369168c8/README.md)
+  owns general declarative orchestration and evidence ID reconciliation;
+  native Actions owns matrices and needs. gh_identity owns GitHub observation reads; CaChereCyCle
   owns cache policy/verification within its actual supported contracts.
 - Err-o-RoadRunner owns failure diagnosis and existing failure handoffs,
   not workflow execution or speculative repairs. BrowserTestKit / BlueProbe
