@@ -387,6 +387,7 @@ credentials. Shared-tool pin changes remain explicit infrastructure changes.
 - `.github/workflows/reusable-follow-main.yml`: ⏰ schedule（自動）だけで follow-main（手動実行はしない） → `uv lock` → `after` → commit → `check` → 最新mainへrebase → 必要時のみ再生成・再check → 非強制push。PRではpreview/checkのみ。
 - `check` 未指定で差分がある場合は **push禁止**。変更がなければcheck・pushとも省略。`after` は生成物を更新する呼び出し側の責務で、rebase時は `uv lock` と `after` を再実行する。
 - `before` を宣言した履歴付き同期は、検査前に main を再取得し、競合時は最新の main から隔離 worktree でネイティブな準備・生成をやり直す。古い subtree を rebase せず、以前の計画・JUnit は `follow-main-attempts/` へ退避する。root workflow の変更や履歴の非祖先関係は拒否し、再計画後は新しい commit の全検査を実行する。`history_replans`、`check_history`、`check_elapsed_ms`、`precheck_remote_sha`、`conflict_phase` で再計画・実検査時間・検査前後の競合を区別する。ネイティブ再計画入口が無い履歴付き候補は検査前の競合を拒否し、既に実行した検査の証跡は保持する。この段階では検査単位の再利用はしない。
+- `follow-main/1` の `check_publication` は実検査の件数・経過msを `published_exact`（公開commitそのもの）、`published_tree_only`（既存の履歴なしtree再利用）、`not_published`（この実行では公開につながらなかった検査）、`preview`（意図した非公開検査）に排他的に分ける。全区分の合計は `check_history` の合計と一致する。再計画ごとの `history_replans` は該当候補だけの件数・時間・検査SHAを持つ。未検査候補へ以前の検査を転記しない。未公開時間は短縮可能時間の推定ではなく観測値であり、tree-only はcommitの検証証明ではない。
 - `scripts/follow_main_guard.py` は新規生成ファイルもstageするが、`.github/workflows` の変更はGitHub tokenでpushできないため検証前に除外し、差分をArtifactに残す。不要な未追跡ファイルが混入しないよう生成先や.gitignoreを管理する。
 - 検証前後のworktree変更を拒否し、検証済みGit tree SHAとpush候補のtree SHAを一致させる。同時main更新の場合は非強制pushとrebase・再生成を最大3回試み、tree変更時だけ再checkする。
 - checkがGit履歴やコミットSHAへ依存する場合、tree一致でも再検証が必要となり得る。そうしたチェックの扱いは別途検討する。

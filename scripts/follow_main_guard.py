@@ -75,13 +75,20 @@ def archive_history_attempt(record: dict, remote: str) -> None:
     number = len(record["history_replans"]) + 1
     dest = temp / "follow-main-attempts" / str(number)
     dest.mkdir(parents=True, exist_ok=False)
+    commit, tree = sha("HEAD"), sha("HEAD^{tree}")
+    checks = [check for check in record["check_history"]
+              if (check["commit_sha"], check["tree_sha"]) == (commit, tree)]
+    last = checks[-1] if checks else {}
     row = {key: record[key] for key in (
         "base_sha", "prepared_commit_sha", "validated_commit_sha",
-        "validated_tree_sha", "last_check_commit_sha", "last_check_tree_sha",
-        "last_check_exit_code", "junit_commit_sha", "check_runs", "check_elapsed_ms",
-        "conflict_phase")}
-    row.update(next_base_sha=remote, discarded_commit_sha=sha("HEAD"),
-               discarded_tree_sha=sha("HEAD^{tree}"), evidence=str(number))
+        "validated_tree_sha", "junit_commit_sha", "conflict_phase")}
+    row.update(next_base_sha=remote, discarded_commit_sha=commit,
+               discarded_tree_sha=tree, evidence=str(number),
+               check_runs=len(checks),
+               check_elapsed_ms=sum(check["elapsed_ms"] for check in checks),
+               last_check_commit_sha=last.get("commit_sha"),
+               last_check_tree_sha=last.get("tree_sha"),
+               last_check_exit_code=last.get("exit_code"))
     record["history_replans"].append(row)
     for name in ("follow.json", "follow-main-before.json", "follow-main-workflows.patch",
                  "follow-main-junit.xml"):
@@ -233,6 +240,33 @@ def commit_candidate(amend: bool = False) -> None:
     git(*args)
 
 
+def publication_check_accounting(record: dict, *, scheduled_main: bool) -> dict:
+    """Partition measured checks, not estimated savings or new CI coverage.
+
+    Earlier candidates remain separate even if they share the final tree.
+    Only the last successful check can support the gate's publication claim.
+    Existing non-history tree-only reuse is reported separately from exact
+    commit evidence. Preview checks are intentional, not discarded work.
+    """
+    totals = {name: {"check_runs": 0, "elapsed_ms": 0} for name in
+              ("published_exact", "published_tree_only", "not_published", "preview")}
+    history = record["check_history"]
+    for index, check in enumerate(history):
+        category = "not_published" if scheduled_main else "preview"
+        if (scheduled_main and record["pushed"] is True
+                and record["status"] == "pushed" and index == len(history) - 1
+                and check["exit_code"] == 0
+                and check["tree_sha"] == record["validated_tree_sha"] == record["final_tree_sha"]
+                and record["validated_commit_sha"] == record["final_commit_sha"]):
+            if check["commit_sha"] == record["final_commit_sha"]:
+                category = "published_exact"
+            elif not record["preserve_history"]:
+                category = "published_tree_only"
+        totals[category]["check_runs"] += 1
+        totals[category]["elapsed_ms"] += check["elapsed_ms"]
+    return totals
+
+
 def audit_write(path: Path, record: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n",
@@ -311,7 +345,8 @@ def main(argv: list[str] | None = None) -> int:
             if not git("merge-base", "--is-ancestor", remote, "HEAD",
                        check=False).returncode == 0:
                 if preserve_history:
-                    phase = "after_check" if record["check_runs"] else "before_check"
+                    phase = ("after_check" if record["last_check_commit_sha"] == sha("HEAD")
+                             else "before_check")
                     if not native_replan:
                         require_history_base(remote, record, phase)
                     record["conflict_phase"] = phase
@@ -371,6 +406,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     finally:
         record["elapsed_ms"] = int((time.monotonic() - started) * 1000)
+        record["check_publication"] = publication_check_accounting(
+            record, scheduled_main=os.environ.get("GITHUB_EVENT_NAME") == "schedule"
+            and os.environ.get("GITHUB_REF", "refs/heads/main") == "refs/heads/main")
         audit_write(args.audit, record)
         if os.environ.get("GITHUB_OUTPUT"):
             with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
