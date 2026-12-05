@@ -205,7 +205,11 @@ POST_BASELINE_ENROLLMENTS = {
                                                         "vendor/cli_args.py"},
     # check_scripts (parent #328): PySaiyanWeBoo and Ironmate (above) lock it after the parent registers it;
     # Aoi locks it first and the parent registers and re-observes it together.
-    **{f"myon-bioinformatics/{name}": {"vendor/fleet_check.py"} for name in ("PySaiyanWeBoo", "Aoi")},
+    "myon-bioinformatics/PySaiyanWeBoo": {"vendor/fleet_check.py"},
+    # Aoi's cli_args adoption and the xprobe parity migration (#352) postdate
+    # the immutable recorded observation; retain exact live-lock checks.
+    "myon-bioinformatics/Aoi": {"vendor/fleet_check.py", "vendor/cli_args.py",
+        "vendor/cli_args-LICENSE", "vendor/xprobe.py", "vendor/xprobe-LICENSE"},
     # cli_args 5ae22b1a: xprobe already had a registry row; the new destination is excluded
     # from frozen observations that predate xprobe #69.
     "myon-bioinformatics/xprobe": {"vendor/cli_args.py"},
@@ -1427,7 +1431,8 @@ def test_current_transitions_and_aoi_observation_are_consistent():
     with patch.object(sync, '_load_recorded_child_lock', side_effect=AssertionError('retired observation read')):
         resolved, reports = sync._registry_for_recorded_transitions(registry, heads, transitions, [name])
     assert reports == []
-    assert consumers._compare_exact(resolved, snapshot['lock'], name)['matches']
+    frozen_registry = before_later_enrollments(resolved, name, snapshot['lock'])
+    assert consumers._compare_exact(frozen_registry, snapshot['lock'], name)['matches']
 
 
 load_pswb_consumer_migration = lambda path: json.loads((ROOT / path).read_text())

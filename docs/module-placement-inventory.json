@@ -201,16 +201,18 @@
         "DensityFacadeRoute",
         "MorphoGrammarMinimal",
         "SentenceCalibratedMosaic",
+        "talklib",
         "scripts"
       ],
       "avoid_eager": [
         "DensityFacadeRoute",
         "TokenCostHeuristic",
         "RulePeerCodec.json_lexicon",
-        "scripts.compare_spell_alphabets",
-        "scripts.snapshot_session"
+        "talklib.compare_spell_alphabets",
+        "talklib.snapshot_session",
+        "talklib.tokenizer"
       ],
-      "reason": "Observed on 2026-12-03 at merged 32bd9cf4a80c2eb48e80c24ff8c8e5945ccd93cb (PR #255): talkcompress.py is the public CLI/API facade, not a monolithic implementation. Snapshot byte mode uses the pinned RulePeerCodec/snapshot_delta.py; text, grammar, dictionaries and tokenizer/session evaluation remain in their owning modules. Reuse this entry in existing applicable consumers instead of adding a duplicate workflow."
+      "reason": "Observed on 2026-12-05 at merged 47feb1e0279a7eb759d74badc8be85559d01b19d (PR #283): talkcompress.py remains the sole public CLI/API facade. Grammar and session evaluation now live in talklib; the former scripts and duplicate snapshot subparser are removed. Snapshot byte mode retains the pinned RulePeerCodec/snapshot_delta.py. Experiment scripts remain specialized callers, not required library imports."
     },
     {
       "name": "OneLaunchNumerousModules",

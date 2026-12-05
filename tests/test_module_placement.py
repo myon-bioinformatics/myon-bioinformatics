@@ -29,7 +29,9 @@ def test_inventory_is_valid_and_has_no_size_based_policy():
     assert repos["TalkCompress"]["layout"] == "core-plus-specialists"
     assert repos["TalkCompress"]["entries"] == ["talkcompress.py"]
     assert "RulePeerCodec" in repos["TalkCompress"]["specialists"]
-    assert "scripts.snapshot_session" in repos["TalkCompress"]["avoid_eager"]
+    assert "talklib" in repos["TalkCompress"]["specialists"]
+    assert {"talklib.compare_spell_alphabets", "talklib.snapshot_session", "talklib.tokenizer"} <= set(repos["TalkCompress"]["avoid_eager"])
+    assert not any(name.startswith("scripts.") for name in repos["TalkCompress"]["avoid_eager"])
     assert repos["Ironmate"]["entries"] == ["ironmate.py"]
     assert repos["Ironmate"]["specialists"] == ["ironlib"]
     assert "fluidlib" in repos["FluidFullSpeedSimulation"]["specialists"]
