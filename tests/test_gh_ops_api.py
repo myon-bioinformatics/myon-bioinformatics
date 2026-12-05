@@ -133,7 +133,7 @@ class FleetRemote:
             sha = self.sha(); r['trees'][sha] = tree
             return reply({'sha': sha}, 201)
         if path == 'git/blobs':
-            return reply({'sha': gh_ops._git_blob_sha(base64.b64decode(body['content']))}, 201)
+            return reply({'sha': gh_ops.gh_identity.git_blob_sha(base64.b64decode(body['content']))}, 201)
         if path.startswith('compare/'):
             source, target = path[len('compare/'):].split('...')
             contains = source in self.ancestors(r, target)
@@ -820,7 +820,7 @@ def test_remote_import_creates_branch_commits_once_and_opens_a_pr(tmp_path):
     assert done["ok"] and done["created_branch"] and done["commit"]["ok"] and done["pr"] == 7
     committed = remote.trees[remote.commits[remote.head]]["site/records.jsonl"]
     expected = gh_ops_gh_ops_fleet_issues.merge_records(CURRENT, gh_ops_gh_ops_fleet_issues.drafts_from_export(EXPORT))["text"].encode()
-    assert committed == gh_ops_gh_ops_fleet_issues._git_blob_sha(expected)
+    assert committed == gh_ops_gh_ops_fleet_issues.gh_identity.git_blob_sha(expected)
     assert sum(1 for m, p in remote.calls if m == "POST" and p.endswith("/pulls")) == 1
     text = gh_ops_gh_ops_fleet_issues._render("records-import", done)
     assert "-> octo/demo@audit/records (applied)" in text and "pr        #7" in text
