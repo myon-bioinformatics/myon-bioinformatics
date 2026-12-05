@@ -1040,3 +1040,50 @@ def test_follow_main_moves_own_sources_onto_main_and_keeps_other_pins(tmp_path):
     assert [(row["ref"], row["commit"]) for row in json.loads(path.read_text(encoding="utf-8"))["files"]] == [(NEW, NEW), (OLD, OLD)]
     out = run_cli(Path(sync.__file__), "follow-main", "--root", tmp_path, "--manifest", "missing.json", python_options=("-S",))
     assert out.returncode == 0 and json.loads(out.stdout)["lock"] == []        # no lock: workflows and pyproject only
+
+
+
+def test_follow_main_keeps_marked_toml_requirements_and_sources(tmp_path):
+    pin = "a" * 40
+    fixed = f'  "renderer @ git+https://github.com/myon-bioinformatics/PySaiyanWeBoo@{pin}", # 📌 snapshot\n'
+    source = f'locked = {{ git = "https://github.com/myon-bioinformatics/xprobe", rev = "{pin}" }} # 📌 snapshot\n'
+    live = f'  "moving @ git+https://github.com/myon-bioinformatics/cli_args@{pin}",\n'
+    project = tmp_path / "pyproject.toml"
+    project.write_text("[dependency-groups]\npages = [\n" + fixed + live + "]\n[tool.uv.sources]\n" + source,
+                       encoding="utf-8")
+    result = sync.follow_main(tmp_path)
+    updated = project.read_text(encoding="utf-8")
+    assert fixed in updated and source in updated
+    assert live.replace(pin, "main") in updated
+    assert result["pyproject"] and result["uv_upgrade"] == ["moving"]
+    assert sync.follow_main(tmp_path)["uv_upgrade"] == ["moving"]
+
+
+def test_follow_main_replays_live_pages_pin_and_detects_removed_marker(tmp_path):
+    import tomllib
+
+    root = Path(__file__).resolve().parents[1]
+    project = tmp_path / "pyproject.toml"
+    project.write_bytes((root / "pyproject.toml").read_bytes())
+    workflow = tmp_path / ".github/workflows/reusable-pages-static.yml"
+    workflow.parent.mkdir(parents=True)
+    workflow.write_bytes((root / workflow.relative_to(tmp_path)).read_bytes())
+    original = project.read_bytes()
+    declared = tomllib.loads(original.decode("utf-8"))["dependency-groups"]["pages"]
+    assert len(declared) == 1
+    result = sync.follow_main(tmp_path)
+    assert project.read_bytes() == original
+    assert "pysaiyanweboo" not in result["uv_upgrade"]
+    assert declared[0] in workflow.read_text(encoding="utf-8")
+    assert not result["pyproject"]
+
+    # Reintroduce the exact previous failure: an unmarked requirement is moved
+    # but the protected workflow still declares the old renderer revision.
+    lines = original.decode("utf-8").splitlines(keepends=True)
+    changed = "".join(line.partition(" # 📌")[0] + "\n"
+                      if declared[0] in line else line for line in lines)
+    assert changed.encode("utf-8") != original
+    project.write_text(changed, encoding="utf-8")
+    result = sync.follow_main(tmp_path)
+    assert result["pyproject"] and "pysaiyanweboo" in result["uv_upgrade"]
+    assert tomllib.loads(project.read_text(encoding="utf-8"))["dependency-groups"]["pages"] != declared

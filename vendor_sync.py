@@ -2919,6 +2919,8 @@ def follow_main(root, manifest="vendor.lock.json", *, get=_public_http_get):
       a line marked ``📌`` (an intentional pin, such as a data snapshot) is left as written;
     - ``pyproject.toml``: ``git+https://github.com/<owner>/<repo>@<40-hex>`` becomes ``@main`` and a
       ``[tool.uv.sources]`` ``rev = "<40-hex>"`` on an own git source becomes ``branch = "main"``.
+      The same inline ``📌`` pin marker protects TOML declarations and excludes
+      them from ``uv_upgrade`` (put the marker on the actual requirement/source line).
 
     Other owners keep their pins. 🧊 A row whose source is no longer on main (moved or merged upstream)
     keeps (or goes back to) its pinned commit and is listed in ``stuck`` for a person to re-point.
@@ -2982,16 +2984,25 @@ def follow_main(root, manifest="vendor.lock.json", *, get=_public_http_get):
     if pyproject.is_file():
         text = pyproject.read_text(encoding="utf-8")
         git = r"git\+https://github\.com/" + own + r"/[A-Za-z0-9_.-]+"
-        new = re.sub("(" + git + r")@[0-9a-f]{40}\b", r"\1@main", text, flags=re.I)
-        new = re.sub(r'(git\s*=\s*"https://github\.com/' + own + r'/[^"]+"[^\n}]*?)\brev\s*=\s*"[0-9a-f]{40}"',
-                     r'\1branch = "main"', new, flags=re.I)
+        lines = []
+        for line in text.splitlines(keepends=True):
+            if "📌" in line:
+                lines.append(line)
+                continue
+            line = re.sub("(" + git + r")@[0-9a-f]{40}\b", r"\1@main", line, flags=re.I)
+            line = re.sub(r'(git\s*=\s*"https://github\.com/' + own + r'/[^"]+"[^\n}]*?)\brev\s*=\s*"[0-9a-f]{40}"',
+                     r'\1branch = "main"', line, flags=re.I)
+            lines.append(line)
+        new = "".join(lines)
         if new != text:
             pyproject.write_text(new, encoding="utf-8")
             result["pyproject"] = True
         # stdlib only down to 3.9 (no tomllib): a requirement "name @ git+…" or a source "name = { git = … }"
-        names = set(re.findall(r"""["']([A-Za-z0-9_.-]+)\s*(?:\[[^\]]*\])?\s*@\s*""" + git, new, re.I))
+        # A retained immutable requirement is not an upgrade candidate.
+        unpinned = "".join(line for line in lines if "📌" not in line)
+        names = set(re.findall(r"""["']([A-Za-z0-9_.-]+)\s*(?:\[[^\]]*\])?\s*@\s*""" + git, unpinned, re.I))
         names |= set(re.findall(r'^\s*([A-Za-z0-9_.-]+)\s*=\s*\{[^}\n]*git\s*=\s*"https://github\.com/' + own + "/",
-                                new, re.I | re.M))
+                                unpinned, re.I | re.M))
         result["uv_upgrade"] = sorted(names)
     return result
 
