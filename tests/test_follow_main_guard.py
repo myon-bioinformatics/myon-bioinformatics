@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 from pathlib import Path
 import subprocess
 import sys
@@ -70,7 +71,7 @@ class FollowMainGuardTests(unittest.TestCase):
     def remote_head(self):
         return git(self.remote, "rev-parse", "refs/heads/main")
 
-    def concurrent_commit(self, empty=False):
+    def concurrent_commit(self, empty=False, *, push=True):
         git(self.root, "clone", "-q", str(self.remote), str(self.other))
         self.configure(self.other)
         if empty:
@@ -79,7 +80,8 @@ class FollowMainGuardTests(unittest.TestCase):
             (self.other / "concurrent.txt").write_text("remote\n")
             git(self.other, "add", ".")
             git(self.other, "commit", "-q", "-m", "concurrent")
-        git(self.other, "push", "-q", "origin", "HEAD:main")
+        if push:
+            git(self.other, "push", "-q", "origin", "HEAD:main")
 
     def prepare_staging(self, *, requested=True, ignored=True):
         self.add(".github/workflows/ci.yml",
@@ -331,12 +333,40 @@ class FollowMainGuardTests(unittest.TestCase):
         self.assertEqual(self.remote_head(), self.initial)
         self.concurrent_commit()
         remote = self.remote_head()
-        p, a = self.run_gate()
+        # The already stale candidate must not spend time executing CHECK.
+        p, a = self.run_gate(check="exit 99", junit=True)
         self.assertNotEqual(p.returncode, 0)
         self.assertIn("history-preserving", a["error"])
+        self.assertEqual(a["conflict_phase"], "before_check")
+        self.assertEqual(a["precheck_remote_sha"], remote)
+        self.assertEqual(a["check_runs"], 0)
+        self.assertEqual(a["check_elapsed_ms"], 0)
+        self.assertIsNone(a["junit_commit_sha"])
+        self.assertFalse((self.root / "follow-main-junit.xml").exists())
         self.assertEqual(self.remote_head(), remote)
         self.assertEqual(git(self.repo, "rev-parse", "HEAD"), candidate)
         self.assertEqual(git(self.repo, "rev-parse", "HEAD^2"), child)
+
+    def test_subtree_race_during_check_preserves_candidate_evidence(self):
+        candidate, child = self.subtree_candidate()
+        self.concurrent_commit(push=False)
+        remote = git(self.other, "rev-parse", "HEAD")
+        check = ('printf "<testsuite/>" > "$RUNNER_TEMP/follow-main-junit.xml"; '
+                 'git -C ' + shlex.quote(str(self.other)) + ' push -q origin HEAD:main')
+        p, a = self.run_gate(check=check, junit=True)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertEqual(a["conflict_phase"], "after_check")
+        self.assertEqual(a["precheck_remote_sha"], self.initial)
+        self.assertEqual(a["check_runs"], 1)
+        self.assertEqual(a["last_check_exit_code"], 0)
+        self.assertGreaterEqual(a["check_elapsed_ms"], 0)
+        self.assertEqual(a["validated_commit_sha"], candidate)
+        self.assertEqual(a["junit_commit_sha"], candidate)
+        self.assertTrue((self.root / "follow-main-junit.xml").is_file())
+        self.assertFalse(a["pushed"])
+        self.assertEqual(self.remote_head(), remote)
+        self.assertEqual(git(self.repo, "rev-parse", "HEAD^2"), child)
+        self.assertNotIn("result_commit_sha=", (self.root / "gate-output").read_text())
 
     def test_precommitted_root_workflows_cannot_bypass_gate(self):
         self.add(".github/workflows/ci.yml", "name: changed\n")

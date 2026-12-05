@@ -73,8 +73,12 @@ def run_check(command: str, audit: dict) -> None:
     report = junit_report()
     if report is not None:
         report.unlink(missing_ok=True)
-    result = subprocess.run(["bash", "-euo", "pipefail", "-c", command])
+    started = time.monotonic()
     audit["check_runs"] += 1
+    try:
+        result = subprocess.run(["bash", "-euo", "pipefail", "-c", command])
+    finally:
+        audit["check_elapsed_ms"] += int((time.monotonic() - started) * 1000)
     audit["last_check_exit_code"] = result.returncode
     unchanged = not dirty() and sha("HEAD") == commit and sha("HEAD^{tree}") == tree
     if report is not None and report.is_symlink():
@@ -87,6 +91,18 @@ def run_check(command: str, audit: dict) -> None:
         raise GuardError("check changed repository contents or HEAD")
     audit["validated_commit_sha"] = commit
     audit["validated_tree_sha"] = tree
+
+
+def fetch_remote(preserve_history: bool) -> str:
+    depth = () if preserve_history else ("--depth=100",)
+    git("fetch", "-q", "--no-tags", *depth, "origin", "main")
+    return sha("FETCH_HEAD")
+
+
+def require_history_base(remote: str, record: dict, phase: str) -> None:
+    if git("merge-base", "--is-ancestor", remote, "HEAD", check=False).returncode:
+        record["conflict_phase"] = phase
+        raise GuardError("concurrent main update; history-preserving candidate not pushed")
 
 
 def commit_candidate(amend: bool = False) -> None:
@@ -126,7 +142,8 @@ def main(argv: list[str] | None = None) -> int:
         "preserve_history": preserve_history, "validated_commit_sha": None,
         "validated_tree_sha": None, "final_commit_sha": None,
         "final_tree_sha": None, "check_runs": 0, "retry_count": 0,
-        "elapsed_ms": None,
+        "elapsed_ms": None, "check_elapsed_ms": 0,
+        "precheck_remote_sha": None, "conflict_phase": None,
         "last_check_commit_sha": None, "last_check_tree_sha": None,
         "last_check_exit_code": None, "junit_commit_sha": None,
     }
@@ -160,17 +177,24 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if changes:
             commit_candidate()
+        if preserve_history:
+            # Reject an already superseded history-bearing candidate before the
+            # expensive check. The later fetch and non-forced push still guard
+            # races during and after the check; this is not a publication lock.
+            report = junit_report()
+            if report is not None:
+                report.unlink(missing_ok=True)
+            remote = fetch_remote(preserve_history)
+            record["precheck_remote_sha"] = remote
+            require_history_base(remote, record, "before_check")
         run_check(os.environ.get("CHECK", ""), record)
         for attempt in range(args.max_attempts):
-            depth = () if preserve_history else ("--depth=100",)
-            git("fetch", "-q", "--no-tags", *depth, "origin", "main")
-            remote = sha("FETCH_HEAD")
-            if not git("merge-base", "--is-ancestor", remote, "HEAD",
-                       check=False).returncode == 0:
-                if preserve_history:
-                    # Never flatten subtree merge parents or replay a stale local plan.
-                    # The existing next scheduled run will start from the new main.
-                    raise GuardError("concurrent main update; history-preserving candidate not pushed")
+            remote = fetch_remote(preserve_history)
+            if preserve_history:
+                require_history_base(remote, record, "after_check")
+            elif git("merge-base", "--is-ancestor", remote, "HEAD",
+                     check=False).returncode:
+                # Only history-free candidates may rebase the generated commit.
                 # A main update changes the base. Rebuild generated files and
                 # amend the replayed commit before deciding whether to recheck.
                 git("-c", "user.name=github-actions[bot]",
