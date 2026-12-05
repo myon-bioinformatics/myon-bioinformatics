@@ -382,6 +382,45 @@ def test_child_lock_rows_are_verified_and_recorded_in_the_same_lock():
     assert lock["files"][1]["sha256"] == hashlib.sha256(body).hexdigest()
 
 
+@pytest.mark.parametrize("ref", ["fixed", "main"])
+def test_dispatch_reuses_only_immutable_source_observations(ref):
+    import hashlib
+
+    vd = _lock_module()
+    pin = "a" * 40
+    body = b"export {}\\n"
+    source = "scripts/tool.mjs"
+    rows = [
+        {"repository": "o/r", "ref": pin, "commit": pin, "source": source,
+         "destination": destination, "blob_sha": vd.git_blob_sha(body),
+         "sha256": hashlib.sha256(body).hexdigest()}
+        for destination in ("vendor/one.mjs", "vendor/two.mjs")
+    ]
+    # A repeated observation must not mask a mismatching individual lock row.
+    rows[1]["blob_sha"] = "0" * 40
+    calls = []
+
+    def opener(url):
+        calls.append(url)
+        if url.endswith("/package.json"):
+            return 404, b""
+        if "/commits/main" in url:
+            return 200, json.dumps({"sha": pin}).encode()
+        if url.endswith("/" + source):
+            return 200, body
+        raise AssertionError(url)
+
+    lock = {"schema": "vendor-lock/1", "files": rows}
+    result = vd.dispatch(lock, _env(vd), "main" if ref == "main" else None, opener, None)
+    assert result[0]["digest"] == "match"
+    assert result[1]["action"] == "error" and "recorded digest" in result[1]["reason"]
+    assert sum(url.endswith("/" + source) for url in calls) == (4 if ref == "main" else 1)
+    # Each dispatch is independent: no stale successful observation can cross invocations.
+    calls.clear()
+    vd.dispatch(lock, _env(vd), "main" if ref == "main" else None, opener, None)
+    assert sum(url.endswith("/" + source) for url in calls) == (4 if ref == "main" else 1)
+
+
 def test_child_lock_offline_skips_without_fetching():
     vd = _lock_module()
     lock = {"schema": "vendor-lock/1", "files": [
