@@ -641,12 +641,12 @@ class ExplicitModules(unittest.TestCase):
 
     def test_fetch_not_install_and_failure_not_hidden(self):
         catalog = {"schema": "vendor-catalog/1", "tools": [{"repository": "example/xprobe", "source": "scripts/xprobe_pytest.py", "commit": "a"*40}]}
-        with patch.object(dispatch, "load_probe", return_value=dispatch.Probe(PROJECT, None)), patch.object(dispatch, "fetch_source", return_value=("a"*40, "b"*64)) as fetch:
+        with patch.object(dispatch, "load_probe", return_value=dispatch.Probe(PROJECT, None)), patch.object(dispatch, "fetch_digests", return_value=("a"*40, "b"*64, "c"*40)) as fetch:
             rows = dispatch.dispatch(catalog, ENV, None, None, lambda *a: self.fail("must not install"))
         self.assertEqual(rows[0]["action"], "fetch")
         self.assertEqual(rows[0]["sha256"], "b"*64)
         fetch.assert_called_once()
-        with patch.object(dispatch, "load_probe", return_value=dispatch.Probe(PROJECT, None)), patch.object(dispatch, "fetch_source", side_effect=RuntimeError("bad source")):
+        with patch.object(dispatch, "load_probe", return_value=dispatch.Probe(PROJECT, None)), patch.object(dispatch, "fetch_digests", side_effect=RuntimeError("bad source")):
             rows = dispatch.dispatch(catalog, ENV, None, None, lambda *a: self.fail("must not install"))
         self.assertEqual(rows[0]["action"], "error")
 

@@ -342,14 +342,17 @@ def fetch_bytes(repository, ref, source, opener):
     return sha, body
 
 
-def fetch_source(repository, ref, source, opener):
-    sha = source_commit(repository, ref, opener)
-    status, body = opener(raw_url(repository, sha, source))
-    if status == 404:
-        raise SourceMissing("fetch failed with status 404")
-    if status != 200:
-        raise RuntimeError("fetch failed with status " + str(status))
-    return sha, hashlib.sha256(body).hexdigest()
+def fetch_digests(repository, ref, source, opener, *, observations=None):
+    """Reuse only successful observations of an immutable source within this dispatch."""
+    key = (repository, ref, source)
+    immutable = observations is not None and re.fullmatch(r"[0-9a-f]{40}", ref)
+    if immutable and key in observations:
+        return observations[key]
+    sha, body = fetch_bytes(repository, ref, source, opener)
+    result = (sha, hashlib.sha256(body).hexdigest(), git_blob_sha(body))
+    if immutable:
+        observations[key] = result
+    return result
 
 
 def _venv_python(venv):
@@ -477,7 +480,7 @@ def _key(tool):
     return (tool["repository"], tool["source"], tool.get("destination"))
 
 
-def verify_lock(results, tools, opener):
+def verify_lock(results, tools, opener, observations):
     """Fetch every non-offline lock row and compare with its recorded digest."""
     by_key = {_key(tool): tool for tool in tools}
     for row in results:
@@ -487,7 +490,8 @@ def verify_lock(results, tools, opener):
         if row["action"] == "error":
             continue
         try:
-            commit, body = fetch_bytes(row["repository"], row["ref"], row["source"], opener)
+            commit, digest, blob = fetch_digests(row["repository"], row["ref"], row["source"], opener,
+                                                 observations=observations)
         except (RuntimeError, URLError, json.JSONDecodeError, UnicodeError, OSError, KeyError) as exc:
             row["action"] = "error"
             row["reason"] = one_line(exc)
@@ -497,8 +501,8 @@ def verify_lock(results, tools, opener):
             row["reason"] = "uv resolved " + row["commit"] + " but fetch resolved " + commit
             continue
         row["commit"] = commit
-        row["sha256"] = hashlib.sha256(body).hexdigest()
-        row["blob_sha"] = git_blob_sha(body)
+        row["sha256"] = digest
+        row["blob_sha"] = blob
         if commit == tool.get("commit"):
             if tool.get("sha256") != row["sha256"] or tool.get("blob_sha") != row["blob_sha"]:
                 row["action"] = "error"
@@ -533,6 +537,7 @@ def dispatch(catalog, env, resolve_ref, opener, install, dry_run=False, node_ins
     results = []
     groups = {}
     node_groups = {}
+    observations = {} if catalog.get("schema") == LOCK_SCHEMA else None
     for tool in tools:
         ref = resolve_ref or tool["commit"]
         probe = probes.get((tool["repository"], ref))
@@ -585,7 +590,8 @@ def dispatch(catalog, env, resolve_ref, opener, install, dry_run=False, node_ins
                 # Resolve the commit before invoking npm, never install a
                 # moving branch while reporting a different source revision.
                 for row in rows:
-                    commit, digest = fetch_source(repository, ref, row["source"], opener)
+                    commit, digest, _ = fetch_digests(repository, ref, row["source"], opener,
+                                                      observations=observations)
                     row["commit"], row["sha256"] = commit, digest
                 commits = {row["commit"] for row in rows}
                 if len(commits) != 1:
@@ -601,7 +607,8 @@ def dispatch(catalog, env, resolve_ref, opener, install, dry_run=False, node_ins
             if row["action"] != "fetch":
                 continue
             try:
-                commit, digest = fetch_source(row["repository"], row["ref"], row["source"], opener)
+                commit, digest, _ = fetch_digests(row["repository"], row["ref"], row["source"], opener,
+                                                  observations=observations)
             except (RuntimeError, URLError, json.JSONDecodeError, UnicodeError, OSError, KeyError) as exc:
                 row["action"] = "error"
                 row["reason"] = one_line(exc)
@@ -611,7 +618,8 @@ def dispatch(catalog, env, resolve_ref, opener, install, dry_run=False, node_ins
                         and resolve_ref == "main" and catalog.get("schema") == CATALOG_SCHEMA):
                     tool = next(t for t in tools if _key(t) == _key(row))
                     try:
-                        pinned, digest = fetch_source(row["repository"], tool["commit"], row["source"], opener)
+                        pinned, digest, _ = fetch_digests(row["repository"], tool["commit"], row["source"], opener,
+                                                          observations=observations)
                     except (RuntimeError, URLError, json.JSONDecodeError, UnicodeError, OSError, KeyError) as fallback:
                         row["reason"] += "; recorded pin also failed: " + one_line(fallback)
                     else:
@@ -622,7 +630,7 @@ def dispatch(catalog, env, resolve_ref, opener, install, dry_run=False, node_ins
             row["commit"] = commit
             row["sha256"] = digest
         if catalog.get("schema") == LOCK_SCHEMA:
-            verify_lock(results, tools, opener)
+            verify_lock(results, tools, opener, observations)
     return results
 
 
