@@ -766,12 +766,14 @@ def launcher_contract(root, env_var="FLEET_PYTHON", timeout=60, *, observe_proce
             return
         for ignored, last in (("SIGINT", "SIGTERM"), ("SIGTERM", "SIGINT")):
             tool.write_text(f"import os, signal, sys, threading, time\n"
-                            f"signal.signal(signal.{ignored}, lambda *_: print('ACK', flush=True))\n"
+                            # READY may be read before its write returns; use no buffered stream in the handler.
+                            "stdout_fd = sys.stdout.fileno()\n"
+                            f"signal.signal(signal.{ignored}, lambda *_: os.write(stdout_fd, b'ACK\\n'))\n"
                             f"signal.signal(signal.{last}, signal.SIG_DFL)\n"
                             # The fixture owns its own exit on EOF, including orphaned-launcher mutations.
                             "def release():\n    sys.stdin.buffer.read()\n    os._exit(0)\n"
                             "threading.Thread(target=release, daemon=True).start()\n"
-                            "print('READY', flush=True)\nwhile True: time.sleep(0.05)\n", encoding="utf-8")
+                            "os.write(stdout_fd, b'READY\\n')\nwhile True: time.sleep(0.05)\n", encoding="utf-8")
             for fmt, repeats in (("", 0), ("", 2), ("json", 0), ("json", 2)):
                 _launcher_signal_case(argv, env, ignored, last, fmt, repeats,
                                       observe_process=observe_process)
