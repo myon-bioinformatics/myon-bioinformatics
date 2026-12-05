@@ -386,6 +386,7 @@ credentials. Shared-tool pin changes remain explicit infrastructure changes.
 - 📌 workflow の行に `📌` を書いた固定（データのスナップショットなど、わざと固定するもの）は書き換えない。
 - `.github/workflows/reusable-follow-main.yml`: ⏰ schedule（自動）だけで follow-main（手動実行はしない） → `uv lock` → `after` → commit → `check` → 最新mainへrebase → 必要時のみ再生成・再check → 非強制push。PRではpreview/checkのみ。
 - `check` 未指定で差分がある場合は **push禁止**。変更がなければcheck・pushとも省略。`after` は生成物を更新する呼び出し側の責務で、rebase時は `uv lock` と `after` を再実行する。
+- `before` を宣言した履歴付き同期は、検査前に main を再取得し、競合時は最新の main から隔離 worktree でネイティブな準備・生成をやり直す。古い subtree を rebase せず、以前の計画・JUnit は `follow-main-attempts/` へ退避する。root workflow の変更や履歴の非祖先関係は拒否し、再計画後は新しい commit の全検査を実行する。`history_replans`、`check_history`、`check_elapsed_ms`、`precheck_remote_sha`、`conflict_phase` で再計画・実検査時間・検査前後の競合を区別する。ネイティブ再計画入口が無い履歴付き候補は検査前の競合を拒否し、既に実行した検査の証跡は保持する。この段階では検査単位の再利用はしない。
 - `scripts/follow_main_guard.py` は新規生成ファイルもstageするが、`.github/workflows` の変更はGitHub tokenでpushできないため検証前に除外し、差分をArtifactに残す。不要な未追跡ファイルが混入しないよう生成先や.gitignoreを管理する。
 - 検証前後のworktree変更を拒否し、検証済みGit tree SHAとpush候補のtree SHAを一致させる。同時main更新の場合は非強制pushとrebase・再生成を最大3回試み、tree変更時だけ再checkする。
 - checkがGit履歴やコミットSHAへ依存する場合、tree一致でも再検証が必要となり得る。そうしたチェックの扱いは別途検討する。

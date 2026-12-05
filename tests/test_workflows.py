@@ -2114,7 +2114,8 @@ def test_follow_main_optional_transport_preserves_the_safe_push_and_original_evi
     assert raw["with"]["path"].splitlines() == [
         "${{ runner.temp }}/follow-main-audit.json", "${{ runner.temp }}/follow.json",
         "${{ runner.temp }}/follow-main-source.txt", "${{ runner.temp }}/follow-main-tool-sha.txt",
-        "${{ runner.temp }}/follow-main-workflows.patch", "${{ runner.temp }}/follow-main-before.json"]
+        "${{ runner.temp }}/follow-main-workflows.patch", "${{ runner.temp }}/follow-main-before.json",
+        "${{ runner.temp }}/follow-main-attempts/"]
     assert "steps.original_evidence.outcome == 'success'" in fetch["if"]
     assert fetch["with"]["ref"] == "a92e309ffabbc0cf69dc2280c6b47e6b4e0ca1f5"
     assert fetch["with"]["repository"] == "myon-bioinformatics/TalkCompress"
