@@ -724,11 +724,16 @@ and attaches actual source/runner/test identities. Every stage must be
 either verified or explicitly recorded as **not run**. The presence of
 these APIs alone is not proof that a particular CI workflow invoked them.
 
-Concrete adopted consumer: [PSWB rich Markdown integration](https://github.com/myon-bioinformatics/PySaiyanWeBoo/blob/main/tests/test_rich_markdown_integration.py)
-already uses test-only, pinned sources for `cli_args.run_cli`,
-`xprobe.run_cases` and `BlueProbe.HtmlTree`. [PSWB #349](https://github.com/myon-bioinformatics/PySaiyanWeBoo/pull/349)
-adds current-job `yourself` observations; that PR is **not** an adopted
-runtime dependency or proof of a successful CI until checked.
+Concrete adopted consumer: [PSWB RenderMarket integration](https://github.com/myon-bioinformatics/PySaiyanWeBoo/blob/main/tests/test_render_market_integration.py)
+uses test-only, pinned sources for `cli_args.run_cli`, `xprobe.run_cases`,
+`BlueProbe.HtmlTree` and current-job `yourself` observations. [PSWB #378](https://github.com/myon-bioinformatics/PySaiyanWeBoo/pull/378)
+places the optional composition API in `pswlib/render_market.py`, removes
+tracked `examples/` and the demo CLI, and assembles reports in the existing
+CI regression using canonical providers. Markdown owns parsing; ascii_artist
+and DRAgoWing own figure rendering; PSWB owns UI composition. The
+[main CI run 47571209237](https://github.com/myon-bioinformatics/PySaiyanWeBoo/actions/runs/47571209237)
+succeeded at commit `19d176a45562fc166587d47655f5f2f3cc443adb`; that observation
+is not proof of a future run or an adopted runtime dependency.
 
 ### Canonical root entries as shared test and CI candidates
 
