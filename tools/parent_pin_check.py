@@ -2,7 +2,7 @@
 """Scan a checkout for commit pins to the parent repository (stdlib only)."""
 from __future__ import annotations
 
-import argparse, base64, fnmatch, importlib.util, json, os, re, sys
+import argparse, fnmatch, importlib.util, json, os, re, sys
 from pathlib import Path; from typing import Any, Sequence; from urllib.error import HTTPError, URLError; from urllib.parse import quote; from urllib.request import Request, urlopen
 
 # URL coordinates come from the enrolled provider, vendor/cli_args.py (checked out beside this tool).
@@ -557,15 +557,6 @@ def _group_by_sha(pins: Sequence[dict[str, Any]]) -> dict[str, list[dict[str, An
     for pin in pins:
         grouped.setdefault(pin["commit"], []).append(pin)
     return grouped
-
-
-def _decode_file_content(data: dict[str, Any]) -> str:
-    if data.get("type") != "file" or data.get("encoding") != "base64":
-        raise ParentPinError("unexpected GitHub file payload")
-    raw = base64.b64decode("".join(str(data.get("content", "")).split()), validate=True)
-    if len(raw) > MAX_BYTES:
-        raise ParentPinError("remote file exceeds size limit")
-    return raw.decode("utf-8")
 
 
 def _fetch_repository_file(
