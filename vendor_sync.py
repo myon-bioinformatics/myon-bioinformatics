@@ -991,15 +991,6 @@ def _git_branch_tip(remote, branch):
     return sha
 
 
-def _locked_consumer_names(registry):
-    import vendor_consumers
-    registry = vendor_consumers.validate(registry)
-    return sorted(
-        (entry["repository"] for entry in registry["consumers"] if entry["state"] == "locked"),
-        key=str.casefold,
-    )
-
-
 def record_is_public_source_pin(record):
     """True when a vendored source repository is public (archived sources are allowed)."""
     if not isinstance(record, dict):
@@ -1782,11 +1773,6 @@ def _github_api(method, url, token=None, body=None):
     if not raw:
         return None
     return json.loads(raw.decode("utf-8"))
-
-
-def _repository_archived(repository, token=None):
-    record = _github_api("GET", "https://api.github.com/repos/" + _normalize_repository(repository), token)
-    return bool(record and record.get("archived"))
 
 
 def _list_remote_branches(repository, *, remotes=None, local_roots=None):

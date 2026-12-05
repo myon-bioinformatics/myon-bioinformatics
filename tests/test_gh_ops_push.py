@@ -443,7 +443,7 @@ BAD = [
 @pytest.mark.usefixtures("_isolated_git")
 @pytest.mark.parametrize("kwargs", BAD)
 def test_bad_input_rejected_before_subtree_check(world, monkeypatch, kwargs):
-    monkeypatch.setattr(g, "_subtree_available", lambda *a, **k: pytest.fail("availability checked first"))
+    monkeypatch.setattr(g.gh_identity, "_git_subtree_available", lambda *a, **k: pytest.fail("availability checked first"))
     with pytest.raises(ValueError):
         g.subtree_push(cwd=str(world["mono"]), **kwargs)
 
@@ -456,15 +456,6 @@ def test_write_must_be_bool(world):
 
 @pytest.mark.usefixtures("_isolated_git")
 def test_missing_subtree_is_clear_error(world, monkeypatch):
-    monkeypatch.setattr(g, "_subtree_available", lambda *a, **k: False)
-    with pytest.raises(g.SubtreePushError) as e:
-        g.subtree_push("sub", str(world["child"]), "feature", cwd=str(world["mono"]))
-    assert e.value.code == "subtree_unavailable"
-
-
-@pytest.mark.usefixtures("_isolated_git")
-def test_vendored_subtree_unavailable_is_not_ignored(world, monkeypatch):
-    """The availability wrapper must return the vendored answer, including False."""
     monkeypatch.setattr(g.gh_identity, "_git_subtree_available", lambda *a, **k: False)
     with pytest.raises(g.SubtreePushError) as e:
         g.subtree_push("sub", str(world["child"]), "feature", cwd=str(world["mono"]))
@@ -844,7 +835,7 @@ def test_split_git_failure_refuses_the_push(world, monkeypatch):
 
 def test_push_write_refuses_stale_split(world, monkeypatch):
     mono, child = world["mono"], world["child"]
-    monkeypatch.setattr(g, "_subtree_available", lambda *a, **kw: True)
+    monkeypatch.setattr(g.gh_identity, "_git_subtree_available", lambda *a, **kw: True)
     split = _git(mono, "commit-tree", "HEAD:sub", "-m", "child snapshot")
     _git(mono, "push", "-q", str(child), f"{split}:refs/heads/trunk")
     monkeypatch.setattr(g, "subtree_split_verified", lambda prefix, **kw: {
