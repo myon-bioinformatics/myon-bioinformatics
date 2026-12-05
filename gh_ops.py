@@ -2286,10 +2286,6 @@ _COMMIT_FILES_MAX = 100
 _COMMIT_FILE_BYTES = 10 * 1024 * 1024
 
 
-def _git_blob_sha(data: bytes) -> str:
-    return gh_identity.git_blob_sha(data)
-
-
 
 def _commit_files_path(path: Any) -> str:
     if (not isinstance(path, str) or not path or path.startswith("/") or "\\" in path
@@ -2400,7 +2396,7 @@ def commit_files(repo: str, branch: str, files: dict, message: str, *, deletes: 
             if size > _COMMIT_FILE_BYTES:
                 raise GhOpsError(f"{path}: larger than {_COMMIT_FILE_BYTES} bytes")
         else:
-            sha = _git_blob_sha(data)
+            sha = gh_identity.git_blob_sha(data)
             size = len(data)
         before = None if existing is None else existing.get(path)
         change = ("unknown" if existing is None else "new" if before is None

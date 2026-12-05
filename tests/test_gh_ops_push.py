@@ -41,8 +41,8 @@ class Remote:
 
     def __init__(self, files, default_branch="main"):
         self.default_branch = default_branch
-        self.trees = {"t0": {path: gh_ops_gh_ops_commit_files._git_blob_sha(data) for path, data in files.items()}}
-        self.blob_sizes = {g._git_blob_sha(data): len(data) for data in files.values()}
+        self.trees = {"t0": {path: gh_ops_gh_ops_commit_files.gh_identity.git_blob_sha(data) for path, data in files.items()}}
+        self.blob_sizes = {g.gh_identity.git_blob_sha(data): len(data) for data in files.values()}
         self.commits = {"c0": "t0"}
         self.head = "c0" * 20
         self.commits[self.head] = "t0"
@@ -65,8 +65,8 @@ class Remote:
                        "tree": [{"path": p, "type": "blob", "mode": "100644", "sha": s, "size": self.blob_sizes.get(s)} for p, s in tree.items()]})
         if path.endswith("/git/blobs"):
             data = base64.b64decode(body["content"])
-            self.blob_sizes[g._git_blob_sha(data)] = len(data)
-            return ok({"sha": "0" * 40 if self.bad_blob else gh_ops_gh_ops_commit_files._git_blob_sha(data)}, 201)
+            self.blob_sizes[g.gh_identity.git_blob_sha(data)] = len(data)
+            return ok({"sha": "0" * 40 if self.bad_blob else gh_ops_gh_ops_commit_files.gh_identity.git_blob_sha(data)}, 201)
         if path.endswith("/git/trees"):
             tree = dict(self.trees[body["base_tree"]])
             for element in body["tree"]:
@@ -106,8 +106,8 @@ def test_plan_then_write_one_verified_commit():
                                write=True, client=remote.client())
     assert done["ok"] and done["verified"] and remote.head == done["commit_sha"]
     assert remote.trees[remote.commits[remote.head]] == {
-        "keep.txt": gh_ops_gh_ops_commit_files._git_blob_sha(b"same"), "edit.txt": gh_ops_gh_ops_commit_files._git_blob_sha(b"v2"),
-        "dir/new.txt": gh_ops_gh_ops_commit_files._git_blob_sha(b"hi")}
+        "keep.txt": gh_ops_gh_ops_commit_files.gh_identity.git_blob_sha(b"same"), "edit.txt": gh_ops_gh_ops_commit_files.gh_identity.git_blob_sha(b"v2"),
+        "dir/new.txt": gh_ops_gh_ops_commit_files.gh_identity.git_blob_sha(b"hi")}
     assert sum(1 for m, p in remote.calls if p.endswith("/git/blobs")) == 2  # unchanged keep.txt not uploaded
     text = gh_ops_gh_ops_commit_files._render("commit-files", done)
     assert text.startswith("OK commit-files octo/demo@feat (applied) head c0c0c0c ->") and "changed   edit.txt" in text
@@ -178,14 +178,14 @@ def test_stdin_batch_reuses_blobs_across_paths(monkeypatch, capsys):
                    "--message", "batch", "--write"], client=remote.client()) == 0
     assert json.loads(capsys.readouterr().out)["verified"]
     assert remote.trees[remote.commits[remote.head]] == {
-        "original.md": g._git_blob_sha(note.encode()), "copy.md": g._git_blob_sha(note.encode()),
-        "first.bin": g._git_blob_sha(binary), "second.bin": g._git_blob_sha(binary)}
+        "original.md": g.gh_identity.git_blob_sha(note.encode()), "copy.md": g.gh_identity.git_blob_sha(note.encode()),
+        "first.bin": g.gh_identity.git_blob_sha(binary), "second.bin": g.gh_identity.git_blob_sha(binary)}
     assert remote.calls.count(("POST", f"/repos/{REPO}/git/blobs")) == 1
 
 
 def test_stdin_blob_reference_uses_tree_size_and_skips_upload(monkeypatch, capsys):
     remote = Remote({"old.bin": b"\x00\xff"})
-    sha = g._git_blob_sha(b"\x00\xff")
+    sha = g.gh_identity.git_blob_sha(b"\x00\xff")
     rows = [{"path": "new.bin", "blob_sha": sha.upper()}]
     monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(json.dumps(rows).encode())))
     assert g.main(["--json", "commit-files", REPO, "--branch", "feat", "--stdin-json",
@@ -199,7 +199,7 @@ def test_stdin_blob_reference_uses_tree_size_and_skips_upload(monkeypatch, capsy
 @pytest.mark.parametrize("size", [None, -1, g._COMMIT_FILE_BYTES + 1])
 def test_unverified_or_oversize_blob_never_writes(monkeypatch, size):
     remote = Remote({"old.bin": b"hello"})
-    sha = g._git_blob_sha(b"hello")
+    sha = g.gh_identity.git_blob_sha(b"hello")
     if size is None:
         sha = "a" * 40
     else:
