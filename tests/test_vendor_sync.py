@@ -819,11 +819,10 @@ def test_evidence_membership_and_receipts(tmp_path):
     entries = [entry(source="z.py", destination="vendor/z.py"),
                entry(source="LICENSE", destination="vendor/LICENSE")]
     path, _ = lock(tmp_path, entries)
-    result = sync.evidence(path.name, tmp_path, runtime=["reports/z.json", "vendor-promotion.json", "reports/z.json"])
+    result = sync.evidence(path.name, tmp_path, runtime=["reports/z.json", "reports/a.json", "reports/z.json"])
     assert result == {"schema": "vendor-evidence/1",
                       "locked": ["vendor.lock.json", "vendor/LICENSE", "vendor/z.py"],
-                      "candidate": ["vendor.lock.json", "vendor/LICENSE", "vendor/z.py"],
-                      "runtime": ["reports/z.json", "vendor-promotion.json"]}
+                      "runtime": ["reports/a.json", "reports/z.json"]}
     with pytest.raises(ValueError, match="collides"):
         sync.evidence(path.name, tmp_path, runtime=["vendor/z.py"])
 

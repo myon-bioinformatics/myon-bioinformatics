@@ -705,12 +705,11 @@ def test_fleet_check_actions_need_full_shas_and_version_comments(tmp_path):
 def test_fleet_check_vendor_staging_runs_the_workflow_commands(tmp_path):
     rows = [_lock_row(tmp_path, "vendor/a.py", b"print(1)\n"), _lock_row(tmp_path, "vendor/a.txt", b"MIT\n")]
     (tmp_path / "vendor.lock.json").write_text(json.dumps({"schema": "vendor-lock/1", "files": rows}), encoding="utf-8")
-    (tmp_path / "legacy.json").write_text("{}", encoding="utf-8")
     (tmp_path / ".github/workflows").mkdir(parents=True)
     good = ("jobs:\n  test:\n    steps:\n      - name: Stage canonical vendor evidence\n        if: always()\n        shell: bash\n"
             "        run: >-\n          python -S .vendor-sync-tools/vendor_stage.py\n"
-            "          --manifest vendor.lock.json --kind locked --output build/vendor-evidence-test\n"
-            "          --runtime-evidence vendor-enrollment.json --legacy-evidence legacy.json\n"
+            "          --manifest vendor.lock.json --output build/vendor-evidence-test\n"
+            "          --runtime-evidence vendor-enrollment.json\n"
             "      - name: Preserve vendor lock used by this run\n        if: always()\n        uses: actions/upload-artifact@v7\n"
             "        with:\n          name: vendor-lock\n          path: build/vendor-evidence-test\n          retention-days: 14\n")
     path = tmp_path / ".github/workflows/ci.yml"
@@ -718,14 +717,13 @@ def test_fleet_check_vendor_staging_runs_the_workflow_commands(tmp_path):
     tool = ROOT / "vendor_stage.py"
     command = " ".join(line.strip() for line in good.split("run: >-\n")[1].split("      - name")[0].splitlines())
     assert fleet_check.vendor_staging(tmp_path, tool) == [command]
-    assert sorted(p.name for p in tmp_path.iterdir()) == [".github", "legacy.json", "vendor", "vendor.lock.json"]  # the child stays untouched
+    assert sorted(p.name for p in tmp_path.iterdir()) == [".github", "vendor", "vendor.lock.json"]  # the child stays untouched
     with pytest.raises(AssertionError, match="no staging step, or no .vendor-sync-tools/vendor_stage.py"):
         fleet_check.vendor_staging(tmp_path)
     for broken, message in (
         (good.replace("        if: always()\n        shell", "        shell"), "always run and fail closed"),
         (good.replace("        shell: bash", "        continue-on-error: true"), "always run and fail closed"),
         (good.replace("          path: build/vendor-evidence-test", "          path: build/other"), "staged output is not uploaded"),
-        (good.replace(" --legacy-evidence legacy.json", " --promotion-receipt vendor-promotion.json"), "--promotion-receipt"),
         (good.replace("Stage canonical vendor evidence", "Stage"), "no staging step"),
     ):
         assert broken != good

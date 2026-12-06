@@ -1,5 +1,4 @@
 """Real lock/byte staging regression: no mocked evidence derivation."""
-import sys
 import hashlib, json
 from pathlib import Path
 
@@ -25,26 +24,20 @@ def fixture(root, destinations=("vendor/one.py",)):
                             commit="a" * 40, source=destination, destination=destination,
                             blob_sha=vendor_sync.git_blob(data), sha256=hashlib.sha256(data).hexdigest()))
     (root / "vendor.lock.json").write_text(json.dumps(dict(schema="vendor-lock/1", files=entries)), encoding="utf-8")
-    (root / "legacy.json").write_text("{}", encoding="utf-8")
 
 
 def stage(root, **kwargs):
     return vendor_stage.stage(root, "vendor.lock.json", "build/out", **kwargs)
 
 
-@pytest.mark.parametrize("kind,receipt", [("locked", False), ("locked", True), ("candidate", False), ("candidate", True)])
-def test_membership_and_digests(tmp_path, kind, receipt):
+def test_membership_and_digests(tmp_path):
     fixture(tmp_path, ("vendor/one.py", "vendor/LICENSE", "vendor/追加.py"))
-    if receipt:
-        (tmp_path / "receipt.json").write_text('{"schema":"vendor-promotion/1"}', encoding="utf-8")
-    result = stage(tmp_path, kind=kind, legacy=["legacy.json"], promotion_receipt="receipt.json")
+    (tmp_path / "enrollment.json").write_text("{}", encoding="utf-8")
+    result = stage(tmp_path, runtime=["enrollment.json"])
     output = tmp_path / "build/out"
     evidence = json.loads((output / vendor_stage.METADATA).read_text(encoding="utf-8"))
-    derived = vendor_sync.evidence("vendor.lock.json", tmp_path)
-    assert evidence["locked"] == evidence["candidate"] == derived["locked"]
-    assert evidence["runtime"] == (["receipt.json"] if kind == "candidate" and receipt else [])
-    assert evidence["legacy"] == ["legacy.json"]
-    assert evidence["kind"] == kind
+    assert evidence["locked"] == vendor_sync.evidence("vendor.lock.json", tmp_path)["locked"]
+    assert evidence["runtime"] == ["enrollment.json"] and set(evidence) == {"schema", "locked", "runtime", "sha256"}
     files = {p.relative_to(output).as_posix() for p in output.rglob("*") if p.is_file()}
     assert files == set(result["members"]) | {vendor_stage.METADATA}
     assert set(evidence["sha256"]) == set(result["members"])
@@ -62,10 +55,10 @@ def test_invalid_output(tmp_path, path):
 
 
 @pytest.mark.parametrize("supplement", ["../outside", "missing.json", "vendor/one.py", "VENDOR/ONE.PY", "vendor", "vendor-evidence.json", "Vendor-Evidence.json/child"])
-def test_invalid_legacy_before_placement(tmp_path, supplement):
+def test_invalid_runtime_before_placement(tmp_path, supplement):
     fixture(tmp_path)
     with pytest.raises((ValueError, OSError)):
-        stage(tmp_path, legacy=[supplement])
+        stage(tmp_path, runtime=[supplement])
     assert not (tmp_path / "build").exists()
 
 
@@ -87,7 +80,7 @@ def test_invalid_locked_inputs_before_placement(tmp_path, change):
     assert not (tmp_path / "build").exists()
 
 
-@pytest.mark.parametrize("which", ["manifest", "member", "member-parent", "output-parent", "dangling-output", "receipt"])
+@pytest.mark.parametrize("which", ["manifest", "member", "member-parent", "output-parent", "dangling-output", "runtime"])
 def test_symlinks_rejected(tmp_path, which):
     fixture(tmp_path)
     try:
@@ -107,11 +100,11 @@ def test_symlinks_rejected(tmp_path, which):
             (tmp_path / "build").mkdir()
             (tmp_path / "build/out").symlink_to("missing")
         else:
-            (tmp_path / "receipt.json").symlink_to("missing")
+            (tmp_path / "enrollment.json").symlink_to("missing")
     except OSError:
         pytest.skip("symlink creation unavailable")
-    with pytest.raises(ValueError, match="symlink"):
-        stage(tmp_path, kind="candidate", promotion_receipt="receipt.json")
+    with pytest.raises(ValueError, match="symlink|missing"):
+        stage(tmp_path, runtime=["enrollment.json"] if which == "runtime" else ())
 
 
 def test_existing_output_and_source_overlap(tmp_path):
@@ -132,15 +125,12 @@ def test_runtime_required_and_separate(tmp_path):
         stage(tmp_path, runtime=["missing.json"])
     with pytest.raises(ValueError, match="collides"):
         stage(tmp_path, runtime=["vendor.lock.json"])
-    with pytest.raises(ValueError, match="duplicate"):
-        stage(tmp_path, legacy=["legacy.json", "legacy.json"])
 
 
 def test_cli_stdlib_only(tmp_path):
     fixture(tmp_path)
     script = Path(vendor_stage.__file__)
-    args = [script, "--root", tmp_path, "--output", "build/out", "--kind", "candidate",
-            "--promotion-receipt", "receipt.json", "--legacy-evidence", "legacy.json"]
+    args = [script, "--root", tmp_path, "--output", "build/out"]
     result = run_cli(*args, python_options=("-S",))
     assert result.returncode == 0, result.stderr
     assert result.json()["schema"] == "vendor-stage/1"

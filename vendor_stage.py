@@ -28,32 +28,20 @@ def _disjoint(paths):
             raise ValueError("overlapping evidence members")
 
 
-def stage(root, manifest, output, *, kind="locked", runtime=(), legacy=(),
-          promotion_receipt=None):
-    """Stage verified lock bytes and explicitly classified supplemental files.
+def stage(root, manifest, output, *, runtime=()):
+    """Stage the verified lock bytes plus required runtime evidence files.
 
-    An optional promotion receipt is included only for candidate runs and only
-    if present. It is evidence, not proof that an update/test succeeded. Required
-    runtime/legacy files must exist. No network or source code import occurs.
-    Use an isolated checkout: concurrent filesystem changes are unsupported.
+    No network or source code import occurs. Use an isolated checkout:
+    concurrent filesystem changes are unsupported.
     """
     root = Path(root).resolve()
     target = vendor_sync._target(root, output)
     if target.exists():
         raise ValueError("existing staging output")
-    if kind not in ("locked", "candidate"):
-        raise ValueError("invalid evidence kind")
     # Reject unsafe manifest before reading it; evidence validates vendor-lock/1.
     _regular(root, manifest)
-    runtime = list(runtime)
-    if promotion_receipt is not None:
-        receipt = vendor_sync._target(root, promotion_receipt)
-        if kind == "candidate" and receipt.exists():
-            _regular(root, promotion_receipt)
-            runtime.append(promotion_receipt)
-    evidence = vendor_sync.evidence(manifest, root, runtime=runtime)
-    legacy = sorted(legacy, key=lambda p: (p.casefold(), p))
-    members = evidence[kind] + evidence["runtime"] + legacy
+    evidence = vendor_sync.evidence(manifest, root, runtime=list(runtime))
+    members = evidence["locked"] + evidence["runtime"]
     _disjoint(members + [METADATA])
     output_key = output.casefold()
     for member in members + [METADATA]:
@@ -65,9 +53,7 @@ def stage(root, manifest, output, *, kind="locked", runtime=(), legacy=(),
     lock = vendor_sync.validate(json.loads(payloads[manifest].decode("utf-8")))
     for entry in lock["files"]:
         vendor_sync._verify(entry, payloads[entry["destination"]])
-    evidence.update(kind=kind, legacy=legacy,
-                    sha256={member: hashlib.sha256(data).hexdigest()
-                            for member, data in payloads.items()})
+    evidence["sha256"] = {member: hashlib.sha256(data).hexdigest() for member, data in payloads.items()}
     # Exclusive leaf mkdir refuses a target that appeared after validation.
     target.parent.mkdir(parents=True, exist_ok=True)
     target.mkdir()
@@ -81,8 +67,7 @@ def stage(root, manifest, output, *, kind="locked", runtime=(), legacy=(),
     except BaseException:
         shutil.rmtree(target)
         raise
-    return {"schema": "vendor-stage/1", "kind": kind, "output": str(target),
-            "members": list(payloads)}
+    return {"schema": "vendor-stage/1", "output": str(target), "members": list(payloads)}
 
 
 def main(argv=None):
@@ -90,15 +75,10 @@ def main(argv=None):
     p.add_argument("--root", default=".",help="isolated checkout (default: .)")
     p.add_argument("--manifest", default="vendor.lock.json",help="vendor-lock/1 file, relative to --root (default: %(default)s)")
     p.add_argument("--output", required=True,help="new staging directory")
-    p.add_argument("--kind", choices=("locked", "candidate"), default="locked",help="stage the locked bytes, or a candidate run (default: %(default)s)")
     p.add_argument("--runtime-evidence", action="append", default=[],help="required runtime evidence file to include (repeatable)")
-    p.add_argument("--legacy-evidence", action="append", default=[],help="required legacy evidence file to include (repeatable)")
-    p.add_argument("--promotion-receipt",help="promotion receipt to include when --kind candidate and it exists")
     args = p.parse_args(argv)
     try:
-        result = stage(args.root, args.manifest, args.output, kind=args.kind,
-                       runtime=args.runtime_evidence, legacy=args.legacy_evidence,
-                       promotion_receipt=args.promotion_receipt)
+        result = stage(args.root, args.manifest, args.output, runtime=args.runtime_evidence)
     except (ValueError, OSError, KeyError, TypeError) as exc:
         print("vendor-stage: " + str(exc), file=sys.stderr)
         return 2

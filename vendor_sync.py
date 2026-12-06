@@ -636,8 +636,7 @@ def evidence(manifest, root, *, runtime=None):
             runtime_paths.append(path)
             seen.add(key)
     runtime_paths.sort(key=lambda p: (p.casefold(), p))
-    return {"schema": "vendor-evidence/1", "locked": locked,
-            "candidate": list(locked), "runtime": runtime_paths}
+    return {"schema": "vendor-evidence/1", "locked": locked, "runtime": runtime_paths}
 
 
 def synchronize(manifest, root, mode, *, get=_get, only=None, to_ref=None):
