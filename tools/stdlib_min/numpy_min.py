@@ -1,7 +1,7 @@
 """numpy の最小版。scripts/shrink_module.py が生成した。手で直さない。
 
 入口: dragowing/dragowing.py:load_overlap, queryu/queryulib/suggest.py:suggest
-使う名前: abs, any, argsort, asarray, divide, flatnonzero, float32, frombuffer, inf, int8, linalg.norm, linalg.svd, log, nan_to_num, ndarray, ones, packbits, sign, uint8, unpackbits, zeros, zeros_like
+使う名前: abs, any, argsort, asarray, divide, float32, frombuffer, inf, int8, linalg.norm, linalg.svd, log, nan_to_num, ndarray, packbits, sign, uint8, unpackbits, zeros, zeros_like
 """
 from __future__ import annotations
 
@@ -779,13 +779,6 @@ def zeros(shape, dtype=float, order="C"):
     return ndarray([_cast(0, kind)] * _math.prod(shape), shape, kind)
 
 
-def ones(shape, dtype=float, order="C"):
-    del order
-    made = zeros(shape, dtype=dtype)
-    made._data = [_cast(1, made.dtype)] * made.size
-    return made
-
-
 def zeros_like(a, dtype=None):
     source = asarray(a)
     return zeros(source.shape, source.dtype if dtype is None else dtype)
@@ -946,12 +939,6 @@ def argsort(a, axis=-1, kind=None):
         raise NotImplementedError("argsort は 1 次元だけ")
     order = sorted(range(source.size), key=lambda i: source._data[i])
     return ndarray(order, (source.size,), "int64")
-
-
-def flatnonzero(a):
-    source = asarray(a)
-    idx = [i for i, value in enumerate(source._data) if value]
-    return ndarray(idx, (len(idx),), "int64")
 
 
 def frombuffer(buffer, dtype=float, count=-1, offset=0):
@@ -1381,5 +1368,5 @@ class linalg:
     svd = staticmethod(svd)
 
 
-__all__ = ['abs', 'any', 'argsort', 'asarray', 'divide', 'flatnonzero', 'float32', 'frombuffer', 'inf', 'int8', 'linalg', 'log', 'nan_to_num', 'ndarray', 'ones', 'packbits', 'sign', 'uint8', 'unpackbits', 'zeros', 'zeros_like']
+__all__ = ['abs', 'any', 'argsort', 'asarray', 'divide', 'float32', 'frombuffer', 'inf', 'int8', 'linalg', 'log', 'nan_to_num', 'ndarray', 'packbits', 'sign', 'uint8', 'unpackbits', 'zeros', 'zeros_like']
 __version__ = "0+min"
