@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only nano profile planning from explicit JSON, using Python 3.9+ stdlib.
+"""Read-only nano profile planning from explicit JSON, using Python 3.12+ stdlib.
 
 No host inventory, imports of described sources, native loading, commands,
 network, installs, writes, or vendor adoption. A match is not execution readiness.

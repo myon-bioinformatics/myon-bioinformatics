@@ -6,7 +6,7 @@
  * Library: run(scriptPath, args, { python, input, timeout, maxBuffer, maxInputBytes, responseMaxBytes, env, noSite, isolated, envVar }).
  * `maxBuffer` and `responseMaxBytes` are mutually exclusive. `env` merges over `process.env` (never injects PYTHONUTF8).
  *
- * Interpreter resolution (first match that runs Python 3.9+): opts.python, process.env[opts.envVar],
+ * Interpreter resolution (first match that runs Python 3.12+): opts.python, process.env[opts.envVar],
  * process.env.PYTHON, python3, python, and on Windows `py -3`.
  * Explicit opts.python or a set opts.envVar value does not fall back to later candidates.
  * Windows `.cmd`/`.bat` interpreter paths are never spawned with `shell: true`.
@@ -39,14 +39,14 @@ const { spawn, spawnSync } = require("node:child_process");
 const { platform } = require("node:os");
 
 const MIN_NODE = [26, 0];
-const MIN_PYTHON = [3, 9];
+const MIN_PYTHON = [3, 12];
 const DEFAULT_ENV_VAR = "PYTHON";
 const DEFAULT_PROBE_TIMEOUT_MS = 5_000;
 const HOST_RESPONSE_MARGIN_BYTES = 512;
 const VERSION_PROBE =
-  "import sys; print(f'{sys.version_info[0]}.{sys.version_info[1]}'); sys.exit(0 if sys.version_info >= (3, 9) else 1)";
+  "import sys; print(f'{sys.version_info[0]}.{sys.version_info[1]}'); sys.exit(0 if sys.version_info >= (3, 12) else 1)";
 // Python side of call(): `python -c CALL_SHIM SCRIPT.py TARGET` with the JSON request on stdin.
-// stdlib only (3.9+). Kept as one string so the vendored .cjs stays a single file.
+// stdlib only (3.12+). Kept as one string so the vendored .cjs stays a single file.
 const CALL_SHIM = [
   "import dataclasses, importlib.util, json, os, re, sys",
   "path, target = sys.argv[1], sys.argv[2]",
@@ -228,7 +228,7 @@ function launcherHint(error) {
     return `Install Node ${MIN_NODE[0]} or newer and rerun. py_launch does not fall back to an older runtime.`;
   }
   if (code === "ENOINTERPRETER") {
-    return "Install Python 3.9+ or set opts.python / the tool envVar to that executable. Windows .cmd and .bat shims are rejected; use python.exe or py -3.";
+    return "Install Python 3.12+ or set opts.python / the tool envVar to that executable. Windows .cmd and .bat shims are rejected; use python.exe or py -3.";
   }
   if (code === "ESIGNAL") {
     return "The launcher forwards SIGINT and SIGTERM to the child and exits 2. Rerun; a signal is not a Python traceback.";

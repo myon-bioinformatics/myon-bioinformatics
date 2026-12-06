@@ -1,4 +1,4 @@
-"""Shared Python launcher for Node.js scripts (stdlib only, Python 3.9+).
+"""Shared Python launcher for Node.js scripts (stdlib only, Python 3.12+).
 
 Library: ``run(target, *args, node=..., input=..., timeout=..., max_input_bytes=...,
 response_max_bytes=..., env=..., env_var=...)`` returns stdout/stderr as ``bytes``.

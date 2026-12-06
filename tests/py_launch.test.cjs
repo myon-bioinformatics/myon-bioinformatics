@@ -401,10 +401,10 @@ describe("py_launch.resolvePython", () => {
   it("does not fall back when explicit envVar points at too-old python", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "py-launch-old-"));
     try {
-      const old = makeNodeCandidate(dir, "old", probeStubSource("3.8", false));
+      const old = makeNodeCandidate(dir, "old", probeStubSource("3.11", false));
       assert.throws(
         () => resolvePython({ candidates: [{ ...old, label: "$PY_LAUNCH_TEST_OLD", strict: true }] }),
-        (error) => /3\.9\+ required/.test(error.message),
+        (error) => /3\.12\+ required/.test(error.message),
       );
     } finally {
       rmTempDir(dir);
@@ -453,7 +453,7 @@ describe("py_launch.resolvePython", () => {
   it("fails clearly when no interpreter is available", () => {
     assert.throws(
       () => resolvePython({ candidates: [] }),
-      (error) => /Python 3\.9\+ required/.test(error.message),
+      (error) => /Python 3\.12\+ required/.test(error.message),
     );
   });
 
@@ -612,7 +612,7 @@ describe("py_launch.main (CLI passthrough)", () => {
     if (process.platform === "win32") return;
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "py-launch-cli-old-"));
     try {
-      const old = makeNodeCandidate(dir, "old-cli", probeStubSource("3.8", false));
+      const old = makeNodeCandidate(dir, "old-cli", probeStubSource("3.11", false));
       const shim = path.join(dir, "old-shim");
       fs.writeFileSync(shim, `#!/bin/sh\nexec "${process.execPath}" "${old.prefix[0]}" "$@"\n`, { mode: 0o755 });
       const script = path.join(FIXTURES, "echo_argv.py");
@@ -621,7 +621,7 @@ describe("py_launch.main (CLI passthrough)", () => {
         { PY_LAUNCH_TEST_OLD: shim },
       );
       assert.equal(result.status, 2);
-      assert.match(result.stderr, /3\.9\+ required/);
+      assert.match(result.stderr, /3\.12\+ required/);
     } finally {
       rmTempDir(dir);
     }
@@ -663,7 +663,7 @@ describe("py_launch.main (CLI passthrough)", () => {
     assert.equal(payload.exit_code, 2);
     assert.equal(payload.code, "ENOINTERPRETER");
     assert.match(payload.message, /missing-interpreter/);
-    assert.match(payload.hint, /Python 3\.9\+/);
+    assert.match(payload.hint, /Python 3\.12\+/);
   });
 
   for (const interruptFirst of [false, true]) {

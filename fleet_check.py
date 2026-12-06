@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Shared child-repository contract checks (stdlib only, Python 3.9+).
+"""Shared child-repository contract checks (stdlib only, Python 3.12+).
 
 Vendored as ``vendor/fleet_check.py``. Each child calls these from one
 ``tests/test_fleet.py`` instead of keeping per-repository copies of the same
@@ -717,7 +717,7 @@ def launcher_contract(root, env_var="FLEET_PYTHON", timeout=60, *, observe_proce
                                        text=True, encoding="utf-8", errors="replace", timeout=timeout)):
             assert (missing.returncode, missing.stdout, missing.stderr.count("\n")) == (2, "", 1), missing
             error = json.loads(missing.stderr)
-            assert (error["ok"], error["code"], error["exit_code"]) == (False, "ENOINTERPRETER", 2) and "Python 3.9+" in error["hint"], missing
+            assert (error["ok"], error["code"], error["exit_code"]) == (False, "ENOINTERPRETER", 2) and "Python 3.12+" in error["hint"], missing
         (tmp / "probe.cjs").write_text('require("node:assert/strict").deepEqual(process.argv.slice(2, -1), ["-S", "-I", "-c"]); '
                                        'console.log("3.12");\n', encoding="utf-8")
         library_checks = (
