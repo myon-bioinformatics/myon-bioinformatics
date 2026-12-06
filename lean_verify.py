@@ -1,4 +1,4 @@
-"""Run optional Lean checks with the Python standard library (Python 3.11+)."""
+"""Run optional Lean checks with the Python standard library (Python 3.12+)."""
 
 import argparse
 import hashlib

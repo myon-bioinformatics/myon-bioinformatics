@@ -23,7 +23,7 @@ __all__ = ["SCHEMA", "UvToolBuildError", "build", "check_entry", "default_comman
 
 SCHEMA = "uv-tool-build/1"
 DEFAULT_VERSION = "0.1.0"
-DEFAULT_REQUIRES_PYTHON = ">=3.11"
+DEFAULT_REQUIRES_PYTHON = ">=3.12"
 BUILD_REQUIRES = "setuptools>=68"
 _MODULE = re.compile(r"[a-z_][a-z0-9_]*")
 _COMMAND = re.compile(r"[a-z0-9][a-z0-9._-]*")
@@ -38,10 +38,7 @@ class UvToolBuildError(ValueError):
 
 
 def _stdlib_names() -> frozenset[str]:
-    names = getattr(sys, "stdlib_module_names", None)
-    if names is None:  # Python < 3.10 cannot tell stdlib from third-party.
-        raise UvToolBuildError("Python 3.10+ is required (sys.stdlib_module_names)")
-    return frozenset(names) | {"__future__"}
+    return frozenset(sys.stdlib_module_names) | {"__future__"}
 
 
 def default_command(entry: str | Path) -> str:

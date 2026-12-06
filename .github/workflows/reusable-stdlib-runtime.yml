@@ -10,9 +10,9 @@ on:
       python-versions:
         description: 'JSON array of Python versions on ubuntu-latest; "3.x" selects the newest managed Python'
         type: string
-        default: '["3.11","3.12","3.13","3.14"]'
+        default: '["3.12","3.13","3.14"]'
       extra-runners:
-        description: 'JSON array of extra matrix entries, e.g. [{"os":"windows-latest","python":"3.11"}]'
+        description: 'JSON array of extra matrix entries, e.g. [{"os":"windows-latest","python":"3.12"}]'
         type: string
         default: "[]"
       timeout-minutes:

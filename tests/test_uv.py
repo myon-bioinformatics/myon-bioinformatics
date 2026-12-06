@@ -497,7 +497,7 @@ def test_build_copies_entry_and_writes_pyproject(tmp_path):
     assert data["build-system"] == {"requires": ["setuptools>=68"], "build-backend": "setuptools.build_meta"}
     assert data["project"]["name"] == "blueprobe"
     assert data["project"]["version"] == "0.1.0"
-    assert data["project"]["requires-python"] == ">=3.11"
+    assert data["project"]["requires-python"] == ">=3.12"
     assert data["project"]["dependencies"] == []
     assert data["project"]["scripts"] == {"blueprobe": "blueprobe:main"}
     assert data["tool"]["setuptools"]["py-modules"] == ["blueprobe"]

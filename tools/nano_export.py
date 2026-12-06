@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Export Aoi's reviewed runtime-only locked requirements; never install or execute them.
 
-Python 3.11+ stdlib. The two input blobs, not a complete checkout or ancestry,
+Python 3.12+ stdlib. The two input blobs, not a complete checkout or ancestry,
 are verified against explicit source pins and the existing parent inventory.
 uv is a trusted local tool.
 """

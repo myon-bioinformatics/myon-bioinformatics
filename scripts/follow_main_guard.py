@@ -1,4 +1,4 @@
-"""Fail-closed push gate for reusable-follow-main (Python 3.11+, stdlib only).
+"""Fail-closed push gate for reusable-follow-main (Python 3.12+, stdlib only).
 
 The checked Git tree must equal the pushed tree. On concurrent main updates we
 replan native history on the latest base and check the new commit. Only ordinary

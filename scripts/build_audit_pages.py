@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Publishable audit build, Python 3.11+ standard library only.
+"""Publishable audit build, Python 3.12+ standard library only.
 
 No writes to GitHub. On any incomplete observation the deployed site is retained.
 """

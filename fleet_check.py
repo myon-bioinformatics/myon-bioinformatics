@@ -94,12 +94,7 @@ def check_scripts(root, patterns=("*.py", "*.mjs", "*.cjs", "scripts/*", "tools/
 
 
 def _stdlib_names() -> frozenset:
-    names = getattr(sys, "stdlib_module_names", None)   # Python 3.10+; 3.9 falls back to the stdlib directory
-    if names is None:
-        import sysconfig
-        lib = Path(sysconfig.get_paths()["stdlib"])
-        names = {p.stem if p.suffix == ".py" else p.name for p in lib.iterdir() if p.suffix == ".py" or (p / "__init__.py").is_file()}
-    return frozenset(names) | frozenset(sys.builtin_module_names) | {"__future__"}
+    return frozenset(sys.stdlib_module_names) | frozenset(sys.builtin_module_names) | {"__future__"}
 
 
 def check_imports(root, entry, allow=(), paths=(".",)) -> dict:

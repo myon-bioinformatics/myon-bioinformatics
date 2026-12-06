@@ -1,4 +1,4 @@
-"""Verify exported workspace JSON with Python 3.11+. Usage: python verify.py workspace.json"""
+"""Verify exported workspace JSON with Python 3.12+. Usage: python verify.py workspace.json"""
 import argparse
 import base64
 import binascii

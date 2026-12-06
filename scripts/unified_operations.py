@@ -1,4 +1,4 @@
-"""Read-only Pages view from the existing audit/evidence producers. Python 3.11+."""
+"""Read-only Pages view from the existing audit/evidence producers. Python 3.12+."""
 from __future__ import annotations
 import json
 import posixpath
@@ -1362,7 +1362,7 @@ def _audit_view(ui, data):
             + _plain(ui, ('対象', '確認結果', '次'), (('共通ビルダー', '📌 tools/uv_tool_build.py：既存証跡あり', '🔎 pin・hash・同梱module・CLI'),
                                                      ('生成カタログ', f"{(data.get('catalog') or {}).get('status') or '未取得'} / 観測親main {(data.get('catalog') or {}).get('ref') or '未取得'}",
                                                       (data.get('catalog') or {}).get('adoption') or '取得範囲を確認'),
-                                                     ('Node 26', 'Node 26：Pages CIで検証', 'Node 26上で再確認'), ('Python 3.11+', 'Python 3.11+：対応基準', '3.11で互換性確認'),
+                                                     ('Node 26', 'Node 26：Pages CIで検証', 'Node 26上で再確認'), ('Python 3.12+', 'Python 3.12+：対応基準', '3.12で互換性確認'),
                                                      ('setup-uv', '📌 version=latest', '🔎 全workflow・pinを確認'), ('依存削減', '✅ 追加依存なし', '🔎 描画・ビルド依存を確認'))))
     return html + _convergence(ui, data) + _ontology(ui, data)
 
@@ -1465,7 +1465,7 @@ def _plan_view(ui, data):
              ('調査中', '依存順序を再計算', '🔗 TopologicalSorter：順序・循環。重複ファイル・統合先を確認。'),
              ('着手中', 'CLIの受渡しを確認', '▶️ ErrorRoadRunner → olnm → BlueProbe → QueRyu/xprobe → 分析 → DRAgoWing。'),
              ('完了', '共通UIで組む', '🧰 PySaiyanWeBoo の views・records（🔎 🏷️ 📍 ↓↑）・code block、サイト共通のヘッダーと 🚪。この画面の独自スクリプト・独自のリンク列なし。GitHub判定は親で管理。'),
-             ('保留', '受入検証とPages差分確認', '🔎 Node 26 / Python 3.11+ / setup-uv / 狭幅 / 公開後CI。'))
+             ('保留', '受入検証とPages差分確認', '🔎 Node 26 / Python 3.12+ / setup-uv / 狭幅 / 公開後CI。'))
     return ('<div class="ui-grid">' + ''.join(f'<article class="ui-card"><p>{i + 1}. {_tag(ui, s)}</p><h3>{_e(t)}</h3><p>{_e(n)}</p></article>' for i, (s, t, n) in enumerate(steps)) + '</div>'
             + '<h2>🧭 画面・担当</h2>'
             + _plain(ui, ('表示', '統合先 / 所有する情報', '再利用・移管先'), (('GitHub証跡・PR一覧', 'Issue/PR：repo・番号。証跡：SHA・run/attempt/job。', 'GitHub固有のモデルは利用側'),

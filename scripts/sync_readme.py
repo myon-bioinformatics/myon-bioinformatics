@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """🔁 Rewrite README.md's synced blocks (header, profile, projects, footer) from myon-bioinformatics.github.io main.
 
-Python 3.11+, standard library only. ``readme_blocks`` turns the canonical JSON (profile, projects, api/repos, services) into the
+Python 3.12+, standard library only. ``readme_blocks`` turns the canonical JSON (profile, projects, api/repos, services) into the
 four blocks and ``sync`` writes them between their markers; ``python3 -S scripts/sync_readme.py`` fetches and rewrites README.md.
 """
 from __future__ import annotations

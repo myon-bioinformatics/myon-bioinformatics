@@ -300,12 +300,12 @@ Experiments in short expressions that keep their meaning for a given reader: whi
 <!-- QUICKSTART:START -->
 ## CLI quick start
 
-Python 3.11+ を基本とし（✅ 3.12 は SHA 照合で確認済み ／ 🧪 実装とテストは最新の 3.x ／ ⭐ 推奨: 最新の 3.x）、JavaScript を使う入口は Node 26。Python は uv で管理する。CI は `setup-uv` の `version: latest` を使用し、Python の準備も同じ step にまとめる。基本実行は標準ライブラリ中心で、テスト・ブラウザ・実トークン計測の依存は必要時に追加する。
+Python 3.12+ を基本とし（✅ 3.12 は SHA 照合で確認済み ／ 🧪 実装とテストは最新の 3.x ／ ⭐ 推奨: 最新の 3.x）、JavaScript を使う入口は Node 26。Python は uv で管理する。CI は `setup-uv` の `version: latest` を使用し、Python の準備も同じ step にまとめる。基本実行は標準ライブラリ中心で、テスト・ブラウザ・実トークン計測の依存は必要時に追加する。
 
 | プロジェクト | 役割 | 前提 | 期待出力・失敗時の確認 |
 | --- | --- | --- | --- |
-| [olnm](https://github.com/myon-bioinformatics/OneLaunchNumerousModules#readme) | シェル作業・計算・標準ライブラリツールの共通入口 | Linux / WSL の bash・zsh、Python 3.11+、uv。Git ソース取得には Git と通信 | `42`。見つからなければ `uv tool list` / `uv tool update-shell`。引用符なしの乗算は `mul` を使う |
-| [TalkCompress](https://github.com/myon-bioinformatics/TalkCompress#readme) | 共有規則に応じた表現の短縮と品質評価 | Python 3.11+、uv、clone 済みのリポジトリ | 下の例は `ASAP`。失敗時は cwd・入力・`uv sync --locked` を確認。実トークン計測は tokenizer の取得・キャッシュ、描画は browser group を確認 |
+| [olnm](https://github.com/myon-bioinformatics/OneLaunchNumerousModules#readme) | シェル作業・計算・標準ライブラリツールの共通入口 | Linux / WSL の bash・zsh、Python 3.12+、uv。Git ソース取得には Git と通信 | `42`。見つからなければ `uv tool list` / `uv tool update-shell`。引用符なしの乗算は `mul` を使う |
+| [TalkCompress](https://github.com/myon-bioinformatics/TalkCompress#readme) | 共有規則に応じた表現の短縮と品質評価 | Python 3.12+、uv、clone 済みのリポジトリ | 下の例は `ASAP`。失敗時は cwd・入力・`uv sync --locked` を確認。実トークン計測は tokenizer の取得・キャッシュ、描画は browser group を確認 |
 
 ### olnm
 

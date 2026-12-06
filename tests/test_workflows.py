@@ -513,7 +513,7 @@ def _load():
 def test_inputs_and_matrix_come_from_the_caller():
     inputs, job = _load()
     assert inputs["commands"]["required"] is True
-    assert inputs["python-versions"]["default"] == '["3.11","3.12","3.13","3.14"]'
+    assert inputs["python-versions"]["default"] == '["3.12","3.13","3.14"]'
     assert inputs["extra-runners"]["default"] == "[]"
     matrix = job["strategy"]["matrix"]
     assert matrix["python"] == "${{ fromJSON(inputs.python-versions) }}"
@@ -637,7 +637,7 @@ PYTEST_WORKFLOWS = (
 
 def test_dev_group_matches_requirements_lower_bounds():
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    assert project["project"]["requires-python"] == ">=3.11"
+    assert project["project"]["requires-python"] == ">=3.12"
     assert project["project"]["dependencies"] == []
     assert project["tool"]["uv"]["package"] is False
     assert project["dependency-groups"]["pytest-only"] == ["pytest>=8"]
