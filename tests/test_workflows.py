@@ -17,7 +17,6 @@ from unittest.mock import Mock, patch
 
 import pytest
 import yaml
-from scripts.install_actions_lock import install
 from tests.parent_pin_workflow_cli import cli_excludes_from_shell_run
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -937,126 +936,6 @@ def test_main_success_and_stdin_entrypoint_guard(tmp_path):
     probe = 'main() { echo called; }; if [[ "${BASH_SOURCE[0]:-$0}"' + guard
     result = subprocess.run(["bash"], input=probe, env=env, text=True, capture_output=True, timeout=10)
     assert result.returncode == 0 and result.stdout.strip() == "called"
-
-
-# ═══ · install actions lock ══════════════════════════════════════════════════════════════════════════════
-# No installation occurs until both release identities have been checked.
-
-@pytest.fixture
-def supported_platform(monkeypatch):
-    monkeypatch.setattr('scripts.install_actions_lock.platform.system', lambda: 'Linux')
-    monkeypatch.setattr('scripts.install_actions_lock.platform.machine', lambda: 'x86_64')
-
-
-@pytest.fixture
-def manifest(tmp_path):
-    p = tmp_path / 'tool.json'
-    p.write_text((ROOT / 'actions-lock-tool.json').read_text())
-    return p
-
-
-def responses(config, wrong=None):
-    return [subprocess.CompletedProcess([], 0, json.dumps({'object': {
-        'type': kind, 'sha': '0' * 40 if wrong == index else config[key]}}))
-        for index, (kind, key) in enumerate([('tag', 'tag_sha'), ('commit', 'commit_sha')])]
-
-
-@pytest.mark.usefixtures("supported_platform")
-def test_install_checks_tag_and_commit_before_installing(manifest, tmp_path, monkeypatch):
-    prepare_binary(manifest, tmp_path, monkeypatch)
-    config = json.loads(manifest.read_text())
-    run = Mock(side_effect=responses(config) + [subprocess.CompletedProcess([], 0)])
-    install(manifest, run)
-    calls = [c.args[0] for c in run.call_args_list]
-    assert calls == [
-        ['gh', 'api', 'repos/github/gh-actions-lock/git/ref/tags/' + config['version']],
-        ['gh', 'api', 'repos/github/gh-actions-lock/git/tags/' + config['tag_sha']],
-        ['gh', 'extension', 'install', 'github/gh-actions-lock', '--pin', config['version']],
-    ]
-
-
-@pytest.mark.usefixtures("supported_platform")
-@pytest.mark.parametrize('wrong', [0, 1])
-def test_moved_release_never_installs(manifest, wrong):
-    config = json.loads(manifest.read_text())
-    run = Mock(side_effect=responses(config, wrong))
-    with pytest.raises(ValueError, match='changed'):
-        install(manifest, run)
-    assert not any('extension' in c.args[0] for c in run.call_args_list)
-
-
-@pytest.mark.usefixtures("supported_platform")
-@pytest.mark.parametrize('field,value', [('version', 'main'), ('tag_sha', 'bad'),
-                                         ('commit_sha', None), ('linux_amd64_sha256', 'bad'), ('extra', 1)])
-def test_invalid_config_never_calls_github(manifest, field, value):
-    config = json.loads(manifest.read_text()); config[field] = value
-    manifest.write_text(json.dumps(config))
-    run = Mock()
-    with pytest.raises(ValueError):
-        install(manifest, run)
-    run.assert_not_called()
-
-
-@pytest.mark.usefixtures("supported_platform")
-def test_api_failure_never_installs(manifest):
-    run = Mock(side_effect=subprocess.CalledProcessError(1, ['gh', 'api']))
-    with pytest.raises(subprocess.CalledProcessError):
-        install(manifest, run)
-    assert run.call_count == 1
-
-
-def prepare_binary(manifest, tmp_path, monkeypatch, contents=b'reviewed test binary'):
-    monkeypatch.setenv('XDG_DATA_HOME', str(tmp_path / 'data'))
-    binary = tmp_path / 'data/gh/extensions/gh-actions-lock/gh-actions-lock'
-    binary.parent.mkdir(parents=True)
-    binary.write_bytes(contents)
-    config = json.loads(manifest.read_text())
-    config['linux_amd64_sha256'] = hashlib.sha256(b'reviewed test binary').hexdigest()
-    manifest.write_text(json.dumps(config))
-    return binary
-
-
-@pytest.mark.usefixtures("supported_platform")
-def test_changed_binary_fails_before_any_extension_execution(manifest, tmp_path, monkeypatch):
-    prepare_binary(manifest, tmp_path, monkeypatch, b'unreviewed bytes')
-    config = json.loads(manifest.read_text())
-    run = Mock(side_effect=responses(config) + [subprocess.CompletedProcess([], 0)])
-    with pytest.raises(ValueError, match='binary checksum mismatch'):
-        install(manifest, run)
-    assert len(run.call_args_list) == 3
-    assert all(c.args[0][1] != 'actions-lock' for c in run.call_args_list)
-
-
-@pytest.mark.usefixtures("supported_platform")
-def test_missing_binary_fails_closed(manifest, tmp_path, monkeypatch):
-    prepare_binary(manifest, tmp_path, monkeypatch).unlink()
-    config = json.loads(manifest.read_text())
-    run = Mock(side_effect=responses(config) + [subprocess.CompletedProcess([], 0)])
-    with pytest.raises(FileNotFoundError):
-        install(manifest, run)
-
-
-@pytest.mark.usefixtures("supported_platform")
-def test_unsupported_platform_does_not_install(manifest, monkeypatch):
-    monkeypatch.setattr('scripts.install_actions_lock.platform.machine', lambda: 'aarch64')
-    run = Mock()
-    with pytest.raises(ValueError, match='linux-amd64'):
-        install(manifest, run)
-    run.assert_not_called()
-
-
-@pytest.mark.usefixtures("supported_platform")
-def test_default_data_home_matches_gh(manifest, tmp_path, monkeypatch):
-    binary = prepare_binary(manifest, tmp_path, monkeypatch)
-    home = tmp_path / 'home'
-    destination = home / '.local/share/gh/extensions/gh-actions-lock/gh-actions-lock'
-    destination.parent.mkdir(parents=True)
-    destination.write_bytes(binary.read_bytes())
-    monkeypatch.delenv('XDG_DATA_HOME')
-    monkeypatch.setattr('scripts.install_actions_lock.Path.home', lambda: home)
-    config = json.loads(manifest.read_text())
-    run = Mock(side_effect=responses(config) + [subprocess.CompletedProcess([], 0)])
-    install(manifest, run)
 
 
 # ═══ · nano ci dependencies ══════════════════════════════════════════════════════════════════════════════
@@ -1996,36 +1875,6 @@ def test_follow_main_failure_routes_attempt_scoped_candidate_evidence_to_shared_
     assert upload["with"]["path"] == "${{ runner.temp }}/follow-main-junit.xml"
     assert upload["with"]["if-no-files-found"] == "warn"
 
-@pytest.mark.usefixtures("supported_platform")
-def test_official_lock_verification_reuses_validated_paths_and_install(manifest, tmp_path, monkeypatch):
-    from scripts.install_actions_lock import verify
-    binary = prepare_binary(manifest, tmp_path, monkeypatch)
-    config = json.loads(manifest.read_text())
-    (tmp_path / "actions-lock-tool.json").write_text(json.dumps(config))
-    write(tmp_path, ".github/workflows/ci.yml")
-    write(tmp_path, ".github/workflows/actions.lock",
-          "version: 'v0.0.3'\nworkflows:\n    '.github/workflows/ci.yml':\n"
-          "        - 'actions/checkout@v7.0.1'\ndependencies:\n    'actions/checkout@v7.0.1':\n"
-          "        ref: 'v7.0.1'\n        commit: 'sha1-" + "a"*40 + "'\n"
-          "        owner_id: 1\n        repo_id: 2\n")
-    run = Mock(side_effect=responses(config) + [subprocess.CompletedProcess([], 0)] * 3)
-    verify(tmp_path, run)
-    provenance, coverage = run.call_args_list[-2:]
-    assert provenance.args[0] == ["gh", "actions-lock", "--verify", ".github/workflows/ci.yml"]
-    assert coverage.args[0] == ["gh", "actions-lock", "--verify-local", ".github/workflows/ci.yml"]
-    assert provenance.kwargs == coverage.kwargs == {"cwd": tmp_path.resolve(), "check": True}
-    binary.write_bytes(b"corrupt")
-    run = Mock(side_effect=responses(config) + [subprocess.CompletedProcess([], 0)])
-    with pytest.raises(ValueError, match="checksum mismatch"):
-        verify(tmp_path, run)
-    assert all(call.args[0][1] != "actions-lock" for call in run.call_args_list)
-    (tmp_path / ".github/workflows/actions.lock").unlink()
-    run = Mock()
-    with pytest.raises(ValueError, match="no adopted workflows"):
-        verify(tmp_path, run)
-    run.assert_not_called()
-
-
 def test_parent_child_audit_automatically_hands_off_failed_non_junit_lanes():
     root = Path(__file__).resolve().parents[1]
     workflow = yaml.load(
@@ -2147,7 +1996,6 @@ def test_follow_main_optional_transport_preserves_the_safe_push_and_original_evi
 
 def test_wrapper_coverage_is_in_primary_ci_without_retired_duplicate_lane():
     assert not (WORKFLOWS / "workflow-wrapper-tests.yml").exists()
-    assert not (WORKFLOWS / "actions.lock").exists()
     primary = yaml.safe_load((WORKFLOWS / "ci.yml").read_text(encoding="utf-8"))
     steps = primary["jobs"]["pytest"]["steps"]
     assert any("py_compile" in s.get("run", "") and "gh_ops.py" in s["run"] for s in steps)

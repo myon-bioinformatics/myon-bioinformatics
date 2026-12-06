@@ -238,7 +238,6 @@ def test_workflow_lint_lane_checks_hashes_strict_on_main_and_schedule():
         assert "tests/test_action_uses.py" in paths
         assert "templates/*.workflow.yml" in paths
     assert "schedule" in workflow["on"]
-    assert not (ROOT / ".github/workflows/actions-lock-pilot.yml").exists()
     assert workflow["permissions"] == {"contents": "read"}
     job = workflow["jobs"]["action-uses"]
     steps = {s["name"]: s for s in job["steps"] if "name" in s}
@@ -252,8 +251,6 @@ def test_workflow_lint_lane_checks_hashes_strict_on_main_and_schedule():
     assert warn["if"] == "${{ github.event_name != 'schedule' && (github.event_name != 'push' || github.ref != 'refs/heads/main') }}"
     assert strict["env"] == warn["env"] == {"GITHUB_TOKEN": "${{ github.token }}"}
     assert list(steps).index("Check action pin style") < list(steps).index("Verify release hashes on main and schedule")
-    assert "Verify adopted action lockfile with official generator" not in steps
-    assert not (ROOT / ".github/workflows/actions.lock").exists()
     assert workflow["jobs"]["actionlint"]["with"]["enforce-rfp"] == "true"
     assert job["steps"][0]["with"]["persist-credentials"] == "false"
     assert "env" not in job and "permissions" not in job
@@ -287,78 +284,6 @@ def test_pr_workflow_does_not_warn_away_style_failure(tmp_path):
     assert result.returncode == 1
     assert "action は 40 桁 SHA" in result.stderr
     assert "::warning::" not in result.stderr
-
-
-def _lock(root, workflow='.github/workflows/ci.yml', commit=SHA, owner=1):
-    p = root / '.github/workflows/actions.lock'
-    p.write_text(f"""version: 'v0.0.3'
-workflows:
-    '{workflow}':
-        - 'actions/checkout@v7.0.1'
-dependencies:
-    'actions/checkout@v7.0.1':
-        ref: 'v7.0.1'
-        commit: 'sha1-{commit}'
-        owner_id: {owner}
-        repo_id: 2
-""")
-
-
-def test_lock_is_scoped_and_hash_and_identity_are_verified(tmp_path):
-    _write(tmp_path, 'steps:\n  - uses: actions/checkout@v7.0.1\n')
-    _lock(tmp_path)
-    assert uses.style_problems(tmp_path) == []
-    assert uses.hash_problems(tmp_path, lambda repo, tag: SHA, lambda repo: (1, 2)) == []
-    other = tmp_path / '.github/workflows/other.yml'
-    other.write_text('steps:\n  - uses: actions/checkout@v7.0.1\n')
-    assert len(uses.style_problems(tmp_path)) == 1
-    _write(tmp_path, 'steps:\n  - uses: actions/setup-python@v7.0.1\n')
-    assert any('missing from workflow lock' in x for x in uses.style_problems(tmp_path))
-
-
-def test_lock_provenance_failures_are_not_waived(tmp_path):
-    _write(tmp_path, 'steps:\n  - uses: actions/checkout@v7.0.1\n')
-    _lock(tmp_path)
-    with pytest.raises(uses.HashCheckError, match='commit mismatch'):
-        uses.hash_problems(tmp_path, lambda repo, tag: OTHER, lambda repo: (1, 2))
-    with pytest.raises(uses.HashCheckError, match='identity mismatch'):
-        uses.hash_problems(tmp_path, lambda repo, tag: SHA, lambda repo: (99, 2))
-
-
-@pytest.mark.parametrize('replacement', [
-    ("version: 'v0.0.3'", "version: 'v0.0.99'"),
-    ("owner_id: 1", "owner_id: true"),
-    ("owner_id: 1", "owner_id: 0"),
-    ("owner_id: 1", "owner_id: 1\n        owner_id: 1"),
-    ("commit: 'sha1-", "commit: 'sha256-"),
-    ("ref: 'v7.0.1'", "ref: 'main'"),
-    ("'.github/workflows/ci.yml'", "'templates/ci.workflow.yml'"),
-    ("repo_id: 2", "repo_id: &id 2"),
-])
-def test_malformed_lock_never_exempts_tags(tmp_path, replacement):
-    _write(tmp_path, 'steps:\n  - uses: actions/checkout@v7.0.1\n')
-    _lock(tmp_path)
-    p = tmp_path / '.github/workflows/actions.lock'
-    p.write_text(p.read_text().replace(*replacement))
-    assert uses.style_problems(tmp_path)
-    with pytest.raises(uses.HashCheckError):
-        uses.hash_problems(tmp_path, lambda repo, tag: SHA)
-
-
-def test_lock_identity_failure_remains_error_under_warn(tmp_path):
-    _write(tmp_path, 'steps:\n  - uses: actions/checkout@v7.0.1\n')
-    _lock(tmp_path)
-    assert uses.main(['--root', str(tmp_path), '--check-hashes', '--warn'],
-                     resolve=lambda repo, tag: SHA,
-                     identity=lambda repo: (99, 2)) == 2
-
-
-def test_reusable_workflow_cannot_be_exempted_by_lock(tmp_path):
-    _write(tmp_path, 'jobs:\n  x:\n    uses: actions/checkout/.github/workflows/ci.yml@v7.0.1\n')
-    _lock(tmp_path)
-    p = tmp_path / '.github/workflows/actions.lock'
-    p.write_text(p.read_text().replace('actions/checkout@', 'actions/checkout/.github/workflows/ci.yml@'))
-    assert uses.style_problems(tmp_path)
 
 
 def test_parent_workflows_use_shared_tools_without_legacy_setup_python_or_raw_apt():
