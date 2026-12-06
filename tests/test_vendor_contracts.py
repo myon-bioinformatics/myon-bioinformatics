@@ -200,9 +200,6 @@ POST_BASELINE_ENROLLMENTS = {
                                                         "vendor/pythdragoras.py", "vendor/pythdragoras-LICENSE",
                                                         # cli_args vendored with the run_cli adoption (SciSeqInfSuites #113).
                                                         "vendor/cli_args.py"},
-    # check_scripts (parent #328): PySaiyanWeBoo and Ironmate (above) lock it after the parent registers it;
-    # Aoi locks it first and the parent registers and re-observes it together.
-    "myon-bioinformatics/PySaiyanWeBoo": {"vendor/fleet_check.py"},
     # Aoi's cli_args adoption and the xprobe parity migration (#352) postdate
     # the immutable recorded observation; retain exact live-lock checks.
     "myon-bioinformatics/Aoi": {"vendor/fleet_check.py", "vendor/cli_args.py",
@@ -216,8 +213,8 @@ POST_BASELINE_ENROLLMENTS = {
         "vendor/fleet_check.py", "vendor/cli_args.py", "vendor/cli_args-LICENSE"},
     "myon-bioinformatics/yourself": {
         "vendor/fleet_check.py", "vendor/cli_args.py", "vendor/cli_args-LICENSE"},
-    # BrowserTestKit #195 / PySaiyanWeBoo #170 vendor cli_args for their tests (run_cli); PySaiyanWeBoo keeps
-    # fleet_check from the unpack above. Both destinations stay out of observations that predate those merges.
+    # BrowserTestKit #195 / PySaiyanWeBoo #170 vendor cli_args for their tests (run_cli); PySaiyanWeBoo also locks
+    # fleet_check (check_scripts, parent #328). These destinations stay out of observations that predate those merges.
     "myon-bioinformatics/BrowserTestKit": {"vendor/cli_args.py", "vendor/cli_args-LICENSE"},
     "myon-bioinformatics/PySaiyanWeBoo": {
         "vendor/fleet_check.py", "vendor/cli_args.py", "vendor/cli_args-LICENSE",
@@ -299,6 +296,16 @@ POST_BASELINE_REPLACEMENTS = {
             {"repository": "myon-bioinformatics/PySaiyanWeBoo", "source": "workbench/style.css", "destination": "vendor/workbench/style.css"},
             {"repository": "myon-bioinformatics/PySaiyanWeBoo", "source": "workbench/async-task.js", "destination": "vendor/workbench/async-task.js"},
         ],
+        "added": [],
+    },
+    # 2026-12-06: the published PySaiyanWeBoo assets moved from tools/vendor/web-ui/ to tools/vendor/pswb/.
+    "myon-bioinformatics/myon-bioinformatics.github.io": {
+        "retired": [{"repository": "myon-bioinformatics/PySaiyanWeBoo", "source": "LICENSE", "destination": "tools/vendor/web-ui/LICENSE"}],
+        "added": [{"repository": "myon-bioinformatics/PySaiyanWeBoo", "source": "LICENSE", "destination": "tools/vendor/pswb/LICENSE"}],
+    },
+    # 2026-12-06: tools/vendor/LICENSE was byte-identical to PySaiyanWeBoo's own LICENSE.
+    "myon-bioinformatics/PySaiyanWeBoo": {
+        "retired": [{"repository": "myon-bioinformatics/Ironmate", "source": "LICENSE", "destination": "tools/vendor/LICENSE"}],
         "added": [],
     },
     # 📦 The audit pages render through the pinned PySaiyanWeBoo package (pyproject pages group) instead of a copy.

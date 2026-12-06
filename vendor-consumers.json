@@ -389,11 +389,6 @@
           "license": "vendor/cli_args-LICENSE"
         },
         {
-          "repository": "myon-bioinformatics/Ironmate",
-          "source": "LICENSE",
-          "destination": "tools/vendor/LICENSE"
-        },
-        {
           "repository": "myon-bioinformatics/myon-bioinformatics",
           "source": "njs_launch.py",
           "destination": "vendor/njs_launch.py"
@@ -679,7 +674,7 @@
         {
           "repository": "myon-bioinformatics/PySaiyanWeBoo",
           "source": "LICENSE",
-          "destination": "tools/vendor/web-ui/LICENSE"
+          "destination": "tools/vendor/pswb/LICENSE"
         },
         {
           "repository": "myon-bioinformatics/myon-bioinformatics",
