@@ -168,20 +168,20 @@ def test_ghi_pr_contract_matches_legacy_pr_status_identity(monkeypatch):
     (("success", "failure"), "failed"),
     (("success", "cancelled"), "failed"),
 ])
-def test_ghi_checks_contract_matches_compatibility_shape(monkeypatch, conclusions, state):
+def test_checks_status_matches_ghi_checks_for_sha(monkeypatch, conclusions, state):
     runs = [check_run("unit", conclusion=conclusions[0], annotations=3),
             check_run("lint", conclusion=conclusions[1], run_id=2)]
     client, _ = client_for({("GET", f"/repos/octo/demo/commits/{HEAD}/check-runs"): reply({"check_runs": runs})})
-    legacy = gh_ops.checks_status(REPO, HEAD, min_checks=2, client=client)
+    observed = gh_ops.checks_status(REPO, HEAD, min_checks=2, client=client)
     def fake_request(method, path, payload=None, transport="auto", timeout=30, mutating=False):
         assert method == "GET"
         return {"total_count": len(runs), "check_runs": runs}
     monkeypatch.setattr(gh_identity, "request", fake_request)
     current = gh_identity.checks_for_sha(REPO, HEAD, min_checks=2)
-    assert current["sha"] == legacy["sha"]
-    assert current["state"] == legacy["state"] == state
-    assert current["count"] == legacy["total"] == 2
-    assert current["checks"][0]["annotations_count"] == legacy["runs"][0]["annotations_count"] == 3
+    assert current["sha"] == observed["sha"]
+    assert current["state"] == observed["state"] == state
+    assert current["count"] == observed["count"] == 2
+    assert current["checks"] == observed["checks"]
 
 # --- pr-status / runs / workflow-state ----------------------------------------------
 
@@ -273,8 +273,7 @@ def test_check_summary_delegates_classification_to_ghi(monkeypatch):
     runs = [check_run("unit", annotations=3)]
     result = gh_ops._summarize_checks(runs, 1)
     assert result["ok"] is True
-    assert result["runs"][0]["head_sha"] == HEAD
-    assert result["runs"][0]["annotations_count"] == 3
+    assert result["checks"][0]["annotations_count"] == 3
     assert calls == [(runs, 1, 1)]
 
 
@@ -447,7 +446,7 @@ def test_checks_wait_polls_until_complete():
         reply({"check_runs": [check_run("unit", conclusion=None, status="in_progress")]}),
         reply({"check_runs": [check_run("unit"), check_run("lint", conclusion="skipped", run_id=2)]}),
     ]}, min_checks=2)
-    assert result["ok"] is True and result["succeeded"] == 1 and clock.sleeps == [10]
+    assert result["ok"] is True and result["by_conclusion"] == {"skipped": 1, "success": 1} and clock.sleeps == [10]
 
 
 def test_checks_wait_failure_reports_annotations(capsys):

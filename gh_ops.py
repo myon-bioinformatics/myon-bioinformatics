@@ -464,36 +464,22 @@ def _check_runs(client: Client, repo: str, sha: str) -> list:
 
 
 def _summarize_checks(runs: list, min_checks: int) -> dict:
-    """Compatibility shape over GHI's canonical pure check classification."""
+    """GHI's check classification plus the pass verdict and a one-line reason."""
     summary = gh_identity.summarize_checks(runs, len(runs), min_checks)
-    normalized = summary["checks"]
-    pending = [run for run in normalized if run.get("status") != "completed"]
-    failed = [run for run in normalized
-              if run.get("status") == "completed" and
-              run.get("conclusion") not in PASSING_CONCLUSIONS]
-    succeeded = [run for run in normalized if run.get("conclusion") == "success"]
-    if len(normalized) < min_checks:
-        reason = f"only {len(normalized)} check run(s), expected at least {min_checks}"
+    checks = summary["checks"]
+    pending = [run for run in checks if run["status"] != "completed"]
+    failed = [run for run in checks if run["status"] == "completed" and run["conclusion"] not in PASSING_CONCLUSIONS]
+    if summary["count"] < min_checks:
+        reason = f"only {summary['count']} check run(s), expected at least {min_checks}"
     elif pending:
         reason = f"{len(pending)} check run(s) still pending"
     elif failed:
-        reason = f"{len(failed)} check run(s) failed: " + ", ".join(sorted(run.get("name", "?") for run in failed))
-    elif not succeeded:
+        reason = f"{len(failed)} check run(s) failed: " + ", ".join(sorted(run["name"] or "?" for run in failed))
+    elif summary["state"] != "green":
         reason = "no check run concluded success (all skipped/neutral)"
     else:
         reason = ""
-    return {
-        "ok": summary["state"] == "green",
-        "reason": reason,
-        "total": summary["count"],
-        "pending": len(pending),
-        "failed": len(failed),
-        "succeeded": len(succeeded),
-        "runs": [
-            {**run, "head_sha": original.get("head_sha")}
-            for run, original in zip(normalized, runs)
-        ],
-    }
+    return {**summary, "ok": summary["state"] == "green", "reason": reason}
 
 
 def checks_status(repo: str, sha: str, *, min_checks: int = 1, client: Client | None = None) -> dict:
@@ -501,14 +487,7 @@ def checks_status(repo: str, sha: str, *, min_checks: int = 1, client: Client | 
     if min_checks < 1:
         raise GhOpsError("--min must be at least 1; zero check runs never counts as green")
     repo, sha = _repo(repo), _sha(sha)
-    summary = _summarize_checks(_check_runs(_client(client), repo, sha), min_checks)
-    if summary["ok"]:
-        state = "green"
-    elif summary["pending"] or summary["total"] < min_checks:
-        state = "pending"
-    else:
-        state = "failed"
-    return {"sha": sha, "state": state, **summary}
+    return {"sha": sha, **_summarize_checks(_check_runs(_client(client), repo, sha), min_checks)}
 
 
 def _activity_digest(items: list) -> dict:
@@ -797,13 +776,13 @@ def checks_wait(repo: str, sha: str, *, min_checks: int = 1, timeout: float = 60
     while True:
         runs = _check_runs(client, repo, sha)
         summary = _summarize_checks(runs, min_checks)
-        if summary["total"] >= min_checks and not summary["pending"]:
+        if summary["state"] != "pending":
             break
         if clock() >= deadline:
             summary.update(ok=False, reason="timeout: " + summary["reason"])
             return {"sha": sha, "timed_out": True, **summary}
         sleep(interval)
-    for run in summary["runs"]:
+    for run in summary["checks"]:
         if run["annotations_count"]:
             annotations = client.paginate(f"/repos/{repo}/check-runs/{run['id']}/annotations")
             run["annotations"] = [
@@ -2202,7 +2181,7 @@ def pr_merge(repo: str, number: int, *, sha: str, min_checks: int = 1, method: s
         if not checks["ok"]:
             failures.append(checks["reason"])
     else:
-        checks = {"ok": False, "reason": "not evaluated: --sha does not identify the PR head", "runs": []}
+        checks = {"ok": False, "reason": "not evaluated: --sha does not identify the PR head", "checks": []}
     result = {"ok": False, "dry_run": not write, "pre_merge": pre_merge, "checks": checks,
               "merged": False, "merge_sha": None, "failures": failures,
               "merge_method": method, "merge_method_source": method_source,
@@ -3842,6 +3821,11 @@ def url_raw(repo: str, ref: str, path: str) -> dict:
 
 # --- CLI adapter ----------------------------------------------------------------
 
+def _by_conclusion(summary: dict) -> str:
+    """``success 3/failure 1`` from GHI's per-conclusion counts."""
+    return "/".join(f"{name} {count}" for name, count in summary["by_conclusion"].items()) or "none"
+
+
 def _render(command: str, result: dict) -> str:
     if command == "fleet-apply":
         mode = "plan" if result["dry_run"] else "apply"
@@ -3913,8 +3897,7 @@ def _render(command: str, result: dict) -> str:
         checks = r["checks"]
         return (f"#{r['number']} {r['state']} draft={r['draft']} merged={r['merged']} "
                 f"head={str(r['head_sha'])[:12]} checks={checks['state']} "
-                f"({checks['succeeded']} success/{checks['failed']} failed/{checks['pending']} pending, "
-                f"{checks['total']} total) comments={r['activity']['issue_comments']['count']} "
+                f"({_by_conclusion(checks)}, {checks['count']} total) comments={r['activity']['issue_comments']['count']} "
                 f"reviews={r['activity']['reviews']['count']} inline={r['activity']['review_comments']['count']}")
     if command == "pr-diff":
         if not result["events"]:
@@ -3922,11 +3905,10 @@ def _render(command: str, result: dict) -> str:
         return "\n".join([f"#{result['number']} {len(result['events'])} change(s)"] + [
             f"  {event['type']}: {event.get('from')!r} -> {event.get('to')!r}" for event in result["events"]])
     if command == "checks-wait":
-        lines = [f"{'OK' if result['ok'] else 'NG'} {result['sha'][:12]}: {result['succeeded']} success, "
-                 f"{result['failed']} failed, {result['pending']} pending of {result['total']}"
+        lines = [f"{'OK' if result['ok'] else 'NG'} {result['sha'][:12]}: {_by_conclusion(result)} of {result['count']}"
                  + (f" -- {result['reason']}" if result["reason"] else "")]
-        for run in result["runs"]:
-            lines.append(f"  {run['name']}: {run['conclusion'] or run['status']} (head {str(run['head_sha'])[:12]})")
+        for run in result["checks"]:
+            lines.append(f"  {run['name']}: {run['conclusion'] or run['status']}")
             for note in run.get("annotations", []):
                 lines.append(f"    [{note['level']}] {note['title'] or ''}: {note['message']}")
         return "\n".join(lines)

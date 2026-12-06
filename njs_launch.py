@@ -565,15 +565,6 @@ def run(
     )
 
 
-def run_node(
-    target: Union[str, os.PathLike[str]],
-    *args: Union[str, os.PathLike[str]],
-    **kwargs: Any,
-) -> subprocess.CompletedProcess:
-    """Alias for :func:`run` matching the cli_args helper name."""
-    return run(target, *args, **kwargs)
-
-
 def main(
     script_path: Union[str, os.PathLike[str]],
     opts: Optional[Mapping[str, Any]] = None,
