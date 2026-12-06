@@ -149,6 +149,13 @@ class FollowMainGuardTests(unittest.TestCase):
         self.assertNotEqual(p.returncode, 0)
         self.assertFalse((self.repo / ".vendor-sync-tools").exists())
 
+    def assert_check_accounting(self, audit, **counts):
+        totals = audit["check_publication"]
+        self.assertEqual(sum(row["check_runs"] for row in totals.values()), audit["check_runs"])
+        self.assertEqual(sum(row["elapsed_ms"] for row in totals.values()), audit["check_elapsed_ms"])
+        self.assertEqual({key: row["check_runs"] for key, row in totals.items()},
+                         {key: counts.get(key, 0) for key in totals})
+
     def test_normal_push_checks_once_and_records_tree(self):
         self.add()
         p, a = self.run_gate()
@@ -158,6 +165,7 @@ class FollowMainGuardTests(unittest.TestCase):
         self.assertEqual(a["final_tree_sha"], a["validated_tree_sha"])
         self.assertEqual(self.remote_head(), a["final_commit_sha"])
         self.assertTrue(a["sources"])
+        self.assert_check_accounting(a, published_exact=1)
         self.assertEqual((self.root / "gate-output").read_text(),
                          f'result_commit_sha={a["final_commit_sha"]}\nresult_tree_sha={a["final_tree_sha"]}\n')
 
@@ -166,6 +174,7 @@ class FollowMainGuardTests(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertEqual(a["status"], "unchanged")
         self.assertEqual(a["check_runs"], 0)
+        self.assert_check_accounting(a)
         self.assertEqual(self.remote_head(), self.initial)
         self.assertEqual((self.root / "gate-output").read_text(),
                          f'result_commit_sha={self.initial}\nresult_tree_sha={git(self.repo, "rev-parse", "HEAD^{tree}")}\n')
@@ -280,6 +289,7 @@ class FollowMainGuardTests(unittest.TestCase):
         p, a = self.run_gate()
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertEqual(a["check_runs"], 1)
+        self.assert_check_accounting(a, published_tree_only=1)
         self.assertEqual((self.root / "gate-output").read_text(),
                          f'result_commit_sha={a["final_commit_sha"]}\nresult_tree_sha={a["final_tree_sha"]}\n')
 
@@ -364,6 +374,7 @@ class FollowMainGuardTests(unittest.TestCase):
         self.assertEqual(a["last_check_exit_code"], 0)
         self.assertEqual(a["validated_commit_sha"], candidate)
         self.assertEqual(a["junit_commit_sha"], candidate)
+        self.assert_check_accounting(a, not_published=1)
         self.assertTrue((self.root / "follow-main-junit.xml").is_file())
         self.assertFalse(a["pushed"])
         self.assertEqual(self.remote_head(), remote)
@@ -429,6 +440,72 @@ class FollowMainGuardTests(unittest.TestCase):
         self.assertEqual(git(self.remote, "rev-parse", "main^1"), remote)
         self.assertEqual(git(self.remote, "rev-parse", "main^2"), child)
 
+    def test_two_history_push_races_account_each_candidate_only_once(self):
+        candidate, child = self.subtree_candidate()
+        self.native_regeneration(child)
+        self.concurrent_commit(push=False)
+        first = git(self.other, "rev-parse", "HEAD")
+        (self.other / "second.txt").write_text("second remote change\n")
+        git(self.other, "add", ".")
+        git(self.other, "commit", "-qm", "second concurrent update")
+        second = git(self.other, "rev-parse", "HEAD")
+        push = 'git -C ' + shlex.quote(str(self.other)) + ' push -q origin '
+        command = (
+            'if [ ! -f concurrent.txt ]; then ' + push + first + ':main; '
+            'elif [ ! -f second.txt ]; then ' + push + second + ':main; fi; '
+            'printf "<testsuite name=\\\"%s\\\"/>" "$(git rev-parse HEAD)" '
+            '> "$RUNNER_TEMP/follow-main-junit.xml"'
+        )
+        p, a = self.run_gate(check=command, before="native", junit=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(a["status"], "pushed")
+        self.assertEqual(a["check_runs"], 3)
+        self.assertEqual(len(a["history_replans"]), 2)
+        for archived, actual in zip(a["history_replans"], a["check_history"]):
+            self.assertEqual(archived["check_runs"], 1)
+            self.assertEqual(archived["check_elapsed_ms"], actual["elapsed_ms"])
+            self.assertEqual(archived["last_check_commit_sha"], actual["commit_sha"])
+            self.assertEqual(archived["junit_commit_sha"], actual["commit_sha"])
+        self.assertEqual(a["history_replans"][0]["discarded_commit_sha"], candidate)
+        self.assert_check_accounting(a, not_published=2, published_exact=1)
+        self.assertEqual(a["check_publication"]["not_published"]["elapsed_ms"],
+                         sum(row["elapsed_ms"] for row in a["check_history"][:-1]))
+        self.assertEqual(git(self.remote, "rev-parse", "main^1"), second)
+        self.assertEqual(git(self.remote, "rev-parse", "main^2"), child)
+
+    def test_replanned_candidate_stale_before_check_has_no_previous_check_time(self):
+        candidate, child = self.subtree_candidate()
+        self.native_regeneration(child)
+        self.concurrent_commit(push=False)
+        first = git(self.other, "rev-parse", "HEAD")
+        (self.other / "second.txt").write_text("second remote change\n")
+        git(self.other, "add", ".")
+        git(self.other, "commit", "-qm", "second concurrent update")
+        second = git(self.other, "rev-parse", "HEAD")
+        push = 'git -C ' + shlex.quote(str(self.other)) + ' push -q origin '
+        regenerate = self.root / "regenerate.sh"
+        regenerate.write_text(regenerate.read_text() +
+                              'if [ ! -f second.txt ]; then ' + push + second + ':main; fi\n')
+        command = (
+            'if [ ! -f concurrent.txt ]; then ' + push + first + ':main; fi; '
+            'printf "<testsuite name=\\\"%s\\\"/>" "$(git rev-parse HEAD)" '
+            '> "$RUNNER_TEMP/follow-main-junit.xml"'
+        )
+        p, a = self.run_gate(check=command, before="native", junit=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(a["status"], "pushed")
+        self.assertEqual(len(a["history_replans"]), 2)
+        self.assertEqual(a["history_replans"][0]["discarded_commit_sha"], candidate)
+        unchecked = a["history_replans"][1]
+        self.assertEqual(unchecked["conflict_phase"], "before_check")
+        self.assertEqual(unchecked["check_runs"], 0)
+        self.assertEqual(unchecked["check_elapsed_ms"], 0)
+        self.assertIsNone(unchecked["last_check_commit_sha"])
+        self.assertIsNone(unchecked["junit_commit_sha"])
+        self.assert_check_accounting(a, not_published=1, published_exact=1)
+        self.assertEqual(git(self.remote, "rev-parse", "main^1"), second)
+        self.assertEqual(git(self.remote, "rev-parse", "main^2"), child)
+
     def test_history_replan_refuses_changed_workflow_contract(self):
         candidate, child = self.subtree_candidate()
         self.native_regeneration(child)
@@ -463,6 +540,7 @@ class FollowMainGuardTests(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertEqual(a["status"], "preview")
         self.assertFalse(a["pushed"])
+        self.assert_check_accounting(a, preview=1)
         self.assertEqual(self.remote_head(), self.initial)
         self.assertEqual((self.root / "gate-output").read_text(), "")
 
