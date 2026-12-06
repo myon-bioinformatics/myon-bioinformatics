@@ -69,12 +69,7 @@ No unmeasured row is marked complete merely because its source was inspected.
 
 Do not rerun a broad census for each change. Keep the original source pins as
 historical evidence and refresh only the selected feature's relevant inputs.
-The [second measured pair](nano-client-mirror-environments.md) is **MCP SDK chat
-client** and **BTK Markdown/HTML mirror checks**, retaining their real SDK/parser
-implementations and every existing full-suite test. The final preparation-wave
-measurement selects [Markdown Gradio](nano-gradio-environment.md), not its
-already-stdlib converter. Stop speculative feature additions here and separately
-plan child adoption of the reviewed opt-in recipes. Remaining genuine native,
+Remaining genuine native,
 solver, browser and service dependencies are retained, not labeled minimized.
 
 ### Docker boundary: host execution versus actual integration products
@@ -128,17 +123,8 @@ Changing delivery from pip/npm to a downloaded wheel/CDN is not elimination.
 
 ## Reproducible preparation without changing a repository
 
-### Measured cross-repository features (2026-11-01)
-
-The [two feature environments](nano-feature-environments.md) extend preparation
-past Aoi: complete DRAgoWing HTML generation with its existing explicit stdlib
-overlap backend, and Ironmate PPTX generation without the XLSX engine.
-Existing versions were installed in separate local environments and outputs
-compared. These actual installed counts/bytes must not be confused with the
-Aoi **export-row** comparison below or the historical inventory's null metrics.
-The [MCP client / BTK mirrors follow-up](nano-client-mirror-environments.md) adds
-two further selected environments with explicit server/test accounting. The
-old runtime-profile schema and planning-only evidence remain unchanged.
+The 2026-11-01 measurements (DRAgoWing HTML, Ironmate PPTX, MCP client, BTK mirrors,
+Markdown Gradio) stay at [3128b40](https://github.com/myon-bioinformatics/myon-bioinformatics/tree/3128b4019b9949a6ccc80c686cd84c93f04af119/docs/evidence/nano-features); they are not maintained here.
 
 ### Executable Aoi runtime-only preparer (follow-up)
 
@@ -295,8 +281,7 @@ exports. See uv's [group/lock semantics](https://docs.astral.sh/uv/concepts/proj
 ### 3. Reuse existing reduced-dependency feature switches
 
 These are existing entrypoints recorded at inventory time, not themselves new
-installation or parity claims. The [DRA HTML follow-up](nano-feature-environments.md)
-now separately measures one complete supported feature path:
+installation or parity claims:
 
 | Feature | Existing selection | Boundary |
 |---|---|---|
@@ -310,10 +295,8 @@ now separately measures one complete supported feature path:
 Ironmate's unchanged locked npm runtime has ExcelJS and PptxGenJS. Its existing
 `npm ci --ignore-scripts` installs that declared closure; the manifest does not
 split the two into separately installable features. The initial inventory did
-not install either closure. The [2026-11-01 parent preparer and measurement](nano-feature-environments.md)
-now uses official npm's verified lock-only projection in a separate workdir to
-install PPTX alone, without editing the child manifest/lock. Do not hand-edit
-the lock or infer a one-engine install from the original command.
+not install either closure. Do not hand-edit the lock or infer a one-engine
+install from the original command.
 Browser-test-kit's npm mirror
 dependencies are independent validation engines, not disposable runtime bloat.
 Use its existing locked browserless test recipe rather than downloading engines
@@ -455,10 +438,7 @@ the measured regression, even if the candidate is worse. Shared-page memory
 and cached downloads must not be counted as independent-worker savings.
 
 At the 2026-10-31 inventory stage, neither install/build savings nor concurrent
-throughput had been measured. The five selected features in [DRA/Ironmate](nano-feature-environments.md),
-[MCP/BTK](nano-client-mirror-environments.md) and
-[Markdown Gradio](nano-gradio-environment.md) now record actual dependency bytes, install samples and fixed-volume parallel
-workloads separately; the historical JSON null template is not overwritten.
+throughput had been measured; the historical JSON null template is not overwritten.
 All test matrices, browser engines, independent oracles and error cases stay.
 **No cross-engine comparison is surrendered by this PR**; an old Ironmate
 instruction is not a new exception for this work.
@@ -469,7 +449,7 @@ instruction is not a new exception for this work.
 python -S -m unittest discover -s tests -p 'test_nano_inventory.py' -v
 python -S -m unittest discover -s tests -p 'test_nano_export.py' -v
 python -S -m unittest discover -s tests -p 'test_nano_dragowing.py' -v
-python -S -m unittest discover -s tests -p 'test_nano_node.py' -v
+python -S -m unittest discover -s tests -p 'test_nano_btk.py' -v
 python -S -m unittest discover -s tests -p 'test_nano_mcp_client.py' -v
 python -S -m unittest discover -s tests -p 'test_nano_btk.py' -v
 python -S -m unittest discover -s tests -p 'test_nano_markdown_gradio.py' -v
