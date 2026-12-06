@@ -30,7 +30,6 @@ jobs:
     with:
       exclude-globs: |
         tests/**
-        docs/evidence/vendor-triage-20261019.json
 
   reusable-layout-smoke:
     runs-on: ubuntu-latest
