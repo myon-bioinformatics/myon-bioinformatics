@@ -465,7 +465,7 @@ def vendor_staging(root, tool=".vendor-sync-tools/vendor_stage.py", timeout=60) 
     return commands
 
 
-def python_floor(root, job="runtime", workflow="runtime-compatibility.yml") -> tuple:
+def python_floor(root, job="runtime", workflow="ci.yml") -> tuple:
     """``(floor, versions)``: the supported Python floor and a CI job's version list.
 
     ``[project] requires-python`` of ``pyproject.toml`` is ``>=FLOOR`` and equals

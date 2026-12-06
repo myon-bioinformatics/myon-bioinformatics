@@ -742,7 +742,7 @@ def test_fleet_check_python_floor_agrees_across_project_lock_and_runtime_job(tmp
         "pyproject.toml": '[build-system]\nrequires-python = ">=3.8"\n[project]\nname = "x"\nrequires-python = ">=3.11"\n'
                           '[tool.uv.dependency-groups]\ndev = { requires-python = ">=3.12" }\n',
         "uv.lock": 'version = 1\nrequires-python = ">=3.11"\n\n[[package]]\nname = "x"\n',
-        ".github/workflows/runtime-compatibility.yml":
+        ".github/workflows/ci.yml":
             'jobs:\n  runtime:\n    strategy:\n      fail-fast: false\n      matrix:\n        os: [ubuntu-latest]\n'
             '        python: ["3.12", "3.11", "3.14"]\n        include:\n          - os: windows-latest\n            python: "3.11"\n'
             '    steps:\n      - run: python -S -m unittest discover -s tests -p test_core.py -v\n',
@@ -753,7 +753,7 @@ def test_fleet_check_python_floor_agrees_across_project_lock_and_runtime_job(tmp
             assert key != name or not old or old in text
     write("")
     assert fleet_check.python_floor(tmp_path) == ("3.11", ["3.12", "3.11", "3.14"])
-    flow = ".github/workflows/runtime-compatibility.yml"
+    flow = ".github/workflows/ci.yml"
     # Version policy also accepts a single native pytest run; consumers own isolation checks.
     write(flow, "python -S -m unittest discover -s tests -p test_core.py -v",
           "uv run --locked pytest tests --junitxml=reports/pytest.xml")

@@ -61,9 +61,7 @@ is found under the same file name and `name:` in every repository
 | --- | --- | --- |
 | Main test lane (the one `changes` / `failure-identity` hang off) | `ci.yml` | `CI` |
 | Workflow syntax validation (standalone) | `actionlint.yml` | `Validate GitHub Actions` |
-| Stdlib-only runtime matrix (`python -S`) | `runtime-compatibility.yml` | `Stdlib runtime compatibility` |
 | GitHub Pages build and deploy | `pages.yml` | `Pages` |
-| Optional `@claude` mention handler | `claude.yml` | `Claude` |
 | Published-platform matrix | `platform-matrix.yml` | `Platform matrix` |
 | Shared Python / Node launcher tests | `ci.yml` | Existing main and portability jobs |
 | Open WebUI Docker smoke | `openwebui-docker-smoke.yml` | `OpenWebUI Docker smoke` |

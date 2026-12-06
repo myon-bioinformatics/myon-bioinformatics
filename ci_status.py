@@ -494,11 +494,10 @@ def load_previous(source):
 
 # Mirrors the table in templates/README.md ("Workflow file and display names across repositories").
 CONVENTIONS = {
-    "workflow_names": {"ci.yml": "CI", "actionlint.yml": "Validate GitHub Actions", "runtime-compatibility.yml": "Stdlib runtime compatibility",
-                       "pages.yml": "Pages", "claude.yml": "Claude", "platform-matrix.yml": "Platform matrix",
-                       "py-launch-tests.yml": "py_launch tests", "openwebui-docker-smoke.yml": "OpenWebUI Docker smoke"},
+    "workflow_names": {"ci.yml": "CI", "actionlint.yml": "Validate GitHub Actions", "pages.yml": "Pages",
+                       "platform-matrix.yml": "Platform matrix", "openwebui-docker-smoke.yml": "OpenWebUI Docker smoke"},
     # A workflow whose display name says it plays one of these roles belongs in the canonical file.
-    "role_by_name": {"ci": "ci.yml", "tests": "ci.yml", "test": "ci.yml", "claude": "claude.yml", "pages": "pages.yml"},
+    "role_by_name": {"ci": "ci.yml", "tests": "ci.yml", "test": "ci.yml", "pages": "pages.yml"},
     "job_ids": {"test-locked": "vendor-locked", "junit-identity": "failure-identity", "resolve-aoi": "resolve-vendor",
                 "deps": "resolve-vendor", "aoi": "resolve-vendor", "pytest": "test", "unittest": "test"},
     "job_names": {"vendor-locked": "Vendor locked baseline", "vendor-lock": "Vendor lock", "vendor-dispatch": "Vendor dispatch"},
