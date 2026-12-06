@@ -473,13 +473,14 @@ def vendor_staging(root, tool=".vendor-sync-tools/vendor_stage.py", timeout=60) 
 
 
 def python_floor(root, job="runtime", workflow="runtime-compatibility.yml") -> tuple:
-    """``(floor, versions)``: the supported Python floor and the stdlib runtime job's version list.
+    """``(floor, versions)``: the supported Python floor and a CI job's version list.
 
     ``[project] requires-python`` of ``pyproject.toml`` is ``>=FLOOR`` and equals
     the ``requires-python`` of ``uv.lock``; the job's matrix ``python`` (or
     ``python-version``) list never goes below that floor, every ``include`` row
-    names a listed version, and the job runs ``python -S -m unittest`` without
-    ``continue-on-error``. ``"3.x"`` is the newest 3.x. The list may start above
+    names a listed version, and the job has no ``continue-on-error``.
+    Test-runner and stdlib-isolation checks belong to the consumer, not this
+    version policy. ``"3.x"`` is the newest 3.x. The list may start above
     the floor (tests follow the newest version; older ones are confirmed by the
     ``python-result-parity`` SHA comparison). The matrix itself stays the child's expectation.
     """
@@ -496,7 +497,7 @@ def python_floor(root, job="runtime", workflow="runtime-compatibility.yml") -> t
     assert versions and min(map(rank, versions)) >= rank(project[2]), f"{where}: matrix {versions} goes below the floor {project[2]}"
     extra = set(re.findall(r"(?m)^\s+python(?:-version)?:\s*['\"]?(\d+\.(?:\d+|x))['\"]?\s*$", body)) - set(versions)
     assert not extra, f"{where}: include rows outside the matrix list: {sorted(extra)}"
-    assert "python -S -m unittest" in body and "continue-on-error" not in body, f"{where}: needs python -S -m unittest, fail closed"
+    assert "continue-on-error" not in body, f"{where}: must fail closed without continue-on-error"
     return project[2], versions
 
 

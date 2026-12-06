@@ -875,6 +875,10 @@ def test_fleet_check_python_floor_agrees_across_project_lock_and_runtime_job(tmp
     write("")
     assert fleet_check.python_floor(tmp_path) == ("3.11", ["3.12", "3.11", "3.14"])
     flow = ".github/workflows/runtime-compatibility.yml"
+    # Version policy also accepts a single native pytest run; consumers own isolation checks.
+    write(flow, "python -S -m unittest discover -s tests -p test_core.py -v",
+          "uv run --locked pytest tests --junitxml=reports/pytest.xml")
+    assert fleet_check.python_floor(tmp_path) == ("3.11", ["3.12", "3.11", "3.14"])
     for name, old, new, message in (
         ("uv.lock", ">=3.11", ">=3.12", "uv.lock requires-python differs"),
         ("uv.lock", "requires-python", "python", "uv.lock requires-python differs"),
@@ -884,7 +888,6 @@ def test_fleet_check_python_floor_agrees_across_project_lock_and_runtime_job(tmp
         (flow, '"3.12", ', '"3.9", ', "goes below the floor 3.11"),
         (flow, '["3.12", "3.11", "3.14"]', "[]", "goes below the floor 3.11"),
         (flow, 'python: "3.11"', 'python: "3.13"', r"include rows outside the matrix list: \['3.13'\]"),
-        (flow, "python -S -m", "python -m", "python -S -m unittest"),
         (flow, "    steps:", "    continue-on-error: true\n    steps:", "fail closed"),
         (flow, "  runtime:", "  other:", "missing job runtime"),
     ):
