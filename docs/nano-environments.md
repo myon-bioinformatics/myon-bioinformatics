@@ -448,12 +448,7 @@ instruction is not a new exception for this work.
 ```sh
 python -S -m unittest discover -s tests -p 'test_nano_inventory.py' -v
 python -S -m unittest discover -s tests -p 'test_nano_export.py' -v
-python -S -m unittest discover -s tests -p 'test_nano_dragowing.py' -v
 python -S -m unittest discover -s tests -p 'test_nano_btk.py' -v
-python -S -m unittest discover -s tests -p 'test_nano_mcp_client.py' -v
-python -S -m unittest discover -s tests -p 'test_nano_btk.py' -v
-python -S -m unittest discover -s tests -p 'test_nano_markdown_gradio.py' -v
-python -S -m unittest discover -s tests -p 'test_nano_apt.py' -v
 python -S -m unittest discover -s tests -p 'test_runtime_plan.py' -v
 python -S tests/stdlib_runtime_smoke.py
 ```
@@ -462,9 +457,8 @@ The inventory checks validate public-scope metadata, immutable source-link shape
 and absence of invented execution evidence. The preparer tests use synthetic
 inputs/fake uv/npm to check failure cleanup, exact selection, input mutation and
 parallel output independence. These suites do not fetch sources or execute the
-listed features. Separate evidence records real offline exports and the five
-explicitly selected install/workload comparisons. The existing Python workflow
-discovers the added tests; no workflow is modified.
+listed features. `docs/evidence/nano-exports/2026-10-31-aoi.json` records a real offline
+export. The existing Python workflow discovers these tests.
 
 
 As of the reviewed CCCC nano_apt adoption (CCCC #44, parent #484, Ironmate #347),
