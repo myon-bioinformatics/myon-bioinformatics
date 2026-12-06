@@ -114,6 +114,13 @@ and non-squash subtree history; validate real consumers and corrupt inputs.
 The [inventory](docs/module-placement-inventory.json) is advisory, not an
 automatic migration authorization.
 
+## Python import and module initialization order
+
+Apply the [canonical Python layout](docs/small-runtime-principles.md#python-import-and-module-initialization-order)
+to maintained Python sources. Check initialization precedence and public
+exports, including `__all__` immediately after the completed import header.
+Preserve vendor and frozen evidence, and verify actual behavior before merging.
+
 ## Queue and worker boundaries (RFP)
 
 Apply [local task queues and worker control](docs/small-runtime-principles.md#local-task-queues-worker-control-and-handoff-rfp).

@@ -177,6 +177,56 @@ imports in the supplied checkout. It does not infer semantic responsibility,
 verify remote current heads, or overwrite any source, lock, or evidence. A
 change in responsibilities still needs human review and real tests.
 
+### Python import and module initialization order
+
+Owner-approved machine-oriented layout for maintained Python sources in all
+public, non-archived development repositories (2026-12-06). This is a project
+contract, not PEP 8 formatting or a physical line-number requirement.
+
+1. Optional shebang and encoding declaration; then the module docstring.
+2. `from __future__ import ...` when required.
+3. Standard-library imports: one direct `import a, b, c` statement, then
+   one `from ... import ...` statement per provider.
+4. External dependencies: the same direct-import and from-import order.
+5. Project-owned modules, including relative imports: the same order.
+6. `__all__`, if declared, immediately after the completed module import
+   header, before other module metadata (such as `__version__`), constants,
+   types, functions, classes and execution entry points.
+7. Remaining metadata, definitions and initialization in dependency order;
+   explicit execution entry points last.
+
+Within each group, order module/provider names and imported member names A–Z
+(casefold, with original spelling as a tie-breaker); keep aliases. Use one
+physical line per direct-import group and per from-import provider; do not
+join different from-import statements with semicolons. Omit empty groups.
+No arbitrary line-length limit. Wildcard imports are forbidden in maintained
+code. Remove genuinely redundant imports, not required side-effect imports.
+
+Prefer one explicit, static list or tuple of public export names for
+`__all__`. Preserve the existing export set and ordering contract, including
+re-exports. Do not add an empty export list to a module merely for formatting.
+If a computed export list or a required bootstrap must run later, declare
+its actual prerequisites; restructure only with evidence that behavior is
+preserved. Never promote function-local, optional, conditional or
+TYPE_CHECKING-only imports to eager module initialization just for layout.
+
+Propositions to verify separately: ordered blocks; evidence-backed group
+classification; sorting and single-line grouping; explicit non-wildcard
+imports; unique intended bindings; export declaration placement and valid
+public names after initialization; required initialization precedence;
+unchanged behavior and public API. Unknown classifications or initialization
+dependencies are unverified, not success. Keep original vendor/subtree
+provenance and frozen research/negative fixtures; normalize providers first.
+
+Use xprobe's canonical AST observations and mutation facilities instead of
+a second parser per repository; the parent owns the policy, ONTO and
+PythDRagoras own applicable dependency/proposition reasoning, and
+NagoyAction owns applicable CI execution. Reuse only integrated, verified
+capabilities. Test the observer against noncanonical inputs (reordered,
+combined, aliased, wildcard, nested and guarded imports). Format compliance
+does not establish semantic equivalence. This policy defines the target;
+it does not claim that a full automatic gate or fleet rollout already exists.
+
 ### At least one specialist reuse per active repository
 
 For each public, non-archived repository owned by this account, aim for at

@@ -1,24 +1,7 @@
 """Parent tools: repo patches, evidence guards, CLI ergonomics, fleet checks, git helpers, preflight, publish_check, py_matrix, pytest_brief, hygiene."""
 from __future__ import annotations
 
-import ast
-import functools
-import http.server
-import importlib.util
-import json
-import os
-import re
-import shutil
-import struct
-import subprocess
-import sys
-import tempfile
-import threading
-import types
-import unittest
-import venv
-import zipfile
-import zlib
+import ast, functools, http.server, importlib.util, json, os, re, shutil, struct, subprocess, sys, tempfile, threading, types, unittest, venv, zipfile, zlib
 from pathlib import Path, PurePosixPath
 from unittest.mock import patch
 
@@ -533,6 +516,39 @@ def test_fleet_check_imports_follows_the_repository_and_names_third_party_import
     assert "'requests'" in str(caught.value) and "'far'" not in str(caught.value)
     found = fleet_check.check_imports(tmp_path, "uses_far.py", allow=("requests",), paths=("core",))
     assert found["modules"] == ["core/far.py", "uses_far.py"]
+
+
+@pytest.mark.parametrize("guard, excluded", [
+    ("TYPE_CHECKING", True), ("typing.TYPE_CHECKING", True),
+    ("__name__ == '__main__'", True), ("'__main__' == __name__", True),
+    ("not TYPE_CHECKING", False), ("TYPE_CHECKING or True", False),
+    ("NOT_TYPE_CHECKING", False), ("typing.TYPE_CHECKING or True", False),
+    ("__name__ == '__main__' or True", False),
+    ("__name__ != '__main__'", False), ("'TYPE_CHECKING'", False),
+])
+def test_fleet_check_import_guard_requires_exact_syntax(tmp_path, guard, excluded):
+    (tmp_path / "app.py").write_text(
+        "import typing\nfrom typing import TYPE_CHECKING\n"
+        f"if {guard}:\n    if True:\n        import os, external_probe\n",
+        encoding="utf-8")
+    if excluded:
+        assert fleet_check.check_imports(tmp_path, "app.py")["external"] == {}
+    else:
+        with pytest.raises(AssertionError, match=r"external_probe.*app\.py:5"):
+            fleet_check.check_imports(tmp_path, "app.py")
+
+
+@pytest.mark.parametrize("source", [
+    "if TYPE_CHECKING:\n    pass\nelse:\n    import external_probe\n",
+    "try:\n    import optional_probe\nexcept ImportError:\n    import external_probe\n",
+    "try:\n    import optional_probe\nexcept ImportError:\n    pass\nelse:\n    import external_probe\n",
+    "try:\n    import optional_probe\nexcept ImportError:\n    pass\nfinally:\n    import external_probe\n",
+])
+def test_fleet_check_import_exclusions_do_not_leak_to_other_branches(tmp_path, source):
+    (tmp_path / "app.py").write_text("from typing import TYPE_CHECKING\n" + source, encoding="utf-8")
+    with pytest.raises(AssertionError, match="external_probe") as caught:
+        fleet_check.check_imports(tmp_path, "app.py")
+    assert "optional_probe" not in str(caught.value)
 
 
 def test_fleet_check_imports_holds_for_the_parent_stdlib_tools():
