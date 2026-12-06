@@ -41,7 +41,6 @@ Exit codes: 0 = ok; 1 = with ``--check``, a remaining finding, and for ``test`` 
 from __future__ import annotations
 
 import argparse, ast, datetime, fnmatch, graphlib, hashlib, importlib, json, os, re, shutil, subprocess, sys, tempfile, time, unittest
-from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parent
@@ -117,6 +116,11 @@ def _sibling(name):
     if str(ROOT) not in sys.path:
         sys.path.insert(0, str(ROOT))
     return importlib.import_module(name)
+
+
+def _parallel():
+    return _sibling("repo_cli").load_cli_args().load_vendored(
+        "myon_bioinformatics_nagoya_parallel", ROOT / "vendor/nagoya_parallel.py")
 
 
 def plan(catalog, registry, *, active_consumers=None):
@@ -1367,13 +1371,7 @@ def plan_updates(fleet, graph, discovery, *, changed=None, python="python"):
                             "--checkouts", "<checkouts>"] + [x for stem in step["related"] for x in ("--related", stem)]
         step["deps"] = sorted(d for d in step["deps"] if d in steps)
         step["reasons"] = list(dict.fromkeys(step["reasons"]))
-    sorter = graphlib.TopologicalSorter({k: s["deps"] for k, s in steps.items()})
-    sorter.prepare()
-    waves = []
-    while sorter.is_active():
-        ready = sorted(sorter.get_ready())
-        waves.append(ready)
-        sorter.done(*ready)
+    waves = _parallel().dependency_batches({key: steps[key]["deps"] for key in sorted(steps)})
     for index, wave in enumerate(waves, 1):
         for key in wave:
             steps[key]["wave"] = index
@@ -1625,30 +1623,15 @@ def execute(fleet, jobs, *, workers=4, timeout=900, run_job=None):
             row["reason"] += f" (re-run in the repository environment: {missing} is not in the standard library)"
         return row
     run_job = run_job or default
-    sorter = graphlib.TopologicalSorter({k: [d for d in j["deps"] if d in jobs] for k, j in jobs.items()})
-    sorter.prepare()
-    results, running = {}, {}
-    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-        while sorter.is_active():
-            for key in sorted(sorter.get_ready()):
-                job = jobs[key]
-                held = [d for d in job["deps"] if d in results and (results[d].get("hold")
-                        or results[d]["status"] not in ("success", "skipped", "updated"))]
-                if held:
-                    results[key] = _row(fleet, job, "blocked", "waits for " + ", ".join(f"{d} ({results[d]['status']})" for d in held))
-                    sorter.done(key)
-                else:
-                    running[pool.submit(run_job, job)] = key
-            if not running:
-                continue
-            finished, _ = wait(running, return_when=FIRST_COMPLETED)
-            for future in finished:
-                key = running.pop(future)
-                try:
-                    results[key] = future.result()
-                except Exception as exc:  # a broken runner is reported, never counted as a pass
-                    results[key] = _row(fleet, jobs[key], "unavailable", f"{type(exc).__name__}: {exc}"[:300])
-                sorter.done(key)
+    # A fleet selection may deliberately omit prerequisites outside its scope.
+    dependencies = {key: [dep for dep in jobs[key]["deps"] if dep in jobs]
+                    for key in sorted(jobs)}
+    results = _parallel().execute_dependencies(
+        dependencies, lambda key: run_job(jobs[key]), workers=max(1, workers),
+        accepts=lambda row: not row.get("hold") and row["status"] in ("success", "skipped", "updated"),
+        on_blocked=lambda key, held: _row(fleet, jobs[key], "blocked", "waits for " +
+            ", ".join(f"{dep} ({row['status']})" for dep, row in held.items())),
+        on_error=lambda key, exc: _row(fleet, jobs[key], "unavailable", f"{type(exc).__name__}: {exc}"[:300]))
     return [results[k] for k in sorted(results, key=lambda k: (jobs[k]["repository"].casefold(), k))]
 
 

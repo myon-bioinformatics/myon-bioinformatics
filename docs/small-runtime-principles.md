@@ -367,12 +367,15 @@ not a blanket requirement to create a pool in every module.
 - Use GitHub Actions native job/matrix/`needs` scheduling for hosted jobs.
   For local tasks, use stdlib directly when simple; NagoyAction is the canonical
   upstream for shared bounded local execution control and declared dependency
-  planning. Its optional 3.15 specialist is
-  `nagoyalib/parallel.py` ([NagoyAction #108](https://github.com/myon-bioinformatics/NagoyAction/pull/108), merged with main CI verified). Preserve the existing
-  root single-file distribution. Do not create a second scheduler in a child.
-  The parent's existing `vendor_fleet_plan.execute` retains fleet-specific
-  dependency/blocked/evidence semantics until a verified upstream extraction
-  can preserve them. No unconditional migration of simple stdlib calls.
+  planning. Its optional specialist is `nagoyalib/parallel.py` (Python 3.12+
+  DAG execution, Python 3.15+ native parallel map). The parent's
+  `vendor_fleet_plan.execute` and update waves use the locked NagoyAction source
+  at [783606a](https://github.com/myon-bioinformatics/NagoyAction/commit/783606a184d5893d86d1a45982de1514b4fa250a)
+  ([main CI](https://github.com/myon-bioinformatics/NagoyAction/actions/runs/47648908610)).
+  Fleet-specific scope, hold/status and evidence construction remain at the
+  consumer boundary; the provider owns bounded completion-driven execution
+  and DAG layers. Preserve the root single-file distribution; do not create
+  a second scheduler in a child. No unconditional migration of simple stdlib calls.
 - CI/development-only features may use Python 3.15 native facilities:
   `ThreadPoolExecutor` for I/O, `InterpreterPoolExecutor` for compatible
   isolated CPU tasks, `ProcessPoolExecutor` for process isolation,
