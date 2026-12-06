@@ -213,6 +213,14 @@ POST_BASELINE_ENROLLMENTS = {
         "vendor/fleet_check.py", "vendor/cli_args.py", "vendor/cli_args-LICENSE"},
     "myon-bioinformatics/yourself": {
         "vendor/fleet_check.py", "vendor/cli_args.py", "vendor/cli_args-LICENSE"},
+    # 2026-12-04 Portfolio adoptions (cli_args, DRAgoWing, Ironmate music_plan, SSIS seqlib), registered 2026-12-06.
+    "myon-bioinformatics/myon-bioinformatics.github.io": {
+        "vendor/cli_args.py", "vendor/cli_args-LICENSE",
+        "vendor/dragowing/LICENSE", "vendor/dragowing/dragowing.py",
+        "vendor/dragowing/vendor/tools/stdlib_min/plotly_min.py",
+        "tools/vendor/ironmate/LICENSE", "tools/vendor/ironmate/music_plan.mjs",
+        "vendor/ssis-LICENSE", "vendor/seqlib/LICENSE.signal-MIT", "vendor/seqlib/__init__.py",
+        "vendor/seqlib/result_summary.py", "vendor/seqlib/signal.py", "vendor/seqlib/wave.py"},
     # BrowserTestKit #195 / PySaiyanWeBoo #170 vendor cli_args for their tests (run_cli); PySaiyanWeBoo also locks
     # fleet_check (check_scripts, parent #328). These destinations stay out of observations that predate those merges.
     "myon-bioinformatics/BrowserTestKit": {"vendor/cli_args.py", "vendor/cli_args-LICENSE"},

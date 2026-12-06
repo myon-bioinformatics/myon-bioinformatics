@@ -690,6 +690,71 @@
           "repository": "myon-bioinformatics/myon-bioinformatics",
           "source": "fleet_check.py",
           "destination": "vendor/fleet_check.py"
+        },
+        {
+          "repository": "myon-bioinformatics/cli_args",
+          "source": "cli_args.py",
+          "destination": "vendor/cli_args.py"
+        },
+        {
+          "repository": "myon-bioinformatics/cli_args",
+          "source": "LICENSE",
+          "destination": "vendor/cli_args-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/DRAgoWing",
+          "source": "LICENSE",
+          "destination": "vendor/dragowing/LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/DRAgoWing",
+          "source": "dragowing.py",
+          "destination": "vendor/dragowing/dragowing.py"
+        },
+        {
+          "repository": "myon-bioinformatics/DRAgoWing",
+          "source": "vendor/tools/stdlib_min/plotly_min.py",
+          "destination": "vendor/dragowing/vendor/tools/stdlib_min/plotly_min.py"
+        },
+        {
+          "repository": "myon-bioinformatics/SciSeqInfSuites",
+          "source": "seqlib/__init__.py",
+          "destination": "vendor/seqlib/__init__.py"
+        },
+        {
+          "repository": "myon-bioinformatics/SciSeqInfSuites",
+          "source": "seqlib/wave.py",
+          "destination": "vendor/seqlib/wave.py"
+        },
+        {
+          "repository": "myon-bioinformatics/SciSeqInfSuites",
+          "source": "seqlib/result_summary.py",
+          "destination": "vendor/seqlib/result_summary.py"
+        },
+        {
+          "repository": "myon-bioinformatics/SciSeqInfSuites",
+          "source": "seqlib/signal.py",
+          "destination": "vendor/seqlib/signal.py"
+        },
+        {
+          "repository": "myon-bioinformatics/SciSeqInfSuites",
+          "source": "LICENSE",
+          "destination": "vendor/ssis-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/SciSeqInfSuites",
+          "source": "seqlib/LICENSE.signal-MIT",
+          "destination": "vendor/seqlib/LICENSE.signal-MIT"
+        },
+        {
+          "repository": "myon-bioinformatics/Ironmate",
+          "source": "ironlib/music_plan.mjs",
+          "destination": "tools/vendor/ironmate/music_plan.mjs"
+        },
+        {
+          "repository": "myon-bioinformatics/Ironmate",
+          "source": "LICENSE",
+          "destination": "tools/vendor/ironmate/LICENSE"
         }
       ]
     },
