@@ -112,7 +112,7 @@ A diagram summarizing the flow of activity and the value it aims for. "This site
 
 ### [SciSeqInfSuites](https://github.com/myon-bioinformatics/SciSeqInfSuites)
 
-Standard-library Python CLI for DNA and protein sequences: finds patterns whose front and back are fixed while the spacer in between varies, and writes CSV/JSONL. Also reads FASTA/FASTQ/GenBank, compares and translates sequences, gives RNA-fold and protein hints, and fetches from NCBI/PDB. CI-tested on Python 3.10–3.14.
+Standard-library Python CLI for DNA and protein sequences: finds patterns whose front and back are fixed while the spacer in between varies, and writes CSV/JSONL. Also reads FASTA/FASTQ/GenBank, compares and translates sequences, gives RNA-fold and protein hints, and fetches from NCBI/PDB. CI-tested on Python 3.12–3.14.
 
 `bioinformatics` `dna` `protein` `cli`
 
@@ -190,7 +190,7 @@ Lightweight, function-focused Markdown utilities built with the Python standard 
 
 ### [ascii_artist](https://github.com/myon-bioinformatics/ascii_artist)
 
-Python utilities for ASCII art generation, conversion, layout and text-based diagrams. CI-tested on Python 3.11–3.14.
+Python utilities for ASCII art generation, conversion, layout and text-based diagrams. CI-tested on Python 3.12–3.14.
 
 `ascii-art` `diagram` `single-file`
 
@@ -202,7 +202,7 @@ Error-triggered triage for Python, Node and CI failures: does nothing until some
 
 ### [nvd_nist_known_vulns](https://github.com/myon-bioinformatics/nvd_nist_known_vulns)
 
-Single-file, standard-library client for the NVD CVE API 2.0: fetches known vulnerabilities for CPE 2.3 names and emits deterministic JSON Lines. CI-tested on Python 3.11–3.14.
+Single-file, standard-library client for the NVD CVE API 2.0: fetches known vulnerabilities for CPE 2.3 names and emits deterministic JSON Lines. CI-tested on Python 3.12–3.14.
 
 `security` `cve` `cli`
 

@@ -92,7 +92,7 @@ alone does not verify those paths.
   generated file is then passed to this builder.
 - Runtime dependencies are always empty. Building the installed wheel uses
   `setuptools>=68` from the index, as the child builders did.
-- Requires Python 3.10+ to run the builder (`sys.stdlib_module_names`).
+- Requires Python 3.12+ to run the builder (`sys.stdlib_module_names`).
 
 ## Distribution
 
