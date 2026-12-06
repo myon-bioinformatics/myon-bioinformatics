@@ -899,6 +899,16 @@
           "repository": "myon-bioinformatics/myon-bioinformatics",
           "source": "fleet_check.py",
           "destination": "vendor/fleet_check.py"
+        },
+        {
+          "repository": "myon-bioinformatics/SciSeqInfSuites",
+          "source": "ssislib/shallow_water_reference.py",
+          "destination": "vendor/ssis_shallow_water_reference.py"
+        },
+        {
+          "repository": "myon-bioinformatics/SciSeqInfSuites",
+          "source": "ssislib/LICENSE.ffss-MIT",
+          "destination": "vendor/ssis_shallow_water_reference-LICENSE"
         }
       ]
     },
