@@ -17,8 +17,8 @@ MAX_INPUT_BYTES = 2 * 1024 * 1024
 # feature -> (source commit, input blobs, selected devDependencies, retained lock paths).
 BTK_NODE26_PROFILES = {
     "browser-test-kit-document-mirrors-node26": (
-        "61833fc7dfe4016a3536fbc2c07c51e0275492a8",
-        {"package.json": "d9f9c5224d6d9874254ef9a5d70d741d0a0485f5", "package-lock.json": "e0dc7af8ea86aac099d87a40deb0d218fb659f0d"},
+        "8fb1c1f709b62389f818ff4cbb958c0acb23c721",
+        {"package.json": "7446238912450bfad301c27121c3044949b66840", "package-lock.json": "baf8613b62d9ac9dd5733f7c03bd660d5677f3f7"},
         {"@playwright/test": ">=1.65.1", "linkedom": "^0.18.15", "markdown-it": "^15.0.3", "marked": "^18.3.0"},
         frozenset("node_modules/" + path for path in (
             "@playwright/test", "argparse", "boolbase", "css-select", "css-what", "cssomnom",
@@ -98,12 +98,12 @@ def _profile(feature: str):
 
 
 def validate_original(manifest: dict, lock: dict, *, feature: str) -> None:
-    selected = _profile(feature)[2]
+    _, _, selected, paths = _profile(feature)
     if manifest.get("engines") != {"node": ">=26"}:
         raise ValueError("unsupported Node 26 engines")
     if manifest.get("devDependencies") != {**selected, "exceljs": "^4.4.0"}:
         raise ValueError("unsupported original direct dependencies")
-    if manifest.get("overrides") != {"uuid": "^14.0.3", "minimatch": "^11.0.1", "glob": "^14.0.6"}:
+    if manifest.get("overrides") != {"uuid": "^14.0.3", "minimatch": "^11.0.1", "glob": "^14.0.6", "unzipper": "^0.12.5"}:
         raise ValueError("unsupported original overrides")
     if lock.get("lockfileVersion") != 3 or not isinstance(lock.get("packages"), dict):
         raise ValueError("only the reviewed npm lock v3 is supported")
@@ -123,7 +123,8 @@ def validate_original(manifest: dict, lock: dict, *, feature: str) -> None:
             allowed.update(("peerDependencies", "peerDependenciesMeta"))
         if path == "node_modules/canvas" or path.endswith("/node_modules/canvas"):
             raise ValueError("canvas is absent from the reviewed feature closure")
-        if (UNSUPPORTED - allowed).intersection(entry):
+        # Graph fields matter only for records the projection keeps and npm installs.
+        if path in paths and (UNSUPPORTED - allowed).intersection(entry):
             raise ValueError(f"unsupported graph fields: {path}")
         if not entry.get("resolved", "").startswith("https://registry.npmjs.org/"):
             raise ValueError(f"non-registry package: {path}")

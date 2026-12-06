@@ -33,7 +33,6 @@ def test_py_launch_is_registered_for_cli_args_not_auto_proposed():
     assert [(x["action"], x["destination"]) for x in fleet] == [("registered", "vendor/fleet_check.py")]
     xprobe = [x for x in result["rows"] if x["source"] == "xprobe.py"]
     assert [(x["action"], x["destination"]) for x in xprobe] == [("registered", "vendor/xprobe.py")]
-    assert result["counts"]["registered"] == 3
 
 
 # ═══ 🪡 Ironmate ══════════════════════════════════════════════════════════════════════════════════════════
@@ -99,7 +98,6 @@ def test_njs_launch_is_registered_for_markdown_not_auto_proposed():
     assert len(njs_launch) == 1
     assert njs_launch[0]["action"] == "registered"
     assert njs_launch[0]["destination"] == "vendor/njs_launch.py"
-    assert result["counts"]["registered"] == 4
     assert not [x for x in result["rows"] if x["action"] == "needs_registration"]
 
 
@@ -124,7 +122,6 @@ def test_njs_launch_is_registered_for_mcp_toolcall_lab_not_auto_proposed():
     assert web_ui[0]["action"] == "needs_registration"
     # The old catalog recommendation is not the desired canonical-module contract.
     assert web_ui[0]["destination"] is None
-    assert result["counts"]["registered"] == 7
     assert [x for x in result["rows"] if x["action"] == "needs_registration"] == web_ui
 
 

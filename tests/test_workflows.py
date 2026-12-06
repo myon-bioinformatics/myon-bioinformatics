@@ -626,7 +626,7 @@ def test_launchers_share_primary_ci_and_keep_runtime_evidence():
 # Parent pytest jobs run through uv. Stdlib unittest lanes stay on python -S.
 
 WORKFLOWS = ROOT / ".github" / "workflows"
-SETUP_UV = "astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1"
+SETUP_UV = "astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2"
 PYTEST_WORKFLOWS = (
     "ci.yml",
     "vendor-candidate.yml",

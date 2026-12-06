@@ -27,7 +27,7 @@ run_cli = load_cli_args().run_cli
 
 WORKFLOW = ROOT / ".github" / "workflows" / "uv-git-sources.yml"
 SETUP_NODE = "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0"
-SETUP_UV = "astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1"
+SETUP_UV = "astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2"
 INSTALLABLE = """
 [build-system]
 requires = ["setuptools>=64"]
