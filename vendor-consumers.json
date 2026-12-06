@@ -754,23 +754,23 @@
         },
         {
           "repository": "myon-bioinformatics/SciSeqInfSuites",
-          "source": "seqlib/__init__.py",
-          "destination": "vendor/seqlib/__init__.py"
+          "source": "ssislib/__init__.py",
+          "destination": "vendor/ssislib/__init__.py"
         },
         {
           "repository": "myon-bioinformatics/SciSeqInfSuites",
-          "source": "seqlib/wave.py",
-          "destination": "vendor/seqlib/wave.py"
+          "source": "ssislib/wave.py",
+          "destination": "vendor/ssislib/wave.py"
         },
         {
           "repository": "myon-bioinformatics/SciSeqInfSuites",
-          "source": "seqlib/result_summary.py",
-          "destination": "vendor/seqlib/result_summary.py"
+          "source": "ssislib/result_summary.py",
+          "destination": "vendor/ssislib/result_summary.py"
         },
         {
           "repository": "myon-bioinformatics/SciSeqInfSuites",
-          "source": "seqlib/signal.py",
-          "destination": "vendor/seqlib/signal.py"
+          "source": "ssislib/signal.py",
+          "destination": "vendor/ssislib/signal.py"
         },
         {
           "repository": "myon-bioinformatics/SciSeqInfSuites",
@@ -779,8 +779,8 @@
         },
         {
           "repository": "myon-bioinformatics/SciSeqInfSuites",
-          "source": "seqlib/LICENSE.signal-MIT",
-          "destination": "vendor/seqlib/LICENSE.signal-MIT"
+          "source": "ssislib/LICENSE.signal-MIT",
+          "destination": "vendor/ssislib/LICENSE.signal-MIT"
         },
         {
           "repository": "myon-bioinformatics/Ironmate",

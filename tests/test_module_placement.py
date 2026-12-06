@@ -22,7 +22,7 @@ def test_inventory_is_valid_and_has_no_size_based_policy():
     assert "ci" in repos["CaChereCyCle"]["specialists"]
     assert repos["SciSeqInfSuites"]["layout"] == "core-plus-specialists"
     assert repos["SciSeqInfSuites"]["entries"] == ["ssis.py"]
-    assert "seqlib.sequence_service" in repos["SciSeqInfSuites"]["avoid_eager"]
+    assert "ssislib.sequence_service" in repos["SciSeqInfSuites"]["avoid_eager"]
     assert repos["QueRyu"]["entries"] == ["queryu.py"]
     assert "queryulib.emoji" in repos["QueRyu"]["avoid_eager"]
     assert repos["OneLaunchNumerousModules"]["entries"] == ["olnm.py"]
