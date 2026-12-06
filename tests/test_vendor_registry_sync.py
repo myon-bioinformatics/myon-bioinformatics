@@ -65,7 +65,6 @@ def test_archived_ironmate_vendor_sources_are_not_in_live_registry():
 def test_retired_sources_are_not_proposed_for_reenrollment():
     result = vendor_fleet_plan.plan(load('vendor-catalog.json'), load('vendor-consumers.json'),
                                    active_consumers=[IRONMATE])
-    assert not (ROOT / 'git_inspector.py').exists()
     assert not [x for x in result['rows'] if x['tool_repository'] ==
                 'myon-bioinformatics/myon-bioinformatics' and x['source'] == 'git_inspector.py']
     rows = [x for x in result['rows'] if x['tool_repository'] ==

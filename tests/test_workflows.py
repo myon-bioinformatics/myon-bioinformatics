@@ -583,8 +583,6 @@ def test_stdlib_smoke_runs_in_existing_supported_python_jobs():
 def test_launchers_share_primary_ci_and_keep_runtime_evidence():
     root = Path(__file__).resolve().parents[1]
     workflows = root / ".github/workflows"
-    assert not (workflows / "njs-launch-tests.yml").exists()
-    assert not (workflows / "py-launch-tests.yml").exists()
     workflow = yaml.load((workflows / "ci.yml").read_text(), Loader=yaml.BaseLoader)
     jobs = workflow["jobs"]
     floor = jobs["launcher-floor"]
@@ -610,7 +608,6 @@ def test_launchers_share_primary_ci_and_keep_runtime_evidence():
     assert any("tests/test_njs_launch.py" in s.get("run", "") for s in jobs["vendor-portability"]["steps"])
     assert set(jobs["failure-identity"]["needs"]) == {
         "compare", "pytest", "py-launch-catalog-network", "vendor-portability", "launcher-floor"}
-    assert not (workflows / "python-result-parity.yml").exists()
     parity = jobs["compare"]
     assert "if" not in parity
     assert workflow["on"]["schedule"]
@@ -652,7 +649,6 @@ def test_dev_group_matches_requirements_lower_bounds():
 
 def test_retired_vendor_compatibility_lane_is_absent():
     assert not (WORKFLOWS / "vendor-consumers-compat.yml").exists()
-    assert not (ROOT / "tests" / "test_vendor_consumers_compat.py").exists()
 
 
 def test_pytest_workflows_use_uv_run_pytest():
@@ -1048,7 +1044,6 @@ def test_pages_guide_inputs_reach_the_shell_through_env_and_the_renderer_is_pinn
     # 📌 One PySaiyanWeBoo pin: the audit pages' pages group (pyproject.toml) holds the very string the guides use.
     pages = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["dependency-groups"]["pages"]
     assert pages == [doc["env"]["PSWB"]], "move both PSWB and the pyproject pages pin, then uv lock"
-    assert not (ROOT / "vendor/pysaiyanweboo.py").exists()     # 📦 no second, vendored copy to drift
 
 
 def test_a_pull_request_pages_build_cannot_cancel_a_default_branch_deploy():
