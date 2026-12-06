@@ -67,3 +67,8 @@
 | 12-04 | OnTautoLogy・Redis準備 | CIのRedis導入をCaChereCyCleのnano_aptに委譲。 | 未計測 | 未計測 | 未計測 | マージ済み。Redisレーン全体の前後計測は未確認。 | [PR #110](https://github.com/myon-bioinformatics/OnTautoLogy/pull/110) |
 | 12-04 | TalkCompress・ブラウザ用フォント準備 | CIのフォント導入をnano_aptへ委譲。 | 未計測 | 未計測 | 未計測 | マージ済み。ブラウザレーン全体の前後計測は未確認。 | [PR #264](https://github.com/myon-bioinformatics/TalkCompress/pull/264) |
 | 12-04 | BrowserTestKit・ブラウザ用フォント準備 | PythonブラウザCIのaptブロックをCaChereCyCleのnano_aptへ委譲。 | 未計測 | 未計測 | 未計測 | マージ済み。Node固定プロファイルの準備ステップ計測は別行。 | [PR #257](https://github.com/myon-bioinformatics/BrowserTestKit/pull/257) |
+
+### 2026-12-07のログ補足
+
+- PortfolioのDocker計測では、前回はDocker Engine 29.4.2／containerdの `overlayfs`、今回は28.0.4／`overlay2`。保存方式が異なるため `docker image inspect` の観測差は肥大化率として扱わない。次回比較用に同一アーキテクチャのOCI圧縮レイヤー合計と展開後容量を別に記録する。 [前回ログ](https://github.com/myon-bioinformatics/myon-bioinformatics.github.io/actions/runs/46153823107/job/141006342194) / [今回ログ](https://github.com/myon-bioinformatics/myon-bioinformatics.github.io/actions/runs/47672790975/job/146155611711)
+- Portfolio Pagesの今週2件ではカード証跡の記録201・206秒、ブラウザのクリップボード／音楽編集確認65・66秒。ルートnpm導入ステップは各2秒。対象の生成・検証工程は前回と異なる。run経過とPR作成からの待ち時間は別指標で、後者は未確認。 [今週1](https://github.com/myon-bioinformatics/myon-bioinformatics.github.io/actions/runs/47672790321/job/146155567597) / [今週2](https://github.com/myon-bioinformatics/myon-bioinformatics.github.io/actions/runs/47671780033/job/146152340966)
