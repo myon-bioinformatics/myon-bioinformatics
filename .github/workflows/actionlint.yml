@@ -5,8 +5,6 @@ on:
     paths:
       - ".github/workflows/**"
       - "templates/*.workflow.yml"
-      - "scripts/check_action_uses.py"
-      - "tests/test_action_uses.py"
       - "scripts/ci_actionlint.py"
       - "repo_cli.py"
       - "tests/test_workflows.py"
@@ -14,8 +12,6 @@ on:
     paths:
       - ".github/workflows/**"
       - "templates/*.workflow.yml"
-      - "scripts/check_action_uses.py"
-      - "tests/test_action_uses.py"
       - "scripts/ci_actionlint.py"
       - "repo_cli.py"
       - "tests/test_workflows.py"
@@ -34,18 +30,29 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check out NagoyAction (uses policy owner)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: myon-bioinformatics/NagoyAction
+          ref: main
+          path: .nagoyaction
+          persist-credentials: false
+          sparse-checkout: |
+            nagoyaction.py
+            vendor/gh_identity.py
+          sparse-checkout-cone-mode: false
       - name: Check action pin style
-        run: python3 -S scripts/check_action_uses.py
+        run: python3 -S .nagoyaction/nagoyaction.py uses --root .
       - name: Verify release hashes on main and schedule
         if: ${{ github.event_name == 'schedule' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: python3 -S scripts/check_action_uses.py --check-hashes
+        run: python3 -S .nagoyaction/nagoyaction.py uses --root . --check-hashes
       - name: Report release hash drift before integration
         if: ${{ github.event_name != 'schedule' && (github.event_name != 'push' || github.ref != 'refs/heads/main') }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: python3 -S scripts/check_action_uses.py --check-hashes --warn
+        run: python3 -S .nagoyaction/nagoyaction.py uses --root . --check-hashes --warn
 
 
   actionlint:

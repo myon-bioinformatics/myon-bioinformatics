@@ -2011,3 +2011,91 @@ def test_launcher_catalog_network_lane_does_not_repeat_entire_suite():
     assert step["continue-on-error"] == "${{ github.event_name == 'pull_request' }}"
     assert "for attempt" not in step["run"]
     assert "def _retry_transient_public_fetch(" in (ROOT / "vendor_sync.py").read_text()
+
+
+def test_action_uses_lane_runs_nagoyaction_strict_on_main_and_schedule():
+    workflow = yaml.load((WORKFLOWS / "actionlint.yml").read_text(), Loader=yaml.BaseLoader)
+    for event in ("pull_request", "push"):
+        paths = workflow["on"][event]["paths"]
+        assert ".github/workflows/**" in paths and "templates/*.workflow.yml" in paths
+    assert "schedule" in workflow["on"] and workflow["permissions"] == {"contents": "read"}
+    job = workflow["jobs"]["action-uses"]
+    steps = {s["name"]: s for s in job["steps"] if "name" in s}
+    owner = steps["Check out NagoyAction (uses policy owner)"]["with"]
+    assert owner["repository"] == "myon-bioinformatics/NagoyAction" and owner["ref"] == "main"
+    style = steps["Check action pin style"]
+    strict = steps["Verify release hashes on main and schedule"]
+    warn = steps["Report release hash drift before integration"]
+    assert style["run"] == "python3 -S .nagoyaction/nagoyaction.py uses --root ." and "if" not in style
+    assert strict["run"] == style["run"] + " --check-hashes" and warn["run"] == strict["run"] + " --warn"
+    assert strict["if"] == "${{ github.event_name == 'schedule' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}"
+    assert warn["if"] == "${{ github.event_name != 'schedule' && (github.event_name != 'push' || github.ref != 'refs/heads/main') }}"
+    assert strict["env"] == warn["env"] == {"GITHUB_TOKEN": "${{ github.token }}"}
+    assert workflow["jobs"]["actionlint"]["with"]["enforce-rfp"] == "true"
+    assert job["steps"][0]["with"]["persist-credentials"] == "false"
+    assert "env" not in job and "permissions" not in job
+
+
+def test_parent_workflows_use_shared_tools_without_legacy_setup_python_or_raw_apt():
+    live = (ROOT / ".github/workflows/live-pages-guide-smoke.yml").read_text(encoding="utf-8")
+    assert "actions/setup-python@" not in live
+    assert "pip install" not in live
+    assert "astral-sh/setup-uv@" in live
+    assert "uv run --no-project --with playwright==1.64.0" in live
+
+    browser = (ROOT / ".github/workflows/browser-evidence.yml").read_text(encoding="utf-8")
+    assert "sudo apt-get" not in browser
+    assert "myon-bioinformatics/CaChereCyCle" in browser
+    assert "nano_apt.py --list ci/apt-fonts.txt --install --strict" in browser
+    assert (ROOT / "ci/apt-fonts.txt").is_file()
+
+    pin = (ROOT / ".github/workflows/reusable-parent-pin-check.yml").read_text(encoding="utf-8")
+    assert "raw.githubusercontent.com" not in pin
+    assert "curl " not in pin
+    assert "--from-env --root-prefix consumer" in pin
+
+
+def test_parent_pin_check_from_env_and_vendor_fleet_plan_out(tmp_path, monkeypatch):
+    import json
+    import os
+    import subprocess
+    import sys
+
+    consumer = tmp_path / "consumer"
+    consumer.mkdir()
+    (consumer / "README.md").write_text("clean\n", encoding="utf-8")
+    env = dict(
+        os.environ,
+        PARENT_REPOSITORY="myon-bioinformatics/myon-bioinformatics",
+        CHECK_ROOT=".",
+        EXCLUDE_GLOBS="tests/**\n\ndocs/**",
+        SKIP_DEFAULT_EXCLUDES="false",
+        RUN_FLEET="false",
+    )
+    done = subprocess.run(
+        [sys.executable, "-S", str(ROOT / "tools/parent_pin_check.py"),
+         "--from-env", "--root-prefix", str(consumer), "--skip-api"],
+        cwd=tmp_path, env=env, capture_output=True, text=True, check=False,
+    )
+    assert done.returncode == 0, done.stderr
+
+    out_plan = tmp_path / "reports/plan.json"
+    done_plan = subprocess.run(
+        [sys.executable, "-S", str(ROOT / "vendor_fleet_plan.py"), "--out", str(out_plan)],
+        cwd=ROOT, capture_output=True, text=True, check=False,
+    )
+    assert done_plan.returncode == 0, done_plan.stderr
+    assert out_plan.is_file()
+    assert "Registration statuses:" in done_plan.stdout
+    assert json.loads(out_plan.read_text(encoding="utf-8"))["schema"] == "vendor-fleet-plan/1"
+
+    summary = tmp_path / "summary.md"
+    out_graph = tmp_path / "reports/graph.json"
+    done_graph = subprocess.run(
+        [sys.executable, "-S", str(ROOT / "vendor_fleet_plan.py"), "graph",
+         "--check", "--format", "markdown", "--out", str(out_graph), "--github-summary"],
+        cwd=ROOT, env={**os.environ, "GITHUB_STEP_SUMMARY": str(summary)},
+        capture_output=True, text=True, check=False,
+    )
+    assert done_graph.returncode == 0, done_graph.stderr
+    assert out_graph.is_file() and summary.is_file() and summary.read_text(encoding="utf-8").strip()
