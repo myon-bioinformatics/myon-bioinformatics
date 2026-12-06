@@ -16,9 +16,9 @@ MAX_INPUT_BYTES = 2 * 1024 * 1024
 # 🧩 One reviewed profile per exact (package.json, package-lock.json) Git-blob pair:
 # feature -> (source commit, input blobs, selected devDependencies, retained lock paths).
 BTK_NODE26_PROFILES = {
-    "browser-test-kit-document-mirrors-node26-minimatch-11-0-10": (
-        "06bb576be7be16da77dcd91f04081990e1a5c349",
-        {"package.json": "06c1d428b644ce3897257b7a5ea25cf9cc62e6e7", "package-lock.json": "40801479f6809c7d299f58d2fb3136b2c4df4cf7"},
+    "browser-test-kit-document-mirrors-node26": (
+        "61833fc7dfe4016a3536fbc2c07c51e0275492a8",
+        {"package.json": "d9f9c5224d6d9874254ef9a5d70d741d0a0485f5", "package-lock.json": "e0dc7af8ea86aac099d87a40deb0d218fb659f0d"},
         {"@playwright/test": ">=1.65.1", "linkedom": "^0.18.15", "markdown-it": "^15.0.3", "marked": "^18.3.0"},
         frozenset("node_modules/" + path for path in (
             "@playwright/test", "argparse", "boolbase", "css-select", "css-what", "cssomnom",
@@ -103,7 +103,7 @@ def validate_original(manifest: dict, lock: dict, *, feature: str) -> None:
         raise ValueError("unsupported Node 26 engines")
     if manifest.get("devDependencies") != {**selected, "exceljs": "^4.4.0"}:
         raise ValueError("unsupported original direct dependencies")
-    if manifest.get("overrides") != {"uuid": "^14.0.3", "minimatch": "^11.0.1"}:
+    if manifest.get("overrides") != {"uuid": "^14.0.3", "minimatch": "^11.0.1", "glob": "^14.0.6"}:
         raise ValueError("unsupported original overrides")
     if lock.get("lockfileVersion") != 3 or not isinstance(lock.get("packages"), dict):
         raise ValueError("only the reviewed npm lock v3 is supported")
