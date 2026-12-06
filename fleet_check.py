@@ -10,6 +10,7 @@ the child keeps only its own expectations (pins, cases, messages).
 from __future__ import annotations
 
 import ast, functools, hashlib, json, os, re, shlex, shutil, signal, subprocess, sys, tempfile
+from collections import deque
 from pathlib import Path
 
 __all__ = ["check_actions", "check_imports", "check_lock", "check_no_vendor_package_imports", "check_scripts", "launcher_contract", "node", "node_parity", "parent_refs", "python_floor", "repo_root", "run_main", "script_catalog", "script_facts", "vendor_staging", "workflow_job"]
@@ -102,7 +103,8 @@ def check_imports(root, entry, allow=(), paths=(".",)) -> dict:
     third-party import that is not in ``allow``.
 
     Same-repository modules are looked up next to the importing file and under ``paths`` (relative to ``root``).
-    Not counted: imports under ``if TYPE_CHECKING:`` or ``if __name__ == "__main__":`` (script-only), and in a ``try``
+    Not counted: imports in the true body of a syntactically exact ``TYPE_CHECKING``, ``typing.TYPE_CHECKING``,
+    or ``__name__ == "__main__"`` guard (best effort, not binding resolution), and in a ``try``
     whose handlers catch ``ImportError`` (optional). ``importlib.import_module("literal")`` is followed; a non-literal
     one or ``__import__`` is only listed. Returns ``{"modules": [...], "external": {name: ["file:line"]}, "dynamic": [...]}``.
     """
@@ -118,14 +120,20 @@ def check_imports(root, entry, allow=(), paths=(".",)) -> dict:
                     return cand
         return None
 
-    def counted(chain):   # chain: the import node, then its ancestors
-        for child, p in zip(chain, chain[1:]):
-            if isinstance(p, ast.If) and child in p.body and re.search(r"TYPE_CHECKING|__name__\W+==\W+.__main__.", ast.unparse(p.test)):
-                return False
-            if isinstance(p, ast.Try) and child in p.body and any(
-                    h.type is None or re.search(r"\b(ImportError|ModuleNotFoundError)\b", ast.unparse(h.type)) for h in p.handlers):
-                return False
-        return True
+    def nonruntime_guard(test):
+        # Match the guard itself, not a substring in a negation or compound expression.
+        if isinstance(test, ast.Name) and test.id == "TYPE_CHECKING":
+            return True
+        if (isinstance(test, ast.Attribute) and test.attr == "TYPE_CHECKING"
+                and isinstance(test.value, ast.Name) and test.value.id == "typing"):
+            return True
+        if (isinstance(test, ast.Compare) and len(test.ops) == 1
+                and isinstance(test.ops[0], ast.Eq)):
+            left, right = test.left, test.comparators[0]
+            return any(isinstance(name, ast.Name) and name.id == "__name__"
+                       and isinstance(value, ast.Constant) and value.value == "__main__"
+                       for name, value in ((left, right), (right, left)))
+        return False
 
     while queue:
         path = queue.pop()
@@ -134,8 +142,17 @@ def check_imports(root, entry, allow=(), paths=(".",)) -> dict:
             continue
         modules.add(rel)
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=rel)
-        parent = {c: n for n in ast.walk(tree) for c in ast.iter_child_nodes(n)}
-        for node in ast.walk(tree):
+        nodes = deque([(tree, False)])
+        while nodes:
+            node, excluded = nodes.popleft()
+            guarded_body = ()
+            if not excluded:
+                if isinstance(node, ast.If) and nonruntime_guard(node.test):
+                    guarded_body = set(node.body)
+                elif isinstance(node, ast.Try) and any(
+                        h.type is None or re.search(r"\b(ImportError|ModuleNotFoundError)\b", ast.unparse(h.type)) for h in node.handlers):
+                    guarded_body = set(node.body)
+            nodes.extend((child, excluded or child in guarded_body) for child in ast.iter_child_nodes(node))
             near, names = path.parent, []
             if isinstance(node, ast.Import):
                 names = [a.name for a in node.names]
@@ -150,14 +167,11 @@ def check_imports(root, entry, allow=(), paths=(".",)) -> dict:
                     names = [arg.value]
                 else:
                     dynamic.append(f"{rel}:{node.lineno}")
-            chain = [node]
-            while chain[-1] in parent:
-                chain.append(parent[chain[-1]])
             for name in names:
                 hit = find(name, near) or find(name.split(".")[0], near)
                 if hit:
                     queue.append(hit)
-                elif getattr(node, "level", 0) == 0 and name.split(".")[0] not in stdlib | allow and counted(chain):
+                elif getattr(node, "level", 0) == 0 and name.split(".")[0] not in stdlib | allow and not excluded:
                     external.setdefault(name.split(".")[0], []).append(f"{rel}:{node.lineno}")
     found = {"modules": sorted(modules), "external": {k: sorted(set(v)) for k, v in sorted(external.items())}, "dynamic": sorted(dynamic)}
     assert not found["external"], f"🔍 third-party imports reached from {entry}: {found['external']}"
