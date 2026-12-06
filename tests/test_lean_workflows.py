@@ -179,7 +179,7 @@ class LeanWorkflowTests(unittest.TestCase):
         pack = self.step("Pack optional verified Lean report transport")
         upload = self.step("Preserve optional Lean report transport")
         self.assertLess(self.steps.index(original), self.steps.index(fetch))
-        self.assertEqual(fetch["with"]["ref"], "a92e309ffabbc0cf69dc2280c6b47e6b4e0ca1f5")
+        self.assertEqual(fetch["with"]["ref"], "main")
         self.assertEqual(fetch["with"]["repository"], "myon-bioinformatics/TalkCompress")
         self.assertEqual(fetch["with"]["sparse-checkout"].splitlines(), [
             "talkcompress.py", "RulePeerCodec/snapshot_delta.py",

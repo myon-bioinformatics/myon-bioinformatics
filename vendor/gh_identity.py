@@ -412,9 +412,17 @@ def latest_release_commit(repository, *, transport="auto", timeout=30):
     tag = release.get("tag_name") if isinstance(release, dict) else None
     if not isinstance(tag, str) or not tag or len(tag) > 1024 or any(ord(c) < 32 for c in tag):
         raise Error("invalid_release_tag")
-    ref = "refs/tags/" + tag
+    return {"tag": tag, "sha": tag_commit(r, tag, transport=transport, timeout=timeout)}
+
+
+def tag_commit(repository, tag, *, transport="auto", timeout=30):
+    """🏷️ Exact commit a tag names: refs/tags/<tag>, following only typed annotated tag objects."""
+    r = repo(repository)
+    if not isinstance(tag, str) or not tag or len(tag) > 1024 or any(ord(c) < 32 for c in tag):
+        raise Error("invalid_tag")
+    options = {"transport": transport, "timeout": timeout}
     row = request("GET", f"repos/{r}/git/ref/tags/{urllib.parse.quote(tag, safe='/')}", **options)
-    if not isinstance(row, dict) or row.get("ref") != ref:
+    if not isinstance(row, dict) or row.get("ref") != "refs/tags/" + tag:
         raise Error("invalid_ref")
     target = row.get("object")
     seen = set()
@@ -423,7 +431,7 @@ def latest_release_commit(repository, *, transport="auto", timeout=30):
         if not _pinned_commit_ref(sha) or sha != sha.lower():
             raise Error("invalid_ref")
         if kind == "commit":
-            return {"tag": tag, "sha": sha}
+            return sha
         if kind != "tag" or sha in seen or len(seen) >= 8:
             raise Error("invalid_tag_chain")
         seen.add(sha)
@@ -3604,8 +3612,7 @@ def git_check_ignore(root=".", paths=(), *, max_paths=1000, max_bytes=1_000_000)
 # ---------------------------------------------------------------------------
 # Repository metadata: one checkout identity shared by every repository.
 # Git identity lives here; app-specific build data (sizes, screens) does not.
-REPOSITORY_METADATA_SCHEMA = "2.0"
-REPOSITORY_METADATA_V1_SCHEMA = "1.0"
+REPOSITORY_METADATA_SCHEMA = "1.0"
 _RM_OWNER = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?")
 _RM_NAME = re.compile(r"[A-Za-z0-9_.-]+")
 _RM_TOOL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,31}")
@@ -5927,9 +5934,11 @@ def _audit_repository(repository, items, remote, timeout, *, require_merge=False
         first_parent = _exact_first_parent_lines(git, branch)
         tip = first_parent[0] if first_parent else None
         on_line = set(first_parent)
-        rows = []
-        for commit in sorted({p["commit"] for p in items}):
-            pins = [p for p in items if p["commit"] == commit]
+        rows, by_commit = [], {}
+        for pin in items:
+            by_commit.setdefault(pin["commit"], []).append(pin)
+        for commit in sorted(by_commit):
+            pins = by_commit[commit]
             row = {"repository": repository, "commit": commit, "branch": branch, "pins": pins, "final": None,
                    "parent_count": None, "kind": "unknown"}
             present = _exact_has_commit(git, remote, commit)
@@ -7212,23 +7221,6 @@ def local_position(root="."):
                     "changes_truncated": status["truncated"], "remote": remote}}
 
 
-def repository_metadata(root=".", *, repository, source_sha=None, expected_sha=None, generated_at=None):
-    """Minimal public record: repository, checkout HEAD, optional source commit.
-
-    source_sha is the caller-stated origin of the change (for example a PR head)
-    and is reported separately; it never replaces the checkout HEAD.
-    """
-    head = checkout_head(root)
-    if expected_sha is not None and head["sha"] != _rm_sha(expected_sha, "expected_sha"):
-        raise ValueError("checkout HEAD does not match expected_sha")
-    record = {"schema_version": REPOSITORY_METADATA_SCHEMA,
-              "repository": {"full_name": _rm_full_name(repository)},
-              "head": head,
-              "source": {"sha": _rm_sha(source_sha, "source_sha") if source_sha else None},
-              "generated_at": _rm_time(generated_at or now().replace("+00:00", "Z"), "generated_at")}
-    return record
-
-
 def tool_versions(commands=(), *, include_python=False, timeout=5.0, stdout_only=False):
     """Observe allowlisted versions. stdout_only excludes diagnostic streams."""
     if isinstance(commands, (str, bytes)):
@@ -7310,11 +7302,11 @@ def tooling_observations(commands=(), *, include_python=False, distributions=())
     }
 
 
-def validate_repository_metadata_v1(record):
-    """The Ironmate repository-metadata v1 contract, field for field."""
+def validate_repository_metadata(record):
+    """The repository-metadata contract (schema 1.0), field for field."""
     if not isinstance(record, dict) or set(record) != {"schema_version", "repository", "head", "measurements", "tooling", "generated_at"}:
         raise ValueError("unexpected or missing top-level fields")
-    if record["schema_version"] != REPOSITORY_METADATA_V1_SCHEMA:
+    if record["schema_version"] != REPOSITORY_METADATA_SCHEMA:
         raise ValueError("unsupported schema_version")
     head = record["head"]
     if not isinstance(head, dict) or set(head) != {"sha", "short_sha", "branch", "timestamp", "subject"}:
@@ -7342,16 +7334,19 @@ def validate_repository_metadata_v1(record):
     return record
 
 
-def repository_metadata_v1(root=".", *, repository, env=None, expected_sha=None, generated_at=None,
+def repository_metadata(root=".", *, repository, env=None, expected_sha=None, generated_at=None,
                            tooling=None, measurements=None):
-    """Compatibility adapter producing the existing schema v1 record.
+    """The repository-metadata record (schema 1.0): checkout HEAD, branch label, sizes and tooling.
 
-    Branch keeps v1's label rule: GITHUB_HEAD_REF, then GITHUB_REF_NAME, then
-    the checkout branch, else "detached". The SHA is always the checkout HEAD.
+    Branch label: GITHUB_HEAD_REF, then GITHUB_REF_NAME, then the checkout
+    branch, else "detached". The SHA is always the checkout HEAD.
     """
     env = os.environ if env is None else env
-    record = repository_metadata(root, repository=repository, expected_sha=expected_sha, generated_at=generated_at)
-    head = record["head"]
+    full_name = _rm_full_name(repository)
+    head = checkout_head(root)
+    if expected_sha is not None and head["sha"] != _rm_sha(expected_sha, "expected_sha"):
+        raise ValueError("checkout HEAD does not match expected_sha")
+    generated_at = _rm_time(generated_at or now().replace("+00:00", "Z"), "generated_at")
     branch = ((env.get("GITHUB_HEAD_REF") or "").strip() or (env.get("GITHUB_REF_NAME") or "").strip()
               or head["branch"] or "detached")
     sizes = dict.fromkeys(_RM_MEASUREMENTS)
@@ -7359,19 +7354,18 @@ def repository_metadata_v1(root=".", *, repository, env=None, expected_sha=None,
     if extra:
         raise ValueError("unknown measurements: " + ", ".join(sorted(extra)))
     sizes.update(measurements or {})
-    return validate_repository_metadata_v1({
-        "schema_version": REPOSITORY_METADATA_V1_SCHEMA,
-        "repository": record["repository"],
+    return validate_repository_metadata({
+        "schema_version": REPOSITORY_METADATA_SCHEMA,
+        "repository": {"full_name": full_name},
         "head": {"sha": head["sha"], "short_sha": head["sha"][:8], "branch": branch,
                  "timestamp": head["timestamp"], "subject": head["subject"]},
         "measurements": sizes, "tooling": dict(tooling or {}),
-        "generated_at": record["generated_at"]})
+        "generated_at": generated_at})
 
 
 def write_repository_metadata(record, output_dir):
     """repository-metadata.json (pretty) and .jsonl (one line), sorted keys."""
-    if record.get("schema_version") == REPOSITORY_METADATA_V1_SCHEMA:
-        validate_repository_metadata_v1(record)
+    validate_repository_metadata(record)
     output = Path(output_dir)
     output.mkdir(parents=True, exist_ok=True)
     pretty = json.dumps(record, ensure_ascii=False, sort_keys=True, indent=2) + "\n"
@@ -8055,7 +8049,7 @@ def _cli_parser():
  x.add_argument("--tool",action="append",default=[],choices=("python",*sorted(_RM_TOOL_ARGS)),help="repeat for each requested runtime or command")
  x.add_argument("--distribution",action="append",default=[],help="repeat for each installed distribution to observe")
  x.add_argument("--output",type=Path,help="write JSON to this file instead of stdout")
- x=s.add_parser("repo-metadata",help="checkout repository metadata (v2 minimal, or v1 compatibility)");x.add_argument("--root",default=".",help="local clone (default: .)");x.add_argument("--repository",default=os.environ.get("GITHUB_REPOSITORY"),help="OWNER/REPO (default: $GITHUB_REPOSITORY)");x.add_argument("--format",choices=("v2","v1"),default="v2",help="record schema (default: %(default)s)");x.add_argument("--source-sha",help="commit the change came from, e.g. a PR head; reported beside HEAD");x.add_argument("--expected-sha",help="fail unless the checkout HEAD is this SHA");x.add_argument("--generated-at",help="timestamp to record (default: now, UTC)");x.add_argument("--tool",action="append",default=[],metavar="NAME",help="v1 only: observe an allowlisted tool version (python, git, gh, node, npm, npx)");x.add_argument("--output-dir",help="also write the record as JSON into this directory")
+ x=s.add_parser("repo-metadata",help="checkout repository metadata (schema 1.0)");x.add_argument("--root",default=".",help="local clone (default: .)");x.add_argument("--repository",default=os.environ.get("GITHUB_REPOSITORY"),help="OWNER/REPO (default: $GITHUB_REPOSITORY)");x.add_argument("--expected-sha",help="fail unless the checkout HEAD is this SHA");x.add_argument("--generated-at",help="timestamp to record (default: now, UTC)");x.add_argument("--tool",action="append",default=[],metavar="NAME",help="observe an allowlisted tool version (python, git, gh, node, npm, npx)");x.add_argument("--output-dir",help="also write the record as JSON into this directory")
  x=s.add_parser("repo",help="one repository: licence (SPDX), stars, forks, topics, language, dates; --include adds health, fork-diff, languages, contributors, community, releases");x.add_argument("repo",help="OWNER/REPO");x.add_argument("--include",action="append",default=[],choices=("all",)+REPO_INCLUDES,metavar="SECTION",help="repeatable; extra sections (extra requests): all "+" ".join(REPO_INCLUDES));x.add_argument("--stale-days",type=int,default=365,help="health: days without a push before status is stale");x.add_argument("--text",action="store_true",help="human-readable lines instead of JSON")
  x=s.add_parser("releases",help="newest releases (with assets) and tags of one repository (read-only)");x.add_argument("repo",help="OWNER/REPO");x.add_argument("--limit",type=int,default=10,help="most releases returned (default: %(default)s)");x.add_argument("--text",action="store_true",help="human-readable lines instead of JSON")
  x=s.add_parser("compare",help="compare two refs/SHAs (or cross-fork OWNER:BRANCH) via GitHub compare API (read-only)");x.add_argument("repo",help="OWNER/REPO");x.add_argument("base",help="base ref");x.add_argument("head",help="head ref");x.add_argument("--limit",type=int,default=100,help="most commits returned (default: %(default)s)");x.add_argument("--text",action="store_true",help="human-readable lines instead of JSON")
@@ -8185,12 +8179,8 @@ def _main(argv=None):
     return 0
   elif ns.cmd=="repo-metadata":
    if not ns.repository:raise ValueError("--repository or GITHUB_REPOSITORY required")
-   if ns.format=="v1":
-    o=repository_metadata_v1(ns.root,repository=ns.repository,expected_sha=ns.expected_sha,generated_at=ns.generated_at,
-                             tooling=tool_versions([t for t in ns.tool if t!="python"],include_python="python" in ns.tool))
-   else:
-    if ns.tool:raise ValueError("--tool applies to --format v1 only")
-    o=repository_metadata(ns.root,repository=ns.repository,source_sha=ns.source_sha,expected_sha=ns.expected_sha,generated_at=ns.generated_at)
+   o=repository_metadata(ns.root,repository=ns.repository,expected_sha=ns.expected_sha,generated_at=ns.generated_at,
+                            tooling=tool_versions([t for t in ns.tool if t!="python"],include_python="python" in ns.tool))
    if ns.output_dir:write_repository_metadata(o,ns.output_dir)
   elif ns.cmd=="overview":o=overview()
   elif ns.cmd=="repo":o=repository(ns.repo,include=ns.include,stale_days=ns.stale_days,transport=transport)
@@ -8356,7 +8346,7 @@ def main(argv=None):
   return 2
 
 # One outer deadline/budget is shared across nested calls and gh fallback.
-for _name in ("_gh","_url","request","pages","repository","repositories","repository_inventory","rate_limit","releases","latest_release_commit","compare_refs","pr","pr_files","comments","reviews","inline_comments","review_threads","review_observations",
+for _name in ("_gh","_url","request","pages","repository","repositories","repository_inventory","rate_limit","releases","latest_release_commit","tag_commit","compare_refs","pr","pr_files","comments","reviews","inline_comments","review_threads","review_observations",
               "issue","content","content_from_hit","issues","search","pull_requests","run_history","workflow_run_discovery","runs","variable","set_variable","post_comment",
               "resolve_ref","tree","source_identity","remote_file","get","checks_for_sha","observe_pr","workflow","workflows","run","jobs","job_log","failed_job_logs","artifacts","artifact_archive","artifact_file",
               "pages_bounded","item_status","vendor_lock_verify_remote","vendor_matrix","owner_repositories","verify_parent_ref",

@@ -1,4 +1,4 @@
-"""Reusable CLI building blocks. Python 3.11+, standard library only.
+"""Reusable CLI building blocks. Python 3.12+, standard library only.
 
 Importing this module never parses argv or starts a subprocess.
 External tools keep their own option semantics; pass their argv unchanged.
@@ -18,7 +18,7 @@ __all__ = [
     "named_path", "int_range", "positive_seconds", "requested_format", "write_error",
     "EXIT_OK", "EXIT_FAILURE", "EXIT_USAGE", "EXIT_PARTIAL",
     "Command", "CommandResult", "run_command", "CliResult", "run_cli", "uv_python_command",
-    "render_output", "write_output", "pytest_command", "trim_output",
+    "render_output", "write_output", "pytest_command", "suite_paths", "trim_output",
     "pytest_summary", "build_env", "NodeNotFoundError", "is_node_target",
     "resolve_node", "node_command", "run_node", "node_or_command",
     "remote_repository", "github_file_urls", "github_links", "ls_remote", "load_vendored",
@@ -990,6 +990,26 @@ def pytest_command(paths: Sequence[str] = (), *, quiet: bool = False,
     return (Command((sys.executable if python is None else python, "-m", "pytest"))
             .flag("-q", quiet).option("--tb", tb).flag("-ra", summary)
             .passthrough(extra).positional(*path_tokens))
+
+
+def suite_paths(root: str | os.PathLike[str], run_all: str | None, selected_suites: str | None,
+                pattern: str = "tests/{}.py") -> list[str]:
+    """Test files for the shared change detection's outputs; [] means run the whole suite.
+
+    Only ``run_all == "false"`` with a JSON list of plain names ([a-z0-9_]) narrows the
+    run, and only when every ``pattern.format(name)`` file exists under ``root``.
+    """
+    if run_all != "false":
+        return []
+    try:
+        names = json.loads(selected_suites or "")
+    except ValueError:
+        return []
+    if not isinstance(names, list) or not names or not all(
+            isinstance(name, str) and re.fullmatch(r"[a-z0-9_]+", name) for name in names):
+        return []
+    paths = list(dict.fromkeys(pattern.format(name) for name in names))
+    return paths if all((Path(root) / path).is_file() for path in paths) else []
 
 
 def trim_output(text: str, *, head: int = 40, tail: int = 40, bounded_memory: bool = False) -> str:

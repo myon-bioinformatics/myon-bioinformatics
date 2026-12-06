@@ -139,7 +139,7 @@ class SharedHandoffContract(unittest.TestCase):
                         workflow.index("name: Fetch pinned TalkCompress transport"))
         for text in (workflow, lane):
             self.assertIn("repository: myon-bioinformatics/TalkCompress", text)
-            self.assertIn("ref: a92e309ffabbc0cf69dc2280c6b47e6b4e0ca1f5", text)
+            self.assertIn("ref: main", text)
             for path in ("talkcompress.py", "RulePeerCodec/snapshot_delta.py",
                          "RulePeerCodec/json_lexicon.py", "RulePeerCodec/json_packet.py"):
                 self.assertIn("            " + path, text)

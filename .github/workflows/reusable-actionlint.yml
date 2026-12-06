@@ -62,7 +62,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: myon-bioinformatics/NagoyAction
-          ref: 5ce303c2c1b332bdad43f0b2411324e2bdb8084c
+          ref: main
           path: .rfp-deps/nagoyaction
           persist-credentials: false
           sparse-checkout: /nagoyaction.py
@@ -87,7 +87,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: myon-bioinformatics/xprobe
-          ref: e1f2601e3bfd0abce3f22a26f2facf7ed06aa364
+          ref: main
           path: .rfp-deps/xprobe
           persist-credentials: false
           sparse-checkout: |
@@ -148,7 +148,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: myon-bioinformatics/TalkCompress
-          ref: a92e309ffabbc0cf69dc2280c6b47e6b4e0ca1f5
+          ref: main
           path: .rfp-deps/talkcompress
           persist-credentials: false
           sparse-checkout: |
