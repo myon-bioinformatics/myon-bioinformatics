@@ -25,13 +25,12 @@ Stdlib only; runs under `python -S`. Exit codes: 0 OK; 1 mismatch or license not
 """
 from __future__ import annotations
 
-import argparse, base64, hashlib, json, re, runpy, shlex, subprocess, sys
+import argparse, base64, hashlib, json, re, shlex, subprocess, sys
 from pathlib import Path, PurePosixPath; from urllib.parse import quote; from urllib.request import Request, urlopen
 
 # URL coordinates come from the enrolled provider, vendor/cli_args.py (checked out beside this tool).
-_cli_source = Path(__file__).resolve().parent / "vendor/cli_args.py"  # vendored cli_args loads and checks itself
-_cli_args = (getattr(sys.modules.get("myon_bioinformatics_cli_args"), "load_vendored", None)
-             or runpy.run_path(str(_cli_source))["load_vendored"])("myon_bioinformatics_cli_args", _cli_source)
+from repo_cli import load_cli_args
+_cli_args = load_cli_args()
 
 SCHEMA = "js-adopt/1"
 LOCK = "js.lock.json"

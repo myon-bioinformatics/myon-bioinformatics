@@ -13,24 +13,20 @@ Use --verify-workflow for exact Actions attempt evidence or --heartbeat for one 
 Both output formats include the UTC observation timestamp. Exception text is omitted
 unless ``--explain`` is set; that flag adds detail (token values removed) and hint.
 """
-import argparse, base64, datetime, graphlib, importlib.util, json, os, re, sys, urllib.request
+import argparse, base64, datetime, graphlib, importlib, json, os, re, sys, urllib.request
 from html import escape
 from pathlib import Path; from urllib.parse import quote
 
 
 def _load_vendor_module(name):
-    source = Path(__file__).resolve().parent / "vendor" / (name + ".py")
-    if not source.is_file():
-        raise RuntimeError(f"canonical {name}.py is not present")
-    spec = importlib.util.spec_from_file_location("ci_status_" + name, source)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    """vendor/<name>.py, loaded once through the locked cli_args."""
+    from repo_cli import load_cli_args
+    return load_cli_args().load_vendored("ci_status_" + name, Path(__file__).resolve().parent / "vendor" / (name + ".py"))
 
 
 try:
     ghi = _load_vendor_module("gh_identity")
-except RuntimeError:
+except FileNotFoundError:  # a sparse checkout without vendor/gh_identity.py
     ghi = None
 
 OWNER = "myon-bioinformatics"

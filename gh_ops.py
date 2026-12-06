@@ -41,25 +41,18 @@ on stdout for exit 2. Without it, errors stay on stderr and stdout stays empty.
 """
 from __future__ import annotations
 
-import argparse, base64, contextlib, difflib, fnmatch, importlib.util, json, os, re, shutil, signal, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
+import argparse, base64, contextlib, difflib, fnmatch, json, os, re, runpy, shutil, signal, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
 from dataclasses import dataclass, field; from datetime import datetime, timezone; from pathlib import Path; from typing import Any, Callable, Mapping, Optional
 
-def _load_adjacent(name: str):
+def _adjacent(name: str) -> Path:
+    """Parent checkout uses vendor/; installed consumers use the adjacent copy."""
     base = Path(__file__).resolve().parent
-    # Parent checkout uses vendor/; installed consumers use the adjacent copy.
-    path = base / f"{name}.py"
-    if not path.is_file():
-        path = base / "vendor" / f"{name}.py"
-    spec = importlib.util.spec_from_file_location(f"_canonical_gh_ops_{name}", path)
-    if spec is None or spec.loader is None:
-        raise ImportError(f"cannot load vendored {name} from {path}")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module  # dataclasses look their defining module up while it loads
-    spec.loader.exec_module(module)
-    return module
+    return base / f"{name}.py" if (base / f"{name}.py").is_file() else base / "vendor" / f"{name}.py"
 
-gh_identity = _load_adjacent("gh_identity")
-cli_args = _load_adjacent("cli_args")
+# the locked cli_args loads and checks itself (its README bootstrap), then loads gh_identity
+_load = getattr(sys.modules.get("gh_ops_cli_args"), "load_vendored", None) or runpy.run_path(str(_adjacent("cli_args")))["load_vendored"]
+cli_args = _load("gh_ops_cli_args", _adjacent("cli_args"))
+gh_identity = cli_args.load_vendored("gh_ops_gh_identity", _adjacent("gh_identity"))
 
 API_ROOT = "https://api.github.com"
 PASSING_CONCLUSIONS = frozenset({"success", "neutral", "skipped"})
