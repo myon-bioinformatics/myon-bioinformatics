@@ -2,14 +2,13 @@
 """Scan a checkout for commit pins to the parent repository (stdlib only)."""
 from __future__ import annotations
 
-import argparse, fnmatch, importlib.util, json, os, re, sys
+import argparse, fnmatch, json, os, re, runpy, sys
 from pathlib import Path; from typing import Any, Sequence; from urllib.error import HTTPError, URLError; from urllib.parse import quote; from urllib.request import Request, urlopen
 
 # URL coordinates come from the enrolled provider, vendor/cli_args.py (checked out beside this tool).
-_cli_spec = importlib.util.spec_from_file_location("_parent_pin_cli_args", Path(__file__).resolve().parents[1] / "vendor/cli_args.py")
-_cli_args = importlib.util.module_from_spec(_cli_spec)
-sys.modules[_cli_spec.name] = _cli_args
-_cli_spec.loader.exec_module(_cli_args)
+_cli_source = Path(__file__).resolve().parents[1] / "vendor/cli_args.py"  # vendored cli_args loads and checks itself
+_cli_args = (getattr(sys.modules.get("myon_bioinformatics_cli_args"), "load_vendored", None)
+             or runpy.run_path(str(_cli_source))["load_vendored"])("myon_bioinformatics_cli_args", _cli_source)
 
 PARENT_REPOSITORY = "myon-bioinformatics/myon-bioinformatics"
 PARENT_PIN_TOOL_PATH = "tools/parent_pin_check.py"

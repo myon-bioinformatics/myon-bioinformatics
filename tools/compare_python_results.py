@@ -2,10 +2,10 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
-import importlib.util
 import json
 import os
 import re
+import runpy
 from pathlib import Path
 import stat
 import subprocess
@@ -13,11 +13,9 @@ import sys
 import tempfile
 
 # The enrolled provider owns command construction and uv invocation.
-_spec = importlib.util.spec_from_file_location(
-    "_parent_compare_cli_args", Path(__file__).resolve().parents[1] / "vendor/cli_args.py")
-_cli_args = importlib.util.module_from_spec(_spec)
-sys.modules[_spec.name] = _cli_args
-_spec.loader.exec_module(_cli_args)
+_cli_source = Path(__file__).resolve().parents[1] / "vendor/cli_args.py"  # vendored cli_args loads and checks itself
+_cli_args = (getattr(sys.modules.get("myon_bioinformatics_cli_args"), "load_vendored", None)
+             or runpy.run_path(str(_cli_source))["load_vendored"])("myon_bioinformatics_cli_args", _cli_source)
 Command = _cli_args.Command
 run_command = _cli_args.run_command
 uv_python_command = _cli_args.uv_python_command
