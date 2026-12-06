@@ -911,8 +911,7 @@ separate mechanisms.
 11件すべてについて、各sourceの記録済みcommitにあるGit blob SHA・SHA-256と、
 この子revisionの配置ファイルのバイト一致を読み取り検証した。
 web_ui.py/対応LICENSEの2件追加に加え、markdown.py/node_launch.pyの採用pin更新を含む。
-子のロックやファイルを置換する処理ではない。親child-headsの1項目のみ更新し、
-独立したfixture reviewed_mcp_lock_20261109.jsonへ観測値を保存する。
+子のロックやファイルを置換する処理ではない。親child-headsの1項目のみ更新した。
 ソースがdefault branchへ統合済みかどうかと配置バイトの独立監査は、既存の親CIで継続する。
 
 オンライン監査でmarkdown.pyの旧pin be468a6がソースmain第一親履歴にないことを検出した。

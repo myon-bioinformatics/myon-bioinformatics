@@ -279,8 +279,7 @@ intentionally rejects Flutter #194 as `locked_ci_mismatch`.
 
 ## Python provisioning update coordinated with Flutter #235
 
-The reviewed Non-Dart workflow is preserved byte-for-byte in
-`tests/fixtures/flutter_non_dart_ci_python_235.yml`, with full-file SHA-256
+The reviewed Non-Dart workflow had full-file SHA-256
 `4e2dc00621ee1fc9b37a84f55b65f87e00230b40e8745f0014111d85b8499959`.
 Flutter #235 was normally merged as
 `b25a76629eee10f72dbf2dd8a492ba3591807d49`. The recorded child snapshot now
