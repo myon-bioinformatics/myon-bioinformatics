@@ -791,6 +791,16 @@
           "repository": "myon-bioinformatics/Ironmate",
           "source": "LICENSE",
           "destination": "tools/vendor/ironmate/LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/mcp-toolcall-lab",
+          "source": "src/mcp_toolcall_lab/mcp_inprocess.py",
+          "destination": "tools/vendor/lab/mcp_inprocess.py"
+        },
+        {
+          "repository": "myon-bioinformatics/mcp-toolcall-lab",
+          "source": "src/mcp_toolcall_lab/wave_lab.py",
+          "destination": "tools/vendor/lab/wave_lab.py"
         }
       ]
     },

@@ -154,7 +154,7 @@
         "repository_created_at": "2023-05-10T05:58:52Z"
       },
       "repository_id": 638795008,
-      "sha": "7b20fd0617531ca62fdfdac352bce3cf0c9c8246"
+      "sha": "c6a769fb958bc2fe8ba09443ed8d65607483fe1f"
     },
     "myon-bioinformatics/nvd_nist_known_vulns": {
       "optional": {
