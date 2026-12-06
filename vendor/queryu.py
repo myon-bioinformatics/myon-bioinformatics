@@ -7,10 +7,10 @@
 同じファイルの道具（標準ライブラリのみ。Python からは queryu.<tool>.…(…)）:
   📥 python queryu.py --source NAME --years Y [--cache DIR] …     取得と観測データセット
   🗃️ python queryu.py share --cache DIR query|export|verify|import  キャッシュの検索・共有・照合（--spell でじゅもんにも）
-  📦 python queryu.py archive pack|list|get                    汎用tarの作成・一覧・部分取得
   😀 python queryu.py emoji --lookup TEXT [--names FILE] …          絵文字の名前（任意の queryulib.emoji が必要）
   🧹 python queryu.py post -i EXTRACTED.json [--sort …] [--filter …]  抽出結果の並べ替え・絞り込み
-検証付きキャッシュと汎用tar APIもこの queryu.py に含む（stdlib-only、追加ファイルなし）。
+  python queryu.py ask|suggest|graph-query ...                 専門機能（queryulib を必要時に読む）
+検証付き取得キャッシュと来歴付きbundleは queryu.py に含む。汎用tar・一時圧縮は CaChereCyCle が担当する。
 
 来歴（manifest.jsonl の1行）:
   key, url, group, status, file, sha256, bytes, fetched_at, last_modified, etag, code_version
@@ -50,13 +50,30 @@ if __name__ == "__main__":
     here = Path(__file__).resolve().parent
     sys.path.insert(0, str(here))
 
-# Canonical source: offline verified cache and ordinary tar are part of queryu.py.
-# CCCC's vendored cacherecycle.py remains an independently pinned spell codec.
-import copy, stat, tempfile
-from contextlib import contextmanager, nullcontext
+# Canonical acquisition cache and bundle metadata; CCCC owns generic byte storage.
+import copy, tempfile
 
 class CacheIntegrityError(ValueError):
     """A cached body cannot be verified against its recorded acquisition."""
+
+
+def _verified_gzip_body(entry: dict, read_blob) -> bytes:
+    """Verify one recorded gzip body, independent of its storage or transport."""
+    digest = entry.get("sha256")
+    size = entry.get("bytes")
+    if not isinstance(digest, str) or re.fullmatch(r"[0-9a-f]{64}", digest) is None:
+        raise CacheIntegrityError("cache entry requires sha256 as 64 lowercase hexadecimal characters")
+    if type(size) is not int or size < 0:
+        raise CacheIntegrityError("cache entry requires bytes as a nonnegative integer")
+    try:
+        content = gzip.decompress(read_blob())
+    except (OSError, EOFError, zlib.error) as exc:
+        raise CacheIntegrityError(f"cannot read cached gzip body: {entry.get('file')!r}") from exc
+    if len(content) != size:
+        raise CacheIntegrityError(f"cache body bytes mismatch: recorded {size}, found {len(content)}")
+    if hashlib.sha256(content).hexdigest() != digest:
+        raise CacheIntegrityError("cache body sha256 mismatch")
+    return content
 
 
 class _Cache:
@@ -102,22 +119,7 @@ class _Cache:
 
     def body_bytes(self, entry: dict) -> bytes:
         """Verify recorded metadata against decompressed bytes before decoding."""
-        digest = entry.get("sha256")
-        size = entry.get("bytes")
-        if not isinstance(digest, str) or re.fullmatch(r"[0-9a-f]{64}", digest) is None:
-            raise CacheIntegrityError("cache entry requires sha256 as 64 lowercase hexadecimal characters")
-        if type(size) is not int or size < 0:
-            raise CacheIntegrityError("cache entry requires bytes as a nonnegative integer")
-        path = self._body_path(entry.get("file"))
-        try:
-            content = gzip.decompress(path.read_bytes())
-        except (OSError, EOFError, zlib.error) as exc:
-            raise CacheIntegrityError(f"cannot read cached gzip body: {entry.get('file')!r}") from exc
-        if len(content) != size:
-            raise CacheIntegrityError(f"cache body bytes mismatch: recorded {size}, found {len(content)}")
-        if hashlib.sha256(content).hexdigest() != digest:
-            raise CacheIntegrityError("cache body sha256 mismatch")
-        return content
+        return _verified_gzip_body(entry, lambda: self._body_path(entry.get("file")).read_bytes())
 
     def body(self, entry: dict) -> str:
         return self.body_bytes(entry).decode("utf-8", errors="strict")
@@ -194,359 +196,25 @@ class _Cache:
         self.record(entry)
         return entry
 
-_TEMP_CHUNK = 64 << 10
-
-
-def _temporary_stream(spool_limit, directory):
-    if spool_limit == 0:
-        return tempfile.TemporaryFile(mode="w+b", dir=directory)
-    return tempfile.SpooledTemporaryFile(max_size=spool_limit, mode="w+b", dir=directory)
-
-
-class _TemporaryCompressed:
-    """A context-owned zlib stream; seal before reading, verify before exposing bytes."""
-
-    def __init__(self, stream, spool_limit, directory, max_bytes, level):
-        self._stream = stream
-        self._spool_limit, self._directory = spool_limit, directory
-        self._max_bytes = max_bytes
-        self._encoder = zlib.compressobj(level)
-        self._hash = hashlib.sha256()
-        self._size = 0
-        self._sealed = self._failed = False
-
-    def _check(self):
-        if self._stream.closed or self._failed:
-            raise ValueError("temporary compressed cache is closed or failed")
-
-    def write(self, data):
-        self._check()
-        if self._sealed:
-            raise ValueError("temporary compressed cache is sealed")
-        view = memoryview(data).cast("B")
-        if self._max_bytes is not None and self._size + len(view) > self._max_bytes:
-            self._failed = True
-            raise ValueError("temporary cache exceeds max_bytes")
-        try:
-            for offset in range(0, len(view), _TEMP_CHUNK):
-                chunk = view[offset:offset + _TEMP_CHUNK]
-                self._stream.write(self._encoder.compress(chunk))
-                self._hash.update(chunk)
-            self._size += len(view)
-        except BaseException:
-            self._failed = True
-            raise
-        return len(view)
-
-    def _seal(self):
-        self._check()
-        if not self._sealed:
-            try:
-                self._stream.write(self._encoder.flush())
-                self._compressed_size = self._stream.tell()
-                self._encoder = None
-                self._sealed = True
-            except BaseException:
-                self._failed = True
-                raise
-
-    @property
-    def size(self):
-        self._seal()
-        return self._size
-
-    @property
-    def sha256(self):
-        self._seal()
-        return self._hash.hexdigest()
-
-    @property
-    def compressed_size(self):
-        self._seal()
-        return self._compressed_size
-
-    @contextmanager
-    def restore(self):
-        """Yield a seekable verified stream; no bytes are exposed on corruption."""
-        self._seal()
-        self._stream.seek(0)
-        decoder = zlib.decompressobj()
-        digest = hashlib.sha256()
-        size = 0
-        with _temporary_stream(self._spool_limit, self._directory) as restored:
-            try:
-                while block := self._stream.read(_TEMP_CHUNK):
-                    while block:
-                        if decoder.eof:
-                            raise CacheIntegrityError("temporary cache has trailing data")
-                        data = decoder.decompress(block, min(_TEMP_CHUNK, self._size - size + 1))
-                        size += len(data)
-                        if size > self._size or decoder.unused_data:
-                            raise CacheIntegrityError("temporary cache exceeds size or has trailing data")
-                        digest.update(data)
-                        restored.write(data)
-                        block = decoder.unconsumed_tail
-            except zlib.error as exc:
-                raise CacheIntegrityError("invalid temporary compressed cache") from exc
-            if not decoder.eof or size != self._size or digest.digest() != self._hash.digest():
-                raise CacheIntegrityError("temporary cache is truncated or does not match its SHA-256")
-            restored.seek(0)
-            yield restored
-
-    def spell(self, kinds=4096):
-        """Use CCCC's byte-oriented API; only this opt-in path materializes compressed bytes."""
-        self._seal()
-        self._stream.seek(0)
-        return _spell().spell(self._stream.read(), kinds)
-
-
-@contextmanager
-def temporary_compressed(*, spool_limit=8 << 20, max_bytes=None, level=6, directory=None):
-    """Write bytes as they arrive; keep small streams in RAM, spill larger ones to disk.
-
-    spool_limit=0 always uses a disk-backed TemporaryFile. Both the compressed
-    stream and each verified restore are closed on exit (including exceptions).
-    Accessing metadata, restore() or spell() seals the writer; no further writes.
-    Sequential use only; CCCC spell conversion still needs the compressed bytes.
-    """
-    if type(spool_limit) is not int or spool_limit < 0:
-        raise ValueError("spool_limit must be a nonnegative integer")
-    if max_bytes is not None and (type(max_bytes) is not int or max_bytes < 0):
-        raise ValueError("max_bytes must be a nonnegative integer or None")
-    with _temporary_stream(spool_limit, directory) as stream:
-        yield _TemporaryCompressed(stream, spool_limit, directory, max_bytes, level)
-
-
-_CHUNK = 1024 * 1024
-
-
-def _safe_name(name: str, *, directory: bool = False) -> str:
-    """Require canonical POSIX relative paths, also rejecting Windows escapes."""
-    if not isinstance(name, str) or not name or "\x00" in name or "\\" in name:
-        raise CacheIntegrityError(f"unsafe tar member name: {name!r}")
-    clean = name[:-1] if directory and name.endswith("/") else name
-    if clean.startswith("./"):
-        clean = clean[2:]  # conventional tar -C DIR . prefix; reject interior dot parts
-    if (not clean or clean.startswith("/") or
-            any(part in ("", ".", "..") or ":" in part for part in clean.split("/"))):
-        raise CacheIntegrityError(f"unsafe tar member name: {name!r}")
-    return clean
-
-
-def _source_files(source: Path):
-    """Visit regular files only; reject symlinks and unreadable subdirectories."""
-    if source.is_symlink():
-        raise CacheIntegrityError(f"archive source is a symlink: {source}")
-    if source.is_file():
-        yield _safe_name(source.name), source
-    elif source.is_dir():
-        def onerror(error):
-            raise error
-        for root, dirs, files in os.walk(source, followlinks=False, onerror=onerror):
-            dirs.sort()
-            files.sort()
-            parent = Path(root)
-            for name in dirs:
-                if (parent / name).is_symlink():
-                    raise CacheIntegrityError(f"symlink directory in archive source: {parent / name}")
-            for name in files:
-                path = parent / name
-                if path.is_symlink() or not stat.S_ISREG(path.lstat().st_mode):
-                    raise CacheIntegrityError(f"non-regular file in archive source: {path}")
-                yield _safe_name(path.relative_to(source).as_posix()), path
-    else:
-        raise CacheIntegrityError(f"archive source must be a file or directory: {source}")
-
-
-def _add_tar_files(archive, source):
-    total = count = 0
-    for name, source_path in _source_files(source):
-        flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
-        fd = os.open(source_path, flags)
-        with os.fdopen(fd, "rb") as handle:
-            before = os.fstat(handle.fileno())
-            if not stat.S_ISREG(before.st_mode):
-                raise CacheIntegrityError(f"archive input is not regular: {source_path}")
-            info = tarfile.TarInfo(name)
-            info.size, info.mtime, info.mode = before.st_size, 0, 0o644
-            archive.addfile(info, handle)
-            after = os.fstat(handle.fileno())
-            if (after.st_size != before.st_size or after.st_mtime_ns != before.st_mtime_ns):
-                raise CacheIntegrityError(f"archive input changed during packing: {source_path}")
-            total += info.size
-            count += 1
-    return total, count
-
-
-def pack(source: Path, out: Path) -> dict:
-    """Write a portable, uncompressed tar with bounded in-memory file buffers.
-
-    Directory contents are archived relative to the root (no leading root dir).
-    Output is published without overwriting another writer's file.
-    """
-    source, out = Path(source), Path(out)
-    if out.exists() or out.is_symlink():
-        raise FileExistsError(f"archive output already exists: {out}")
-    if source.is_dir():
-        root = source.resolve()
-        if out.resolve().is_relative_to(root):
-            raise ValueError("archive output must not be inside source directory")
-    partial = out.with_name(out.name + ".partial")
-    created, total, count = False, 0, 0
-    try:
-        with tarfile.open(partial, mode="x") as archive:
-            created = True
-            total, count = _add_tar_files(archive, source)
-        with partial.open("rb") as handle:
-            digest = hashlib.file_digest(handle, "sha256").hexdigest()
-        os.link(partial, out)
-    finally:
-        if created:
-            partial.unlink(missing_ok=True)
-    return {"schema": "queryu-archive/1", "path": str(out), "files": count,
-            "bytes": total, "sha256": digest}
-
-
-@contextmanager
-def temporary_tar(source: Path, *, spool_limit=8 << 20, max_bytes=None, level=6, directory=None):
-    """Stream an ordinary tar directly into a temporary compressed cache."""
-    source = Path(source)
-    if source.is_dir() and Path(directory or tempfile.gettempdir()).resolve().is_relative_to(source.resolve()):
-        raise ValueError("temporary directory must not be inside archive source")
-    with temporary_compressed(spool_limit=spool_limit, max_bytes=max_bytes,
-                              level=level, directory=directory) as payload:
-        with tarfile.open(fileobj=payload, mode="w|") as archive:
-            _add_tar_files(archive, source)
-        payload._seal()
-        yield payload
-
-
-def _scan(path: Path, *, selected: str | None = None,
-          partial: Path | None = None, max_bytes: int = 1 << 30) -> list[dict]:
-    """Read and hash all bodies; stage one requested member but never publish it."""
-    if type(max_bytes) is not int or max_bytes < 0:
-        raise ValueError("max_bytes must be a nonnegative integer")
-    names: set[str] = set()
-    records = []
-    try:
-        with tarfile.open(path, mode="r|") as archive:
-            for member in archive:
-                if member.isdir() and member.name in (".", "./"):
-                    continue  # conventional archive root
-                name = _safe_name(member.name, directory=member.isdir())
-                if name in names:
-                    raise CacheIntegrityError(f"duplicate tar member: {name}")
-                names.add(name)
-                if member.isdir():
-                    continue
-                if not member.isfile():
-                    raise CacheIntegrityError(f"non-regular tar member: {name}")
-                if member.size < 0:
-                    raise CacheIntegrityError(f"invalid tar member size: {name}")
-                if name == selected and member.size > max_bytes:
-                    raise CacheIntegrityError(f"member exceeds --max-bytes: {name}")
-                source = archive.extractfile(member)
-                if source is None:
-                    raise CacheIntegrityError(f"missing tar body: {name}")
-                digest, count = hashlib.sha256(), 0
-                with source, (open(partial, "wb") if partial is not None and name == selected
-                              else nullcontext()) as dest:
-                    while block := source.read(_CHUNK):
-                        digest.update(block)
-                        count += len(block)
-                        if dest is not None:
-                            dest.write(block)
-                if count != member.size:
-                    raise CacheIntegrityError(f"truncated tar member: {name}")
-                records.append({"name": name, "bytes": count, "sha256": digest.hexdigest()})
-            # tarfile can silently ignore missing terminators or appended garbage.
-            # Require two zero end blocks and zero-only padding after the last body.
-            with Path(path).open("rb") as handle:
-                handle.seek(archive.offset)
-                if handle.read(1024) != bytes(1024):
-                    raise CacheIntegrityError("missing tar end markers")
-                while padding := handle.read(_CHUNK):
-                    if any(padding):
-                        raise CacheIntegrityError("nonzero data after tar end markers")
-    except (tarfile.TarError, EOFError, OSError) as exc:
-        raise CacheIntegrityError(f"invalid tar archive: {exc}") from exc
-    return records
-
-
-def list_entries(archive: Path) -> list[dict]:
-    """Verify/read all regular file bodies and return JSON-friendly entries."""
-    return _scan(Path(archive))
-
-
-def get(archive: Path, member: str, out: Path, *, max_bytes: int = 1 << 30,
-        sha256: str | None = None, archive_sha256: str | None = None) -> dict:
-    """Extract one file with no-overwrite publication after whole-archive checks.
-
-    A tar header checksum does not authenticate file contents. Supply a trusted
-    sha256 and/or archive_sha256 to detect same-length tampering.
-    """
-    member = _safe_name(member)
-    archive, out = Path(archive), Path(out)
-    if out.exists() or out.is_symlink():
-        raise FileExistsError(f"archive output already exists: {out}")
-    for digest in (sha256, archive_sha256):
-        if digest is not None and (not isinstance(digest, str) or re.fullmatch("[0-9a-f]{64}", digest) is None):
-            raise ValueError("expected SHA-256 must be 64 lowercase hexadecimal characters")
-    if archive_sha256 is not None:
-        with archive.open("rb") as handle:
-            actual = hashlib.file_digest(handle, "sha256").hexdigest()
-        if actual != archive_sha256:
-            raise CacheIntegrityError("tar archive sha256 mismatch")
-    # Unique temporary name avoids touching another writer's .partial file.
-    with tempfile.NamedTemporaryFile(dir=out.parent, prefix=f".{out.name}.",
-                                     suffix=".partial", delete=False) as staging:
-        partial = Path(staging.name)
-    try:
-        entries = _scan(archive, selected=member, partial=partial, max_bytes=max_bytes)
-        result = next((entry for entry in entries if entry["name"] == member), None)
-        if result is None:
-            raise CacheIntegrityError(f"member not found in tar: {member}")
-        if sha256 is not None and result["sha256"] != sha256:
-            raise CacheIntegrityError(f"tar member sha256 mismatch: {member}")
-        os.link(partial, out)
-    finally:
-        partial.unlink(missing_ok=True)
-    return {"schema": "queryu-archive-member/1", "path": str(out), **result}
-
-
-def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(prog="queryu.py archive", description="📦 Stream plain tar pack/list/get")
-    commands = parser.add_subparsers(dest="command", required=True)
-    cp = commands.add_parser("pack", help="pack a file/directory as plain tar")
-    cp.add_argument("source", type=Path)
-    cp.add_argument("--out", type=Path, required=True)
-    cl = commands.add_parser("list", help="validate and list all regular files as JSONL")
-    cl.add_argument("archive", type=Path)
-    cg = commands.add_parser("get", help="extract one verified regular member")
-    cg.add_argument("archive", type=Path)
-    cg.add_argument("member")
-    cg.add_argument("--out", type=Path)
-    cg.add_argument("--max-bytes", type=int, default=1 << 30)
-    cg.add_argument("--sha256", help="trusted SHA-256 of member body")
-    cg.add_argument("--archive-sha256", help="trusted SHA-256 of complete tar")
-    args = parser.parse_args(argv)
-    try:
-        if args.command == "pack":
-            print(json.dumps(pack(args.source, args.out), ensure_ascii=False))
-        elif args.command == "list":
-            for entry in list_entries(args.archive):
-                print(json.dumps(entry, ensure_ascii=False))
-        else:
-            print(json.dumps(get(args.archive, args.member,
-                                 args.out or Path(args.member).name,
-                                 max_bytes=args.max_bytes, sha256=args.sha256,
-                                 archive_sha256=args.archive_sha256), ensure_ascii=False))
-    except (CacheIntegrityError, OSError, ValueError) as exc:
-        print(f"queryu archive: {exc}", file=sys.stderr)
-        return 2
-    return 0
-
-archive_pack, archive_list, archive_get, _archive_main = pack, list_entries, get, main
+def _bundle_members(archive):
+    """Accept only canonical queryu-bundle/1 metadata and blob members."""
+    members = {}
+    for member in archive:
+        name = member.name
+        if name.startswith("./"):
+            raise CacheIntegrityError(f"noncanonical bundle member name: {name}")
+        if name not in {"bundle.json", "manifest.jsonl"}:
+            if (not re.fullmatch(r"blobs/[^/\\:\x00]+", name)
+                    or name.rsplit("/", 1)[-1] in {".", ".."}):
+                raise CacheIntegrityError(f"unsafe bundle member name: {name!r}")
+        if name in members:
+            raise CacheIntegrityError(f"duplicate tar member: {name}")
+        if not member.isfile():
+            raise CacheIntegrityError(f"non-regular tar member: {name}")
+        if member.size < 0:
+            raise CacheIntegrityError(f"invalid tar member size: {name}")
+        members[name] = member
+    return members
 
 
 class Cache(_Cache):
@@ -1065,15 +733,30 @@ def _share_query(cache: _Cache, *, key: str | None = None, url: str | None = Non
     return [row for _, row in sorted(latest.values(), key=lambda item: item[0])]
 
 
-def _spell():
-    """📜 CaChereCyCle's spell / unspell (vendor/cacherecycle.py, locked in vendor.lock.json), read only when asked."""
-    name = "queryu_cacherecycle"
-    if name not in sys.modules:
-        spec = importlib.util.spec_from_file_location(name, Path(__file__).resolve().with_name("vendor") / "cacherecycle.py")
+def load_vendored(name, relpath):
+    """Bind the repository root; delegate trusted source loading to cli_args."""
+    root = Path(__file__).resolve().parent
+    key = "queryu_cli_args"
+    source = (root / "vendor/cli_args.py").resolve(strict=True)
+    if key not in sys.modules:
+        spec = importlib.util.spec_from_file_location(key, source)
         module = importlib.util.module_from_spec(spec)
-        sys.modules[name] = module
-        spec.loader.exec_module(module)
-    return sys.modules[name]
+        sys.modules[key] = module
+        try:
+            spec.loader.exec_module(module)
+        except BaseException:
+            sys.modules.pop(key, None)
+            raise
+    provider = sys.modules[key]
+    if Path(provider.__file__).resolve() != source:
+        raise ImportError("cli_args already loaded from a different source")
+    return provider.load_vendored(name, root / relpath)
+
+
+
+def _cccc():
+    """Load the locked byte-storage provider only for opt-in spell bundles."""
+    return load_vendored("queryu_cacherecycle", "vendor/cacherecycle.py")
 
 
 def _bundle_created_at() -> str:
@@ -1123,7 +806,7 @@ def export_bundle(cache: _Cache, entries: list[dict], path: Path, *, spell: int 
             with temporary.open("rb") as stream:
                 digest = hashlib.file_digest(stream, "sha256").hexdigest()
         else:
-            with temporary_compressed(level=9, directory=path.parent) as payload:
+            with _cccc().temporary_compressed(level=9, directory=path.parent) as payload:
                 with tarfile.open(fileobj=payload, mode="w|") as archive:
                     add_members(archive)
                 digest = payload.sha256
@@ -1154,16 +837,16 @@ def import_bundle(cache: _Cache, path: Path, *, spell: int | None = None) -> dic
     if spell is not None:
         try:
             inflate = zlib.decompressobj()
-            raw = inflate.decompress(_spell().unspell(raw.decode("utf-8"), spell), 1 << 30)
+            raw = inflate.decompress(_cccc().unspell(raw.decode("utf-8"), spell), 1 << 30)
             if not inflate.eof or inflate.unconsumed_tail or inflate.unused_data:
                 raise ValueError("truncated, over 1 GiB or with trailing data")
         except (UnicodeDecodeError, ValueError, zlib.error) as exc:
             raise CacheIntegrityError(f"not a bundle's spell of {spell}: {exc}") from exc
     digest = hashlib.sha256(raw).hexdigest()
     with tarfile.open(fileobj=io.BytesIO(raw), mode="r:") as archive:
-        members = {m.name: m for m in archive.getmembers()}
-        if any(not m.isfile() or m.name.startswith("/") or ".." in Path(m.name).parts for m in members.values()):
-            raise CacheIntegrityError("bundle members must be plain relative files")
+        members = _bundle_members(archive)
+        if not {"bundle.json", "manifest.jsonl"} <= members.keys():
+            raise CacheIntegrityError("bundle is missing required metadata")
         header = json.loads(archive.extractfile(members["bundle.json"]).read())
         if header.get("schema") != BUNDLE_SCHEMA:
             raise CacheIntegrityError("not a queryu-bundle/1")
@@ -1171,16 +854,14 @@ def import_bundle(cache: _Cache, path: Path, *, spell: int | None = None) -> dic
                 .decode("utf-8").splitlines() if line.strip()]
         bodies = {}
         for row in rows:
-            name = f"blobs/{Path(row['file']).name}"
+            if not isinstance(row, dict):
+                raise CacheIntegrityError("bundle manifest row must be an object")
+            target = cache._body_path(row.get("file"))
+            name = f"blobs/{target.name}"
             if name not in members:
                 raise CacheIntegrityError(f"bundle is missing {name}")
             blob = archive.extractfile(members[name]).read()
-            try:
-                content = gzip.decompress(blob)
-            except (OSError, EOFError) as exc:
-                raise CacheIntegrityError(f"bundle blob is not gzip: {name}") from exc
-            if len(content) != row.get("bytes") or hashlib.sha256(content).hexdigest() != row.get("sha256"):
-                raise CacheIntegrityError(f"bundle body does not match its row: {row.get('key')!r}")
+            _verified_gzip_body(row, lambda: blob)
             bodies[row["file"]] = blob
     seen = {(r.get("key"), r.get("sha256"), r.get("fetched_at")) for r in _share_rows(cache)}
     added = present = 0
@@ -1689,28 +1370,31 @@ def _blob_main(argv=None):
 share = SimpleNamespace(query=_share_query, export_bundle=export_bundle, import_bundle=import_bundle, iter_snapshots=iter_snapshots, aiter_snapshots=aiter_snapshots, fetch_many=fetch_many, verify_cache=verify_cache, main=_share_main)
 post = SimpleNamespace(process=_post_process, pattern_for_html=pattern_for_html, sort_text=sort_text, filter_text=filter_text, sort_table=sort_table, filter_table=filter_table, parse_filter=parse_filter, main=_post_main)
 blob = SimpleNamespace(fetch=PoliteFetcher.get_bytes, main=_blob_main)
-archive = SimpleNamespace(pack=archive_pack, list=archive_list, get=archive_get, temporary=temporary_tar, main=_archive_main)
 
 
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
-    if argv[:1] == ["emoji"]:
-        # A deliberately opt-in specialist: no emoji logic or optional package in core.
+    specialist = {"ask": "ask", "suggest": "suggest",
+                  "graph-query": "graph_query", "emoji": "emoji"}.get(argv[0]) if argv else None
+    if specialist:
+        # Opt-in modules keep their own operations and arguments; only queryu.py starts them.
+        module = f"queryulib.{specialist}"
         try:
-            from queryulib.emoji import main as emoji_main
+            from importlib import import_module
+            handler = import_module(module).main
         except ModuleNotFoundError as exc:
-            if exc.name not in {"queryulib", "queryulib.emoji"}:
+            if exc.name not in {"queryulib", module}:
                 raise
-            print("emoji requires queryulib.emoji from a QueRyu checkout; "
-                  "canonical queryu.py alone provides cache, tar, share and post",
+            print(f"{argv[0]} requires {module} from a QueRyu checkout; "
+                  "canonical queryu.py alone provides acquisition cache, plain share bundles and post",
                   file=sys.stderr)
             return 2
-        return emoji_main(argv[1:])
-    tool = globals().get(argv[0]) if argv else None
-    if isinstance(tool, SimpleNamespace):  # share / archive / post / blob
+        return handler(argv[1:])
+    tool = {"share": share, "post": post, "blob": blob}.get(argv[0]) if argv else None
+    if tool is not None:
         return tool.main(argv[1:])
     ap = argparse.ArgumentParser(description="📥 取得元からページを集め、観測データセットを作る",
-                                 epilog="🧰 tools: 🗃️ share · 📦 archive · 📦 blob · 🧹 post · 😀 emoji (requires queryulib)（python queryu.py <tool> --help）")
+                                 epilog="🧰 tools: 🗃️ share · 📦 blob · 🧹 post · 😀 emoji · ask · suggest · graph-query (require queryulib)（python queryu.py <tool> --help）")
     ap.add_argument("--source", required=True, help="取得元の名前。html_source は BlueProbe 組み込み、ほかは <name>.py のモジュール")
     ap.add_argument("--years", required=True, help="例: 2012-2025")
     ap.add_argument("--cache", type=Path, default=None,

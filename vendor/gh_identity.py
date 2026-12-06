@@ -388,6 +388,52 @@ def releases(r,*,max_items=10,transport="auto",timeout=30):
  latest=next((x for x in rows if not x["draft"] and not x["prerelease"]),None)
  return {"schema":"gh-identity-releases/1","repository":r,"latest":latest,"releases":rows,"tags":tags,
          "complete":len(rel)<max_items and len(tag)<max_items,"max_items":max_items,"observed_at":now()}
+def latest_release_commit(repository, *, transport="auto", timeout=30):
+    """Resolve GitHub's latest release to an exact commit through its tag ref.
+
+    Follow only explicitly typed annotated tag objects, not ambiguous short
+    refs or the release's target_commitish. Missing release is reported only
+    after confirming the repository is accessible. Never treat malformed or
+    inaccessible tag evidence as absence.
+    """
+    r = repo(repository)
+    options = {"transport": transport, "timeout": timeout}
+    try:
+        release = request("GET", f"repos/{r}/releases/latest", **options)
+    except Error as exc:
+        if exc.code != "not_found_or_inaccessible":
+            raise
+        identity = request("GET", f"repos/{r}", **options)
+        if (not isinstance(identity, dict) or not isinstance(identity.get("full_name"), str)
+                or identity["full_name"].casefold() != r.casefold()
+                or type(identity.get("id")) is not int or identity["id"] <= 0):
+            raise Error("invalid_repository") from exc
+        return None
+    tag = release.get("tag_name") if isinstance(release, dict) else None
+    if not isinstance(tag, str) or not tag or len(tag) > 1024 or any(ord(c) < 32 for c in tag):
+        raise Error("invalid_release_tag")
+    ref = "refs/tags/" + tag
+    row = request("GET", f"repos/{r}/git/ref/tags/{urllib.parse.quote(tag, safe='/')}", **options)
+    if not isinstance(row, dict) or row.get("ref") != ref:
+        raise Error("invalid_ref")
+    target = row.get("object")
+    seen = set()
+    while isinstance(target, dict):
+        sha, kind = target.get("sha"), target.get("type")
+        if not _pinned_commit_ref(sha) or sha != sha.lower():
+            raise Error("invalid_ref")
+        if kind == "commit":
+            return {"tag": tag, "sha": sha}
+        if kind != "tag" or sha in seen or len(seen) >= 8:
+            raise Error("invalid_tag_chain")
+        seen.add(sha)
+        row = request("GET", f"repos/{r}/git/tags/{sha}", **options)
+        if not isinstance(row, dict) or row.get("sha") != sha:
+            raise Error("invalid_tag_chain")
+        target = row.get("object")
+    raise Error("invalid_ref")
+
+
 def _repo_health(r,o,stale_days,transport="auto",timeout=30):
  """Is this repository alive? archived/disabled, last push, newest release, CI on the default branch head."""
  pushed=_days_since(o.get("pushed_at"))
@@ -1293,8 +1339,12 @@ def run_history(r,max_items=100,max_pages=10,head_sha=None,branch=None,event=Non
 
 def workflow_run_discovery(r, workflow_id, *, branch=None, head_sha=None, event=None,
                            max_items=100, max_pages=10, page_size=100, start_page=1, start_offset=0,
-                           transport="auto", timeout=30):
- """Find runs of one verified workflow with bounded, resumable pagination."""
+                           created_from=None, created_before=None, transport="auto", timeout=30):
+ """Find runs of one verified workflow with bounded, resumable pagination.
+
+ A supplied created window is UTC-normalized, half-open and completeness-checked.
+ The GitHub inclusive search boundary is checked again on every returned row.
+ """
  r=repo(r)
  for label,value in (("max_items",max_items),("max_pages",max_pages),("page_size",page_size),("start_page",start_page)):
   if type(value) is not int or value<1:raise ValueError("invalid "+label)
@@ -1305,11 +1355,22 @@ def workflow_run_discovery(r, workflow_id, *, branch=None, head_sha=None, event=
  for label,value in (("branch",branch),("event",event)):
   if value is not None and (not isinstance(value,str) or not value or any(c in value for c in "\r\n")):
    raise ValueError("invalid "+label)
+ window=None
+ if created_from is not None or created_before is not None:
+  start,end=_when(created_from),_when(created_before)
+  if (start is None or end is None or start.utcoffset() is None or end.utcoffset() is None
+      or start.microsecond or end.microsecond or start>=end):
+   raise ValueError("created window requires ordered offset-aware whole-second endpoints")
+  start,end=start.astimezone(timezone.utc),end.astimezone(timezone.utc)
+  window=(start,end)
+  created_from=start.isoformat().replace("+00:00","Z")
+  created_before=end.isoformat().replace("+00:00","Z")
  info=workflow(r,workflow_id,transport=transport,timeout=timeout)
  wid=info.get("id")
  if type(wid) is not int or wid<1:raise Error("invalid_workflow_identity")
  if str(workflow_id).isdigit() and str(wid)!=str(workflow_id):raise Error("workflow_identity_mismatch")
  rows=[];page=start_page;fetched=0;exhausted=False;seen=set();offset=start_offset;next_offset=0
+ total=None;scanned=(start_page-1)*page_size+start_offset;search_cap=False
  while fetched<max_pages and len(rows)<max_items:
   query={"per_page":str(page_size),"page":str(page)}
   if branch is not None:query["branch"]=branch
@@ -1317,11 +1378,18 @@ def workflow_run_discovery(r, workflow_id, *, branch=None, head_sha=None, event=
   # Without this the API returns every run and the client filter pages
   # through megabytes until bytes_limit; the client check below still verifies.
   if head_sha is not None:query["head_sha"]=head_sha
+  if window is not None:query["created"]=created_from+".."+created_before
   path=f"repos/{r}/actions/workflows/{wid}/runs?"+urllib.parse.urlencode(query)
   data,_headers=_page(path,transport=transport,timeout=timeout)
   if not isinstance(data,dict) or not isinstance(data.get("workflow_runs"),list):raise Error("invalid_json")
   batch=data["workflow_runs"]
   if len(batch)>page_size:raise Error("invalid_json")
+  if window is not None:
+   count=data.get("total_count")
+   if type(count) is not int or count<0 or (total is not None and count!=total):
+    raise Error("pagination_incomplete")
+   total=count
+   search_cap=total>=1000
   if offset and len(batch)<offset:raise Error("stale_continuation")
   _BUDGET.get().charge("items",len(batch))
   fetched+=1
@@ -1333,6 +1401,17 @@ def workflow_run_discovery(r, workflow_id, *, branch=None, head_sha=None, event=
    key=(item["id"],item["run_attempt"])
    if key in seen:raise Error("duplicate_run_identity")
    seen.add(key)
+   scanned+=1
+   if window is not None:
+    observed=_when(item.get("created_at"))
+    if (observed is None or observed.utcoffset() is None
+        or observed<window[0] or observed>window[1]):
+     raise Error("created_filter_mismatch")
+    if ((head_sha is not None and item.get("head_sha")!=head_sha)
+        or (branch is not None and item.get("head_branch")!=branch)
+        or (event is not None and item.get("event")!=event)):
+     raise Error("run_scope_mismatch")
+    if observed==window[1]:continue  # Inclusive REST endpoint; half-open caller scope.
    if head_sha is not None and item.get("head_sha")!=head_sha:continue
    if branch is not None and item.get("head_branch")!=branch:continue
    if event is not None and item.get("event")!=event:continue
@@ -1350,12 +1429,16 @@ def workflow_run_discovery(r, workflow_id, *, branch=None, head_sha=None, event=
   if len(batch)<page_size:
    exhausted=True
    break
+ if window is not None:
+  if exhausted and not search_cap and scanned!=total:raise Error("pagination_incomplete")
+  if search_cap:exhausted=False
  return {"schema":"gh-identity-workflow-runs/1","repository":r,"workflow_id":wid,
   "workflow_path":info.get("path"),"runs":rows,"count":len(rows),
   "pages_fetched":fetched,"complete":exhausted,"truncated":not exhausted,
-  "limit_reason":None if exhausted else ("max_items" if len(rows)>=max_items else "max_pages"),
-  "next_page":None if exhausted else page,"next_offset":None if exhausted else next_offset,
-  "filters":{"branch":branch,"head_sha":head_sha,"event":event}}
+  "limit_reason":None if exhausted else ("search_cap" if search_cap else "max_items" if len(rows)>=max_items else "max_pages"),
+  "next_page":None if exhausted or search_cap else page,"next_offset":None if exhausted or search_cap else next_offset,
+  "filters":{"branch":branch,"head_sha":head_sha,"event":event,
+             **({"created_from":created_from,"created_before":created_before} if window is not None else {})}}
 
 
 def runs(r,limit=20,transport="auto",timeout=30):
@@ -1488,11 +1571,30 @@ def post_comment(r,n,body,write=False,marker=None,transport="auto",timeout=30,sa
  if verified:out["url"]=got["html_url"]
  return out
 
-def resolve_ref(r,ref,transport="auto",timeout=30):
- r=repo(r);d=request("GET",f"repos/{r}/commits/{urllib.parse.quote(ref,safe='')}",transport=transport,timeout=timeout)
+def _resolve_commit_data(r,ref,transport,timeout):
+ d=request("GET",f"repos/{r}/commits/{urllib.parse.quote(ref,safe='')}",transport=transport,timeout=timeout)
  sha=d.get("sha") if isinstance(d,dict) else None
  if not isinstance(sha,str) or not re.fullmatch(r"[0-9a-fA-F]{40}",sha):raise Error("invalid_commit")
- return {"schema":"gh-identity-ref/1","repository":r,"ref":ref,"sha":sha.lower(),"observed_at":now()}
+ return sha.lower(),d
+
+def resolve_ref(r,ref,transport="auto",timeout=30,*,include_tree=False):
+ """Resolve one ref; optionally retain its root tree from the same response.
+
+ No tree listing or blob retrieval. When requested, missing tree evidence
+ or a commit response differing from an explicit full SHA is an error.
+ The tree is Git object identity, not evidence of checkout bytes or CI.
+ """
+ if type(include_tree) is not bool:raise ValueError("include_tree must be boolean")
+ r=repo(r);sha,commit=_resolve_commit_data(r,ref,transport,timeout)
+ result={"schema":"gh-identity-ref/1","repository":r,"ref":ref,"sha":sha,"observed_at":now()}
+ if include_tree:
+  if re.fullmatch(r"[0-9a-fA-F]{40}",ref) and sha!=ref.lower():raise Error("invalid_commit")
+  detail=commit.get("commit")
+  root=detail.get("tree") if isinstance(detail,dict) else None
+  root_sha=root.get("sha") if isinstance(root,dict) else None
+  if not _is_sha(root_sha):raise Error("invalid_tree_identity")
+  result["root_tree_sha"]=root_sha
+ return result
 def _tree_patterns(values):
  if not isinstance(values,(tuple,list)):raise ValueError("exclusions must be a list of patterns")
  for p in values:
@@ -1500,21 +1602,71 @@ def _tree_patterns(values):
    raise ValueError("exclusions must be repository-relative patterns without trailing slash")
  return tuple(dict.fromkeys(values))
 
-def tree(r,ref="main",*,depth=1,exclude_dirs=(),exclude_files=(),transport="auto",timeout=30):
+_TREE_MODES={"040000":("tree","directory"),"100644":("blob","file"),"100755":("blob","file"),
+             "120000":("blob","symlink"),"160000":("commit","submodule")}
+
+def _tree_entry(entry,*,recursive=False):
+ if not isinstance(entry,dict):raise Error("invalid_tree_entry")
+ path=entry.get("path");mode=entry.get("mode");ident=entry.get("sha")
+ if (not isinstance(path,str) or not path or "\0" in path
+     or any(p in ("",".","..") for p in path.split("/")) or (not recursive and "/" in path)):
+  raise Error("invalid_tree_entry")
+ if not isinstance(mode,str) or mode not in _TREE_MODES or entry.get("type")!=_TREE_MODES[mode][0] or not _is_sha(ident):
+  raise Error("invalid_tree_entry")
+ item={"path":path,"kind":_TREE_MODES[mode][1],"type":entry["type"],"mode":mode,"sha":ident}
+ if "size" in entry:
+  if type(entry["size"]) is not int or entry["size"]<0:raise Error("invalid_tree_entry")
+  item["size"]=entry["size"]
+ return item
+
+def _bulk_tree(r,ref,transport,timeout):
+ # A commit response ties the root tree identity to one resolved commit. Never
+ # accept a different response SHA or infer absence from a truncated tree.
+ resolved=resolve_ref(r,ref,transport,timeout,include_tree=True)
+ commit_sha,root_sha=resolved["sha"],resolved["root_tree_sha"]
+ _BUDGET.get().charge("pages",1)
+ doc=request("GET",f"repos/{r}/git/trees/{root_sha}?recursive=1",transport=transport,timeout=timeout)
+ if not isinstance(doc,dict) or doc.get("sha")!=root_sha:raise Error("invalid_tree_identity")
+ entries=doc.get("tree");truncated=doc.get("truncated")
+ if not isinstance(entries,list) or type(truncated) is not bool:raise Error("invalid_tree_response")
+ _BUDGET.get().charge("items",len(entries))
+ rows={};directories=set()
+ for raw in entries:
+  item=_tree_entry(raw,recursive=True);path=item["path"]
+  if path in rows:raise Error("invalid_tree_entry")
+  if item["kind"]=="directory":
+   directories.add(path)
+   # A truncated flat response does not prove which subtrees were expanded.
+   item["expanded"]=not truncated
+  rows[path]=item
+ if not truncated:
+  for path in rows:
+   parent=path.rpartition("/")[0]
+   if parent and parent not in directories:raise Error("invalid_tree_entry")
+ return {"schema":"gh-identity-tree/1","repository":r,"ref":ref,"commit_sha":commit_sha,
+         "tree_sha":root_sha,"depth":None,"exclude_dirs":[],"exclude_files":[],
+         "entries":sorted(rows.values(),key=lambda x:x["path"]),"count":len(rows),"excluded_entries":0,
+         "tree_requests":1,"scope":"selected_depth_and_exclusions","complete":not truncated,
+         "truncated":truncated,"observed_at":now()}
+
+def tree(r,ref="main",*,depth=1,exclude_dirs=(),exclude_files=(),bulk=False,transport="auto",timeout=30):
  """List a pinned repository structure, pruning excluded directories before GET.
 
     depth=1 is the root only; None walks all included subtrees. Patterns with
     no slash match a basename at any level, otherwise match the full path.
     This fetches metadata only, never blobs, history, symlink or submodule targets.
+    bulk=True is opt-in for a full unfiltered tree; truncated means incomplete.
  """
  r=repo(r)
  if not isinstance(ref,str) or not ref:raise ValueError("ref is required")
  if depth is not None and (type(depth) is not int or depth<1):raise ValueError("depth must be positive or None")
  dirs=_tree_patterns(exclude_dirs);files=_tree_patterns(exclude_files)
+ if type(bulk) is not bool:raise ValueError("bulk must be boolean")
+ if bulk:
+  if depth is not None or dirs or files:raise ValueError("bulk requires full unfiltered recursive tree")
+  return _bulk_tree(r,ref,transport,timeout)
  resolved=resolve_ref(r,ref,transport,timeout)
  pending=[("",resolved["sha"],1,frozenset())];rows=[];truncated=False;requests=0;excluded=0;root_sha=None
- modes={"040000":("tree","directory"),"100644":("blob","file"),"100755":("blob","file"),
-        "120000":("blob","symlink"),"160000":("commit","submodule")}
  while pending:
   prefix,sha,level,ancestors=pending.pop()
   _BUDGET.get().charge("pages",1)
@@ -1529,21 +1681,14 @@ def tree(r,ref="main",*,depth=1,exclude_dirs=(),exclude_files=(),transport="auto
   _BUDGET.get().charge("items",len(entries))
   truncated=truncated or d["truncated"];seen=set()
   for entry in entries:
-   if not isinstance(entry,dict):raise Error("invalid_tree_entry")
-   name=entry.get("path");mode=entry.get("mode");ident=entry.get("sha")
-   if not isinstance(name,str) or not name or name in (".","..") or "/" in name or "\0" in name or name in seen:
-    raise Error("invalid_tree_entry")
+   item=_tree_entry(entry);name=item["path"];ident=item["sha"];kind=item["kind"]
+   if name in seen:raise Error("invalid_tree_entry")
    seen.add(name)
-   if not isinstance(mode,str) or mode not in modes or entry.get("type")!=modes[mode][0] or not _is_sha(ident):
-    raise Error("invalid_tree_entry")
-   path=prefix+name;kind=modes[mode][1]
+   path=prefix+name
    patterns=dirs if kind=="directory" else files
    if any(fnmatch.fnmatchcase(path if "/" in p else name,p) for p in patterns):
     excluded+=1;continue
-   item={"path":path,"kind":kind,"type":entry["type"],"mode":mode,"sha":ident}
-   if "size" in entry:
-    if type(entry["size"]) is not int or entry["size"]<0:raise Error("invalid_tree_entry")
-    item["size"]=entry["size"]
+   item["path"]=path
    if kind=="directory":
     item["expanded"]=depth is None or level<depth
     if item["expanded"]:pending.append((path+"/",ident,level+1,ancestors|{d["sha"]}))
@@ -3129,6 +3274,116 @@ def git_ls_files(root=".", *, include_untracked=False, max_files=10_000,
             "truncated": byte_truncated or record_truncated}
 
 
+
+def _git_commit_tree(root, revision):
+    """Pin the commit first, then resolve that exact object's root tree."""
+    revision = _git_ref(revision)
+
+    def resolve(spec):
+        raw, truncated, _ = _git_run(
+            root, ["--no-replace-objects", "rev-parse", "--verify", "--end-of-options", spec],
+            max_bytes=4096)
+        oid = _git_decode(raw).strip()
+        if truncated or not _is_sha(oid, oid=True):
+            raise GitInspectionError("invalid Git object identity")
+        return oid
+
+    commit = resolve(revision + "^{commit}")
+    return commit, resolve(commit + "^{tree}")
+
+
+def checkout_tree_identity(root=".", *, remote="origin"):
+    """Observe the actual local HEAD commit/tree without listing any paths.
+
+    The configured remote name is an observation, not remote authentication;
+    a missing/non-GitHub remote stays None. Never infer from GITHUB_SHA.
+    Committed tree identity does not prove clean or complete worktree bytes,
+    runtime closure, or test success. No fetch, checkout or mutation.
+    """
+    commit, tree = _git_commit_tree(root, "HEAD")
+    origin = remote_repository(root, remote)
+    return {"schema": "gh-identity-checkout-tree/1",
+            "repository": origin["full_name"], "remote": origin["remote"],
+            "remote_reason": origin["reason"],
+            "commit_sha": commit, "root_tree_sha": tree}
+
+
+def git_scope_identity(root=".", *, revision="HEAD", paths, max_bytes=1_000_000):
+    """Identify explicit committed input paths, including mode and object OID.
+
+    A directory identifies its entire committed tree. The digest excludes the
+    enclosing commit and root tree, so unrelated committed edits may differ.
+    This is only Git-object evidence, not proof of runtime dependency closure,
+    worktree bytes, symlink targets, submodule contents, environment or CI
+    success. The caller must establish those separately before reusing results.
+    Missing, ambiguous or incomplete observations raise, never yield a match.
+    """
+    _git_positive(max_bytes, "max_bytes")
+    if isinstance(paths, (str, bytes)) or not isinstance(paths, (list, tuple)) or not paths:
+        raise ValueError("paths must be a nonempty explicit list or tuple")
+    if any(not isinstance(p, str) or "\\" in p or "\x00" in p
+           or any(part in ("", ".", "..") for part in p.split("/")) for p in paths):
+        raise ValueError("paths must be literal repository-relative Git paths")
+    if len(set(paths)) != len(paths):
+        raise ValueError("duplicate scope path")
+    commit, tree = _git_commit_tree(root, revision)
+    raw, truncated, _ = _git_run(
+        root, ["--no-replace-objects", "--literal-pathspecs", "ls-tree", "-z",
+               "-t", "--full-tree", commit, "--", *paths], max_bytes=max_bytes)
+    if truncated or (raw and not raw.endswith(b"\0")):
+        raise GitInspectionError("scope inventory is incomplete")
+    requested = set(paths)
+    found = {}
+    kinds = {"040000": "tree", "100644": "blob", "100755": "blob",
+             "120000": "blob", "160000": "commit"}
+    for field in raw.split(b"\0")[:-1]:
+        header, sep, name = field.partition(b"\t")
+        if not sep:
+            raise GitInspectionError("invalid scope entry")
+        path = _git_decode(name)
+        if path not in requested:
+            continue
+        parts = _git_decode(header).split()
+        if len(parts) != 3:
+            raise GitInspectionError("invalid scope entry")
+        mode, kind, oid = parts
+        if path in found or kinds.get(mode) != kind or not _is_sha(oid, oid=True):
+            raise GitInspectionError("ambiguous or invalid scope object")
+        found[path] = {"path": path, "mode": mode, "kind": kind, "oid": oid}
+    if found.keys() != requested:
+        raise GitInspectionError("missing committed scope path")
+    entries = [found[path] for path in sorted(requested)]
+    payload = {"schema": "git-scope/1", "entries": entries}
+    digest = hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":"),
+                                      ensure_ascii=True).encode("ascii")).hexdigest()
+    return {**payload, "commit_sha": commit, "root_tree_sha": tree, "scope_sha256": digest}
+
+
+
+def git_tracked_file_bytes(root=".", *, max_files=10_000, max_bytes=1_000_000):
+    """Sum current sizes of tracked paths resolving to regular files.
+
+    Missing worktree paths and directories are excluded, not read from HEAD.
+    Preserve existing diagnostics semantics: follow file symlinks and count
+    by tracked path (not unique inode). This is not a filesystem sandbox.
+    An incomplete inventory raises instead of returning a partial total.
+    """
+    from stat import S_ISREG
+
+    observation = git_ls_files(root, max_files=max_files, max_bytes=max_bytes)
+    if observation["truncated"]:
+        raise RuntimeError("tracked-file inventory was truncated")
+    total = 0
+    for item in observation["paths"]:
+        try:
+            info = (Path(root) / item).stat()
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        if S_ISREG(info.st_mode):
+            total += info.st_size
+    return total
+
+
 def git_diff(root=".", *, staged=False, base=None, head=None, path=None,
          max_bytes=1_000_000):
     """Return a bounded patch with external diff/textconv disabled."""
@@ -3492,6 +3747,82 @@ def _commit_root_tree(root, commit):
     if not commit:
         return None
     return _git_object_oid(root, commit + "^{tree}")
+
+
+def overlay_checkout(source, destination, prefix, *, committed=True, write=False):
+    """Stage a tracked checkout under a disposable repository's direct child.
+
+    Committed mode archives one exact commit and proves the staged subtree
+    equals its root tree. Worktree mode copies tracked regular files only;
+    its receipt never claims committed-tree equivalence. No commit or push.
+    Explicit write permission is required. Use an isolated test checkout:
+    an error after placement can leave its worktree/index modified.
+    """
+    import tarfile
+    if write is not True:
+        raise ValueError("overlay requires write=True")
+    if type(committed) is not bool:
+        raise ValueError("committed must be bool")
+    if not isinstance(prefix, str) or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", prefix):
+        raise ValueError("overlay prefix must be one plain directory name")
+    source, destination = Path(source).resolve(), Path(destination).resolve()
+    if source == destination:
+        raise ValueError("source and destination must differ")
+    def git(root, *args, max_bytes=8 * 1024 * 1024):
+        raw, truncated, _ = _git_run(root, list(args), max_bytes=max_bytes, timeout=120)
+        if truncated:
+            raise GitInspectionError("overlay git output exceeded limit")
+        return raw
+    for root in (source, destination):
+        top = Path(os.fsdecode(git(root, "rev-parse", "--show-toplevel").rstrip(b"\r\n"))).resolve()
+        if top != root:
+            raise ValueError("overlay requires repository roots")
+    target = destination / prefix
+    if target.is_symlink() or (target.exists() and not target.is_dir()):
+        raise ValueError("overlay target must be a real directory")
+    if source == target or source.is_relative_to(target):
+        raise ValueError("overlay target must not contain the source")
+    sha = checkout_sha(source, timeout=120)
+    tree = _commit_root_tree(source, sha)
+    if tree is None:
+        raise GitInspectionError("overlay source tree unavailable")
+    with tempfile.TemporaryDirectory(prefix=".overlay-", dir=destination) as directory:
+        stage = Path(directory) / "tree"
+        stage.mkdir()
+        if committed:
+            archive = Path(directory) / "head.tar"
+            git(source, "archive", "--format=tar", "--output", str(archive), sha)
+            with tarfile.open(archive, "r:") as stream:
+                stream.extractall(stage, filter="data")
+        else:
+            raw = git(source, "ls-files", "-z")
+            if raw and not raw.endswith(b"\0"):
+                raise GitInspectionError("incomplete tracked path inventory")
+            for encoded in dict.fromkeys(raw.split(b"\0")):
+                if not encoded:
+                    continue
+                name = os.fsdecode(encoded)
+                rel = PurePosixPath(name)
+                src = source / name
+                if (rel.is_absolute() or ".." in rel.parts or "\\" in name
+                        or not src.resolve().is_relative_to(source)
+                        or src.is_symlink() or not src.is_file()):
+                    raise GitInspectionError("overlay requires tracked regular files")
+                dst = stage / name
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, dst)
+        if target.exists():
+            shutil.rmtree(target)
+        stage.replace(target)
+    git(destination, "add", "-A", "--", prefix)
+    staged = _git_decode(git(destination, "write-tree", "--prefix=" + prefix + "/")).strip()
+    if not _is_sha(staged, oid=True):
+        raise GitInspectionError("overlay staged tree unavailable")
+    if committed and staged != tree:
+        raise GitInspectionError(f"overlaid {prefix}/ tree does not match HEAD^{{tree}}")
+    return {"source_sha": sha, "source_tree_sha": tree, "staged_tree_sha": staged,
+            "mode": "committed" if committed else "tracked-worktree",
+            "committed_tree_verified": committed}
 
 
 def _subtree_split_matches_prefix_tree(monorepo_root, source, prefix, split_sha, *, split_root=None):
@@ -4840,16 +5171,12 @@ def owner_repositories(owner, *, include_forks=False, transport="auto", timeout=
 
 
 def _repo_tree(full, branch, transport, timeout):
-    head = request("GET", f"repos/{full}/commits/{urllib.parse.quote(branch, safe='')}", transport=transport, timeout=timeout)
-    if not isinstance(head, dict) or not _is_sha(head.get("sha")):
-        raise Error("invalid_commit")
-    d = request("GET", f"repos/{full}/git/trees/{head['sha']}?recursive=1", transport=transport, timeout=timeout)
-    if not isinstance(d, dict) or not isinstance(d.get("tree"), list):
-        raise Error("invalid_tree_response")
-    files = {e["path"]: e["sha"] for e in d["tree"] if isinstance(e, dict) and e.get("type") == "blob"
-             and e.get("mode") in ("100644", "100755") and isinstance(e.get("path"), str) and isinstance(e.get("sha"), str)}
-    return head["sha"], files, d.get("truncated")
-
+    """Project regular files from a verified complete repository inventory."""
+    inventory = tree(full, branch, depth=None, bulk=True, transport=transport, timeout=timeout)
+    if not inventory["complete"] or inventory["truncated"]:
+        raise Error("truncated_tree")
+    files = {e["path"]: e["sha"] for e in inventory["entries"] if e["kind"] == "file"}
+    return inventory["commit_sha"], files
 
 def _repo_lock(full, ref, paths, lock_paths, transport, timeout):
     for lp in lock_paths:
@@ -4907,16 +5234,12 @@ def duplicate_files(owner, repos=None, *, ignore=DUPLICATE_IGNORE, extra_ignore=
     for t in targets:
         full = repo(f"{owner}/{t['name']}")
         try:
-            sha, files, truncated = _repo_tree(full, (heads or {}).get(full) or t["default_branch"] or "HEAD", transport, timeout)
-            if type(truncated) is not bool:
-                raise Error("invalid_tree_response")
-            if truncated:
-                raise Error("truncated_tree")
+            sha, files = _repo_tree(full, (heads or {}).get(full) or t["default_branch"] or "HEAD", transport, timeout)
             found_locks, lock_entries = _duplicate_repo_locks(full, sha, files, lock_paths, transport, timeout)
         except (Error, ValueError, json.JSONDecodeError) as e:
             errors.append({"repository": full, "detail": getattr(e, "code", str(e))})
             continue
-        scanned[full] = {"commit": sha, "files": len(files), "truncated": truncated,
+        scanned[full] = {"commit": sha, "files": len(files), "truncated": False,
                          "lock": found_locks[0] if found_locks else None, "lock_paths": found_locks,
                          "from_heads": full in (heads or {})}
         locks[full] = lock_entries
@@ -5184,7 +5507,7 @@ def enrollment_progress(owner, *, provider="myon-bioinformatics/gh_identity", so
             continue
         ref = (heads or {}).get(full) or t["default_branch"] or "HEAD"
         try:
-            sha, files, _ = _repo_tree(full, ref, transport, timeout)
+            sha, files = _repo_tree(full, ref, transport, timeout)
             lp, lock = _repo_lock(full, sha, files, lock_paths, transport, timeout)
         except (Error, ValueError, json.JSONDecodeError):
             errors += 1
@@ -6417,12 +6740,18 @@ def request_stub(handler, calls=None):
         _REQUEST.reset(token)
 
 
-def repo_identity(repository, *, transport="auto", timeout=30):
+def repo_identity(repository, *, expected_id=None, expected_branch=None, transport="auto", timeout=30):
     """Repository identity (public, including archived): id, visibility, archived, fork, default branch, head SHA.
 
     Non-public repositories raise Error(not_public). Read-only.
+    Supply both expected_id and expected_branch for a strict canonical public,
+    non-archived repository and exact branch ref suitable for CI checkout.
     """
     r = repo(repository)
+    strict = expected_id is not None or expected_branch is not None
+    if strict and (type(expected_id) is not int or expected_id <= 0
+                   or not isinstance(expected_branch, str) or not expected_branch):
+        raise ValueError("expected positive repository id and branch together")
     d = request("GET", f"repos/{r}", transport=transport, timeout=timeout)
     if not isinstance(d, dict):
         raise Error("invalid_repository")
@@ -6432,7 +6761,18 @@ def repo_identity(repository, *, transport="auto", timeout=30):
     branch = d.get("default_branch")
     if not isinstance(branch, str) or not branch:
         raise Error("no_default_branch")
-    head = request("GET", f"repos/{r}/commits/{urllib.parse.quote(branch, safe='')}", transport=transport, timeout=timeout)
+    if strict:
+        if (type(d.get("id")) is not int or d["id"] != expected_id
+                or d.get("full_name") != r or d.get("visibility") != "public"
+                or d.get("private") is not False or d.get("archived") is not False
+                or branch != expected_branch):
+            raise Error("repository_identity_mismatch")
+        ref = branch_ref(r, expected_branch, transport=transport, timeout=timeout)
+        if ref["exists"] is not True or not _pinned_commit_ref(ref["sha"]):
+            raise Error("invalid_ref")
+        head = {"sha": ref["sha"]}
+    else:
+        head = request("GET", f"repos/{r}/commits/{urllib.parse.quote(branch, safe='')}", transport=transport, timeout=timeout)
     if not isinstance(head, dict) or not _is_sha(head.get("sha")):
         raise Error("invalid_commit")
     return {"schema": "gh-identity-repo-identity/1", "write": False, "repository": r, "repository_id": d.get("id"),
@@ -6523,6 +6863,44 @@ def list_owner_repositories(owner, *, kind="auto", include_forks=False, include_
     return {"schema": "gh-identity-owner-repositories/1", "write": False, "owner": owner, "kind": source or kind,
             "count": len(rows), "complete": complete, "pages_fetched": fetched,
             "truncated_reason": None if complete else "max_pages", "repositories": rows}
+
+
+def verified_repo_ref(repository, ref, *, expected_id, expected_branch="main", transport="auto", timeout=30):
+    """Resolve only an exact branch or full commit of a verified public repository.
+
+    Validate the repository ID, public/non-archived status and default branch
+    before resolving a caller-selected ref. Reject tags, malformed refs,
+    missing branches and a commit response differing from the requested SHA.
+    """
+    if not isinstance(ref, str) or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9._/-]*", ref) or ".." in ref:
+        raise ValueError("expected a branch or full commit SHA")
+    full_commit = re.fullmatch(r"[0-9a-fA-F]{40}", ref) is not None
+    if full_commit:
+        label = ref.lower()
+    else:
+        if ref.startswith("refs/") and not ref.startswith("refs/heads/"):
+            raise ValueError("only branch refs and full commit SHAs are accepted")
+        branch = ref.removeprefix("refs/heads/")
+        if not branch or any(part in ("", ".", "..") for part in branch.split("/")):
+            raise ValueError("invalid branch")
+        label = "refs/heads/" + branch
+    options = {"transport": transport, "timeout": timeout}
+    identity = repo_identity(repository, expected_id=expected_id, expected_branch=expected_branch, **options)
+    if full_commit:
+        sha = resolve_ref(repository, label, **options)["sha"]
+        if sha != label:
+            raise Error("resolved_commit_mismatch")
+    elif branch == expected_branch:
+        sha = identity["head"]
+    else:
+        resolved = branch_ref(repository, branch, **options)
+        if resolved["exists"] is not True:
+            raise Error("branch_not_found")
+        sha = resolved["sha"]
+    if not _is_sha(sha):
+        raise Error("invalid_ref")
+    return {"schema": "gh-identity-verified-ref/1", "repository": identity["repository"],
+            "repository_id": identity["repository_id"], "ref": label, "sha": sha, "write": False}
 
 
 def pr_identity(repository, number, *, transport="auto", timeout=30):
@@ -6883,6 +7261,53 @@ def tool_versions(commands=(), *, include_python=False, timeout=5.0, stdout_only
         if match and len(match.group("v")) <= 32:
             observed[command] = match.group("v")
     return observed
+
+
+
+def observe_package_version(distribution):
+    """Return an installed distribution's short version without importing the package."""
+    from importlib import metadata
+
+    if not isinstance(distribution, str) or not _RM_TOOL_NAME.fullmatch(distribution):
+        raise ValueError("expected a distribution name")
+    try:
+        value = metadata.version(distribution)
+    except metadata.PackageNotFoundError:
+        return None
+    if not isinstance(value, str):
+        return None
+    match = _RM_TOOL_PATTERNS["python"].fullmatch(value.strip())
+    if not match or len(match.group("v")) > 32:
+        return None
+    return match.group("v")
+
+
+def tooling_observations(commands=(), *, include_python=False, distributions=()):
+    """Advisory versions from declared tools and installed distributions, separate from Git identity."""
+    if isinstance(commands, (str, bytes)) or isinstance(distributions, (str, bytes)):
+        raise TypeError("commands and distributions must be sequences")
+    commands, distributions = tuple(commands), tuple(distributions)
+    if any(not isinstance(name, str) or name not in _RM_TOOL_ARGS for name in commands):
+        raise ValueError("unsupported tooling command")
+    if any(not isinstance(name, str) or not _RM_TOOL_NAME.fullmatch(name) for name in distributions):
+        raise ValueError("expected a distribution name")
+    runtime = ("python",) if include_python else ()
+    # Validate ownership before looking at the machine, even when tools are absent.
+    owners = (*runtime, *commands, *distributions)
+    if len(owners) != len(set(owners)):
+        raise ValueError("tooling keys must have exactly one canonical source")
+    observed = tool_versions(commands, include_python=include_python)
+    packages = {}
+    for name in distributions:
+        version = observe_package_version(name)
+        if version is not None:
+            packages[name] = version
+    return {
+        "generated_at_utc": datetime.now(timezone.utc).isoformat(),
+        "runtime": {name: observed[name] for name in runtime if name in observed},
+        "commands": {name: observed[name] for name in commands if name in observed},
+        "packages": packages,
+    }
 
 
 def validate_repository_metadata_v1(record):
@@ -7465,12 +7890,14 @@ def repo_name_files(owner, repos=None, *, parent=None, parent_ref="main", includ
                "vendor_locks": [], "other_lock_schemas": [], "flags": [], "details": {}}
         scanned.append(row)
         try:
-            commit, files, truncated = _repo_tree(full, branch, transport, timeout)
+            commit, files = _repo_tree(full, branch, transport, timeout)
         except Error as exc:
             row["error"] = exc.code
+            if exc.code == "truncated_tree":
+                row["truncated"] = True
             continue
         row["commit"] = commit
-        row["truncated"] = bool(truncated)
+        row["truncated"] = False
         row["files"] = files
         for path in sorted(p for p in files if p.rsplit("/", 1)[-1] == "vendor.lock.json"):
             row["vendor_locks"].append(path)
@@ -7618,12 +8045,16 @@ def _cli_parser():
  x=s.add_parser("enrollment-progress",help="per public consumer: provider file in vendor lock, pin, stale, first-parent (read-only)");x.add_argument("--owner",required=True,help="GitHub user or organization");x.add_argument("--provider",default="myon-bioinformatics/gh_identity",help="repository that provides the file (default: %(default)s)");x.add_argument("--source",default="gh_identity.py",help="file path in --provider (default: %(default)s)");x.add_argument("--repos",help="comma-separated repository names (default: all public ones)");x.add_argument("--heads",help="child-heads/1 JSON whose pins are read instead of default branches");x.add_argument("--include-forks",action="store_true",help="include forked repositories")
  x=s.add_parser("duplicate-files",help="same basename across an owner's repositories, with vendor-lock provenance (read-only)");x.add_argument("--owner",required=True,help="GitHub user or organization");x.add_argument("--repos",help="comma-separated names (default: public, non-archived, non-fork repos owned by --owner)");x.add_argument("--ignore",action="append",default=[],metavar="GLOB",help="additional basename/path patterns to ignore");x.add_argument("--no-default-ignore",action="store_true",help="do not skip the usual shared files (LICENSE, README …)");x.add_argument("--include-forks",action="store_true",help="include forked repositories");x.add_argument("--min-repos",type=int,default=2,help="report a basename found in at least this many repositories (default: %(default)s)");x.add_argument("--heads",help="child-heads.json: scan the recorded commits");x.add_argument("--markdown",action="store_true",help="Markdown summary (for GITHUB_STEP_SUMMARY) instead of JSON");x.add_argument("--top",type=int,default=30,help="groups shown with --markdown")
  x=s.add_parser("pin-audit",help="audit commit pins (workflows, vendor locks, parent-pr.ref.json; optional markdown) with plain git (read-only, no token)");x.add_argument("--root",default=".",help="local clone (default: .)");x.add_argument("--json",action="append",dest="json_globs",metavar="GLOB",help="JSON glob to scan for pins (repeatable; default: the built-in globs)");x.add_argument("--only",action="append",metavar="OWNER",help="audit pins to repositories of this owner only (repeatable)");x.add_argument("--repo",action="append",default=None,metavar="OWNER/REPO",help="only pins of these repositories (repeatable; blank is unset)");x.add_argument("--require-merge-commit",action="store_true",help="first-parent pin must be a merge; unknown parent count is unknown_parents");x.add_argument("--include-markdown",action="store_true",help="also read README.md and docs/**/*.md for SHAs tied to OWNER/REPO");x.add_argument("--remote-base",default="https://github.com/",help="URL prefix that OWNER/REPO is appended to for git (default: %(default)s)");x.add_argument("--git-timeout",type=float,default=300,help="seconds allowed for git (default: %(default)s)");x.add_argument("--text",action="store_true",help="one line per pinned commit")
- x=s.add_parser("repo-identity",help="public repository id, visibility, default branch, head SHA (read-only)");x.add_argument("repository",help="OWNER/REPO")
+ x=s.add_parser("repo-identity",help="public repository id, visibility, default branch, head SHA (read-only)");x.add_argument("repository",help="OWNER/REPO");x.add_argument("--expected-id",type=positive);x.add_argument("--expected-branch");x.add_argument("--head-only",action="store_true",help="emit only the strictly verified branch SHA");x.add_argument("--github-output",help="append KEY=HEAD to a GitHub Actions output file");x.add_argument("--github-output-key",default="sha",help="output key name for --github-output (default: %(default)s)")
  x=s.add_parser("owner-repositories",help="public repositories of a user or org (read-only; no hard-coded names)");x.add_argument("owner",help="GitHub user or organization");x.add_argument("--kind",choices=("auto","user","org"),default="auto",help="owner type; auto asks the API (default: %(default)s)");x.add_argument("--include-forks",action="store_true",help="include forked repositories");x.add_argument("--include-archived",action="store_true",help="include archived repositories")
  x=s.add_parser("pr-identity",help="PR state, head/base SHAs, merge_commit_sha, repository_id (read-only)");x.add_argument("repository",help="OWNER/REPO");x.add_argument("number",type=int,help="PR number")
  x=s.add_parser("commit-pulls",help="pull requests associated with a commit (read-only)");x.add_argument("repository",help="OWNER/REPO");x.add_argument("sha",help="commit SHA")
  x=s.add_parser("first-parent",help="is commit on the default-branch first-parent history (API or exact git)");x.add_argument("repository",help="OWNER/REPO");x.add_argument("commit",help="commit SHA");x.add_argument("--branch",help="branch to walk (default: the default branch)");x.add_argument("--exact",action="store_true",help="blob-less bare fetch (True/False only)");x.add_argument("--remote-base",default="https://github.com/",help="URL prefix that OWNER/REPO is appended to for git (default: %(default)s)");x.add_argument("--git-timeout",type=float,default=300,help="seconds allowed for git (default: %(default)s)")
  x=s.add_parser("commit-classify",help="classify a commit: first-parent, parent count, associated pulls (read-only)");x.add_argument("repository",help="OWNER/REPO");x.add_argument("sha",help="commit SHA");x.add_argument("--branch",help="default branch when omitted or blank");x.add_argument("--exact",action="store_true",help="blob-less bare fetch for first-parent and parent count");x.add_argument("--remote-base",default="https://github.com/",help="URL prefix that OWNER/REPO is appended to for git (default: %(default)s)");x.add_argument("--git-timeout",type=float,default=300,help="seconds allowed for git (default: %(default)s)");x.add_argument("--text",action="store_true",help="human-readable lines instead of JSON")
+ x=s.add_parser("tooling",help="observe only declared local tool and distribution versions; no GitHub requests")
+ x.add_argument("--tool",action="append",default=[],choices=("python",*sorted(_RM_TOOL_ARGS)),help="repeat for each requested runtime or command")
+ x.add_argument("--distribution",action="append",default=[],help="repeat for each installed distribution to observe")
+ x.add_argument("--output",type=Path,help="write JSON to this file instead of stdout")
  x=s.add_parser("repo-metadata",help="checkout repository metadata (v2 minimal, or v1 compatibility)");x.add_argument("--root",default=".",help="local clone (default: .)");x.add_argument("--repository",default=os.environ.get("GITHUB_REPOSITORY"),help="OWNER/REPO (default: $GITHUB_REPOSITORY)");x.add_argument("--format",choices=("v2","v1"),default="v2",help="record schema (default: %(default)s)");x.add_argument("--source-sha",help="commit the change came from, e.g. a PR head; reported beside HEAD");x.add_argument("--expected-sha",help="fail unless the checkout HEAD is this SHA");x.add_argument("--generated-at",help="timestamp to record (default: now, UTC)");x.add_argument("--tool",action="append",default=[],metavar="NAME",help="v1 only: observe an allowlisted tool version (python, git, gh, node, npm, npx)");x.add_argument("--output-dir",help="also write the record as JSON into this directory")
  x=s.add_parser("repo",help="one repository: licence (SPDX), stars, forks, topics, language, dates; --include adds health, fork-diff, languages, contributors, community, releases");x.add_argument("repo",help="OWNER/REPO");x.add_argument("--include",action="append",default=[],choices=("all",)+REPO_INCLUDES,metavar="SECTION",help="repeatable; extra sections (extra requests): all "+" ".join(REPO_INCLUDES));x.add_argument("--stale-days",type=int,default=365,help="health: days without a push before status is stale");x.add_argument("--text",action="store_true",help="human-readable lines instead of JSON")
  x=s.add_parser("releases",help="newest releases (with assets) and tags of one repository (read-only)");x.add_argument("repo",help="OWNER/REPO");x.add_argument("--limit",type=int,default=10,help="most releases returned (default: %(default)s)");x.add_argument("--text",action="store_true",help="human-readable lines instead of JSON")
@@ -7631,6 +8062,7 @@ def _cli_parser():
  x=s.add_parser("file",help="read one regular file from repository@ref with blob SHA and SHA-256 verification (read-only)");x.add_argument("repo",help="OWNER/REPO");x.add_argument("path",help="file path in the repository");x.add_argument("--ref",default="main",help="branch, tag or SHA (default: %(default)s)");x.add_argument("--file-bytes",type=int,default=1_000_000,help="most file bytes read (default: %(default)s)");x.add_argument("--text",action="store_true",help="print decoded UTF-8 file text directly")
  x=s.add_parser("tree");x.add_argument("repo",help="OWNER/REPO");x.add_argument("--ref",default="main",help="branch, tag or SHA (default: %(default)s)")
  depth_args=x.add_mutually_exclusive_group();depth_args.add_argument("--depth",type=int,default=1,help="levels listed; 1 is the root only (default: %(default)s)");depth_args.add_argument("--recursive",action="store_true",help="walk every included subtree (ignores --depth)")
+ x.add_argument("--bulk",action="store_true",help="one flat tree request; requires --recursive without exclusions")
  x.add_argument("--exclude-dir",action="append",default=[],help="directory to prune: a basename at any level, or a path with / (repeatable)");x.add_argument("--exclude-file",action="append",default=[],help="file to skip: a basename at any level, or a path with / (repeatable)")
  x=s.add_parser("repos");x.add_argument("owner",help="GitHub user or organization");x.add_argument("--kind",choices=("auto","user","org"),default="auto",help="owner type; auto asks the API (default: %(default)s)")
  x=s.add_parser("repo-inventory");x.add_argument("owner",help="GitHub user or organization");x.add_argument("--fields",default="name",help="comma-separated: "+",".join(INVENTORY_FIELDS));x.add_argument("--sort",choices=INVENTORY_FIELDS,default="name",help="sort field (default: %(default)s)");x.add_argument("--kind",choices=("auto","user","org"),default="auto",help="owner type; auto asks the API (default: %(default)s)");x.add_argument("--include-archived",action="store_true",help="include archived repositories");x.add_argument("--order",choices=("asc","desc"),default="asc",help="sort order (default: %(default)s)");x.add_argument("--max-repos",type=int,default=30,help="most repositories listed (default: %(default)s)");x.add_argument("--page-limit",type=int,default=5,help="most API pages read (default: %(default)s)")
@@ -7649,7 +8081,7 @@ def _cli_parser():
  for command in ("inline-comments","review-threads","review-observations"):
   x=s.add_parser(command);x.add_argument("repo",help="OWNER/REPO");x.add_argument("number",type=int,help="PR number");x.add_argument("--limit",type=int,default=100,help="most items returned (default: %(default)s)");x.add_argument("--page-limit",type=int,default=10,help="most API pages read (default: %(default)s)")
  x=s.add_parser("workflows",help="list Actions workflows of one repository (read-only)");x.add_argument("repo",help="OWNER/REPO");x.add_argument("--limit",type=int,default=100,help="most workflows returned (default: %(default)s)");x.add_argument("--page-limit",type=int,default=10,help="most API pages read (default: %(default)s)");x.add_argument("--text",action="store_true",help="human-readable lines instead of JSON")
- x=s.add_parser("workflow-runs");x.add_argument("repo",help="OWNER/REPO");x.add_argument("workflow_id",help="workflow ID or file name");x.add_argument("--branch",help="only runs on this branch");x.add_argument("--head-sha",help="only runs of this 40-hex head SHA");x.add_argument("--event",help="only runs of this event, e.g. push or pull_request");x.add_argument("--limit",type=int,default=100,help="most runs returned (default: %(default)s)");x.add_argument("--page-limit",type=int,default=10,help="most API pages read (default: %(default)s)");x.add_argument("--page-size",type=int,default=100,help="runs per API page, at most 100 (default: %(default)s)");x.add_argument("--start-page",type=int,default=1,help="API page to resume from (default: %(default)s)");x.add_argument("--start-offset",type=int,default=0,help="row in --start-page to resume from (default: %(default)s)");x.add_argument("--text",action="store_true",help="human-readable lines instead of JSON")
+ x=s.add_parser("workflow-runs");x.add_argument("repo",help="OWNER/REPO");x.add_argument("workflow_id",help="workflow ID or file name");x.add_argument("--branch",help="only runs on this branch");x.add_argument("--head-sha",help="only runs of this 40-hex head SHA");x.add_argument("--event",help="only runs of this event, e.g. push or pull_request");x.add_argument("--created-from",help="inclusive offset-aware creation timestamp");x.add_argument("--created-before",help="exclusive offset-aware creation timestamp");x.add_argument("--limit",type=int,default=100,help="most runs returned (default: %(default)s)");x.add_argument("--page-limit",type=int,default=10,help="most API pages read (default: %(default)s)");x.add_argument("--page-size",type=int,default=100,help="runs per API page, at most 100 (default: %(default)s)");x.add_argument("--start-page",type=int,default=1,help="API page to resume from (default: %(default)s)");x.add_argument("--start-offset",type=int,default=0,help="row in --start-page to resume from (default: %(default)s)");x.add_argument("--text",action="store_true",help="human-readable lines instead of JSON")
  x=s.add_parser("runs",help="recent Actions workflow runs; supports --branch, --head-sha, --event, --exclude-event, --limit, --text");x.add_argument("repo",help="OWNER/REPO");x.add_argument("--branch",help="only runs on this branch");x.add_argument("--head-sha",help="only runs of this 40-hex head SHA");x.add_argument("--event",help="only runs of this event, e.g. push or pull_request");x.add_argument("--exclude-event",action="append",default=[],help="drop runs of this event (repeatable)");x.add_argument("--limit",type=int,default=20,help="most runs returned (default: %(default)s)");x.add_argument("--page-limit",type=int,default=10,help="most API pages read (default: %(default)s)");x.add_argument("--text",action="store_true",help="human-readable lines instead of JSON")
  x=s.add_parser("head-runs");x.add_argument("repo",help="OWNER/REPO");x.add_argument("head_sha",help="40-hex head SHA");x.add_argument("--event",help="only runs of this event, e.g. push or pull_request");x.add_argument("--exclude-event",action="append",default=[],help="e.g. dynamic (Copilot code review runs)");x.add_argument("--limit",type=int,default=100,help="most runs returned (default: %(default)s)");x.add_argument("--page-limit",type=int,default=10,help="most API pages read (default: %(default)s)");x.add_argument("--text",action="store_true",help="human-readable lines instead of JSON")
  x=s.add_parser("artifacts");x.add_argument("repo",help="OWNER/REPO");x.add_argument("run_id",type=int,help="Actions run ID")
@@ -7724,7 +8156,14 @@ def _main(argv=None):
   elif ns.cmd=="duplicate-files":
    if ns.min_repos<2:raise ValueError("--min-repos must be at least 2")
    o=duplicate_files(ns.owner,[x.strip() for x in ns.repos.split(",") if x.strip()] if ns.repos else None,ignore=() if ns.no_default_ignore else DUPLICATE_IGNORE,extra_ignore=ns.ignore,min_repos=ns.min_repos,include_forks=ns.include_forks,heads=load_child_heads(ns.heads) if ns.heads else None,transport=transport)
-  elif ns.cmd=="repo-identity":o=repo_identity(ns.repository,transport=transport)
+  elif ns.cmd=="repo-identity":
+   if ns.head_only and (ns.expected_id is None or ns.expected_branch is None):raise ValueError("head-only requires expected id and branch")
+   if ns.github_output is not None and not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*",ns.github_output_key):
+    raise ValueError("invalid --github-output-key")
+   o=repo_identity(ns.repository,expected_id=ns.expected_id,expected_branch=ns.expected_branch,transport=transport)
+   if ns.github_output:
+    with Path(ns.github_output).open("a",encoding="utf-8") as _out:
+     _out.write(f"{ns.github_output_key}={o['head']}\n")
   elif ns.cmd=="owner-repositories":o=list_owner_repositories(ns.owner,kind=ns.kind,include_forks=ns.include_forks,include_archived=ns.include_archived,transport=transport)
   elif ns.cmd=="pr-identity":o=pr_identity(ns.repository,ns.number,transport=transport)
   elif ns.cmd=="commit-pulls":o=commit_pulls(ns.repository,ns.sha,transport=transport)
@@ -7738,6 +8177,12 @@ def _main(argv=None):
   elif ns.cmd=="enrollment-progress":o=enrollment_progress(ns.owner,provider=ns.provider,source=ns.source,repos=[x.strip() for x in ns.repos.split(",") if x.strip()] if ns.repos else None,heads=load_child_heads(ns.heads) if ns.heads else None,include_forks=ns.include_forks,transport=transport)
   elif ns.cmd=="subtree-sync":o=subtree_sync(ns.root,ns.prefix,ns.remote,ns.branch,direction=ns.direction,squash=ns.squash,write=ns.write,message=ns.message,timeout=ns.git_timeout,remote_compare_ref=ns.remote_compare_ref)
   elif ns.cmd=="subtree-split":o=git_subtree_split(ns.root,ns.prefix,ns.revision,timeout=ns.timeout)
+  elif ns.cmd=="tooling":
+   if len(ns.tool)!=len(set(ns.tool)):raise ValueError("tooling keys must have exactly one canonical source")
+   o=tooling_observations([name for name in ns.tool if name!="python"],include_python="python" in ns.tool,distributions=ns.distribution)
+   if ns.output:
+    ns.output.write_text(json.dumps(o,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+    return 0
   elif ns.cmd=="repo-metadata":
    if not ns.repository:raise ValueError("--repository or GITHUB_REPOSITORY required")
    if ns.format=="v1":
@@ -7752,7 +8197,7 @@ def _main(argv=None):
   elif ns.cmd=="releases":o=releases(ns.repo,max_items=ns.limit,transport=transport)
   elif ns.cmd=="compare":o=compare_refs(ns.repo,ns.base,ns.head,max_items=ns.limit,transport=transport)
   elif ns.cmd=="file":o=remote_file(ns.repo,ns.path,ns.ref,max_bytes=ns.file_bytes,transport=transport)
-  elif ns.cmd=="tree":o=tree(ns.repo,ns.ref,depth=None if ns.recursive else ns.depth,exclude_dirs=ns.exclude_dir,exclude_files=ns.exclude_file,transport=transport)
+  elif ns.cmd=="tree":o=tree(ns.repo,ns.ref,depth=None if ns.recursive else ns.depth,exclude_dirs=ns.exclude_dir,exclude_files=ns.exclude_file,bulk=ns.bulk,transport=transport)
   elif ns.cmd=="repos":o=repositories(ns.owner,transport=transport,kind=ns.kind)
   elif ns.cmd=="repo-inventory":o=repository_inventory(ns.owner,fields=ns.fields,sort=ns.sort,order=ns.order,max_repos=ns.max_repos,max_pages=ns.page_limit,transport=transport,kind=ns.kind,include_archived=ns.include_archived)
   elif ns.cmd=="issue":o=issue(ns.repo,ns.number,transport=transport)
@@ -7773,7 +8218,7 @@ def _main(argv=None):
   elif ns.cmd in ("inline-comments","review-threads","review-observations"):
    o={"inline-comments":inline_comments,"review-threads":review_threads,"review-observations":review_observations}[ns.cmd](ns.repo,ns.number,max_items=ns.limit,max_pages=ns.page_limit,transport=transport)
   elif ns.cmd=="workflows":o=workflows(ns.repo,max_items=ns.limit,max_pages=ns.page_limit,transport=transport)
-  elif ns.cmd=="workflow-runs":o=workflow_run_discovery(ns.repo,ns.workflow_id,branch=ns.branch,head_sha=ns.head_sha,event=ns.event,max_items=ns.limit,max_pages=ns.page_limit,page_size=ns.page_size,start_page=ns.start_page,start_offset=ns.start_offset,transport=transport)
+  elif ns.cmd=="workflow-runs":o=workflow_run_discovery(ns.repo,ns.workflow_id,branch=ns.branch,head_sha=ns.head_sha,event=ns.event,created_from=ns.created_from,created_before=ns.created_before,max_items=ns.limit,max_pages=ns.page_limit,page_size=ns.page_size,start_page=ns.start_page,start_offset=ns.start_offset,transport=transport)
   elif ns.cmd=="runs":
    if ns.head_sha is not None and not re.fullmatch(r"[0-9a-fA-F]{40}",ns.head_sha):raise ValueError("invalid head_sha")
    if ns.branch or ns.head_sha or ns.event or ns.exclude_event or ns.limit>100:
@@ -7810,7 +8255,8 @@ def _main(argv=None):
  except (ValueError,Error,OSError,GitInspectionError) as e:
   detail={"detail":str(e)} if isinstance(e,PinInputError) or ns.cmd=="repo-overview" else {}
   print(json.dumps({"status":"error","error":getattr(e,"code","git_inspection_failed" if isinstance(e,GitInspectionError) else "invalid_argument"),**detail}),file=sys.stderr);return 2
- if ns.cmd=="repo-overview":print(o)
+ if ns.cmd=="repo-identity" and ns.head_only:print(o["head"])
+ elif ns.cmd=="repo-overview":print(o)
  elif ns.cmd=="git-status" and not ns.json:
   text=render_git_status(o)
   if text:print(text)
@@ -7910,11 +8356,11 @@ def main(argv=None):
   return 2
 
 # One outer deadline/budget is shared across nested calls and gh fallback.
-for _name in ("_gh","_url","request","pages","repository","repositories","repository_inventory","rate_limit","releases","compare_refs","pr","pr_files","comments","reviews","inline_comments","review_threads","review_observations",
+for _name in ("_gh","_url","request","pages","repository","repositories","repository_inventory","rate_limit","releases","latest_release_commit","compare_refs","pr","pr_files","comments","reviews","inline_comments","review_threads","review_observations",
               "issue","content","content_from_hit","issues","search","pull_requests","run_history","workflow_run_discovery","runs","variable","set_variable","post_comment",
               "resolve_ref","tree","source_identity","remote_file","get","checks_for_sha","observe_pr","workflow","workflows","run","jobs","job_log","failed_job_logs","artifacts","artifact_archive","artifact_file",
               "pages_bounded","item_status","vendor_lock_verify_remote","vendor_matrix","owner_repositories","verify_parent_ref",
-               "enrollment_progress","repo_identity","merge_preview","merge_readiness","fleet_checks","fleet_pr","list_owner_repositories","pr_identity","commit_pulls","first_parent_check","commit_classify","repo_name_files"):
+               "enrollment_progress","repo_identity","verified_repo_ref","merge_preview","merge_readiness","fleet_checks","fleet_pr","list_owner_repositories","pr_identity","commit_pulls","first_parent_check","commit_classify","repo_name_files"):
  globals()[_name]=_bounded(globals()[_name])
 # Capture the final bounded function, so injected request replacements are respected.
 _DEFAULT_REQUEST = request

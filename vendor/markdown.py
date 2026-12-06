@@ -29,6 +29,7 @@ __all__ = [
     "table_of_contents",
     "extract_section",
     "strip_prose_keep_structure",
+    "extract_display_math",
     "minify_markdown",
     "safe_truncate",
     "inventory",
@@ -40,7 +41,7 @@ __all__ = [
     "markdown_link_to_html",
     "html_to_markdown",
     "markdown_to_html",
-    "markdown_to_web_ui_v1",
+    "markdown_to_pswb_v1",
     "HtmlNode",
     "parse_html_dom",
     "html_text_content",
@@ -147,7 +148,7 @@ __all__ = [
 ]
 
 import argparse, ast, calendar as calendar_module, configparser, csv, doctest, email as email_module, email.message as email_message, email.policy as email_policy, email.utils as email_utils, graphlib, html as html_module, importlib.metadata as importlib_metadata, inspect, io, json, math, platform, re, statistics, sys, tokenize, tomllib, unicodedata
-from dataclasses import dataclass; from html.parser import HTMLParser; from pathlib import Path; from typing import Any, Literal; from urllib.parse import urljoin, urlparse
+from dataclasses import dataclass; from html.parser import HTMLParser; from pathlib import Path; from typing import Any, Callable, Literal, Mapping; from urllib.parse import urljoin, urlparse
 
 
 # ---------------------------------------------------------------------------
@@ -206,7 +207,8 @@ SUPPORTED = {
         "kramdown_to_markdown: strip known heading/paragraph IAL back to plain Markdown "
         "(attributes dropped; {:toc} / {::extensions} / Liquid / front matter left as-is)",
         "alert_stylesheet / default_stylesheet (compact CSS strings for markdown_to_html output)",
-        "markdown_to_web_ui_v1 (web-ui HTML contract v1 document wrapper; no CSS/runtime dependency)",
+        "markdown_to_html fence_renderers (explicit trusted renderer hooks, unknown fences remain code)",
+        "markdown_to_pswb_v1 (PySaiyanWeBoo HTML contract v1 document wrapper; no CSS/runtime dependency)",
     ],
     "generation": [
         "heading / bold / italic / strikethrough / blockquote / horizontal_rule",
@@ -1174,18 +1176,70 @@ def extract_section(
     return result
 
 
+def extract_display_math(content: str) -> list[dict[str, Any]]:
+    """Find complete standalone $$...$$ or \\[...\\] display math blocks.
+
+    Delimiters occupy their own lines, or wrap a whole single line.
+    Source and one-based inclusive line numbers are preserved; this is a
+    lexical extractor, not a TeX renderer. Fenced code, inline code and
+    HTML comments do not open or close display math.
+    """
+    lines = content.splitlines()
+    live = _live_text(content).splitlines()
+    blocks = []
+    start = None
+    opening = closing = ""
+    pairs = {"$$": "$$", r"\[": r"\]"}
+    for i, line in enumerate(live):
+        marker = line.strip()
+        if start is not None:
+            if marker == closing:
+                blocks.append({"start_line": start + 1, "end_line": i + 1,
+                               "delimiter": opening,
+                               "source": "\n".join(lines[start:i+1])})
+                start = None
+            continue
+        if marker in pairs:
+            start, opening, closing = i, marker, pairs[marker]
+            continue
+        for op, cl in pairs.items():
+            if (marker.startswith(op) and marker.endswith(cl)
+                    and len(marker) > len(op) + len(cl)):
+                blocks.append({"start_line": i + 1, "end_line": i + 1,
+                               "delimiter": op, "source": lines[i]})
+                break
+    return blocks
+
+
 def strip_prose_keep_structure(content: str) -> str:
     """Keep Markdown structure while dropping ordinary prose lines.
 
-    Headings, lists, blockquotes, thematic breaks, and complete fenced code
-    blocks are preserved verbatim. Lines inside a fenced block are always
+    Headings, lists, blockquotes, thematic breaks, pipe tables, complete
+    standalone display math and fenced code blocks are preserved verbatim.
+    Lines inside a fenced block are always
     retained, including prose-looking lines. This is a deterministic
     extraction heuristic, not a summarizer.
     """
     kept: list[str] = []
     active_fence: str | None = None
+    lines = content.splitlines()
+    live = _live_text(content).splitlines()
+    structural = {i for block in extract_display_math(content)
+                  for i in range(block['start_line'] - 1, block['end_line'])}
+    # Use the same pipe-table recognizer as the converter. Mask code and
+    # comments first so examples are not mistaken for actual tables.
+    i = 0
+    while i < len(live):
+        if i not in structural and i + 1 not in structural and _is_table_start(live, i):
+            structural.update((i, i + 1))
+            i += 2
+            while i < len(live) and i not in structural and _looks_like_table_row(live[i]):
+                structural.add(i)
+                i += 1
+        else:
+            i += 1
 
-    for line in content.splitlines():
+    for index, line in enumerate(lines):
         fence = _FENCE_RE.match(line)
         if active_fence is not None:
             kept.append(line)
@@ -1196,6 +1250,10 @@ def strip_prose_keep_structure(content: str) -> str:
         if fence:
             kept.append(line)
             active_fence = fence.group(1)
+            continue
+
+        if index in structural:
+            kept.append(line)
             continue
 
         if not line.strip():
@@ -3847,11 +3905,11 @@ def _dom_details_to_markdown(node: HtmlNode) -> str:
     body_nodes: list[HtmlNode] = []
     for child in node.children or []:
         if child.kind == "element" and child.tag == "summary":
-            summary = _html_to_markdown_impl(dom_to_html(child)).strip() or "Details"
+            summary = html_to_markdown(dom_to_html(child)).strip() or "Details"
         else:
             body_nodes.append(child)
     body_root = HtmlNode("root", children=body_nodes)
-    body = _html_to_markdown_impl(dom_to_html(body_root)).strip()
+    body = html_to_markdown(dom_to_html(body_root)).strip()
     if body:
         return f":::details {summary}\n{body}\n:::\n"
     return f":::details {summary}\n:::\n"
@@ -3860,8 +3918,8 @@ def _dom_details_to_markdown(node: HtmlNode) -> str:
 def dom_to_markdown(node: HtmlNode) -> str:
     """Convert a lightweight DOM tree to normalized Markdown.
 
-    Existing html_to_markdown remains the compatibility engine. details is
-    handled explicitly so the DOM path preserves the repository contract.
+    html_to_markdown is the canonical HTML conversion engine. Handle details
+    explicitly so the DOM path preserves the repository contract.
     """
     if node.kind == "element" and node.tag == "details":
         return _dom_details_to_markdown(node)
@@ -3873,7 +3931,7 @@ def dom_to_markdown(node: HtmlNode) -> str:
             if not pending:
                 return
             fragment = HtmlNode("root", children=list(pending))
-            converted = _html_to_markdown_impl(dom_to_html(fragment))
+            converted = html_to_markdown(dom_to_html(fragment))
             if converted.strip():
                 parts.append(converted.strip())
             pending.clear()
@@ -3886,7 +3944,7 @@ def dom_to_markdown(node: HtmlNode) -> str:
                 pending.append(child)
         flush_pending()
         return "\n\n".join(part for part in parts if part).strip() + ("\n" if parts else "")
-    return _html_to_markdown_impl(dom_to_html(node))
+    return html_to_markdown(dom_to_html(node))
 
 
 def markdown_to_dom(content: str) -> HtmlNode:
@@ -4303,7 +4361,7 @@ class _HTMLToMarkdownParser(HTMLParser):
             collapsed = re.sub(r"\s+", " ", data)
             # HTML comments and transparent/ignored markup can split what is
             # semantically one whitespace run into multiple handle_data()
-            # callbacks. Coalesce that boundary so legacy conversion matches
+            # callbacks. Coalesce that boundary so direct conversion matches
             # the DOM path, which removes such nodes before re-serialization.
             target = self._table_cell if self._table_cell is not None else self.parts
             if (
@@ -4325,7 +4383,7 @@ class _HTMLToMarkdownParser(HTMLParser):
         return normalized + "\n" if normalized else ""
 
 
-def _html_to_markdown_impl(html: str) -> str:
+def html_to_markdown(html: str) -> str:
     """Conservatively convert common HTML tags to Markdown.
 
     Simple ``<table>`` trees become GFM pipe tables (``| a | b |`` plus a
@@ -4351,17 +4409,17 @@ def _html_to_markdown_impl(html: str) -> str:
 
 
 
-def markdown_to_web_ui_v1(
+def markdown_to_pswb_v1(
     content: str,
     *,
     title: str | None = None,
     theme: Literal["modern", "github-like"] = "modern",
 ) -> str:
-    """Render Markdown inside the stable web-ui HTML contract v1 surface.
+    """Render Markdown inside the stable PySaiyanWeBoo HTML contract v1 surface.
 
-    This emits semantic HTML only. It does not fetch or embed web-ui CSS and
+    This emits semantic HTML only. It does not fetch or embed PySaiyanWeBoo CSS and
     therefore preserves this module's single-file, standard-library-only
-    runtime contract. Consumers may load their pinned web-ui assets separately.
+    runtime contract. Consumers may load their pinned PySaiyanWeBoo assets separately.
 
     ``theme`` is case-sensitive and limited to the currently frozen v1 theme values.
     ``title`` is escaped as text. Markdown body conversion follows
@@ -4389,16 +4447,6 @@ def markdown_to_web_ui_v1(
         "</html>",
     ])
     return "\n".join(parts)
-
-def html_to_markdown(html: str) -> str:
-    """Conservatively convert common HTML tags to Markdown.
-
-    This public compatibility entry point intentionally delegates to the
-    legacy parser engine. Keeping the engine separate lets DOM conversion
-    reuse the same implementation without creating a future recursion loop.
-    """
-    return _html_to_markdown_impl(html)
-
 
 def _escape_html_text(text: str) -> str:
     return html_module.escape(text, quote=False)
@@ -4881,7 +4929,8 @@ def _consume_blockquote(
     return "\n".join(parts), i
 
 
-def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = False) -> str:
+def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = False,
+                     fence_renderers: Mapping[str, Callable[[str], str]] | None = None) -> str:
     """Conservatively convert a Markdown *subset* to HTML.
 
     Opt-in modes for trusted input (both off by default; the default output is
@@ -4902,6 +4951,17 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
       those attributes to its first tag, and an ATX heading may end with
       ``{#id .class}`` or ``{: #id}`` (Python-Markdown's ``attr_list`` for
       blocks and headings). Lines that do not parse stay text.
+
+    ``fence_renderers`` optionally maps an exact fence language to a trusted
+    caller-provided HTML renderer, for example ascii_artist's flow_fence_html.
+    Only a complete, standalone fence with exactly that language and a bare
+    closing marker is delegated. The body (LF-normalized, without the fence)
+    is passed as text; no JSON schema, layout or renderer import is owned here.
+    Renderer exceptions propagate, and the return value must be HTML text.
+    Without an explicit renderer the fence remains ordinary escaped code.
+    This opt-in hook uses the ordinary Markdown mode, or block IAL mode;
+    it cannot be combined with raw_html=True (which rewrites entities).
+    The caller is responsible for safe renderer HTML and any scoped CSS.
 
     Footnotes are numbered per Markdown run between HTML blocks in these modes.
 
@@ -4967,8 +5027,16 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
     unknown Obsidian types still parse as Obsidian callouts (matching
     Obsidian's custom-type support).
     """
+    renderers = dict(fence_renderers or {})
+    for language, renderer in renderers.items():
+        if (not isinstance(language, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.+-]*", language)
+                or not callable(renderer)):
+            raise ValueError("fence_renderers requires language names and callable renderers")
+    if raw_html and renderers:
+        raise ValueError("fence_renderers cannot be combined with raw_html=True")
     if raw_html or attr_list:
-        return _markdown_to_html_blocks(content, raw_html=raw_html, attr_list=attr_list)
+        return _markdown_to_html_blocks(content, raw_html=raw_html, attr_list=attr_list,
+                                        fence_renderers=renderers)
     # Sanitize before all parsing paths, including fenced code: html.escape
     # leaves NUL intact, and input must not forge internal NUL placeholders.
     content = content.replace("\x00", "\ufffd")
@@ -5128,9 +5196,17 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
             while i < len(lines) and not lines[i].startswith(fence_mark):
                 body.append(lines[i])
                 i += 1
-            code = _escape_html_text("\n".join(body))
-            cls = f' class="language-{html_module.escape(lang)}"' if lang else ""
-            out.append(f"<pre><code{cls}>{code}\n</code></pre>")
+            closing = _FENCE_RE.match(lines[i]) if i < len(lines) else None
+            renderer = renderers.get(lang) if info == lang else None
+            if renderer is not None and closing and not closing.group(2).strip():
+                rendered = renderer("\n".join(body))
+                if not isinstance(rendered, str):
+                    raise TypeError("fence renderer must return HTML text")
+                out.append(rendered)
+            else:
+                code = _escape_html_text("\n".join(body))
+                cls = f' class="language-{html_module.escape(lang)}"' if lang else ""
+                out.append(f"<pre><code{cls}>{code}\n</code></pre>")
             i += 1
             continue
 
@@ -5286,14 +5362,15 @@ def _with_block_attrs(html: str, parsed: dict[str, Any]) -> str:
     return f"{match.group('lead')}{attrs}{extra}>" + html[match.end():]
 
 
-def _markdown_to_html_blocks(content: str, *, raw_html: bool, attr_list: bool) -> str:
+def _markdown_to_html_blocks(content: str, *, raw_html: bool, attr_list: bool,
+                             fence_renderers: Mapping[str, Callable[[str], str]] | None = None) -> str:
     """``markdown_to_html`` with HTML blocks and/or block IALs (see its docstring)."""
     lines = content.replace("\x00", "\ufffd").splitlines()
     out: list[str] = []
     buf: list[str] = []
 
     def render(md_lines: list[str]) -> str:
-        html = markdown_to_html("\n".join(md_lines)).rstrip("\n")
+        html = markdown_to_html("\n".join(md_lines), fence_renderers=fence_renderers).rstrip("\n")
         return _keep_entities(html) if raw_html else html
 
     def flush() -> None:
@@ -5323,7 +5400,8 @@ def _markdown_to_html_blocks(content: str, *, raw_html: bool, attr_list: bool) -
                             break
                     j += 1
                 if j < len(lines):
-                    inner = _markdown_to_html_blocks("\n".join(lines[i + 1:j]), raw_html=raw_html, attr_list=attr_list)
+                    inner = _markdown_to_html_blocks("\n".join(lines[i + 1:j]), raw_html=raw_html, attr_list=attr_list,
+                                                     fence_renderers=fence_renderers)
                     out.append("\n".join(part for part in (_MARKDOWN_ATTR_RE.sub("", opener), inner.rstrip("\n"), lines[j].strip()) if part))
                     i = j + 1
                     continue

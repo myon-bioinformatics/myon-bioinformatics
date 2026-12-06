@@ -6,7 +6,7 @@ External tools keep their own option semantics; pass their argv unchanged.
 from __future__ import annotations
 
 import argparse, base64, fnmatch, json, math, os, re, shutil, subprocess, sys, tempfile
-from collections import deque; from collections.abc import Sequence as SequenceABC; from dataclasses import asdict, dataclass, field; from difflib import get_close_matches; from pathlib import Path; from threading import Event, Lock, RLock, Thread; from typing import Any, Callable, Iterable, Mapping, Sequence, TextIO
+from collections import deque; from collections.abc import Sequence as SequenceABC; from dataclasses import asdict, dataclass, field; from difflib import get_close_matches; from pathlib import Path; from threading import Event, Lock, RLock, Thread; from typing import Any, BinaryIO, Callable, Iterable, Mapping, Sequence, TextIO
 
 
 __version__ = "0.0.0"
@@ -600,7 +600,8 @@ def run_command(command: Command, *, cwd: str | os.PathLike[str] | None = None,
                 env: Mapping[str, str] | None = None,
                 stdin: str | bytes | None = None,
                 max_output_bytes: int | None = None,
-                encoding: str = "utf-8", capture: bool = True, check: bool = False) -> CommandResult:
+                encoding: str = "utf-8", capture: bool = True, check: bool = False,
+                stdout_file: BinaryIO | None = None, merge_stderr: bool = False) -> CommandResult:
     """Run a command without a shell; capture text by default.
 
     Nonzero exits are results unless check=True, which raises standard subprocess
@@ -608,12 +609,15 @@ def run_command(command: Command, *, cwd: str | os.PathLike[str] | None = None,
     are invalid. Launch failures raise OSError. Unchecked timeout returns partial
     output and no exit code. env, if provided, replaces the environment.
     Input accepts text (encoded with ``encoding``) or raw bytes (including NUL
-    records). No newline is appended. Output is buffered; streaming, binary
-    output and process-tree cleanup are outside this contract. When
-    max_output_bytes is set, stdout/stderr share a byte cap and the child is
-    stopped on overflow. With capture=False, inherit all three process streams
-    instead (for a live CLI); stdout/stderr in the result are empty, and stdin
-    payloads and output caps are not allowed. Exit and timeout reporting is the same.
+    records). No newline is appended. When max_output_bytes is set, captured
+    stdout/stderr share a byte cap and the child is stopped on overflow.
+    With capture=False, inherit the process streams; optionally redirect stdout
+    to a caller-owned writable regular binary file and merge stderr there
+    with merge_stderr=True. Direct output is not captured in the result;
+    stdin payloads and output caps are not allowed in this mode. The caller
+    owns the file, including its size, lifetime and partial output on failure.
+    No file is opened, truncated or closed by this API. Exit and timeout
+    reporting is the same; process-tree cleanup is outside this contract.
     """
     if type(check) is not bool:
         raise TypeError("check must be bool")
@@ -622,19 +626,48 @@ def run_command(command: Command, *, cwd: str | os.PathLike[str] | None = None,
     result, _, _ = _run_command_with_bytes(
         command, cwd=cwd, timeout=timeout, dry_run=dry_run, env=env,
         stdin=stdin, max_output_bytes=max_output_bytes, encoding=encoding, capture=capture,
+        stdout_file=stdout_file, merge_stderr=merge_stderr,
     )
     if check:
-        if result.timed_out:
-            raise subprocess.TimeoutExpired(result.argv, timeout, output=result.stdout, stderr=result.stderr)
-        if result.output_limited:
-            raise subprocess.SubprocessError("command exceeded the output byte limit")
-        if result.returncode is None:
-            raise subprocess.SubprocessError("command has no observed exit status")
-        if result.returncode != 0:
-            raise subprocess.CalledProcessError(
-                result.returncode, result.argv, output=result.stdout, stderr=result.stderr,
-            )
+        _require_command_exit(result, timeout, result.stdout, result.stderr, (0,))
     return result
+
+
+def _require_command_exit(result, timeout, stdout, stderr, allowed_codes):
+    if result.timed_out:
+        raise subprocess.TimeoutExpired(result.argv, timeout, output=stdout, stderr=stderr)
+    if result.output_limited:
+        raise subprocess.SubprocessError("command exceeded the output byte limit")
+    if result.returncode is None:
+        raise subprocess.SubprocessError("command has no observed exit status")
+    if result.returncode not in allowed_codes:
+        raise subprocess.CalledProcessError(
+            result.returncode, result.argv, output=stdout, stderr=stderr,
+        )
+
+
+def run_command_bytes(command: Command, *, cwd: str | os.PathLike[str] | None = None,
+                      timeout: float | None = None, env: Mapping[str, str] | None = None,
+                      stdin: bytes | None = None, max_output_bytes: int | None = None,
+                      allowed_codes: tuple[int, ...] = (0,)) -> subprocess.CompletedProcess[bytes]:
+    """Capture exact bytes and require a complete exit in the explicitly allowed set.
+
+    This is the checked binary contract, not a text re-encoding or another
+    subprocess runner. Timeout, incomplete output and missing exit status
+    always fail, even when nonzero exit codes are permitted. Launch failures
+    propagate. The returned streams and exception diagnostics preserve bytes.
+    """
+    if (not isinstance(allowed_codes, tuple) or not allowed_codes
+            or any(type(code) is not int for code in allowed_codes)):
+        raise ValueError("allowed_codes must be a nonempty tuple of integers")
+    if stdin is not None and not isinstance(stdin, bytes):
+        raise TypeError("binary stdin must be bytes or None")
+    result, stdout, stderr = _run_command_with_bytes(
+        command, cwd=cwd, timeout=timeout, env=env, stdin=stdin,
+        max_output_bytes=max_output_bytes, capture=True,
+    )
+    _require_command_exit(result, timeout, stdout, stderr, allowed_codes)
+    return subprocess.CompletedProcess(result.argv, result.returncode, stdout, stderr)
 
 
 def _run_command_with_bytes(command: Command, *, cwd: str | os.PathLike[str] | None = None,
@@ -642,12 +675,28 @@ def _run_command_with_bytes(command: Command, *, cwd: str | os.PathLike[str] | N
                             env: Mapping[str, str] | None = None,
                             stdin: str | bytes | None = None,
                             max_output_bytes: int | None = None,
-                            encoding: str = "utf-8", capture: bool = True) -> tuple[CommandResult, bytes, bytes]:
+                            encoding: str = "utf-8", capture: bool = True,
+                            stdout_file: BinaryIO | None = None,
+                            merge_stderr: bool = False) -> tuple[CommandResult, bytes, bytes]:
     """Like run_command, but also return captured stdout/stderr as raw bytes for the CLI."""
     if type(dry_run) is not bool:
         raise TypeError("dry_run must be bool")
     if type(capture) is not bool:
         raise TypeError("capture must be bool")
+    if type(merge_stderr) is not bool:
+        raise TypeError("merge_stderr must be bool")
+    if stdout_file is not None and capture:
+        raise ValueError("stdout_file requires capture=False")
+    if merge_stderr and stdout_file is None:
+        raise ValueError("merge_stderr requires stdout_file")
+    if stdout_file is not None:
+        import io
+        import stat
+
+        if not isinstance(stdout_file, (io.BufferedIOBase, io.RawIOBase)):
+            raise TypeError("stdout_file must be an open binary file")
+        if not stdout_file.writable() or not stat.S_ISREG(os.fstat(stdout_file.fileno()).st_mode):
+            raise ValueError("stdout_file must be a writable regular file")
     if not capture and (stdin is not None or max_output_bytes is not None):
         raise ValueError("inherited streams cannot use stdin payload or max_output_bytes")
     if timeout is not None and (not math.isfinite(timeout) or timeout <= 0):
@@ -667,9 +716,16 @@ def _run_command_with_bytes(command: Command, *, cwd: str | os.PathLike[str] | N
             command, data, cwd=cwd, timeout=timeout, env=env, limit=max_output_bytes,
             encoding=encoding,
         )
+    redirect = {}
+    if stdout_file is not None:
+        stdout_file.flush()
+        redirect["stdout"] = stdout_file
+        if merge_stderr:
+            redirect["stderr"] = subprocess.STDOUT
     try:
         completed = subprocess.run(command.argv, cwd=cwd, timeout=timeout, env=env,
-                                   input=data, capture_output=capture, shell=False, check=False)
+                                   input=data, capture_output=capture, shell=False, check=False,
+                                   **redirect)
     except subprocess.TimeoutExpired as exc:
         return _command_result_with_bytes(command, None, exc.stdout, exc.stderr, True,
                                           timed_out=True, encoding=encoding)
