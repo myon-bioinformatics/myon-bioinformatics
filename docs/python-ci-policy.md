@@ -124,6 +124,13 @@ tracks the release date. GitHub Actions owns the schedule, the parent smoke
 test owns these expectations, and the shared parity action compares the
 runtime-planner result once the two managed interpreters are available.
 
+The same smoke lanes check the `datetime.fromisoformat()` boundary in
+[CPython gh-162306](https://github.com/python/cpython/pull/163161). Python 3.15.2
+accepts day zero with `24:00`; Python 3.12 and the patched 3.15 release must
+raise `ValueError`. Valid `24:00` still rolls over on 3.15. Use next-day
+`00:00` for shared fixtures. Check that rejected timestamps yield missing
+durations in the fleet timing report.
+
 ## Explicit product scope
 
 Use optional `product_paths` on the reusable change detection workflow or its

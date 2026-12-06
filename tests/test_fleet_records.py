@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import sys
 import unittest
+from datetime import datetime
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_vendor_fleet_graph import FleetFixture, commit, fleet  # noqa: E402
@@ -582,6 +583,26 @@ class CITimingTests(unittest.TestCase):
         run["status"] = "in_progress"
         obs["jobs"][0]["status"] = "in_progress"
         self.assertIsNone(self.timing(run, obs)["sum_measured_job_seconds"])
+
+    def test_end_of_day_input_preserves_timing_availability(self):
+        for stamp in ("2026-12-00T24:00:00Z", "2026-12-01T00:00:00Z"):
+            with self.subTest(stamp=stamp):
+                run, obs = self.inputs()
+                job = obs["jobs"][0]
+                job.update(created_at="2026-12-01T00:00:00Z", started_at=stamp,
+                           completed_at="2026-12-01T00:00:20Z")
+                job["steps"][0].update(started_at=stamp, completed_at=job["completed_at"])
+                try:
+                    datetime.fromisoformat(stamp)
+                except ValueError:
+                    seconds, state = None, "partial"
+                else:
+                    seconds, state = 20, "observed"
+                out = self.timing(run, obs)
+                self.assertEqual(out["state"], state)
+                self.assertEqual(out["complete_job_timing"], seconds is not None)
+                self.assertEqual(out["jobs"][0]["execution_seconds"], seconds)
+                self.assertEqual(out["jobs"][0]["steps"][0]["execution_seconds"], seconds)
 
     def test_parallel_review_preserves_identity_and_partial_coverage(self):
         run, obs = self.inputs()

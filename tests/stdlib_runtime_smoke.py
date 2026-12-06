@@ -5,6 +5,7 @@ import json
 import sys
 import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -13,6 +14,13 @@ import vendor_sync
 
 
 class StdlibRuntimeTests(unittest.TestCase):
+    def cpython_release(self):
+        version = sys.version_info
+        if (sys.implementation.name != "cpython" or version[:2] not in {(3, 12), (3, 15)}
+                or version.releaselevel != "final"):
+            self.skipTest("expectations are defined for final CPython 3.12 and 3.15 versions")
+        return version[:3]
+
     def test_parity_file_digest_covers_the_whole_output(self):
         from tools.compare_python_results import digest
 
@@ -23,13 +31,8 @@ class StdlibRuntimeTests(unittest.TestCase):
             self.assertEqual(digest(path), hashlib.sha256(data).hexdigest())
 
     def test_cpython_file_digest_bytesio_respects_the_patch_boundary(self):
-        version = sys.version_info
-        if (sys.implementation.name != "cpython" or version[:2] not in {(3, 12), (3, 15)}
-                or version.releaselevel != "final"):
-            self.skipTest("expectations are defined for final CPython 3.12 and 3.15 versions")
-
         # gh-155419 was backported to the 3.15 branch for 3.15.3.
-        honors_position = version[:3] >= (3, 15, 3)
+        honors_position = self.cpython_release() >= (3, 15, 3)
         data = b"prefixpayload"
         with io.BytesIO(data) as stream:
             for offset in (1, 6, len(data) - 1, len(data), len(data) + 1, 0):
@@ -38,6 +41,24 @@ class StdlibRuntimeTests(unittest.TestCase):
                     expected = hashlib.sha256(data[offset:] if honors_position else data)
                     actual = hashlib.file_digest(stream, "sha256")
                     self.assertEqual(actual.digest(), expected.digest())
+
+    def test_cpython_fromisoformat_day_zero_patch_boundary(self):
+        version = self.cpython_release()
+        # gh-162306 keeps valid end-of-day timestamps and rejects day zero.
+        cases = (
+            ("2009-04-00T24:00:00+00:00",
+             "2009-04-01T00:00:00+00:00" if (3, 15, 0) <= version < (3, 15, 3) else None),
+            ("2009-04-30T24:00:00+00:00",
+             "2009-05-01T00:00:00+00:00" if version >= (3, 15, 0) else None),
+            ("2009-05-01T00:00:00+00:00", "2009-05-01T00:00:00+00:00"),
+        )
+        for stamp, expected in cases:
+            with self.subTest(stamp=stamp):
+                if expected is None:
+                    with self.assertRaises(ValueError):
+                        datetime.fromisoformat(stamp)
+                else:
+                    self.assertEqual(datetime.fromisoformat(stamp).isoformat(), expected)
 
     def test_runtime_plan_only_compares_declared_facts(self):
         from tools import runtime_plan
