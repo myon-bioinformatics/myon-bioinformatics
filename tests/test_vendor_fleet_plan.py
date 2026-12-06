@@ -142,3 +142,45 @@ def test_fleet_workflow_main_push_tracks_imported_validators():
         entry = '      - "' + filename + '"'
         assert entry in pr_section
         assert entry in push_section
+
+
+def test_execute_keeps_fleet_evidence_and_selection():
+    from types import SimpleNamespace
+
+    # Deliberately shuffle the jobs; only selected dependency IDs participate.
+    graph = {"child": ["hold", "error", "external"], "ok_child": ["skip", "updated"],
+             "hold": [], "error": [], "skip": [], "updated": [], "independent": ["external"],
+             "grandchild": ["child"], "failure": [], "failure_child": ["failure"]}
+    jobs = {key: {"id": key, "kind": "test", "repository": "Z" if key == "skip" else "a",
+                  "deps": deps, "argv_display": ["{python}", "fixture.py"], "revision": "a" * 40}
+            for key, deps in graph.items()}
+    fleet = SimpleNamespace(display=lambda value: value)
+    called = []
+    def run(job):
+        key = job["id"]
+        called.append(key)
+        if key == "error":
+            raise OSError("broken runner")
+        status = {"hold": "skipped", "skip": "skipped", "updated": "updated",
+                  "failure": "failure"}.get(key, "success")
+        return vendor_fleet_plan._row(fleet, job, status, "observed", hold=key == "hold")
+    rows = vendor_fleet_plan.execute(fleet, jobs, workers=2, run_job=run)
+    by_id = {row["id"]: row for row in rows}
+    assert sorted(called) == ["error", "failure", "hold", "independent", "ok_child", "skip", "updated"]
+    assert list(by_id) == sorted(jobs, key=lambda k: (jobs[k]["repository"].casefold(), k))
+    assert by_id["child"]["reason"] == "waits for hold (skipped), error (unavailable)"
+    assert by_id["child"]["deps"] == ["hold", "error", "external"]
+    assert by_id["grandchild"]["reason"] == "waits for child (blocked)"
+    assert by_id["failure_child"]["reason"] == "waits for failure (failure)"
+    assert by_id["error"]["status"] == "unavailable"
+    assert by_id["error"]["reason"] == "OSError: broken runner"
+    assert by_id["error"]["argv"] == ["python", "fixture.py"]
+    assert by_id["error"]["revision"] == "a" * 40
+    assert by_id["ok_child"]["status"] == by_id["independent"]["status"] == "success"
+
+
+def test_plan_waves_preserve_sorted_order():
+    graph = {"finish": ["left", "right"], "right": ["start"], "start": [],
+             "left": ["start"], "independent": []}
+    assert vendor_fleet_plan._parallel().dependency_batches(dict(sorted(graph.items()))) == [
+        ["independent", "start"], ["left", "right"], ["finish"]]

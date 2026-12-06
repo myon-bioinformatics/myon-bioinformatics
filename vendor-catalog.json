@@ -619,6 +619,18 @@
       "commit": "4374127692f37a7d89275fe7b30c6ddd5445dd68",
       "source": "ontolib/typed_graph.py",
       "reason": "Canonical standalone typed directed graph API (Graph, GraphError, aggregate, dependency_order); exact-byte adoption is selected by each consumer. Checkout discovery is not part of this API."
+    },
+    {
+      "repository": "myon-bioinformatics/NagoyAction",
+      "commit": "783606a184d5893d86d1a45982de1514b4fa250a",
+      "source": "nagoyalib/parallel.py",
+      "reason": "Canonical completion-driven DAG execution and dependency batches; NagoyAction main CI 47648908610 passed on Python 3.12 and 3.15. Explicit parent consumer only; no automatic fleet enrollment.",
+      "consumers": {
+        "myon-bioinformatics/myon-bioinformatics": {
+          "enrollment": "enrolled",
+          "reason": "reviewed_consumer_use"
+        }
+      }
     }
   ]
 }

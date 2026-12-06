@@ -52,6 +52,12 @@
           "repository": "myon-bioinformatics/ONTO",
           "source": "ontolib/knowledgegraph.py",
           "destination": "vendor/onto_knowledgegraph.py"
+        },
+        {
+          "repository": "myon-bioinformatics/NagoyAction",
+          "source": "nagoyalib/parallel.py",
+          "destination": "vendor/nagoya_parallel.py",
+          "license": "vendor/NagoyAction-LICENSE"
         }
       ]
     },

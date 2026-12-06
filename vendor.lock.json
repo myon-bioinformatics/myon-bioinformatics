@@ -135,6 +135,24 @@
       "destination": "vendor/ONTO-LICENSE",
       "blob_sha": "4ec4989b801bf1a3df6184d21f79e6e7ed5931f6",
       "sha256": "15f66204c4a6a1ce0c94f0ed4319ff9400f872e85fd32c95f21695c2f231af59"
+    },
+    {
+      "repository": "myon-bioinformatics/NagoyAction",
+      "ref": "783606a184d5893d86d1a45982de1514b4fa250a",
+      "commit": "783606a184d5893d86d1a45982de1514b4fa250a",
+      "source": "nagoyalib/parallel.py",
+      "destination": "vendor/nagoya_parallel.py",
+      "blob_sha": "8dde310a66d14acb748940f6df8ea04c6357dcc8",
+      "sha256": "b9d17d59b2742e7912d976f2130965d92e1619c7dfb49fbd87f1dc07b8bfec42"
+    },
+    {
+      "repository": "myon-bioinformatics/NagoyAction",
+      "ref": "783606a184d5893d86d1a45982de1514b4fa250a",
+      "commit": "783606a184d5893d86d1a45982de1514b4fa250a",
+      "source": "LICENSE",
+      "destination": "vendor/NagoyAction-LICENSE",
+      "blob_sha": "4ec4989b801bf1a3df6184d21f79e6e7ed5931f6",
+      "sha256": "15f66204c4a6a1ce0c94f0ed4319ff9400f872e85fd32c95f21695c2f231af59"
     }
   ]
 }
