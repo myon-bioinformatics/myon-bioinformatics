@@ -3804,6 +3804,97 @@
           }
         ]
       }
+    },
+    "myon-bioinformatics/nvd_nist_known_vulns": {
+      "sha": "34cfedb391a34871d0cf94944818dd366036e78c",
+      "repository_id": 806334345,
+      "lock_sha256": "8f0041ab132a80dae6f8aa142186c70c0d87be05a6dd9e5e6d746c6ab1c3f4f2",
+      "lock": {
+        "schema": "vendor-lock/1",
+        "files": [
+          {
+            "repository": "myon-bioinformatics/xprobe",
+            "ref": "main",
+            "commit": "c061d8e98f9781c528458b1722259fe801a98167",
+            "source": "scripts/xprobe_pytest.py",
+            "destination": "vendor/xprobe_pytest.py",
+            "blob_sha": "35f625264f78f4fce3a2c74b9db240774785cc90",
+            "sha256": "b811a7742c10bc246eb7c91fa7a61fe176c8f0b7e0380af8094c2f011e4bb2e2"
+          },
+          {
+            "repository": "myon-bioinformatics/xprobe",
+            "ref": "main",
+            "commit": "c061d8e98f9781c528458b1722259fe801a98167",
+            "source": "LICENSE",
+            "destination": "vendor/xprobe-LICENSE",
+            "blob_sha": "4ec4989b801bf1a3df6184d21f79e6e7ed5931f6",
+            "sha256": "15f66204c4a6a1ce0c94f0ed4319ff9400f872e85fd32c95f21695c2f231af59"
+          },
+          {
+            "repository": "myon-bioinformatics/gh_identity",
+            "ref": "main",
+            "commit": "9dd25cb21f8708b92479d3deb7908f8d654b153c",
+            "source": "gh_identity.py",
+            "destination": "vendor/gh_identity.py",
+            "blob_sha": "5e81be873d37e269fe91679c0e2b690dc29f7760",
+            "sha256": "f0f89a194e61140afb7d619a046cf3dc4a8d71e4723af45cfa32a119ba078702"
+          },
+          {
+            "repository": "myon-bioinformatics/gh_identity",
+            "ref": "main",
+            "commit": "9dd25cb21f8708b92479d3deb7908f8d654b153c",
+            "source": "LICENSE",
+            "destination": "vendor/gh_identity-LICENSE",
+            "blob_sha": "4ec4989b801bf1a3df6184d21f79e6e7ed5931f6",
+            "sha256": "15f66204c4a6a1ce0c94f0ed4319ff9400f872e85fd32c95f21695c2f231af59"
+          },
+          {
+            "repository": "myon-bioinformatics/myon-bioinformatics",
+            "ref": "main",
+            "commit": "4d726efc94a6124bdc63d3385c3bfa38c5dbee5a",
+            "source": "LICENSE",
+            "destination": "vendor/myon-bioinformatics-LICENSE",
+            "blob_sha": "4ec4989b801bf1a3df6184d21f79e6e7ed5931f6",
+            "sha256": "15f66204c4a6a1ce0c94f0ed4319ff9400f872e85fd32c95f21695c2f231af59"
+          },
+          {
+            "repository": "myon-bioinformatics/myon-bioinformatics",
+            "ref": "main",
+            "commit": "4d726efc94a6124bdc63d3385c3bfa38c5dbee5a",
+            "source": "py_launch.cjs",
+            "destination": "vendor/py_launch.cjs",
+            "blob_sha": "caf5ef6d42bd572e9cfde84ee570e3036edc4726",
+            "sha256": "fcdf3bcba98709d8138e75231af3fb468707d531df4e70a142441e0052e77e85"
+          },
+          {
+            "repository": "myon-bioinformatics/myon-bioinformatics",
+            "ref": "main",
+            "commit": "e997e717976cd19a3a97957ad809617a04057a78",
+            "source": "fleet_check.py",
+            "destination": "vendor/fleet_check.py",
+            "blob_sha": "e0c7e8a796c52d1a09668f38de81f0892cb02d6b",
+            "sha256": "bc208c08ca16c1e2d5439bf97e82ef4c0f6d77c24848f21f346d71d1ec4ab8d3"
+          },
+          {
+            "repository": "myon-bioinformatics/cli_args",
+            "ref": "main",
+            "commit": "40cd9a35391283228592c7a670e6cc558266e4f6",
+            "source": "cli_args.py",
+            "destination": "vendor/cli_args.py",
+            "blob_sha": "12b87b1aca489616d5c97e67862f66816b0f2a81",
+            "sha256": "b6e0426aede9add92fce43287cda6ca933eb6177a297dca37e4a85ad0f26af23"
+          },
+          {
+            "repository": "myon-bioinformatics/cli_args",
+            "ref": "main",
+            "commit": "40cd9a35391283228592c7a670e6cc558266e4f6",
+            "source": "LICENSE",
+            "destination": "vendor/cli_args-LICENSE",
+            "blob_sha": "4ec4989b801bf1a3df6184d21f79e6e7ed5931f6",
+            "sha256": "15f66204c4a6a1ce0c94f0ed4319ff9400f872e85fd32c95f21695c2f231af59"
+          }
+        ]
+      }
     }
   }
 }
