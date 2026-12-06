@@ -1081,7 +1081,6 @@ def test_upsert_dry_run_and_unchanged_are_read_only():
 
 ALLOW = (
     "gh_ops.py",
-    "gh_workflow.py",
     "vendor_sync.py",
     "vendor/gh_identity.py",
     "scripts/publish_readme.sh",  # invoked by sync-readme.yml

@@ -446,16 +446,6 @@ def test_ci_status_json_explains_a_bad_repository_without_network():
     assert "Exit 2" in payload["errors"][0]["hint"]
 
 
-def test_gh_workflow_rejects_inputs_without_echoing_them():
-    secret = "super-secret-token-value"
-    result = run_cli(ROOT / "gh_workflow.py", "o/r", "ci.yml", "--inputs", "{" + secret, python_options=("-S",), cwd=ROOT)
-    assert result.returncode == 1
-    payload = json.loads(result.stdout)
-    assert payload["error"] == "invalid_argument"
-    assert "JSON object" in payload["hint"]
-    assert secret not in result.stdout + result.stderr
-
-
 # ═══ · evidence optimization ═════════════════════════════════════════════════════════════════════════════
 # Real evidence guards must reject invalid inputs when Python removes assertions.
 

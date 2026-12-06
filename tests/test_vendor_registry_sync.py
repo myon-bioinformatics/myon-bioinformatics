@@ -596,7 +596,7 @@ def test_ironmate_unconsumed_environment_inventory_is_not_enrolled():
 
 
 def test_ironmate_unused_parent_cli_copies_are_not_enrolled():
-    retired = {"ci_status.py", "gh_workflow.py", "vendor_stage.py"}
+    retired = {"ci_status.py", "vendor_stage.py"}
     registry = load("vendor-consumers.json")
     row = vendor_consumers.get_consumer(registry, IRONMATE)
     assert not any(entry["repository"] == "myon-bioinformatics/myon-bioinformatics"

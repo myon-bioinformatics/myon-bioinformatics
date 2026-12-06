@@ -74,15 +74,6 @@ class StdlibRuntimeTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 vendor_sync.synchronize("vendor.lock.json", root, "check")
 
-    def test_workflow_trigger_behavior(self):
-        import gh_workflow
-        self.assertIs(gh_workflow._dispatch_trigger("on: workflow_dispatch\n"), True)
-        self.assertIs(gh_workflow._dispatch_trigger("on: push\n"), False)
-        self.assertIsNone(gh_workflow._dispatch_trigger("on: {workflow_dispatch: {}}\n"))
-        with self.assertRaises(ValueError):
-            gh_workflow._text("--unsafe", "repository")
-
-
 if __name__ == "__main__":
     print(f"Python {sys.version.split()[0]}", flush=True)
     unittest.main()

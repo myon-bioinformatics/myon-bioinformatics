@@ -2150,9 +2150,8 @@ def test_wrapper_coverage_is_in_primary_ci_without_retired_duplicate_lane():
     assert not (WORKFLOWS / "actions.lock").exists()
     primary = yaml.safe_load((WORKFLOWS / "ci.yml").read_text(encoding="utf-8"))
     steps = primary["jobs"]["pytest"]["steps"]
-    assert any("py_compile" in s.get("run", "") and "gh_workflow.py" in s["run"] for s in steps)
+    assert any("py_compile" in s.get("run", "") and "gh_ops.py" in s["run"] for s in steps)
     assert any(s.get("run") == "uv run pytest -q --junitxml=reports/junit.xml" for s in steps)
-    assert (ROOT / "tests/test_gh_workflow.py").is_file()
     assert "Verify adopted action lockfile with official generator" not in (WORKFLOWS / "actionlint.yml").read_text()
 
 
