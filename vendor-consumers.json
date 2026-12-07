@@ -152,10 +152,10 @@
       "lock": "vendor.lock.json",
       "entries": [
         {
-          "repository": "myon-bioinformatics/mcp-toolcall-lab",
-          "source": "src/mcp_toolcall_lab/github_public_resolver.py",
+          "repository": "myon-bioinformatics/MAKIMONO",
+          "source": "src/makimono/github_public_resolver.py",
           "destination": "vendor/github_public_resolver.py",
-          "license": "vendor/mcp-toolcall-lab-LICENSE"
+          "license": "vendor/MAKIMONO-LICENSE"
         },
         {
           "repository": "myon-bioinformatics/myon-bioinformatics",
@@ -192,10 +192,10 @@
       "lock": "vendor.lock.json",
       "entries": [
         {
-          "repository": "myon-bioinformatics/mcp-toolcall-lab",
-          "source": "src/mcp_toolcall_lab/github_public_resolver.py",
+          "repository": "myon-bioinformatics/MAKIMONO",
+          "source": "src/makimono/github_public_resolver.py",
           "destination": "vendor/github_public_resolver.py",
-          "license": "vendor/mcp-toolcall-lab-LICENSE"
+          "license": "vendor/MAKIMONO-LICENSE"
         },
         {
           "repository": "myon-bioinformatics/Ironmate",
@@ -232,7 +232,7 @@
       ]
     },
     {
-      "repository": "myon-bioinformatics/mcp-toolcall-lab",
+      "repository": "myon-bioinformatics/MAKIMONO",
       "state": "locked",
       "lock": "vendor.lock.json",
       "entries": [
@@ -284,8 +284,8 @@
         {
           "repository": "myon-bioinformatics/TalkCompress",
           "source": "shared/llama_tokenizer.py",
-          "destination": "src/mcp_toolcall_lab/_llama_tokenizer.py",
-          "license": "src/mcp_toolcall_lab/_llama_tokenizer-LICENSE"
+          "destination": "src/makimono/_llama_tokenizer.py",
+          "license": "src/makimono/_llama_tokenizer-LICENSE"
         }
       ]
     },
@@ -698,13 +698,13 @@
       "lock": "vendor.lock.json",
       "entries": [
         {
-          "repository": "myon-bioinformatics/mcp-toolcall-lab",
+          "repository": "myon-bioinformatics/MAKIMONO",
           "source": "LICENSE",
           "destination": "tools/vendor/lab/LICENSE"
         },
         {
-          "repository": "myon-bioinformatics/mcp-toolcall-lab",
-          "source": "src/mcp_toolcall_lab/adapters/html_snapshot.py",
+          "repository": "myon-bioinformatics/MAKIMONO",
+          "source": "src/makimono/adapters/html_snapshot.py",
           "destination": "tools/vendor/lab/html_snapshot.py"
         },
         {
@@ -793,13 +793,13 @@
           "destination": "tools/vendor/ironmate/LICENSE"
         },
         {
-          "repository": "myon-bioinformatics/mcp-toolcall-lab",
-          "source": "src/mcp_toolcall_lab/mcp_inprocess.py",
+          "repository": "myon-bioinformatics/MAKIMONO",
+          "source": "src/makimono/mcp_inprocess.py",
           "destination": "tools/vendor/lab/mcp_inprocess.py"
         },
         {
-          "repository": "myon-bioinformatics/mcp-toolcall-lab",
-          "source": "src/mcp_toolcall_lab/wave_lab.py",
+          "repository": "myon-bioinformatics/MAKIMONO",
+          "source": "src/makimono/wave_lab.py",
           "destination": "tools/vendor/lab/wave_lab.py"
         }
       ]

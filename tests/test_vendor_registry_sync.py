@@ -100,17 +100,17 @@ def test_njs_launch_is_registered_for_markdown_not_auto_proposed():
     assert not [x for x in result["rows"] if x["action"] == "needs_registration"]
 
 
-# ═══ 🧪 mcp-toolcall-lab ══════════════════════════════════════════════════════════════════════════════════
-# Parent topology includes the reviewed mcp-toolcall-lab lock plus web_ui enrollment.
+# ═══ 🧪 MAKIMONO ══════════════════════════════════════════════════════════════════════════════════
+# Parent topology includes the reviewed MAKIMONO lock plus web_ui enrollment.
 
-MCP_TOOLCALL_LAB = "myon-bioinformatics/mcp-toolcall-lab"
+MAKIMONO = "myon-bioinformatics/MAKIMONO"
 
 
-def test_njs_launch_is_registered_for_mcp_toolcall_lab_not_auto_proposed():
+def test_njs_launch_is_registered_for_makimono_not_auto_proposed():
     result = vendor_fleet_plan.plan(
         load("vendor-catalog.json"),
         load("vendor-consumers.json"),
-        active_consumers=[MCP_TOOLCALL_LAB],
+        active_consumers=[MAKIMONO],
     )
     njs_launch = [x for x in result["rows"] if x["source"] == "njs_launch.py"]
     assert len(njs_launch) == 1

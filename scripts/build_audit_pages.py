@@ -36,7 +36,7 @@ THEME = 'green'  # the PySaiyanWeBoo token theme of every page this build draws 
 
 # Domain evidence stays in the parent; presentation uses the adopted PSWB helpers.
 PSWB_TARGETS = (('Aoi', 188), ('markdown', 149), ('ascii_artist', 78),
-                ('mcp-toolcall-lab', 209), ('myon-bioinformatics.github.io', 109),
+                ('MAKIMONO', 209), ('myon-bioinformatics.github.io', 109),
                 ('BrowserTestKit', 170), ('PySaiyanWeBoo', 141), (ci.OWNER, 262))
 
 

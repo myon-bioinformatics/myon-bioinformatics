@@ -81,7 +81,7 @@ I design and build practical CLI and browser tools: mostly single-file, standard
 - Single-file, standard-library Python tools shared across repositories (gh_identity, xprobe, yourself, cli_args, markdown)
 - Question-driven baseball data analysis (Aoi and its subprojects)
 - Cross-browser and Flutter Web verification with Playwright and CI evidence (BrowserTestKit, flutter_navigation_basic)
-- LLM / MCP tool-call experiments (mcp-toolcall-lab) and document conversion (Ironmate)
+- Cross-runtime capability integration, summoning the tools you need (MAKIMONO), and document conversion (Ironmate)
 - DNA / protein sequence search and analysis (SciSeqInfSuites)
 
 ## 📫 Contact
@@ -218,9 +218,9 @@ One standard-library Python module that builds the shared CSS themes, UI compone
 
 `css` `ui-components` `static-site`
 
-### [mcp-toolcall-lab](https://github.com/myon-bioinformatics/mcp-toolcall-lab)
+### [MAKIMONO](https://github.com/myon-bioinformatics/MAKIMONO)
 
-Reproducible experiments on how LLMs discover and call MCP tools: a FastMCP server with deterministic mock tools, Open WebUI and LibreChat as clients under test, protocol tests and an anti-pattern catalog.
+Cross-runtime capability integration. Summon the tools you need.
 
 `llm` `mcp` `open-webui`
 

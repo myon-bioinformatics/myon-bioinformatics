@@ -33,7 +33,7 @@ The catalog expands coverage to yourself, cli_args, markdown, ascii_artist,
 nvd_nist_known_vulns, web-ui (`web_ui.py`), BlueProbe (`blueprobe.py`), and the
 parent's shared tools. `web_ui.py` uses `skipped(pending_explicit_enrollment)`
 by default; only consumers with an existing locked copy (Aoi and github.io) or an
-explicit registry entry (mcp-toolcall-lab, which adopts it for the shared
+explicit registry entry (MAKIMONO, which adopts it for the shared
 source panel) are `enrolled` explicitly. BlueProbe is an Aoi subtree child (see Aoi's
 `child-heads.json`); the catalog still lists `blueprobe.py` for organization-wide
 coverage with `skipped(requires_sibling_module)` like QueRyu and PythDRagoras,
@@ -76,6 +76,8 @@ the most consumers registered in `vendor-consumers.json`. They use
 overrides for the repositories that already lock them, so no new registration is
 requested from other consumers.
 
+2026-12-07 rename: mcp-toolcall-lab became MAKIMONO (`src/mcp_toolcall_lab` became `src/makimono`). The two entries above now name MAKIMONO `src/makimono/github_public_resolver.py` and `src/makimono/adapters/html_snapshot.py`, both pinned at `fcbabd06a3aff4f2294574fbebcccfbbe8442e6e` (the rename merge, #294); the 2026-10-17 text above is kept as the record of that gap fill.
+
 2026-10-17 btk ownership (parent registry): `image_diff.py` and
 `scripts/interaction.mjs` are catalogued under browser-test-kit with explicit
 sources (image_diff: `skipped(requires_external_package)`, flutter only;
@@ -100,7 +102,7 @@ This recommendation refresh leaves all consumer locks, enrollment decisions and 
 `njs_launch.py` (named `node_launch.py` when it landed in parent PR #158) is catalogued at the rename's accepting main merge
 `0d20801e2e372a72426ce85cee7ac04d701e71b5` (PR #266). `tests/test_py_launch_catalog.py`
 checks the pin commit and verifies Git blob/SHA-256 via `vendor_sync.inspect_source`.
-The old entry `node_launch.py` at `fe79d3441c225b9d460b92041e06c166e686abdf` stays catalogued only until markdown, mcp-toolcall-lab, PySaiyanWeBoo and xprobe lock `vendor/njs_launch.py`; remove it then (and take back the +1 in `tests/test_vendor_registry_sync.py`).
+The old entry `node_launch.py` at `fe79d3441c225b9d460b92041e06c166e686abdf` stays catalogued only until markdown, MAKIMONO, PySaiyanWeBoo and xprobe lock `vendor/njs_launch.py`; remove it then (and take back the +1 in `tests/test_vendor_registry_sync.py`).
 
 2026-10-17 acceptance completed: Flutter #197 was squash-merged at
 `a9b19253fd9923ee4799e5178fd07b20de5a6ed4`; the reviewed lock and workflow
