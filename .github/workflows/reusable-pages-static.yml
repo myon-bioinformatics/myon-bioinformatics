@@ -59,16 +59,11 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # 📌 PSWB (PySaiyanWeBoo): the reference pin for every guide page; move it here and re-pin the callers.
-  #    The parent's pyproject.toml pages group (the audit pages) holds the same string (tests/test_workflows.py);
-  #    Update PSWB and the BrowserTestKit overlay provider together when their import contract changes.
-  #    PSWB #400 supplies the file-capacity block; the guide fixture exercises the installed provider.
-  # ♻️ The CaChereCyCle commit whose store (icons and favicons, Base64 in JSONL) guide_brand reads.
-  #    c9ba6cfe is the merge of CaChereCyCle #64, which added MAKIMONO.icon and MAKIMONO.favicon.
-  CACHERECYCLE: "c9ba6cfe3eeda84ee462612d6c86f9b48e730bba"
-  PSWB: "pysaiyanweboo @ git+https://github.com/myon-bioinformatics/PySaiyanWeBoo@2f9d0ac0cd0ceed6871ac9cc25418d0b992cdf64" # 📌 exact Pages renderer
-  # BrowserTestKit serves the same publication tree for the guide overlay.
-  BTK: "browser-test-kit-tools @ git+https://github.com/myon-bioinformatics/BrowserTestKit@e787027a0a8e5dc952ec99184b1ee0b1ed923653" # 📌 exact overlay provider
+  # 🔁 PSWB (PySaiyanWeBoo) renders every guide page and BrowserTestKit serves the guide overlay; both follow main.
+  #    The guide plan resolves main to one exact commit for the whole run (cache key, build and verification),
+  #    and the build records the installed PSWB commit. The parent's pyproject.toml pages group holds the same string.
+  PSWB: "pysaiyanweboo @ git+https://github.com/myon-bioinformatics/PySaiyanWeBoo@main"
+  BTK: "browsertestkit @ git+https://github.com/myon-bioinformatics/BrowserTestKit@main"
 
 jobs:
   build:
@@ -126,7 +121,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: myon-bioinformatics/CaChereCyCle
-          ref: ${{ env.CACHERECYCLE }}
+          ref: main  # ♻️ guide_brand's icon store; the guide plan records the checked-out commit
           path: .cacherecycle
           persist-credentials: false
       - name: Resolve guide inputs and runtime

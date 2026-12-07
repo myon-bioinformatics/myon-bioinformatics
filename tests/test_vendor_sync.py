@@ -1058,7 +1058,7 @@ def test_follow_main_keeps_marked_toml_requirements_and_sources(tmp_path):
     assert sync.follow_main(tmp_path)["uv_upgrade"] == ["moving"]
 
 
-def test_follow_main_replays_live_pages_pin_and_detects_removed_marker(tmp_path):
+def test_follow_main_keeps_the_live_pages_renderer_on_main(tmp_path):
     import tomllib
 
     root = Path(__file__).resolve().parents[1]
@@ -1067,22 +1067,10 @@ def test_follow_main_replays_live_pages_pin_and_detects_removed_marker(tmp_path)
     workflow = tmp_path / ".github/workflows/reusable-pages-static.yml"
     workflow.parent.mkdir(parents=True)
     workflow.write_bytes((root / workflow.relative_to(tmp_path)).read_bytes())
-    original = project.read_bytes()
+    original, flow = project.read_bytes(), workflow.read_bytes()
     declared = tomllib.loads(original.decode("utf-8"))["dependency-groups"]["pages"]
-    assert len(declared) == 1
+    assert declared == ["pysaiyanweboo @ git+https://github.com/myon-bioinformatics/PySaiyanWeBoo@main"]
+    assert declared[0] in flow.decode("utf-8")                     # 🔁 one string for the audit pages and the guides
     result = sync.follow_main(tmp_path)
-    assert project.read_bytes() == original
-    assert "pysaiyanweboo" not in result["uv_upgrade"]
-    assert declared[0] in workflow.read_text(encoding="utf-8")
-    assert not result["pyproject"]
-
-    # Reintroduce the exact previous failure: an unmarked requirement is moved
-    # but the protected workflow still declares the old renderer revision.
-    lines = original.decode("utf-8").splitlines(keepends=True)
-    changed = "".join(line.partition(" # 📌")[0] + "\n"
-                      if declared[0] in line else line for line in lines)
-    assert changed.encode("utf-8") != original
-    project.write_text(changed, encoding="utf-8")
-    result = sync.follow_main(tmp_path)
-    assert result["pyproject"] and "pysaiyanweboo" in result["uv_upgrade"]
-    assert tomllib.loads(project.read_text(encoding="utf-8"))["dependency-groups"]["pages"] != declared
+    assert project.read_bytes() == original and workflow.read_bytes() == flow and not result["pyproject"]
+    assert "pysaiyanweboo" in result["uv_upgrade"]                 # uv.lock moves the commit
