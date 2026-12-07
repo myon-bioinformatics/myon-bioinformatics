@@ -744,6 +744,11 @@
         },
         {
           "repository": "myon-bioinformatics/SciSeqInfSuites",
+          "source": "ssislib/structure_tools.py",
+          "destination": "vendor/ssislib/structure_tools.py"
+        },
+        {
+          "repository": "myon-bioinformatics/SciSeqInfSuites",
           "source": "ssislib/result_summary.py",
           "destination": "vendor/ssislib/result_summary.py"
         },
