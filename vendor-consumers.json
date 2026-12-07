@@ -781,6 +781,16 @@
           "repository": "myon-bioinformatics/MAKIMONO",
           "source": "src/makimono/wave_lab.py",
           "destination": "tools/vendor/lab/wave_lab.py"
+        },
+        {
+          "repository": "myon-bioinformatics/MAKIMONO",
+          "source": "src/makimono/browser_entry.py",
+          "destination": "vendor/browser_entry.py"
+        },
+        {
+          "repository": "myon-bioinformatics/MAKIMONO",
+          "source": "LICENSE",
+          "destination": "vendor/makimono-LICENSE"
         }
       ]
     },
