@@ -34,8 +34,6 @@ on:
       - "docs/python-ci-policy.md"
       - ".github/workflows/uv-git-sources.yml"
       - "py_launch.cjs"
-      - "njs_launch.py"
-      - "tests/fixtures/njs-launch-catalog-pin.lock.json"
   push:
     branches: [main]
     paths:
@@ -70,8 +68,6 @@ on:
       - "docs/python-ci-policy.md"
       - ".github/workflows/uv-git-sources.yml"
       - "py_launch.cjs"
-      - "njs_launch.py"
-      - "tests/fixtures/njs-launch-catalog-pin.lock.json"
   schedule:
     - cron: "0 14 * * 1"
 
@@ -188,7 +184,7 @@ jobs:
           # Pull requests restore the cache and never write it; only main saves it.
           save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           prune-cache: true
-      - name: Verify the py_launch and njs_launch vendor-catalog pins against GitHub
+      - name: Verify the py_launch vendor-catalog pin against GitHub
         continue-on-error: ${{ github.event_name == 'pull_request' }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -226,7 +222,7 @@ jobs:
           save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           prune-cache: true
       - name: Exercise changed public Git snapshots and rejection cases
-        run: uv run pytest -q tests/test_vendor_sync.py tests/test_vendor_stage.py tests/test_vendor_consumers.py tests/test_vendor_update_workflow.py tests/test_gh_ops.py tests/test_gh_ops_fetch_guard.py tests/test_njs_launch.py --junitxml=reports/vendor.xml
+        run: uv run pytest -q tests/test_vendor_sync.py tests/test_vendor_stage.py tests/test_vendor_consumers.py tests/test_vendor_update_workflow.py tests/test_gh_ops.py tests/test_gh_ops_fetch_guard.py --junitxml=reports/vendor.xml
       - name: Exercise JavaScript launcher with JUnit
         if: ${{ !cancelled() && steps.launcher_node.outcome == 'success' && steps.launcher_python.outcome == 'success' }}
         run: node --test --test-reporter=junit --test-reporter-destination=reports/launcher-node.xml tests/py_launch.test.cjs
@@ -254,8 +250,8 @@ jobs:
         if: always() && steps.vendor_junit_upload.outcome == 'failure' && steps.vendor_junit_retry.outcome != 'success'
         run: exit 1
 
-  launcher-floor:
-    name: Launcher runtime (Python ${{ matrix.python }})
+  stdlib-floor:
+    name: Stdlib floor (Python ${{ matrix.python }})
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -264,9 +260,6 @@ jobs:
         python: ['3.12']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "26"
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "latest"
@@ -277,26 +270,16 @@ jobs:
           prune-cache: true
       - name: Exercise stdlib without site packages
         run: uv run --no-sync --python "${{ matrix.python }}" python -S tests/stdlib_runtime_smoke.py
-      - name: Verify declared launcher floor
-        run: uv run --python "${{ matrix.python }}" pytest -q tests/test_njs_launch.py --junitxml=reports/launcher-python.xml
-      - name: Preserve launcher runtime evidence
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: junit-launcher-py${{ matrix.python }}
-          path: reports/launcher-python.xml
-          if-no-files-found: error
-          retention-days: 14
 
   failure-identity:
-    needs: [compare, pytest, py-launch-catalog-network, vendor-portability, launcher-floor]
+    needs: [compare, pytest, py-launch-catalog-network, vendor-portability, stdlib-floor]
     if: ${{ !cancelled() }}
     permissions:
       contents: read
       actions: read
     uses: ./.github/workflows/reusable-junit-identity.yml
     with:
-      expected-reports: '["junit-parent-py3.15/junit.xml","junit-vendor-windows-latest-py3.15/vendor.xml","junit-vendor-macos-latest-py3.15/vendor.xml","junit-parent-py3.15/launcher-node.xml","junit-vendor-windows-latest-py3.15/launcher-node.xml","junit-vendor-macos-latest-py3.15/launcher-node.xml","junit-launcher-py3.12/launcher-python.xml"]'
+      expected-reports: '["junit-parent-py3.15/junit.xml","junit-vendor-windows-latest-py3.15/vendor.xml","junit-vendor-macos-latest-py3.15/vendor.xml","junit-parent-py3.15/launcher-node.xml","junit-vendor-windows-latest-py3.15/launcher-node.xml","junit-vendor-macos-latest-py3.15/launcher-node.xml"]'
       output-artifact: parent-python-failure-identity
       producer-failed: ${{ contains(needs.*.result, 'failure') }}
       commit-sha: ${{ github.sha }}

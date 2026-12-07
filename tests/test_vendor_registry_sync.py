@@ -87,16 +87,12 @@ def test_retired_sources_are_not_proposed_for_reenrollment():
 MARKDOWN = "myon-bioinformatics/markdown"
 
 
-def test_njs_launch_is_registered_for_markdown_not_auto_proposed():
+def test_markdown_topology_needs_no_auto_registration():
     result = vendor_fleet_plan.plan(
         load("vendor-catalog.json"),
         load("vendor-consumers.json"),
         active_consumers=[MARKDOWN],
     )
-    njs_launch = [x for x in result["rows"] if x["source"] == "njs_launch.py"]
-    assert len(njs_launch) == 1
-    assert njs_launch[0]["action"] == "registered"
-    assert njs_launch[0]["destination"] == "vendor/njs_launch.py"
     assert not [x for x in result["rows"] if x["action"] == "needs_registration"]
 
 
@@ -106,16 +102,12 @@ def test_njs_launch_is_registered_for_markdown_not_auto_proposed():
 MAKIMONO = "myon-bioinformatics/MAKIMONO"
 
 
-def test_njs_launch_is_registered_for_makimono_not_auto_proposed():
+def test_makimono_web_ui_is_the_only_needed_registration():
     result = vendor_fleet_plan.plan(
         load("vendor-catalog.json"),
         load("vendor-consumers.json"),
         active_consumers=[MAKIMONO],
     )
-    njs_launch = [x for x in result["rows"] if x["source"] == "njs_launch.py"]
-    assert len(njs_launch) == 1
-    assert njs_launch[0]["action"] == "registered"
-    assert njs_launch[0]["destination"] == "vendor/njs_launch.py"
     web_ui = [x for x in result["rows"] if x["source"] == "web_ui.py"]
     assert len(web_ui) == 1
     assert web_ui[0]["action"] == "needs_registration"
@@ -130,14 +122,9 @@ def test_njs_launch_is_registered_for_makimono_not_auto_proposed():
 XPROBE = "myon-bioinformatics/xprobe"
 
 
-def test_njs_launch_is_registered_for_xprobe_not_auto_proposed():
-    # The current contract: node_launch.py left the catalog once xprobe adopted njs_launch.py (#56).
+def test_xprobe_topology_needs_no_auto_registration():
     result = vendor_fleet_plan.plan(load("vendor-catalog.json"), load("vendor-consumers.json"), active_consumers=[XPROBE])
-    njs_launch = [x for x in result["rows"] if x["source"] == "njs_launch.py"]
-    assert len(njs_launch) == 1
-    assert njs_launch[0]["action"] == "registered"
-    assert njs_launch[0]["destination"] == "vendor/njs_launch.py"
-    assert not [x for x in result["rows"] if x["source"] == "node_launch.py"]
+    assert not [x for x in result["rows"] if x["action"] == "needs_registration"]
 
 
 # ═══ 🦋 flutter_navigation_basic ══════════════════════════════════════════════════════════════════════════
@@ -162,9 +149,10 @@ def test_heartbeat_sources_have_only_reviewed_consumer_enrollments():
     assert len(parent_rows) == len(keys)
     assert all(row["action"] == "registered" for row in parent_rows)
     nagoya = "myon-bioinformatics/NagoyAction"
-    explicit = [row for row in selected if row["consumer"] == nagoya
-                and row["tool_repository"] == "myon-bioinformatics/QueRyu"]
-    assert len(explicit) == 1 and explicit[0]["action"] == "registered"
+    ssis = "myon-bioinformatics/SciSeqInfSuites"
+    explicit = [row for row in selected if (row["consumer"], row["tool_repository"]) in {
+        (nagoya, "myon-bioinformatics/QueRyu"), (ssis, "myon-bioinformatics/PythDRagoras")}]
+    assert len(explicit) == 2 and all(row["action"] == "registered" for row in explicit)
     assert all(row["action"] == "skipped"
                for row in selected if row["consumer"] != parent and row not in explicit)
     queryu = next(tool for tool in catalog["tools"]

@@ -486,7 +486,7 @@ def test_fleet_check_scripts_reads_descriptions_and_declared_arguments_without_r
 
 
 def test_fleet_check_scripts_holds_for_the_parent_itself():
-    fleet_check.check_scripts(ROOT, passthrough=("njs_launch.py",))      # forwards argv to node untouched
+    fleet_check.check_scripts(ROOT)
 
 
 def test_fleet_check_imports_follows_the_repository_and_names_third_party_imports(tmp_path):

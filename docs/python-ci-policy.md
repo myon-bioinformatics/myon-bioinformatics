@@ -167,4 +167,4 @@ paths and diffs the action cannot reliably inspect.
 documentation, product, and workflow outputs remain available to callers.
 
 
-The separate `py-launch-tests.yml` and `njs-launch-tests.yml` lanes have been retired. The existing Linux pytest and desktop vendor-portability jobs run both launcher suites on Python 3.15 and Node 26, sharing setup and JUnit upload. The Linux launcher-floor job checks 3.12 only and shares its setup with the stdlib smoke. The redundant cross-product of older Python and latest Node is removed; desktop coverage uses the current interpreter. All produced reports are collected by the existing failure-identity job.
+The Linux pytest and desktop vendor-portability jobs run the `py_launch.cjs` suite on Python 3.15 and Node 26, sharing setup and JUnit upload (Python starts Node through cli_args, which owns its own tests). The Linux stdlib-floor job runs the stdlib smoke on 3.12 only. The redundant cross-product of older Python and latest Node is removed; desktop coverage uses the current interpreter. All produced reports are collected by the existing failure-identity job.

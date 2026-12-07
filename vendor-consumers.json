@@ -210,11 +210,6 @@
         },
         {
           "repository": "myon-bioinformatics/myon-bioinformatics",
-          "source": "njs_launch.py",
-          "destination": "vendor/njs_launch.py"
-        },
-        {
-          "repository": "myon-bioinformatics/myon-bioinformatics",
           "source": "fleet_check.py",
           "destination": "vendor/fleet_check.py"
         },
@@ -253,11 +248,6 @@
           "source": "gh_identity.py",
           "destination": "vendor/gh_identity.py",
           "license": "vendor/gh_identity-LICENSE"
-        },
-        {
-          "repository": "myon-bioinformatics/myon-bioinformatics",
-          "source": "njs_launch.py",
-          "destination": "vendor/njs_launch.py"
         },
         {
           "repository": "myon-bioinformatics/myon-bioinformatics",
@@ -411,11 +401,6 @@
         },
         {
           "repository": "myon-bioinformatics/myon-bioinformatics",
-          "source": "njs_launch.py",
-          "destination": "vendor/njs_launch.py"
-        },
-        {
-          "repository": "myon-bioinformatics/myon-bioinformatics",
           "source": "py_launch.cjs",
           "destination": "vendor/py_launch.cjs"
         },
@@ -464,6 +449,31 @@
           "source": "cli_args.py",
           "destination": "vendor/cli_args.py",
           "license": "vendor/cli_args-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/SakAnalytics",
+          "source": "sakanalytics.py",
+          "destination": "vendor/sakanalytics.py"
+        },
+        {
+          "repository": "myon-bioinformatics/yourself",
+          "source": "yourself.py",
+          "destination": "vendor/yourself.py"
+        },
+        {
+          "repository": "myon-bioinformatics/PythDRagoras",
+          "source": "pythlib/conditions.py",
+          "destination": "vendor/pyth_conditions.py"
+        },
+        {
+          "repository": "myon-bioinformatics/SakAnalytics",
+          "source": "LICENSE",
+          "destination": "vendor/sakanalytics-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/yourself",
+          "source": "LICENSE",
+          "destination": "vendor/yourself-LICENSE"
         }
       ]
     },
@@ -657,11 +667,6 @@
         },
         {
           "repository": "myon-bioinformatics/myon-bioinformatics",
-          "source": "njs_launch.py",
-          "destination": "vendor/njs_launch.py"
-        },
-        {
-          "repository": "myon-bioinformatics/myon-bioinformatics",
           "source": "py_launch.cjs",
           "destination": "vendor/py_launch.cjs"
         },
@@ -793,11 +798,6 @@
       "lock": "vendor.lock.json",
       "entries": [
         {
-          "repository": "myon-bioinformatics/Aoi",
-          "source": "vendor/py_launch.cjs",
-          "destination": "vendor/py_launch.cjs"
-        },
-        {
           "repository": "myon-bioinformatics/myon-bioinformatics",
           "source": "fleet_check.py",
           "destination": "vendor/fleet_check.py"
@@ -818,6 +818,11 @@
           "source": "pythdragoras.py",
           "destination": "vendor/pythdragoras.py",
           "license": "vendor/PythDRagoras-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/myon-bioinformatics",
+          "source": "py_launch.cjs",
+          "destination": "vendor/py_launch.cjs"
         }
       ]
     },
@@ -825,11 +830,6 @@
       "repository": "myon-bioinformatics/PythDRagoras",
       "lock": "vendor.lock.json",
       "entries": [
-        {
-          "repository": "myon-bioinformatics/Aoi",
-          "source": "vendor/py_launch.cjs",
-          "destination": "vendor/py_launch.cjs"
-        },
         {
           "repository": "myon-bioinformatics/myon-bioinformatics",
           "source": "fleet_check.py",
@@ -845,6 +845,11 @@
           "source": "gh_identity.py",
           "destination": "vendor/gh_identity.py",
           "license": "vendor/gh_identity-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/myon-bioinformatics",
+          "source": "py_launch.cjs",
+          "destination": "vendor/py_launch.cjs"
         }
       ]
     },
@@ -899,6 +904,11 @@
           "repository": "myon-bioinformatics/SciSeqInfSuites",
           "source": "ssislib/LICENSE.ffss-MIT",
           "destination": "vendor/ssis_shallow_water_reference-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/SciSeqInfSuites",
+          "source": "ssislib/thermal_reference.py",
+          "destination": "vendor/ssis_thermal_reference.py"
         }
       ]
     },
@@ -967,12 +977,6 @@
       "lock": "vendor.lock.json",
       "entries": [
         {
-          "repository": "myon-bioinformatics/Aoi",
-          "source": "vendor/py_launch.cjs",
-          "destination": "vendor/py_launch.cjs",
-          "license": "vendor/aoi-LICENSE"
-        },
-        {
           "repository": "myon-bioinformatics/myon-bioinformatics",
           "source": "fleet_check.py",
           "destination": "vendor/fleet_check.py"
@@ -1000,6 +1004,31 @@
           "source": "cacherecycle.py",
           "destination": "vendor/cacherecycle.py",
           "license": "vendor/CaChereCyCle-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/Aoi",
+          "source": "LICENSE",
+          "destination": "vendor/aoi-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/Aoi",
+          "source": "scripts/shrink_module.py",
+          "destination": "vendor/aoi/scripts/shrink_module.py"
+        },
+        {
+          "repository": "myon-bioinformatics/Aoi",
+          "source": "scripts/shrink_polars.py",
+          "destination": "vendor/aoi/scripts/shrink_polars.py"
+        },
+        {
+          "repository": "myon-bioinformatics/myon-bioinformatics",
+          "source": "tools/stdlib_min/polars_min.py",
+          "destination": "vendor/aoi/shrink/polars_min.py"
+        },
+        {
+          "repository": "myon-bioinformatics/myon-bioinformatics",
+          "source": "py_launch.cjs",
+          "destination": "vendor/py_launch.cjs"
         }
       ]
     },
@@ -1087,6 +1116,16 @@
           "repository": "myon-bioinformatics/xprobe",
           "source": "LICENSE",
           "destination": "tests/xprobe-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/CaChereCyCle",
+          "source": "cacherecycle.py",
+          "destination": "vendor/cacherecycle.py"
+        },
+        {
+          "repository": "myon-bioinformatics/CaChereCyCle",
+          "source": "LICENSE",
+          "destination": "vendor/CCCC-LICENSE"
         }
       ]
     }

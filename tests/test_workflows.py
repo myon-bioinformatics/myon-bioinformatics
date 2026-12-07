@@ -557,8 +557,8 @@ def test_stdlib_smoke_runs_in_existing_supported_python_jobs():
     jobs = workflow["jobs"]
     assert "stdlib-runtime" not in jobs
     assert jobs["pytest"]["strategy"]["matrix"]["python"] == ["3.15"]
-    assert jobs["launcher-floor"]["strategy"]["matrix"]["python"] == ["3.12"]
-    for name in ("pytest", "launcher-floor"):
+    assert jobs["stdlib-floor"]["strategy"]["matrix"]["python"] == ["3.12"]
+    for name in ("pytest", "stdlib-floor"):
         steps = jobs[name]["steps"]
         setup = next(step for step in steps if step.get("uses", "").startswith("astral-sh/setup-uv@"))
         smoke = next(step for step in steps if step.get("name") == "Exercise stdlib without site packages")
@@ -576,7 +576,6 @@ def test_stdlib_smoke_runs_in_existing_supported_python_jobs():
         "junit-parent-py3.15/launcher-node.xml",
         "junit-vendor-windows-latest-py3.15/launcher-node.xml",
         "junit-vendor-macos-latest-py3.15/launcher-node.xml",
-        "junit-launcher-py3.12/launcher-python.xml",
     ]
 
 
@@ -585,15 +584,12 @@ def test_launchers_share_primary_ci_and_keep_runtime_evidence():
     workflows = root / ".github/workflows"
     workflow = yaml.load((workflows / "ci.yml").read_text(), Loader=yaml.BaseLoader)
     jobs = workflow["jobs"]
-    floor = jobs["launcher-floor"]
+    floor = jobs["stdlib-floor"]
     assert floor["runs-on"] == "ubuntu-latest"
     assert floor["strategy"]["matrix"]["python"] == ["3.12"]
     setup = next(s for s in floor["steps"] if s.get("uses", "").startswith("astral-sh/setup-uv@"))
     assert setup["with"]["python-version"] == "${{ matrix.python }}"
     assert not any(s.get("uses", "").startswith("actions/setup-python@") for s in floor["steps"])
-    modern = next(s for s in floor["steps"] if s.get("name") == "Verify declared launcher floor")
-    assert "if" not in modern
-    assert "--junitxml=reports/launcher-python.xml" in modern["run"]
     for name in ("pytest", "vendor-portability"):
         steps = jobs[name]["steps"]
         node = next(s for s in steps if s.get("id") == "launcher_node")
@@ -605,9 +601,8 @@ def test_launchers_share_primary_ci_and_keep_runtime_evidence():
         assert "tests/py_launch.test.cjs" in test["run"]
         assert any("path" in s.get("with", {}) and s["with"]["path"] == "reports/"
                    for s in steps if "upload-artifact" in s.get("uses", ""))
-    assert any("tests/test_njs_launch.py" in s.get("run", "") for s in jobs["vendor-portability"]["steps"])
     assert set(jobs["failure-identity"]["needs"]) == {
-        "compare", "pytest", "py-launch-catalog-network", "vendor-portability", "launcher-floor"}
+        "compare", "pytest", "py-launch-catalog-network", "vendor-portability", "stdlib-floor"}
     parity = jobs["compare"]
     assert "if" not in parity
     assert workflow["on"]["schedule"]

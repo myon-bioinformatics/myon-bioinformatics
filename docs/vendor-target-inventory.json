@@ -89,8 +89,7 @@
         "vendor_catalog.py",
         "vendor_stage.py",
         "vendor_sync.py",
-        "py_launch.cjs",
-        "njs_launch.py"
+        "py_launch.cjs"
       ],
       "status": "catalogued"
     },

@@ -243,34 +243,8 @@ def test_parent_pins():
 | `node()` / `node_parity(root, tool, env_var, *args, input)` | Node 26+ or `None` (an `AssertionError` in the GitHub Actions job named in `ci_jobs`, default `test`; `ci_jobs=None` means every GitHub Actions job); `(rc, stdout, stderr)` via `vendor/py_launch.cjs` and via `python -S` |
 
 Children lock older `py_launch.cjs` bytes than the parent worktree, so each child runs
-`launcher_contract` against its own vendored copy instead of keeping the per-child launcher tests. Enroll the catalog row after this module is on the default branch, like
-`njs_launch.py` below.
-
-### Python launcher for vendored Node scripts (`njs_launch.py`)
-
-Parent-owned `njs_launch.py` (named `node_launch.py` until 2026-11-13; the name now mirrors `py_launch.cjs`: the runtime it starts, then its own extension) is a single stdlib module (Python 3.9+) that spawns
-Node with argv passthrough, optional stdin/stdout capture as bytes, and inherited
-stdio in `main()`. Library callers use `run(target, *args, node=..., input=...,
-timeout=..., max_input_bytes=..., response_max_bytes=..., env=..., env_var=...)`
-or `run_argv(argv, ...)` for `-e` one-liners. `env` merges over `os.environ`
-case-insensitively on Windows. Node 26+ is required (`resolve_node` probes
-`node --version`). Resolution order: explicit `node`, `os.environ[env_var]`
-(for example `CLI_ARGS_NODE` or `NODE`), then `shutil.which("node")`. Explicit
-`node` or a set `env_var` value does not fall back. Windows `.cmd`/`.bat` shims
-are rejected (no `shell=True`). Size caps raise `EINPUTTOOLARGE`,
-`ERESPONSETOOLARGE`, or `ELAUNCHFAILURE` like `py_launch.cjs`.
-
-Add the `vendor-catalog.json` recommendation only after the launcher is on
-default branch (merge commit pin), then enroll with `vendor_sync.py` like any
-other catalog source (`destination`: `vendor/njs_launch.py`; locks made before the rename keep `vendor/node_launch.py` at their pinned commit; plus `blob_sha`
-and `sha256` from `inspect_source` or `vendor_catalog.py verify`). Thin
-consumer wrapper:
-
-```python
-import njs_launch
-if __name__ == "__main__":
-    njs_launch.main(__file__.replace("_wrapper.py", ".mjs"), {"env_var": "MYON_NODE"})
-```
+`launcher_contract` against its own vendored copy instead of keeping the per-child launcher tests. Enroll the catalog row after this module is on the default branch.
+Python starts Node through the locked `cli_args.py` (`resolve_node`, `node_command`, `run_node`); there is no parent Python→Node launcher.
 
 `--help` exits before filesystem/network activity. `check` is offline and fails
 on missing or mismatching files. `materialize` reuses verified local copies or
