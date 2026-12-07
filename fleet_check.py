@@ -209,6 +209,37 @@ def check_no_vendor_package_imports(root, skip=()) -> list:
     return [f"{where}:{line}: {statement}" for where, line, statement in sorted(found)]
 
 
+def sibling_uses(root, sibling_dirs, *, allowed=(), skip_dirs=(), exclude=()) -> set:
+    """🧭 The ``(file, use)`` pairs a repository embedded beside siblings (an Aoi subproject) must review: every top-level
+    import outside the standard library and ``allowed`` (the repository's own modules and declared dependencies) as
+    ``"import:<name>"``, and every string constant naming ``<dir>`` or a path under one of ``sibling_dirs`` as
+    ``"path:<value>"``. Every ``.py`` file under ``root`` is read without running, except those below a ``skip_dirs``
+    directory and the ``exclude`` paths; relative imports are not counted. Callers subtract their reviewed exceptions.
+    """
+    root = Path(root).resolve()
+    allowed = _stdlib_names() | set(allowed)
+    skip, excluded = set(skip_dirs), {Path(path).resolve() for path in exclude}
+    found = set()
+    for path in sorted(root.rglob("*.py")):
+        rel = path.relative_to(root)
+        if skip.intersection(rel.parts[:-1]) or path.resolve() in excluded:
+            continue
+        where = rel.as_posix()
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"), filename=where)):
+            if isinstance(node, ast.Import):
+                names = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                names = [node.module]
+            else:
+                if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                    value = node.value.strip("/")
+                    if any(value == d or value.startswith(d + "/") for d in sibling_dirs):
+                        found.add((where, "path:" + value))
+                continue
+            found.update((where, "import:" + top) for top in (name.split(".")[0] for name in names) if top not in allowed)
+    return found
+
+
 def check_lock(root, lock="vendor.lock.json", commits=None, sources=None) -> dict:
     """Verify every vendor-lock/1 row against its placed bytes; return rows by destination.
 

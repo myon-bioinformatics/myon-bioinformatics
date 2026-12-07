@@ -556,6 +556,21 @@ def test_fleet_check_imports_holds_for_the_parent_stdlib_tools():
         fleet_check.check_imports(ROOT, entry)
 
 
+def test_fleet_check_sibling_uses_names_imports_and_sibling_paths(tmp_path):
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "skip").mkdir()
+    (tmp_path / "own.py").write_text("x = 1\n")
+    (tmp_path / "tests" / "test_a.py").write_text(
+        "import sakanalytics.x\nfrom queryu import a\nfrom . import b\nimport json, own\n"
+        "p = 'scripts/x.py'\nq = '/pythdragoras/'\nr = 'cycles/c001'\ns = 'scriptsx'\n")
+    (tmp_path / "skip" / "ignored.py").write_text("import queryu\n")
+    (tmp_path / "self.py").write_text("import queryu\n")
+    found = fleet_check.sibling_uses(tmp_path, ("scripts", "pythdragoras"), allowed={"own"},
+                                     skip_dirs={"skip"}, exclude=(tmp_path / "self.py",))
+    assert found == {("tests/test_a.py", use) for use in
+                     ("import:sakanalytics", "import:queryu", "path:scripts/x.py", "path:pythdragoras")}
+
+
 def test_fleet_check_no_vendor_package_imports_names_every_top_level_vendor_import(tmp_path):
     """📦 Four import forms are flagged with file:line; vendored copies, caches, strings, relative imports and other names are not."""
     (tmp_path / "tests").mkdir()
