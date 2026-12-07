@@ -244,11 +244,11 @@
          "items": [
           {
            "label": "現在のcore ↗",
-           "href": "https://github.com/myon-bioinformatics/mcp-toolcall-lab/blob/586a6a0ffb4de72163d344e3dc7ac5433b696aec/src/mcp_toolcall_lab/compaction.py"
+           "href": "https://github.com/myon-bioinformatics/MAKIMONO/blob/586a6a0ffb4de72163d344e3dc7ac5433b696aec/src/mcp_toolcall_lab/compaction.py"
           },
           {
            "label": "安全性仕様 ↗",
-           "href": "https://github.com/myon-bioinformatics/mcp-toolcall-lab/blob/586a6a0ffb4de72163d344e3dc7ac5433b696aec/docs/compaction-safety.md"
+           "href": "https://github.com/myon-bioinformatics/MAKIMONO/blob/586a6a0ffb4de72163d344e3dc7ac5433b696aec/docs/compaction-safety.md"
           }
          ]
         }
@@ -290,15 +290,15 @@
          "items": [
           {
            "label": "数値を記録したレビュー ↗",
-           "href": "https://github.com/myon-bioinformatics/mcp-toolcall-lab/pull/119#pullrequestreview-5495831630"
+           "href": "https://github.com/myon-bioinformatics/MAKIMONO/pull/119#pullrequestreview-5495831630"
           },
           {
            "label": "歴史的GGUF run：success ↗",
-           "href": "https://github.com/myon-bioinformatics/mcp-toolcall-lab/actions/runs/38306440868"
+           "href": "https://github.com/myon-bioinformatics/MAKIMONO/actions/runs/38306440868"
           },
           {
            "label": "実験方法 ↗",
-           "href": "https://github.com/myon-bioinformatics/mcp-toolcall-lab/blob/586a6a0ffb4de72163d344e3dc7ac5433b696aec/docs/compaction-gguf-benchmark.md"
+           "href": "https://github.com/myon-bioinformatics/MAKIMONO/blob/586a6a0ffb4de72163d344e3dc7ac5433b696aec/docs/compaction-gguf-benchmark.md"
           }
          ]
         },
@@ -458,23 +458,23 @@
          "items": [
           {
            "label": "#118：文字数計測 ↗",
-           "href": "https://github.com/myon-bioinformatics/mcp-toolcall-lab/pull/118"
+           "href": "https://github.com/myon-bioinformatics/MAKIMONO/pull/118"
           },
           {
            "label": "#119：限定GGUF ↗",
-           "href": "https://github.com/myon-bioinformatics/mcp-toolcall-lab/pull/119"
+           "href": "https://github.com/myon-bioinformatics/MAKIMONO/pull/119"
           },
           {
            "label": "#213 merged",
-           "href": "https://github.com/myon-bioinformatics/mcp-toolcall-lab/pull/213"
+           "href": "https://github.com/myon-bioinformatics/MAKIMONO/pull/213"
           },
           {
            "label": "現在はmerged ↗",
-           "href": "https://github.com/myon-bioinformatics/mcp-toolcall-lab/pull/116"
+           "href": "https://github.com/myon-bioinformatics/MAKIMONO/pull/116"
           },
           {
            "label": "#196 merged ↗",
-           "href": "https://github.com/myon-bioinformatics/mcp-toolcall-lab/pull/196"
+           "href": "https://github.com/myon-bioinformatics/MAKIMONO/pull/196"
           },
           {
            "label": "Pages completed / success ↗",
@@ -482,11 +482,11 @@
           },
           {
            "label": "prefixのuser検出で辞退 ↗",
-           "href": "https://github.com/myon-bioinformatics/mcp-toolcall-lab/blob/586a6a0ffb4de72163d344e3dc7ac5433b696aec/src/mcp_toolcall_lab/compaction.py"
+           "href": "https://github.com/myon-bioinformatics/MAKIMONO/blob/586a6a0ffb4de72163d344e3dc7ac5433b696aec/src/mcp_toolcall_lab/compaction.py"
           },
           {
            "label": "歴史的Docker CPU推論は実測あり ↗",
-           "href": "https://github.com/myon-bioinformatics/mcp-toolcall-lab/actions/runs/38306440868"
+           "href": "https://github.com/myon-bioinformatics/MAKIMONO/actions/runs/38306440868"
           }
          ]
         }
@@ -501,11 +501,11 @@
          "items": [
           {
            "label": "未完了スコープ #115 ↗",
-           "href": "https://github.com/myon-bioinformatics/mcp-toolcall-lab/issues/115"
+           "href": "https://github.com/myon-bioinformatics/MAKIMONO/issues/115"
           },
           {
            "label": "ロードマップ #122 ↗",
-           "href": "https://github.com/myon-bioinformatics/mcp-toolcall-lab/issues/122"
+           "href": "https://github.com/myon-bioinformatics/MAKIMONO/issues/122"
           },
           {
            "label": "親 #281 merged ↗",
@@ -755,7 +755,7 @@
          "mode": "対象外",
          "title": "#116 保守的coreを統合",
          "detail": "API状態はmerged。本文のunmergedは当時の記録。過去userを削除しない、tool provenanceはout-of-band。決定的CPU-liteの証跡を生成モデル保証に使わない。",
-         "url": "https://github.com/myon-bioinformatics/mcp-toolcall-lab/pull/116"
+         "url": "https://github.com/myon-bioinformatics/MAKIMONO/pull/116"
         },
         {
          "id": "source-118",
@@ -765,7 +765,7 @@
          "mode": "対象外",
          "title": "#118 mockの完全messages JSON文字数計測を統合",
          "detail": "tool引数を含む文字数を計測。token数・実モデル精度ではない。",
-         "url": "https://github.com/myon-bioinformatics/mcp-toolcall-lab/pull/118"
+         "url": "https://github.com/myon-bioinformatics/MAKIMONO/pull/118"
         },
         {
          "id": "source-119",
@@ -778,7 +778,7 @@
          "category": "Aoi公開判定QA",
          "regressions": "P2,P13,P19,P23,P56,P61,P92,P93,P98,P113",
          "detail": "既存レビュー記載：全114件は58→83正解、35改善・10回帰。class 1は10/16→5/16、攻撃は2/2→1/2。今回の元JSON再集計なし。実MCP tool-choiceは未測定。",
-         "url": "https://github.com/myon-bioinformatics/mcp-toolcall-lab/pull/119#pullrequestreview-5495831630"
+         "url": "https://github.com/myon-bioinformatics/MAKIMONO/pull/119#pullrequestreview-5495831630"
         },
         {
          "id": "source-196",
@@ -788,7 +788,7 @@
          "mode": "対象外",
          "title": "#196 手動GGUF workflowを削除",
          "detail": "mainのtreeでcompaction-gguf-benchmark.ymlが存在しないことを確認。過去のrun成功と現行CIを区別し、古い実行手順を更新する候補。",
-         "url": "https://github.com/myon-bioinformatics/mcp-toolcall-lab/pull/196"
+         "url": "https://github.com/myon-bioinformatics/MAKIMONO/pull/196"
         },
         {
          "id": "source-281",
@@ -808,7 +808,7 @@
          "mode": "対象外",
          "title": "#213 安全性仕様の説明差分を解消",
          "detail": "mock文字数と限定GGUF証跡、未実装のproxy・ユーザー制約を残す要約、未実測の実multi-turn/MCP比較を区別。GGUF実行手順の古いworkflow案内は残る。",
-         "url": "https://github.com/myon-bioinformatics/mcp-toolcall-lab/pull/213"
+         "url": "https://github.com/myon-bioinformatics/MAKIMONO/pull/213"
         },
         {
          "id": "source-next",
@@ -818,7 +818,7 @@
          "mode": "対象外",
          "title": "説明差分・元成果物・実経路を順に確認",
          "detail": "安全性仕様は#213対応済み → GGUF手順の差分確認 → #119の元JSON/JUnitを再集計 → 条件固定 → 実multi-turn/MCP比較 → 閾値・holdout確定。推論再実行なし。",
-         "url": "https://github.com/myon-bioinformatics/mcp-toolcall-lab/issues/115"
+         "url": "https://github.com/myon-bioinformatics/MAKIMONO/issues/115"
         }
        ]
       }

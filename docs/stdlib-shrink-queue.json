@@ -60,28 +60,8 @@
       "acceptance": "A fixture of two research notes plus a propositions jsonl produces the same current_judgements with polars and with polars_min. The min module rejects any other polars name."
     },
     {
-      "id": "dragowing-numpy",
-      "priority": 3,
-      "repo": "myon-bioinformatics/DRAgoWing",
-      "head": "360afbde2b55b54f205664eb4cf1a9cc17f9564a",
-      "package": "numpy",
-      "distribution": "numpy",
-      "ecosystem": "pypi",
-      "classification": "shrink_min",
-      "difficulty": "moderate",
-      "declared": "numpy>=2.4.6 and numpy>=2.5.4 on Python >=3.12",
-      "files": ["overlap.py"],
-      "used_surface": ["asarray", "ones", "flatnonzero", "ndarray indexing", "shape", "sum", "bitwise and", "invert"],
-      "call": "overlap.load_overlap. The bitmask helpers it calls live in sibling PythDRagoras rule_search._mask and _masks_to_matrix, which import numpy at module level.",
-      "approach": "Port the already generated Aoi shrink/numpy_min.py (PR 89) rather than designing a new numeric subset. Preload it as sys.modules['numpy'] before overlap and before rule_search. Local overlap.py names are asarray, ones, and flatnonzero plus ndarray indexing, shape, sum, &=, and ~. The callee at PythDRagoras 6570f77f9735ddfe9b9043216cb7e5aef5b6322b also needs zeros, frombuffer, uint8, and unpackbits, which that min file already implements. Leave polars in place: load_overlap hands a DataFrame to rule_search._mask. This item is the overlap bitmask path. It is separate from the Aoi numpy linalg work.",
-      "dynamic_confirmation": {
-        "package_absent": "python -S loading overlap.py raises ModuleNotFoundError: No module named 'numpy' at overlap.py:11."
-      },
-      "acceptance": "Region counts for a synthetic bitmask match real numpy, and load_overlap against a sibling PythDRagoras checkout matches with numpy_min preloaded. polars stays installed for that full run."
-    },
-    {
       "id": "ironmate-pypdf",
-      "priority": 4,
+      "priority": 3,
       "repo": "myon-bioinformatics/Ironmate",
       "head": "9839f8cd32ce991b3088f18f6df413594637e6f6",
       "package": "pypdf",
@@ -124,7 +104,7 @@
       "head": "360afbde2b55b54f205664eb4cf1a9cc17f9564a",
       "packages": [
         {"import": "markdown", "role": "prod", "classification": "cdn_fetch", "queue_id": "dragowing-markdown"},
-        {"import": "numpy", "role": "prod", "classification": "shrink_min", "queue_id": "dragowing-numpy"},
+        {"import": "numpy", "role": "prod", "classification": "not_feasible", "why": "Real NumPy everywhere: the stdlib numpy_min stand-in was retired on 2026-12-07 (browser: Pyodide's NumPy)."},
         {"import": "polars", "role": "prod", "files": 1, "uses": 6, "names": 3, "classification": "not_feasible", "why": "overlap.load_overlap passes the DataFrame into PythDRagoras rule_search._mask. A local read_ndjson shim does not satisfy the callee."},
         {"import": "pytest", "role": "dev", "classification": "test_harness", "why": "Dev group only."}
       ]

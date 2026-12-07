@@ -1012,7 +1012,7 @@ def test_pages_guide_inputs_reach_the_shell_through_env_and_the_renderer_is_pinn
     assert "--overlay" not in _pages_source(guide) and "playwright" not in _pages_source(guide) and "$BTK" not in _pages_source(guide)
     assert guide["id"] == "guide" and build["outputs"]["pswb_commit"] == "${{ steps.guide.outputs.pswb_commit || steps.guide_restore.outputs.pswb_commit }}"
     assert 'read_text("direct_url.json")' in _pages_source(guide)
-    assert re.fullmatch(r"browser-test-kit-tools @ git\+https://github\.com/myon-bioinformatics/BrowserTestKit@[0-9a-f]{40}", doc["env"]["BTK"])
+    assert doc["env"]["BTK"] == "browsertestkit @ git+https://github.com/myon-bioinformatics/BrowserTestKit@main"
     gate = doc["jobs"]["verify"]
     verify = next(s for s in gate["steps"] if s.get("name") == "Verify uploaded Pages artifact")
     assert verify["env"]["PSWB_COMMIT"] == "${{ needs.build.outputs.pswb_commit }}"
@@ -1035,10 +1035,10 @@ def test_pages_guide_inputs_reach_the_shell_through_env_and_the_renderer_is_pinn
     assert build["steps"].index(guide) < build["steps"].index(extra) < build["steps"].index(upload)
     assert '--repository "$GUIDE_REPOSITORY"' in _pages_source(guide)  # 🏠 the way back comes from the pinned renderer
     assert "grep -qF 'data-ui-back' \"$site/index.html\"" in _pages_source(guide)
-    assert re.fullmatch(r"pysaiyanweboo @ git\+https://github\.com/myon-bioinformatics/PySaiyanWeBoo@[0-9a-f]{40}", doc["env"]["PSWB"])
-    # 📌 One PySaiyanWeBoo pin: the audit pages' pages group (pyproject.toml) holds the very string the guides use.
+    assert doc["env"]["PSWB"] == "pysaiyanweboo @ git+https://github.com/myon-bioinformatics/PySaiyanWeBoo@main"
+    # 🔁 One PySaiyanWeBoo string: the audit pages' pages group (pyproject.toml) holds the very string the guides use.
     pages = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["dependency-groups"]["pages"]
-    assert pages == [doc["env"]["PSWB"]], "move both PSWB and the pyproject pages pin, then uv lock"
+    assert pages == [doc["env"]["PSWB"]], "keep the PSWB string and the pyproject pages group equal"
 
 
 def test_a_pull_request_pages_build_cannot_cancel_a_default_branch_deploy():
@@ -1297,13 +1297,13 @@ def test_pages_guide_dir_keeps_the_front_page_and_puts_the_guide_one_folder_down
                               capture_output=True).returncode != 0
 
 
-def test_pages_guide_brand_reads_the_pinned_store_and_leaves_no_index(tmp_path):
-    """♻️ guide_brand writes icon.png, favicon.png and the square sizes from the pinned CaChereCyCle commit."""
+def test_pages_guide_brand_reads_the_store_and_leaves_no_index(tmp_path):
+    """♻️ guide_brand writes icon.png, favicon.png and the square sizes from CaChereCyCle main."""
     doc, build, _ = _pages()
     store = next(s for s in build["steps"] if s.get("with", {}).get("repository") == "myon-bioinformatics/CaChereCyCle")
     assert store["if"] == "inputs.guide_brand != '' && github.repository != 'myon-bioinformatics/CaChereCyCle'"
-    assert store["with"]["ref"] == "${{ env.CACHERECYCLE }}"
-    assert re.fullmatch(r"[0-9a-f]{40}", doc["env"]["CACHERECYCLE"]) and store["with"]["path"] == ".cacherecycle"
+    assert store["with"]["ref"] == "main" and "CACHERECYCLE" not in doc["env"]
+    assert store["with"]["path"] == ".cacherecycle"
     guide = next(s for s in build["steps"] if s.get("name") == "Build the guide")
     (tmp_path / "bin").mkdir()
     (tmp_path / "bin/uv").write_text(_RENDERER, encoding="utf-8")

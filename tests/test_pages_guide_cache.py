@@ -72,8 +72,7 @@ def checkout(tmp_path, monkeypatch):
         "PAGES_WORKFLOW_SHA": tool_sha, "PAGES_WORKFLOW_REPOSITORY": "myon-bioinformatics/myon-bioinformatics",
         "GITHUB_REPOSITORY": "myon-bioinformatics/Fixture", "GITHUB_RUN_ID": "123", "GITHUB_RUN_ATTEMPT": "1",
         "PSWB": "pysaiyanweboo @ git+https://github.com/myon-bioinformatics/PySaiyanWeBoo@" + "a" * 40,
-        "BTK": "browser-test-kit-tools @ git+https://github.com/myon-bioinformatics/BrowserTestKit@" + "b" * 40,
-        "CACHERECYCLE": cccc_sha,
+        "BTK": "browsertestkit @ git+https://github.com/myon-bioinformatics/BrowserTestKit@" + "b" * 40,
         "GUIDE_BUILD_STARTED_NS": str(time.time_ns()),
     }
     for key, value in env.items():
@@ -160,18 +159,20 @@ def test_identical_inputs_reuse_exact_artifact_without_claiming_fresh_browser(bu
     assert cache.directory_hashes(restored_overlay) == cache.directory_hashes(b["overlay"])
 
 
-@pytest.mark.parametrize("dependency", ["PSWB", "BTK", "CACHERECYCLE"])
+@pytest.mark.parametrize("dependency", ["PSWB", "BTK", "CCCC"])
 def test_each_dependency_commit_changes_key(checkout, monkeypatch, dependency):
     root, tools, _ = checkout
     before = cache.plan(root, tools)
-    value = os.environ[dependency]
-    if dependency == "CACHERECYCLE":
+    if dependency == "CCCC":
         cccc = root / ".cacherecycle"
         (cccc / "store.jsonl").write_text('{"changed":true}\n')
-        monkeypatch.setenv(dependency, commit(cccc))
+        commit(cccc)
     else:
-        monkeypatch.setenv(dependency, value[:-40] + "d" * 40)
-    assert cache.plan(root, tools)["key"] != before["key"]
+        monkeypatch.setenv(dependency, os.environ[dependency][:-40] + "d" * 40)
+    after = cache.plan(root, tools)
+    assert after["key"] != before["key"]
+    if dependency == "CCCC":
+        assert after["manifest"]["dependencies"]["CCCC"]["sha"] == git(root / ".cacherecycle", "rev-parse", "HEAD").strip()
 
 
 @pytest.mark.parametrize("change", ["helper", "asset_edit", "asset_add", "asset_delete", "asset_rename", "mode"])
@@ -566,7 +567,7 @@ def test_site_restore_cannot_replace_or_modify_input_cache(bundle, capsys, where
 def test_runtime_checks_installed_git_commits_and_all_distribution_metadata(monkeypatch, wrong):
     deps = {name: cache.resolve_requirement(name, package + " @ git+https://github.com/myon-bioinformatics/" + repo + "@" + letter * 40)
             for name, package, repo, letter in [("PSWB", "pysaiyanweboo", "PySaiyanWeBoo", "a"),
-                                                ("BTK", "browser-test-kit-tools", "BrowserTestKit", "b")]}
+                                                ("BTK", "browsertestkit", "BrowserTestKit", "b")]}
     packages = [{"name": "playwright", "version": "1.60.0", "direct_url": None}]
     packages += [{"name": dep["package"], "version": "1.0", "direct_url": {"url": dep["url"],
                   "vcs_info": {"commit_id": "d" * 40 if wrong else dep["sha"]}}} for dep in deps.values()]

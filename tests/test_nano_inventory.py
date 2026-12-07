@@ -15,7 +15,7 @@ class NanoInventoryTests(unittest.TestCase):
     def test_historical_contract_is_retained(self):
         self.assertEqual(self.catalog["schema"], "stdlib-shrink-queue/1")
         self.assertEqual(self.catalog["surveyed_at"], "2026-10-20")
-        self.assertEqual(len(self.catalog["queue"]), 4)
+        self.assertEqual(len(self.catalog["queue"]), 3)
         self.assertEqual(self.snapshot["schema"], "nano-screening/1")
         self.assertEqual(self.snapshot["status"], "inventory_only")
 

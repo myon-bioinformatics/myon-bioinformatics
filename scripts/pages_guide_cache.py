@@ -302,16 +302,15 @@ def plan(root, tools):
         raise ValueError("workflow checkout identity is not exact")
     code = {name: digest(regular(inside(tools, name))) for name in TOOL_FILES}
     dependencies = {name: resolve_requirement(name, os.environ[name]) for name in ("PSWB", "BTK")}
-    cccc = os.environ["CACHERECYCLE"]
-    if not SHA.fullmatch(cccc):
-        raise ValueError("CCCC identity is incomplete")
+    # ♻️ CCCC (main) counts only where guide_brand reads its store: the checked-out commit and bytes.
     own_store = os.environ["GITHUB_REPOSITORY"] == "myon-bioinformatics/CaChereCyCle"
-    dependencies["CCCC"] = {"sha": snapshot["head"] if own_store else cccc, "used": bool(inputs.get("guide_brand"))}
-    if inputs.get("guide_brand") and not own_store:
+    used = bool(inputs.get("guide_brand"))
+    dependencies["CCCC"] = {"sha": snapshot["head"] if own_store else None, "used": used}
+    if used and not own_store:
         store_snapshot = source_snapshot(root / ".cacherecycle")
-        if store_snapshot["head"] != cccc:
-            raise ValueError("CCCC checkout differs from its required commit")
-        dependencies["CCCC"]["source"] = store_snapshot
+        if not SHA.fullmatch(store_snapshot["head"] or ""):
+            raise ValueError("CCCC identity is incomplete")
+        dependencies["CCCC"].update(sha=store_snapshot["head"], source=store_snapshot)
     runtime = measure_runtime(dependencies)
     executable = runtime.pop("executable")
     chrome_executable = runtime.pop("chrome_executable", None)
