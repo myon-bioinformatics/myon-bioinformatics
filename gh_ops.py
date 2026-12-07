@@ -1,19 +1,17 @@
 #!/usr/bin/env python3
-"""GitHub REST operations for PR/CI work without the ``gh`` CLI (canonical parent tool).
+"""GitHub REST write operations for PR/CI work without the ``gh`` CLI (canonical parent tool).
 
-Stdlib only, so it runs under ``python -S``. Read-only by default: every
-write operation takes ``write=True`` / ``--write`` and checks its
-preconditions first, so a dry run never issues an HTTP write. The token
+Reads (PR status, comments, checks, runs, open PRs) belong to GHI
+(``gh_identity.py``); this tool keeps only the reads a write needs as its
+preconditions. Stdlib only, so it runs under ``python -S``. Every write
+operation takes ``write=True`` / ``--write`` and checks its preconditions
+first, so a dry run never issues an HTTP write. The token
 comes from ``GITHUB_TOKEN`` (fallback ``GH_TOKEN``) and is never printed.
 
 Every operation is a plain function returning a dict with ``ok``; the CLI
 is a thin adapter over them::
 
-    python -S gh_ops.py issue-comments OWNER/REPO 24 --save comments.json
-    python -S gh_ops.py --json pr-observe OWNER/REPO 24 > before.json
-    python -S gh_ops.py pr-diff before.json after.json
     python -S gh_ops.py issue-comment OWNER/REPO 24 --file comment.md --write
-    python -S gh_ops.py comments-file saved-tool-result.txt --last 5   # offline
     python -S gh_ops.py pr-merge OWNER/REPO 11 --sha ecfd0ba --min-checks 5 --write
     python -c "from gh_ops import pr_merge; print(pr_merge('OWNER/REPO', 11, sha='ecfd0ba'))"
     python -S gh_ops.py pr-body-set OWNER/REPO 11 --file body.md --write
@@ -41,7 +39,7 @@ on stdout for exit 2. Without it, errors stay on stderr and stdout stays empty.
 """
 from __future__ import annotations
 
-import argparse, base64, contextlib, difflib, fnmatch, json, os, re, runpy, shutil, signal, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
+import argparse, base64, contextlib, difflib, fnmatch, json, os, re, runpy, signal, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
 from dataclasses import dataclass, field; from datetime import datetime, timezone; from pathlib import Path; from typing import Any, Callable, Mapping, Optional
 
 def _adjacent(name: str) -> Path:
@@ -211,11 +209,6 @@ def _client(client: Client | None) -> Client:
     return client if client is not None else Client()
 
 
-def _preview(text: str, limit: int) -> str:
-    flat = " ".join(text.split())
-    return flat if len(flat) <= limit else flat[: max(limit - 1, 0)] + "…"
-
-
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -321,137 +314,6 @@ def _commit_message_subject(message: str | None, *, limit: int = 100) -> str:
     return "(empty commit message)"
 
 
-def _login(comment: dict) -> str:
-    for key in ("user", "author"):
-        value = comment.get(key)
-        if isinstance(value, dict):
-            return value.get("login") or ""
-        if isinstance(value, str):
-            return value
-    return ""
-
-
-def _digest(comments: list, *, last: int | None, author: str | None, preview: int,
-            show: tuple[int, ...]) -> tuple[list, dict]:
-    """Rows (index, id, created_at, author, chars, preview, url) plus full bodies for ``show``."""
-    rows = []
-    for index, comment in enumerate(comments):
-        body = comment.get("body") or ""
-        rows.append({
-            "index": index,
-            "id": comment.get("id"),
-            "created_at": comment.get("created_at"),
-            "author": _login(comment),
-            "chars": len(body),
-            "preview": _preview(body, preview),
-            "url": comment.get("html_url"),
-        })
-    if author:
-        rows = [row for row in rows if row["author"] == author]
-    if last:
-        rows = rows[-last:]
-    shown = {}
-    for index in show:
-        if not 0 <= index < len(comments):
-            raise GhOpsError(f"no comment with index {index} (0..{len(comments) - 1})")
-        shown[index] = comments[index].get("body") or ""
-    return rows, shown
-
-
-# --- read operations -----------------------------------------------------------
-
-def comments_file(path: str, *, last: int | None = None, author: str | None = None, preview: int = 110,
-                  show: tuple[int, ...] = ()) -> dict:
-    """Digest comments already saved to a file (``-`` for stdin), offline: no token, no network.
-
-    Accepts a JSON array of comments (for example a tool result that was too
-    large to display and was saved to disk) or an object with ``comments``
-    (and optionally ``issue``), as written by ``issue-comments --save``.
-    """
-    raw = sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
-    try:
-        data = json.loads(raw)
-    except json.JSONDecodeError as error:
-        raise GhOpsError(f"{path}: not JSON ({error})") from None
-    issue = data.get("issue") if isinstance(data, dict) and isinstance(data.get("issue"), dict) else {}
-    comments = data.get("comments") if isinstance(data, dict) else data
-    if not isinstance(comments, list) or not all(isinstance(item, dict) for item in comments):
-        raise GhOpsError(f"{path}: expected a JSON array of comments or an object with \"comments\"")
-    rows, shown = _digest(comments, last=last, author=author, preview=preview, show=show)
-    return {"ok": True, "source": path, "title": issue.get("title"), "state": issue.get("state"),
-            "total_comments": len(comments), "comments": rows, "shown": shown}
-
-
-def issue_comments(repo: str, number: int, *, since: str | None = None, last: int | None = None,
-                   author: str | None = None, preview: int = 110, show: tuple[int, ...] = (),
-                   save: str | None = None, client: Client | None = None) -> dict:
-    """Digest an issue/PR conversation: one line per comment, never the whole dump.
-
-    Rows carry index, created_at, author, character count, and a whitespace-
-    collapsed preview. Full bodies are only returned for the indexes in
-    ``show``; ``save`` writes the complete issue + comments JSON to a file so
-    huge threads can be read selectively instead of flooding a log/context.
-    """
-    client = _client(client)
-    base = f"/repos/{_repo(repo)}/issues/{int(number)}"
-    issue = client.get(base)
-    comments = client.paginate(base + "/comments", params={"since": since} if since else None)
-    rows, shown = _digest(comments, last=last, author=author, preview=preview, show=show)
-    saved_to = None
-    if save:
-        path = Path(save)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"issue": issue, "comments": comments}, ensure_ascii=False, indent=2), encoding="utf-8")
-        saved_to = str(path)
-    return {
-        "ok": True,
-        "repo": repo,
-        "number": int(number),
-        "title": issue.get("title"),
-        "state": issue.get("state"),
-        "is_pull_request": "pull_request" in issue,
-        "body_chars": len(issue.get("body") or ""),
-        "total_comments": len(comments),
-        "comments": rows,
-        "shown": shown,
-        "saved_to": saved_to,
-    }
-
-
-def pr_status(repo: str, number: int, *, client: Client | None = None) -> dict:
-    """One-line PR state: mergeability, head, size, and merged flag."""
-    try:
-        pr = (client.get(f"/repos/{_repo(repo)}/pulls/{int(number)}") if client is not None
-              else gh_identity.request("GET", f"repos/{_repo(repo)}/pulls/{int(number)}"))
-    except gh_identity.Error as error:
-        raise GhOpsError(error.code) from error
-    return {
-        "ok": True,
-        "number": int(number),
-        "state": pr.get("state"),
-        "draft": bool(pr.get("draft")),
-        "merged": bool(pr.get("merged")),
-        "mergeable": pr.get("mergeable"),
-        "mergeable_state": pr.get("mergeable_state"),
-        "head_sha": (pr.get("head") or {}).get("sha"),
-        "head_ref": (pr.get("head") or {}).get("ref"),
-        "base_ref": (pr.get("base") or {}).get("ref"),
-        "commits": pr.get("commits"),
-        "changed_files": pr.get("changed_files"),
-        "additions": pr.get("additions"),
-        "deletions": pr.get("deletions"),
-        "url": pr.get("html_url"),
-    }
-
-
-def compare_pr_head_identity(repo: str, number: int, local: dict, *, client: Client | None = None) -> dict:
-    """Compare a caller-supplied local identity with the current PR head via GHI."""
-    status = pr_status(repo, number, client=client)
-    result = gh_identity.compare_sha(local, status.get("head_sha"))
-    return {**result, "repo": repo, "number": int(number), "head_ref": status.get("head_ref"),
-            "base_ref": status.get("base_ref")}
-
-
 def _check_runs(client: Client, repo: str, sha: str) -> list:
     return client.paginate(f"/repos/{repo}/commits/{sha}/check-runs", key="check_runs")
 
@@ -475,202 +337,12 @@ def _summarize_checks(runs: list, min_checks: int) -> dict:
     return {**summary, "ok": summary["state"] == "green", "reason": reason}
 
 
-def checks_status(repo: str, sha: str, *, min_checks: int = 1, client: Client | None = None) -> dict:
-    """One-shot check summary for a SHA; unlike checks_wait this never polls."""
-    if min_checks < 1:
-        raise GhOpsError("--min must be at least 1; zero check runs never counts as green")
-    repo, sha = _repo(repo), _sha(sha)
-    return {"sha": sha, **_summarize_checks(_check_runs(_client(client), repo, sha), min_checks)}
-
-
-def _activity_digest(items: list) -> dict:
-    """Stable small digest for conversation/review activity."""
-    if not items:
-        return {"count": 0, "latest_id": None, "latest_at": None}
-
-    def stamp(item):
-        return str(item.get("updated_at") or item.get("submitted_at") or item.get("created_at") or "")
-
-    latest = max(items, key=lambda item: (stamp(item), int(item.get("id") or 0)))
-    return {"count": len(items), "latest_id": latest.get("id"), "latest_at": stamp(latest) or None}
-
-
-def _review_digest(items: list) -> dict:
-    """Activity digest plus review-state counts so approve/dismiss changes are observable."""
-    result = _activity_digest(items)
-    states = {}
-    for item in items:
-        state = item.get("state")
-        if state:
-            states[state] = states.get(state, 0) + 1
-    result["states"] = {key: states[key] for key in sorted(states)}
-    return result
-
-
-def pr_observe(repo: str, number: int, *, min_checks: int = 1, client: Client | None = None) -> dict:
-    """Return a compact PR observation suitable for persisted snapshot comparison.
-
-    A failed or pending check set does not make the observation itself fail.
-    Checks are bound to the current PR head. Conversation comments, reviews,
-    and inline review comments are digested separately. Semantic labels such
-    as Blocking or Should are intentionally not inferred from prose.
-    """
-    if min_checks < 1:
-        raise GhOpsError("--min must be at least 1; zero check runs never counts as green")
-    client, repo, number = _client(client), _repo(repo), int(number)
-    base = f"/repos/{repo}/pulls/{number}"
-    pr = client.get(base)
-    head = (pr.get("head") or {}).get("sha")
-    if not head:
-        raise GhOpsError("PR response is missing head.sha")
-    checks = checks_status(repo, head, min_checks=min_checks, client=client)
-    issue_comments = client.paginate(f"/repos/{repo}/issues/{number}/comments")
-    reviews = client.paginate(base + "/reviews")
-    review_comments = client.paginate(base + "/comments")
-    final_pr = client.get(base)
-    final_head = (final_pr.get("head") or {}).get("sha")
-    head_identity = gh_identity.compare_sha({"sha": head}, final_head)
-    if not head_identity["same"]:
-        return {"ok": False, "schema": "gh-ops-pr-observation/1", "repo": repo, "number": number,
-                "stale": True, "observed_head_sha": head, "current_head_sha": final_head,
-                "identity": head_identity,
-                "reason": "PR head changed during observation; discard this snapshot and retry"}
-    return {
-        "ok": True,
-        "schema": "gh-ops-pr-observation/1",
-        "repo": repo,
-        "number": number,
-        "state": final_pr.get("state"),
-        "draft": bool(final_pr.get("draft")),
-        "merged": bool(final_pr.get("merged")),
-        "mergeable_state": final_pr.get("mergeable_state"),
-        "head_sha": head,
-        "head_ref": (final_pr.get("head") or {}).get("ref"),
-        "base_ref": (final_pr.get("base") or {}).get("ref"),
-        "checks": checks,
-        "activity": {
-            "issue_comments": _activity_digest(issue_comments),
-            "reviews": _review_digest(reviews),
-            "review_comments": _activity_digest(review_comments),
-        },
-        "url": final_pr.get("html_url"),
-    }
-
-
-def pr_observation_diff(before: dict, after: dict) -> dict:
-    """Compare two pr_observe snapshots without network access."""
-    schema = "gh-ops-pr-observation/1"
-    if before.get("schema") != schema or after.get("schema") != schema:
-        raise GhOpsError(f"both snapshots must use schema {schema!r}")
-    if before.get("ok") is not True or after.get("ok") is not True:
-        raise GhOpsError("cannot diff an incomplete/stale observation")
-    if (before.get("repo"), before.get("number")) != (after.get("repo"), after.get("number")):
-        raise GhOpsError("snapshots refer to different pull requests")
-    events = []
-
-    def changed(kind, field):
-        if before.get(field) != after.get(field):
-            events.append({"type": kind, "from": before.get(field), "to": after.get(field)})
-
-    changed("head_changed", "head_sha")
-    changed("state_changed", "state")
-    changed("draft_changed", "draft")
-    if not before.get("merged") and after.get("merged"):
-        events.append({"type": "merged", "from": False, "to": True})
-    elif before.get("merged") != after.get("merged"):
-        events.append({"type": "merged_changed", "from": before.get("merged"), "to": after.get("merged")})
-    old_checks = (before.get("checks") or {}).get("state")
-    new_checks = (after.get("checks") or {}).get("state")
-    if old_checks != new_checks:
-        kind = "ci_became_green" if new_checks == "green" else "ci_failed" if new_checks == "failed" else "ci_state_changed"
-        events.append({"type": kind, "from": old_checks, "to": new_checks})
-    for key in ("issue_comments", "reviews", "review_comments"):
-        old = (before.get("activity") or {}).get(key)
-        new = (after.get("activity") or {}).get(key)
-        if old != new:
-            events.append({"type": key + "_changed", "from": old, "to": new})
-    return {"ok": True, "schema": "gh-ops-pr-observation-diff/1", "repo": after["repo"],
-            "number": after["number"], "changed": bool(events), "events": events}
-
-
-def pr_observation_diff_files(before_path: str, after_path: str) -> dict:
-    """Read two observation JSON files and compare them offline."""
-    try:
-        before = json.loads(Path(before_path).read_text(encoding="utf-8"))
-        after = json.loads(Path(after_path).read_text(encoding="utf-8"))
-    except json.JSONDecodeError as error:
-        raise GhOpsError(f"observation file is not JSON: {error}") from None
-    return pr_observation_diff(before, after)
-
-
-def pr_for_branch(repo: str, branch: str, *, state: str = "all", client: Client | None = None) -> dict:
-    """PRs whose head is ``branch``: number, state, merged, head SHA, base, and URL.
-
-    ``branch`` may be ``owner:branch`` for a fork; a bare name means the
-    repository owner. ``ok`` is False when there is none, so "is there already
-    a PR for this branch, and was it merged?" is answered before creating one.
-    """
+def _open_pulls(client: Client, repo: str, branch: str) -> list[dict]:
+    """Open PRs whose head is ``branch`` (write preconditions only; GHI owns reads)."""
     owner = _repo(repo).split("/")[0]
-    head = branch if ":" in branch else f"{owner}:{branch}"
-    pulls = _client(client).paginate(f"/repos/{_repo(repo)}/pulls", params={"head": head, "state": state})
-    rows = [{
-        "number": pr.get("number"),
-        "state": pr.get("state"),
-        "merged": bool(pr.get("merged_at")),
-        "draft": bool(pr.get("draft")),
-        "head_sha": (pr.get("head") or {}).get("sha"),
-        "base": (pr.get("base") or {}).get("ref"),
-        "title": pr.get("title"),
-        "url": pr.get("html_url"),
-    } for pr in pulls]
-    return {"ok": bool(rows), "repo": repo, "head": head, "state": state, "pulls": rows}
-
-
-def open_prs(owner: str, *, org: bool = False, repos: tuple[str, ...] = (), limit: int = 50,
-             client: Client | None = None) -> dict:
-    """Open PRs across every repository of ``owner`` in one search call, most recently updated first.
-
-    ``org=True`` searches ``org:OWNER`` instead of ``user:OWNER``. With
-    ``repos``, each named repository is read through its own
-    ``/repos/OWNER/NAME/pulls`` endpoint instead, for tokens or proxies
-    that allow repository-scoped calls but not search. ``ok`` is False when
-    nothing is open.
-    """
-    if client is None and not repos:
-        qualifier = "org" if org else "user"
-        try:
-            result = gh_identity.search(f"is:open archived:false {qualifier}:{owner}", kind="pr", max_items=limit)
-        except gh_identity.Error as error:
-            raise GhOpsError(error.code) from error
-        rows = [{"repo": row["repository"], "number": row["number"], "draft": bool(row.get("draft")),
-                 "updated_at": row.get("updated_at"), "author": row.get("author") or "",
-                 "title": row["title"], "url": row["url"]} for row in result["items"]]
-        return {"ok": bool(rows), "owner": owner, "total": result["total_count"], "pulls": rows,
-                "complete": result["complete"], "truncated": result["truncated"]}
-    client = _client(client)
-    if repos:
-        rows = []
-        for name in repos:
-            for pr in client.paginate(f"/repos/{_repo(owner + '/' + name)}/pulls", params={"state": "open"}):
-                rows.append({"repo": f"{owner}/{name}", "number": pr.get("number"), "draft": bool(pr.get("draft")),
-                             "updated_at": pr.get("updated_at"), "author": (pr.get("user") or {}).get("login", ""),
-                             "title": pr.get("title"), "url": pr.get("html_url")})
-        rows.sort(key=lambda row: str(row["updated_at"]), reverse=True)
-        return {"ok": bool(rows), "owner": owner, "total": len(rows), "pulls": rows[:limit]}
-    qualifier = "org" if org else "user"
-    data = client.get("/search/issues", params={
-        "q": f"is:pr is:open archived:false {qualifier}:{owner}", "sort": "updated", "order": "desc",
-        "per_page": max(1, min(int(limit), 100))}) or {}
-    rows = [{
-        "repo": str(item.get("repository_url", "")).rsplit("/repos/", 1)[-1],
-        "number": item.get("number"),
-        "draft": bool(item.get("draft")),
-        "updated_at": item.get("updated_at"),
-        "author": (item.get("user") or {}).get("login", ""),
-        "title": item.get("title"),
-        "url": item.get("html_url"),
-    } for item in data.get("items", [])[:limit]]
-    return {"ok": bool(rows), "owner": owner, "total": data.get("total_count", len(rows)), "pulls": rows}
+    pulls = client.paginate(f"/repos/{_repo(repo)}/pulls", params={"head": f"{owner}:{branch}", "state": "open"})
+    return [{"number": pr.get("number"), "head_sha": (pr.get("head") or {}).get("sha"),
+             "base": (pr.get("base") or {}).get("ref"), "url": pr.get("html_url")} for pr in pulls]
 
 
 def _all_items(client: Client, path: str, *, params: dict | None = None,
@@ -699,125 +371,6 @@ def _all_items(client: Client, path: str, *, params: dict | None = None,
         if path in seen:
             raise GhOpsError("repeated pagination link; counts would be incomplete")
         seen.add(path)
-
-
-def _repositories(owner: str, org: bool, repos: tuple[str, ...], client: Client) -> list[str]:
-    _repo(owner + "/placeholder")
-    if repos:
-        return sorted({_repo(owner + "/" + name) for name in repos})
-    kind = "orgs" if org else "users"
-    return sorted({_repo(item["full_name"]) for item in
-                   _all_items(client, f"/{kind}/{owner}/repos", params={"type": "all"})})
-
-
-def open_issues(owner: str, *, org: bool = False, repos: tuple[str, ...] = (),
-                client: Client | None = None) -> dict:
-    """List all open Issues across selected repositories, excluding PRs."""
-    client = _client(client)
-    rows = []
-    for repo in _repositories(owner, org, repos, client):
-        for issue in _all_items(client, f"/repos/{repo}/issues", params={"state": "open"}):
-            if "pull_request" not in issue:
-                rows.append({"repo": repo, "number": issue.get("number"), "title": issue.get("title"),
-                             "author": _login(issue), "updated_at": issue.get("updated_at"),
-                             "url": issue.get("html_url")})
-    return {"ok": True, "owner": owner, "total": len(rows), "issues": rows}
-
-
-def repo_counts(owner: str, *, org: bool = False, repos: tuple[str, ...] = (),
-                client: Client | None = None) -> dict:
-    """Count open Issues/PRs and default-branch reachable commits using GET only.
-
-    Includes zero-count and archived repositories. Counts reflect sequential
-    REST reads, not an atomic snapshot. Errors propagate; unavailable != zero.
-    """
-    client = _client(client)
-    rows = []
-    for repo in _repositories(owner, org, repos, client):
-        issues = pulls = 0
-        for item in _all_items(client, f"/repos/{repo}/issues", params={"state": "open"}):
-            if "pull_request" in item:
-                pulls += 1
-            else:
-                issues += 1
-        metadata = client.get(f"/repos/{repo}")
-        branch = metadata.get("default_branch")
-        if not branch:
-            raise GhOpsError(f"{repo}: missing default_branch; cannot count commits")
-        commits = sum(1 for _ in _all_items(client, f"/repos/{repo}/commits",
-                                           params={"sha": branch}, empty_repository=True))
-        rows.append({"repo": repo, "open_issues": issues, "open_prs": pulls,
-                     "commits": commits, "default_branch": branch})
-    totals = {key: sum(row[key] for row in rows) for key in ("open_issues", "open_prs", "commits")}
-    return {"ok": True, "owner": owner, "org": org, "repositories": rows,
-            "repository_count": len(rows), "totals": totals, "commit_scope": "default_branch"}
-
-
-def checks_wait(repo: str, sha: str, *, min_checks: int = 1, timeout: float = 600.0, interval: float = 15.0,
-                client: Client | None = None, sleep: Callable[[float], None] = time.sleep,
-                clock: Callable[[], float] = time.monotonic) -> dict:
-    """Wait until at least ``min_checks`` check runs exist and all completed.
-
-    Zero check runs never count as green: timing out with fewer than
-    ``min_checks`` runs, or with runs still pending, returns ``ok: False``.
-    Annotations (title/message) of runs that have any are attached.
-    """
-    if min_checks < 1:
-        raise GhOpsError("--min must be at least 1; zero check runs never counts as green")
-    client, repo, sha = _client(client), _repo(repo), _sha(sha)
-    deadline = clock() + timeout
-    while True:
-        runs = _check_runs(client, repo, sha)
-        summary = _summarize_checks(runs, min_checks)
-        if summary["state"] != "pending":
-            break
-        if clock() >= deadline:
-            summary.update(ok=False, reason="timeout: " + summary["reason"])
-            return {"sha": sha, "timed_out": True, **summary}
-        sleep(interval)
-    for run in summary["checks"]:
-        if run["annotations_count"]:
-            annotations = client.paginate(f"/repos/{repo}/check-runs/{run['id']}/annotations")
-            run["annotations"] = [
-                {"level": item.get("annotation_level"), "title": item.get("title"), "message": item.get("message")}
-                for item in annotations
-            ]
-    return {"sha": sha, "timed_out": False, **summary}
-
-
-def runs(repo: str, *, sha: str | None = None, workflow: str | None = None, limit: int = 30,
-         client: Client | None = None) -> dict:
-    """List workflow runs for a head SHA or for one workflow file."""
-    if (sha is None) == (workflow is None):
-        raise GhOpsError("pass exactly one of --sha or --workflow")
-    repo = _repo(repo)
-    if workflow is not None:
-        path = f"/repos/{repo}/actions/workflows/{urllib.parse.quote(workflow, safe='')}/runs"
-        params = {"per_page": limit}
-    else:
-        path, params = f"/repos/{repo}/actions/runs", {"head_sha": _sha(sha or ""), "per_page": limit}
-    data = _client(client).get(path, params=params)
-    rows = [
-        {
-            "id": run.get("id"),
-            "name": run.get("name"),
-            "event": run.get("event"),
-            "head_sha": run.get("head_sha"),
-            "status": run.get("status"),
-            "conclusion": run.get("conclusion"),
-            "url": run.get("html_url"),
-        }
-        for run in (data or {}).get("workflow_runs", [])
-    ]
-    return {"ok": True, "total_count": (data or {}).get("total_count", len(rows)), "runs": rows}
-
-
-def workflow_state(repo: str, workflow: str, *, client: Client | None = None) -> dict:
-    """Report a workflow's state; ``ok`` only when it is ``active``."""
-    path = f"/repos/{_repo(repo)}/actions/workflows/{urllib.parse.quote(workflow, safe='')}"
-    data = _client(client).get(path)
-    return {"ok": data.get("state") == "active", "workflow": workflow, "state": data.get("state"),
-            "id": data.get("id"), "path": data.get("path")}
 
 
 # --- write operations (dry run unless write=True) ---------------------------------
@@ -1000,10 +553,10 @@ def workflow_dispatch(repo: str, workflow: str, *, ref: str, inputs: dict | None
                       client: Client | None = None) -> dict:
     """Trigger ``workflow_dispatch`` after confirming the workflow is active."""
     client = _client(client)
-    state = workflow_state(repo, workflow, client=client)
-    if not state["ok"]:
+    state = client.get(f"/repos/{_repo(repo)}/actions/workflows/{urllib.parse.quote(workflow, safe='')}").get("state")
+    if state != "active":
         return {"ok": False, "dry_run": not write, "dispatched": False,
-                "reason": f"workflow state is {state['state']!r}, not 'active'"}
+                "reason": f"workflow state is {state!r}, not 'active'"}
     body: dict = {"ref": ref}
     if inputs:
         body["inputs"] = inputs
@@ -1460,7 +1013,7 @@ def pr_create(repo: str, *, head: str, base: str = "main", title: str, body: str
     if expect_head_sha is not None and not head_sha.startswith(_sha(expect_head_sha)):
         return {**out, "ok": False, "status": "head_mismatch",
                 "reason": f"branch {head!r} tip {head_sha[:12]} does not match --expect-head-sha {expect_head_sha}"}
-    existing = [pr for pr in pr_for_branch(repo, head, state="open", client=client)["pulls"]
+    existing = [pr for pr in _open_pulls(_client(client), repo, head)
                 if pr.get("base") == base]
     if existing:
         chosen = existing[0]
@@ -2561,7 +2114,7 @@ def _fleet_plan(spec: dict, client: Client) -> dict:
     if not target and not spec.get("title"):
         raise GhOpsError("title is required when creating a PR")
     # Refuse a work branch already attached to an open PR against another base.
-    attached = pr_for_branch(repo, branch, state="open", client=client)["pulls"]
+    attached = _open_pulls(client, repo, branch)
     if any(p["number"] != number for p in attached):
         raise GhOpsError("work branch already has another open PR")
     head = _fleet_ref(client, repo, branch, optional=True)
@@ -2626,7 +2179,7 @@ def _fleet_apply_repo(spec: dict, plan: dict, client: Client) -> dict:
         stage = "ensure_pr"
         # Re-query immediately before POST, so re-running a timed-out create
         # normally discovers the PR instead of creating another one.
-        attached = pr_for_branch(repo, branch, state="open", client=client)["pulls"]
+        attached = _open_pulls(client, repo, branch)
         if len(attached) > 1:
             raise GhOpsError("more than one PR attached to target branch")
         number = attached[0]["number"] if attached else None
@@ -3559,7 +3112,7 @@ def records_import(export_path: str, *, records_path: str = "site/records.jsonl"
     if not commit["ok"]:
         return {**out, "reason": commit.get("reason") or "commit failed"}
     if open_pr:
-        attached = pr_for_branch(repo, branch, state="open", client=client)["pulls"]
+        attached = _open_pulls(client, repo, branch)
         if attached:
             out["pr"] = attached[0]["number"]
         else:
@@ -3814,11 +3367,6 @@ def url_raw(repo: str, ref: str, path: str) -> dict:
 
 # --- CLI adapter ----------------------------------------------------------------
 
-def _by_conclusion(summary: dict) -> str:
-    """``success 3/failure 1`` from GHI's per-conclusion counts."""
-    return "/".join(f"{name} {count}" for name, count in summary["by_conclusion"].items()) or "none"
-
-
 def _render(command: str, result: dict) -> str:
     if command == "fleet-apply":
         mode = "plan" if result["dry_run"] else "apply"
@@ -3842,75 +3390,6 @@ def _render(command: str, result: dict) -> str:
             check = "" if result["dry_run"] else (" ✔" if row.get("verified") else " ✘")
             lines.append(f"{icon[row['action']]} {number} {row['title']}{labels}{check}")
         return "\n".join(lines)
-    if command == "repo-counts":
-        return "\n".join(["repo  open issues  open PRs  commits"] + [
-            f"{row['repo']}  {row['open_issues']}  {row['open_prs']}  {row['commits']}"
-            for row in result["repositories"]])
-    if command == "open-issues":
-        return "\n".join([f"{result['total']} open Issue(s) for {result['owner']}"] + [
-            f"{row['repo']}#{row['number']} {row['title']} {row['url']}" for row in result["issues"]])
-    if command in {"issue-comments", "comments-file"}:
-        if command == "comments-file":
-            title = f" \"{result['title']}\"" if result["title"] else ""
-            lines = [f"{result['source']}{title} -- {result['total_comments']} comment(s)"]
-        else:
-            kind = "PR" if result["is_pull_request"] else "issue"
-            lines = [f"{kind} #{result['number']} {result['state']} \"{result['title']}\" -- "
-                     f"{result['total_comments']} comment(s), body {result['body_chars']} chars"]
-        lines += [f"[{row['index']}] {row['created_at']} {row['author']} {row['chars']} chars: {row['preview']}"
-                  for row in result["comments"]]
-        for index, body in result["shown"].items():
-            lines += [f"--- [{index}] ---", body]
-        if result.get("saved_to"):
-            lines.append(f"full JSON saved to {result['saved_to']}")
-        return "\n".join(lines)
-    if command == "open-prs":
-        lines = [f"{result['total']} open PR(s) for {result['owner']}"
-                 + (f" (showing {len(result['pulls'])})" if result["total"] > len(result["pulls"]) else "")]
-        lines += [f"{pr['repo']}#{pr['number']}{' draft' if pr['draft'] else ''} {str(pr['updated_at'])[:10]} "
-                  f"{pr['author']} \"{pr['title']}\" {pr['url']}" for pr in result["pulls"]]
-        return "\n".join(lines)
-    if command == "pr-for-branch":
-        if not result["pulls"]:
-            scope = "" if result["state"] == "all" else f"{result['state']} "
-            return f"no {scope}PR with head {result['head']}"
-        return "\n".join(
-            f"#{pr['number']} {'merged' if pr['merged'] else pr['state']}{' draft' if pr['draft'] else ''} "
-            f"head={str(pr['head_sha'])[:12]} -> {pr['base']} \"{pr['title']}\" {pr['url']}"
-            for pr in result["pulls"])
-    if command == "pr-status":
-        r = result
-        return (f"#{r['number']} {r['state']} draft={r['draft']} merged={r['merged']} mergeable={r['mergeable']} "
-                f"({r['mergeable_state']}) head={str(r['head_sha'])[:12]} {r['head_ref']} -> {r['base_ref']} "
-                f"commits={r['commits']} files={r['changed_files']} +{r['additions']}/-{r['deletions']}")
-    if command == "pr-observe":
-        r = result
-        if not r["ok"]:
-            return f"NG pr-observe: {r.get('reason', 'incomplete observation')}"
-        checks = r["checks"]
-        return (f"#{r['number']} {r['state']} draft={r['draft']} merged={r['merged']} "
-                f"head={str(r['head_sha'])[:12]} checks={checks['state']} "
-                f"({_by_conclusion(checks)}, {checks['count']} total) comments={r['activity']['issue_comments']['count']} "
-                f"reviews={r['activity']['reviews']['count']} inline={r['activity']['review_comments']['count']}")
-    if command == "pr-diff":
-        if not result["events"]:
-            return f"#{result['number']} no meaningful snapshot changes"
-        return "\n".join([f"#{result['number']} {len(result['events'])} change(s)"] + [
-            f"  {event['type']}: {event.get('from')!r} -> {event.get('to')!r}" for event in result["events"]])
-    if command == "checks-wait":
-        lines = [f"{'OK' if result['ok'] else 'NG'} {result['sha'][:12]}: {_by_conclusion(result)} of {result['count']}"
-                 + (f" -- {result['reason']}" if result["reason"] else "")]
-        for run in result["checks"]:
-            lines.append(f"  {run['name']}: {run['conclusion'] or run['status']}")
-            for note in run.get("annotations", []):
-                lines.append(f"    [{note['level']}] {note['title'] or ''}: {note['message']}")
-        return "\n".join(lines)
-    if command == "runs":
-        return "\n".join([f"{result['total_count']} run(s)"] + [
-            f"  {run['id']} {run['event']} {str(run['head_sha'])[:12]} {run['conclusion'] or run['status']} {run['url']}"
-            for run in result["runs"]])
-    if command == "workflow-state":
-        return f"{result['workflow']}: {result['state']}"
     if command == "url":
         lines = [result["web"]]
         if result.get("api"):
@@ -4093,62 +3572,6 @@ def build_parser(argv: list[str] | None = None) -> GhOpsParser:
     parser.add_argument("--json-errors", action="store_true",
                         help="on exit 2, also print {ok, error, exit_code, hint} as JSON on stdout")
     sub = parser.add_subparsers(dest="command", required=True)
-
-    p = _command_parser(sub, "issue-comments", help="digest an issue/PR conversation (index, time, author, size, preview)")
-    p.add_argument("repo",help="OWNER/REPO"); p.add_argument("number", type=int,help="issue or PR number")
-    p.add_argument("--since", help="ISO 8601; only comments updated at or after this time")
-    p.add_argument("--last", type=int, help="keep only the last N rows")
-    p.add_argument("--author", help="keep only comments by this login")
-    p.add_argument("--preview", type=int, default=110, help="preview length in characters (default 110)")
-    p.add_argument("--show", default="", help="comma-separated comment indexes to print in full")
-    p.add_argument("--save", help="write the complete issue + comments JSON to this file")
-
-    p = _command_parser(sub, "comments-file", help="the same digest for comments already saved to a JSON file (offline)")
-    p.add_argument("path", help="JSON array of comments, or {\"comments\": [...]} from --save; - for stdin")
-    p.add_argument("--last", type=int, help="keep only the last N rows")
-    p.add_argument("--author", help="keep only comments by this login")
-    p.add_argument("--preview", type=int, default=110, help="preview length in characters (default 110)")
-    p.add_argument("--show", default="", help="comma-separated comment indexes to print in full")
-
-    p = _command_parser(sub, "open-prs", help="open PRs across all repositories of OWNER (none -> exit 1)")
-    p.add_argument("owner",help="GitHub user or organization"); p.add_argument("--org", action="store_true", help="OWNER is an organization")
-    p.add_argument("--limit", type=int, default=50, help="rows to show (max 100)")
-    p.add_argument("--repos", default="", help="comma-separated repository names: read each via /repos/OWNER/NAME/pulls instead of search")
-
-    for command, help_text in (("repo-counts", "open Issue/PR counts and default-branch commit counts"),
-                               ("open-issues", "all open Issues across repositories (excluding PRs)")):
-        p = _command_parser(sub, command, help=help_text)
-        p.add_argument("owner",help="GitHub user or organization")
-        p.add_argument("--org", action="store_true", help="OWNER is an organization")
-        p.add_argument("--repos", default="", help="comma-separated repository names; bypass owner enumeration")
-
-    p = _command_parser(sub, "pr-for-branch", help="PRs whose head is BRANCH (none -> exit 1)")
-    p.add_argument("repo",help="OWNER/REPO"); p.add_argument("branch", help="branch name, or owner:branch for a fork")
-    p.add_argument("--state", choices=("open", "closed", "all"), default="all",help="which PRs (default: %(default)s)")
-
-    p = _command_parser(sub, "pr-status", help="one-line PR state")
-    p.add_argument("repo",help="OWNER/REPO"); p.add_argument("number", type=int,help="PR number")
-
-    p = _command_parser(sub, "pr-observe", help="snapshot PR/head/check/review activity for later diffing")
-    p.add_argument("repo",help="OWNER/REPO"); p.add_argument("number", type=int,help="PR number")
-    p.add_argument("--min", type=int, default=1, dest="min_checks",help="pending until at least this many check runs exist (default: %(default)s)")
-
-    p = _command_parser(sub, "pr-diff", help="compare two saved pr-observe JSON snapshots offline")
-    p.add_argument("before",help="earlier pr-observe JSON file"); p.add_argument("after",help="later pr-observe JSON file")
-
-    p = _command_parser(sub, "checks-wait", help="wait for check runs on a SHA and report conclusions/annotations")
-    p.add_argument("repo",help="OWNER/REPO"); p.add_argument("sha",help="commit SHA to watch")
-    p.add_argument("--min", type=int, default=1, dest="min_checks",help="pending until at least this many check runs exist (default: %(default)s)")
-    p.add_argument("--timeout", type=float, default=600.0,help="give up after this many seconds (default: %(default)s)")
-    p.add_argument("--interval", type=float, default=15.0,help="seconds between polls (default: %(default)s)")
-
-    p = _command_parser(sub, "runs", help="list workflow runs by head SHA or workflow file")
-    p.add_argument("repo",help="OWNER/REPO")
-    group = p.add_mutually_exclusive_group(required=True)
-    group.add_argument("--sha",help="head SHA whose runs are listed"); group.add_argument("--workflow",help="workflow file name, e.g. ci.yml")
-
-    p = _command_parser(sub, "workflow-state", help="show a workflow's state (active, disabled_inactivity, ...)")
-    p.add_argument("repo",help="OWNER/REPO"); p.add_argument("workflow",help="workflow file name or ID")
 
     p = _command_parser(sub, "workflow-dispatch", help="trigger workflow_dispatch (needs --write)")
     p.add_argument("repo",help="OWNER/REPO"); p.add_argument("workflow",help="workflow file name or ID")
@@ -4397,35 +3820,6 @@ def build_parser(argv: list[str] | None = None) -> GhOpsParser:
 
 def run_command(args: argparse.Namespace, client: Client | None = None) -> dict:
     command = args.command
-    if command in {"repo-counts", "open-issues"}:
-        repos = tuple(name.strip() for name in args.repos.split(",") if name.strip())
-        operation = repo_counts if command == "repo-counts" else open_issues
-        return operation(args.owner, org=args.org, repos=repos, client=client)
-    if command == "comments-file":
-        show = tuple(int(part) for part in args.show.split(",") if part.strip()) if args.show else ()
-        return comments_file(args.path, last=args.last, author=args.author, preview=args.preview, show=show)
-    if command == "issue-comments":
-        show = tuple(int(part) for part in args.show.split(",") if part.strip()) if args.show else ()
-        return issue_comments(args.repo, args.number, since=args.since, last=args.last, author=args.author,
-                              preview=args.preview, show=show, save=args.save, client=client)
-    if command == "open-prs":
-        repos = tuple(name.strip() for name in args.repos.split(",") if name.strip())
-        return open_prs(args.owner, org=args.org, repos=repos, limit=args.limit, client=client)
-    if command == "pr-for-branch":
-        return pr_for_branch(args.repo, args.branch, state=args.state, client=client)
-    if command == "pr-status":
-        return pr_status(args.repo, args.number, client=client)
-    if command == "pr-observe":
-        return pr_observe(args.repo, args.number, min_checks=args.min_checks, client=client)
-    if command == "pr-diff":
-        return pr_observation_diff_files(args.before, args.after)
-    if command == "checks-wait":
-        return checks_wait(args.repo, args.sha, min_checks=args.min_checks, timeout=args.timeout,
-                           interval=args.interval, client=client)
-    if command == "runs":
-        return runs(args.repo, sha=args.sha, workflow=args.workflow, client=client)
-    if command == "workflow-state":
-        return workflow_state(args.repo, args.workflow, client=client)
     if command == "workflow-dispatch":
         return workflow_dispatch(args.repo, args.workflow, ref=args.ref, write=args.write, client=client)
     if command == "run-rerun":

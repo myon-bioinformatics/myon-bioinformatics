@@ -352,18 +352,21 @@ def test_gh_ops_help_documents_exit_codes_and_refuses_abbreviations():
     assert help_run.returncode == 0, help_run.stderr
     assert "Exit codes" in help_run.stdout
     assert "--json-errors" in help_run.stdout
-    assert "issue-comments" in help_run.stdout
+    assert "pr-merge" in help_run.stdout
 
-    abbreviated = run_cli(ROOT / "gh_ops.py", "--js", "pr-status", "octo/demo", "1", python_options=("-S",), cwd=ROOT)
+    abbreviated = run_cli(ROOT / "gh_ops.py", "--js", "pr-merge", "octo/demo", "1", "--sha", "a" * 40,
+                          python_options=("-S",), cwd=ROOT)
     assert abbreviated.returncode == 2
     assert abbreviated.stdout == ""
     assert "unrecognized arguments" in abbreviated.stderr
 
-    plain = run_cli(ROOT / "gh_ops.py", "pr-status", "bad repo", "1", python_options=("-S",), cwd=ROOT)
+    plain = run_cli(ROOT / "gh_ops.py", "workflow-dispatch", "bad repo", "ci.yml", "--ref", "main",
+                    python_options=("-S",), cwd=ROOT)
     assert plain.returncode == 2 and plain.stdout == ""
     assert "repository must look like" in plain.stderr
 
-    guided = run_cli(ROOT / "gh_ops.py", "--json-errors", "pr-status", "bad repo", "1", python_options=("-S",), cwd=ROOT)
+    guided = run_cli(ROOT / "gh_ops.py", "--json-errors", "workflow-dispatch", "bad repo", "ci.yml", "--ref", "main",
+                     python_options=("-S",), cwd=ROOT)
     assert guided.returncode == 2
     assert "repository must look like" in guided.stderr
     payload = json.loads(guided.stdout)

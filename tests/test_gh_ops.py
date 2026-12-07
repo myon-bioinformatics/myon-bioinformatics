@@ -1,4 +1,4 @@
-import base64, importlib.util, io, json, os, subprocess, sys, urllib.parse
+import base64, importlib.util, json, os, subprocess, sys, urllib.parse
 from pathlib import Path
 
 import pytest
@@ -72,95 +72,6 @@ def pr_payload(**overrides):
     return data
 
 
-# --- issue-comments ---------------------------------------------------------------
-
-def comment(index, author="alice", body=None):
-    return {"id": 100 + index, "created_at": f"2026-09-2{index % 10}T00:00:00Z", "user": {"login": author},
-            "body": body if body is not None else f"comment {index}", "html_url": f"https://x/{index}"}
-
-
-def comments_routes(total=150, since=None):
-    items = [comment(i, author="bot" if i % 2 else "alice") for i in range(total)]
-    items[0]["body"] = "line one\n\nline   two " + "x" * 300
-
-    def pages(parts, body):
-        query = urllib.parse.parse_qs(parts.query)
-        if since is not None:
-            assert query["since"] == [since]
-        page = int(query.get("page", ["1"])[0])
-        chunk = items[(page - 1) * 100: page * 100]
-        link = None
-        if page * 100 < total:
-            link = f'<https://api.github.com/repos/octo/demo/issues/24/comments?per_page=100&page={page + 1}>; rel="next"'
-        return reply(chunk, link=link)
-
-    return {
-        ("GET", "/repos/octo/demo/issues/24"): reply({"title": "Roadmap", "state": "open", "body": "b" * 42}),
-        ("GET", "/repos/octo/demo/issues/24/comments"): pages,
-    }
-
-
-def test_issue_comments_paginates_and_digests_without_full_bodies():
-    client, stub = client_for(comments_routes())
-    result = gh_ops.issue_comments(REPO, 24, client=client, preview=20)
-    assert result["total_comments"] == 150
-    assert len(result["comments"]) == 150
-    first = result["comments"][0]
-    assert first["preview"] == "line one line two x…"
-    assert first["chars"] == len("line one\n\nline   two " + "x" * 300)
-    assert result["shown"] == {}
-    assert result["body_chars"] == 42 and result["is_pull_request"] is False
-    assert [call["query"].get("page") for call in stub.calls[1:]] == [None, ["2"]]
-    assert set(stub.methods) == {"GET"}
-
-
-def test_issue_comments_filters_show_and_save(tmp_path):
-    client, _ = client_for(comments_routes(total=5, since="2026-09-20T00:00:00Z"))
-    target = tmp_path / "out" / "comments.json"
-    result = gh_ops.issue_comments(REPO, 24, client=client, since="2026-09-20T00:00:00Z", author="bot",
-                                   last=1, show=(2,), save=str(target))
-    assert [row["index"] for row in result["comments"]] == [3]
-    assert result["shown"] == {2: "comment 2"}
-    saved = json.loads(target.read_text(encoding="utf-8"))
-    assert saved["issue"]["title"] == "Roadmap" and len(saved["comments"]) == 5
-
-
-def test_issue_comments_rejects_unknown_show_index():
-    client, _ = client_for(comments_routes(total=3))
-    with pytest.raises(gh_ops.GhOpsError, match="no comment with index 7"):
-        gh_ops.issue_comments(REPO, 24, client=client, show=(7,))
-
-
-def test_issue_comments_cli_prints_one_line_per_comment(capsys):
-    client, _ = client_for(comments_routes(total=3))
-    assert gh_ops.main(["issue-comments", REPO, "24", "--show", "1"], client=client) == 0
-    out = capsys.readouterr().out.splitlines()
-    assert out[0] == 'issue #24 open "Roadmap" -- 3 comment(s), body 42 chars'
-    assert out[1].startswith("[0] 2026-09-20T00:00:00Z alice ")
-    assert out[3].startswith("[2] ")
-    assert out[4:] == ["--- [1] ---", "comment 1"]
-
-
-
-
-def test_ghi_pr_contract_matches_legacy_pr_status_identity(monkeypatch):
-    payload = pr_payload()
-    client, _ = client_for({("GET", "/repos/octo/demo/pulls/11"): reply(payload)})
-    legacy = gh_ops.pr_status(REPO, 11, client=client)
-    def fake_request(method, path, payload=None, transport="auto", timeout=30, mutating=False):
-        assert method == "GET"
-        assert path == "repos/octo/demo/pulls/11"
-        return pr_payload()
-    monkeypatch.setattr(gh_identity, "request", fake_request)
-    current = gh_identity.pr(REPO, 11)
-    assert current["head_sha"] == legacy["head_sha"]
-    assert current["head_ref"] == legacy["head_ref"]
-    assert current["base_ref"] == legacy["base_ref"]
-    assert current["state"] == legacy["state"]
-    assert current["draft"] == legacy["draft"]
-    assert current["merged"] == legacy["merged"]
-
-
 @pytest.mark.parametrize("conclusions,state", [
     (("success", "skipped"), "green"),
     (("skipped", "skipped"), "failed"),
@@ -168,11 +79,11 @@ def test_ghi_pr_contract_matches_legacy_pr_status_identity(monkeypatch):
     (("success", "failure"), "failed"),
     (("success", "cancelled"), "failed"),
 ])
-def test_checks_status_matches_ghi_checks_for_sha(monkeypatch, conclusions, state):
+def test_merge_check_summary_matches_ghi_checks_for_sha(monkeypatch, conclusions, state):
     runs = [check_run("unit", conclusion=conclusions[0], annotations=3),
             check_run("lint", conclusion=conclusions[1], run_id=2)]
     client, _ = client_for({("GET", f"/repos/octo/demo/commits/{HEAD}/check-runs"): reply({"check_runs": runs})})
-    observed = gh_ops.checks_status(REPO, HEAD, min_checks=2, client=client)
+    observed = {"sha": HEAD, **gh_ops._summarize_checks(gh_ops._check_runs(client, REPO, HEAD), 2)}
     def fake_request(method, path, payload=None, transport="auto", timeout=30, mutating=False):
         assert method == "GET"
         return {"total_count": len(runs), "check_runs": runs}
@@ -183,15 +94,7 @@ def test_checks_status_matches_ghi_checks_for_sha(monkeypatch, conclusions, stat
     assert current["count"] == observed["count"] == 2
     assert current["checks"] == observed["checks"]
 
-# --- pr-status / runs / workflow-state ----------------------------------------------
-
-def test_pr_status_summary(capsys):
-    client, _ = client_for({("GET", "/repos/octo/demo/pulls/11"): reply(pr_payload())})
-    assert gh_ops.main(["pr-status", REPO, "11"], client=client) == 0
-    assert capsys.readouterr().out.strip() == (
-        "#11 open draft=False merged=False mergeable=True (clean) head=ecfd0ba1c2d3 feature -> main "
-        "commits=2 files=3 +10/-2"
-    )
+# --- GHI loading --------------------------------------------------------------
 
 
 def test_gh_ops_loads_adjacent_ghi_without_scripts_on_sys_path(tmp_path):
@@ -210,59 +113,6 @@ def test_gh_ops_loads_adjacent_ghi_without_scripts_on_sys_path(tmp_path):
     assert done.stdout.strip().replace("\\", "/").endswith("vendor/gh_identity.py")
 
 
-def test_pr_head_identity_uses_ghi_comparison_contract():
-    client, stub = client_for({("GET", "/repos/octo/demo/pulls/11"): reply(pr_payload())})
-    result = gh_ops.compare_pr_head_identity(REPO, 11, {"sha": HEAD.upper()}, client=client)
-    assert result["schema"] == "gh-identity-comparison/1"
-    assert result["comparable"] is True and result["same"] is True
-    assert result["local_sha"] == HEAD and result["remote_sha"] == HEAD
-    assert result["head_ref"] == "feature" and result["base_ref"] == "main"
-    assert stub.methods == ["GET"]
-
-
-def test_pr_head_identity_preserves_unknown_and_mismatch():
-    for local, expected in [({"sha": None}, None), ({"sha": OTHER}, False)]:
-        client, _ = client_for({("GET", "/repos/octo/demo/pulls/11"): reply(pr_payload())})
-        result = gh_ops.compare_pr_head_identity(REPO, 11, local, client=client)
-        assert result["same"] is expected
-        assert result["comparable"] is (expected is not None)
-
-
-
-def observe_routes(*, checks=None, issue_comments=(), reviews=(), review_comments=(), pr=None):
-    return {
-        ("GET", "/repos/octo/demo/pulls/11"): reply(pr or pr_payload()),
-        ("GET", f"/repos/octo/demo/commits/{HEAD}/check-runs"): reply(
-            {"check_runs": checks if checks is not None else [check_run("unit")]}),
-        ("GET", "/repos/octo/demo/issues/11/comments"): reply(list(issue_comments)),
-        ("GET", "/repos/octo/demo/pulls/11/reviews"): reply(list(reviews)),
-        ("GET", "/repos/octo/demo/pulls/11/comments"): reply(list(review_comments)),
-    }
-
-
-def test_pr_observe_binds_green_checks_and_activity_to_current_head(capsys):
-    issue = {"id": 501, "updated_at": "2026-10-04T10:00:00Z"}
-    review = {"id": 601, "submitted_at": "2026-10-04T10:01:00Z", "state": "APPROVED"}
-    inline = {"id": 701, "updated_at": "2026-10-04T10:02:00Z"}
-    client, stub = client_for(observe_routes(
-        checks=[check_run("unit"), check_run("lint", conclusion="skipped", run_id=2)],
-        issue_comments=[issue], reviews=[review], review_comments=[inline]))
-    result = gh_ops.pr_observe(REPO, 11, min_checks=2, client=client)
-    assert result["schema"] == "gh-ops-pr-observation/1"
-    assert result["head_sha"] == HEAD and result["checks"]["sha"] == HEAD
-    assert result["checks"]["state"] == "green" and result["checks"]["ok"] is True
-    assert result["activity"]["issue_comments"] == {
-        "count": 1, "latest_id": 501, "latest_at": "2026-10-04T10:00:00Z"}
-    assert result["activity"]["reviews"]["latest_id"] == 601
-    assert result["activity"]["reviews"]["states"] == {"APPROVED": 1}
-    assert result["activity"]["review_comments"]["latest_id"] == 701
-    assert set(stub.methods) == {"GET"}
-    assert gh_ops.main(["pr-observe", REPO, "11", "--min", "2"], client=client_for(observe_routes(
-        checks=[check_run("unit"), check_run("lint", conclusion="skipped", run_id=2)],
-        issue_comments=[issue], reviews=[review], review_comments=[inline]))[0]) == 0
-    assert "checks=green" in capsys.readouterr().out
-
-
 def test_check_summary_delegates_classification_to_ghi(monkeypatch):
     calls = []
     real = gh_ops.gh_identity.summarize_checks
@@ -275,29 +125,6 @@ def test_check_summary_delegates_classification_to_ghi(monkeypatch):
     assert result["ok"] is True
     assert result["checks"][0]["annotations_count"] == 3
     assert calls == [(runs, 1, 1)]
-
-
-def test_pr_observe_zero_checks_is_pending_not_green():
-    client, _ = client_for(observe_routes(checks=[]))
-    result = gh_ops.pr_observe(REPO, 11, client=client)
-    assert result["ok"] is True
-    assert result["checks"]["state"] == "pending"
-    assert result["checks"]["ok"] is False
-    assert "only 0 check run" in result["checks"]["reason"]
-
-
-def test_pr_observe_rejects_snapshot_if_head_changes_during_reads():
-    changed = pr_payload(head={"sha": OTHER, "ref": "feature"})
-    routes = observe_routes()
-    routes[("GET", "/repos/octo/demo/pulls/11")] = [reply(pr_payload()), reply(changed)]
-    client, stub = client_for(routes)
-    result = gh_ops.pr_observe(REPO, 11, client=client)
-    assert result["ok"] is False and result["stale"] is True
-    assert result["observed_head_sha"] == HEAD and result["current_head_sha"] == OTHER
-    assert result["identity"]["schema"] == "gh-identity-comparison/1"
-    assert result["identity"]["comparable"] is True and result["identity"]["same"] is False
-    assert "discard this snapshot" in result["reason"]
-    assert stub.methods.count("GET") == 6
 
 
 def observation(**overrides):
@@ -313,39 +140,6 @@ def observation(**overrides):
     }
     data.update(overrides)
     return data
-
-
-def test_pr_observation_diff_emits_meaningful_events():
-    before = observation()
-    after = observation(state="closed", draft=False, merged=True, head_sha=OTHER,
-                        checks={"state": "green"},
-                        activity={
-                            "issue_comments": {"count": 2, "latest_id": 2, "latest_at": "b"},
-                            "reviews": {"count": 1, "latest_id": 3, "latest_at": "c"},
-                            "review_comments": {"count": 0, "latest_id": None, "latest_at": None},
-                        })
-    result = gh_ops.pr_observation_diff(before, after)
-    kinds = [event["type"] for event in result["events"]]
-    assert result["changed"] is True
-    assert kinds == ["head_changed", "state_changed", "draft_changed", "merged",
-                     "ci_became_green", "issue_comments_changed", "reviews_changed"]
-
-
-def test_pr_observation_diff_identical_is_quiet_and_rejects_wrong_pr():
-    before = observation()
-    result = gh_ops.pr_observation_diff(before, json.loads(json.dumps(before)))
-    assert result["ok"] is True and result["changed"] is False and result["events"] == []
-    with pytest.raises(gh_ops.GhOpsError, match="different pull requests"):
-        gh_ops.pr_observation_diff(before, observation(number=12))
-
-
-def test_pr_diff_cli_reads_snapshots_offline(tmp_path, capsys):
-    before = tmp_path / "before.json"
-    after = tmp_path / "after.json"
-    before.write_text(json.dumps(observation()), encoding="utf-8")
-    after.write_text(json.dumps(observation(checks={"state": "failed"})), encoding="utf-8")
-    assert gh_ops.main(["pr-diff", str(before), str(after)]) == 0
-    assert "ci_failed" in capsys.readouterr().out
 
 
 def test_issue_comment_dry_run_verifies_pr_and_never_posts():
@@ -391,87 +185,13 @@ def test_issue_comment_empty_body_fails_before_http():
     assert stub.calls == []
 
 
-def test_runs_by_sha_and_workflow():
-    data = {"total_count": 1, "workflow_runs": [{"id": 9, "event": "pull_request", "head_sha": HEAD,
-                                                 "status": "completed", "conclusion": "success", "html_url": "u"}]}
-    client, stub = client_for({
-        ("GET", "/repos/octo/demo/actions/runs"): reply(data),
-        ("GET", "/repos/octo/demo/actions/workflows/codeql.yml/runs"): reply(data),
-    })
-    assert gh_ops.runs(REPO, sha=HEAD, client=client)["runs"][0]["id"] == 9
-    assert stub.calls[0]["query"]["head_sha"] == [HEAD]
-    assert gh_ops.runs(REPO, workflow="codeql.yml", client=client)["total_count"] == 1
-    with pytest.raises(gh_ops.GhOpsError):
-        gh_ops.runs(REPO, client=client)
+# --- merge check gate ---------------------------------------------------------
 
 
-def test_workflow_state_exit_codes():
-    client, _ = client_for({("GET", "/repos/octo/demo/actions/workflows/codeql.yml"): reply({"state": "disabled_inactivity"})})
-    assert gh_ops.main(["workflow-state", REPO, "codeql.yml"], client=client) == 1
-
-
-# --- checks-wait ----------------------------------------------------------------------
-
-class FakeClock:
-    def __init__(self):
-        self.now = 0.0
-        self.sleeps = []
-
-    def __call__(self):
-        return self.now
-
-    def sleep(self, seconds):
-        self.sleeps.append(seconds)
-        self.now += seconds
-
-
-def wait(routes, **kwargs):
-    client, stub = client_for(routes)
-    clock = FakeClock()
-    result = gh_ops.checks_wait(REPO, HEAD, client=client, sleep=clock.sleep, clock=clock, interval=10, **kwargs)
-    return result, stub, clock
-
-
-def test_zero_checks_until_timeout_is_not_green():
-    result, _, clock = wait({("GET", f"/repos/octo/demo/commits/{HEAD}/check-runs"): reply({"check_runs": []})},
-                            min_checks=1, timeout=30)
-    assert result["ok"] is False and result["timed_out"] is True
-    assert result["reason"].startswith("timeout: only 0 check run(s)")
-    assert clock.sleeps == [10, 10, 10]
-
-
-def test_checks_wait_polls_until_complete():
-    path = ("GET", f"/repos/octo/demo/commits/{HEAD}/check-runs")
-    result, _, clock = wait({path: [
-        reply({"check_runs": [check_run("unit", conclusion=None, status="in_progress")]}),
-        reply({"check_runs": [check_run("unit"), check_run("lint", conclusion="skipped", run_id=2)]}),
-    ]}, min_checks=2)
-    assert result["ok"] is True and result["by_conclusion"] == {"skipped": 1, "success": 1} and clock.sleeps == [10]
-
-
-def test_checks_wait_failure_reports_annotations(capsys):
-    routes = {
-        ("GET", f"/repos/octo/demo/commits/{HEAD}/check-runs"): reply({"check_runs": [
-            check_run("unit"), check_run("e2e", conclusion="failure", annotations=1, run_id=7)]}),
-        ("GET", "/repos/octo/demo/check-runs/7/annotations"): reply([
-            {"annotation_level": "failure", "title": "tests", "message": "3 failed (py3.12, tested ecfd0ba)"}]),
-    }
-    client, _ = client_for(routes)
-    assert gh_ops.main(["checks-wait", REPO, HEAD, "--min", "2"], client=client) == 1
-    out = capsys.readouterr().out
-    assert "1 check run(s) failed: e2e" in out
-    assert "[failure] tests: 3 failed (py3.12, tested ecfd0ba)" in out
-
-
-def test_all_skipped_is_not_green():
-    result, _, _ = wait({("GET", f"/repos/octo/demo/commits/{HEAD}/check-runs"): reply(
-        {"check_runs": [check_run("a", conclusion="skipped")]})})
-    assert result["ok"] is False and "no check run concluded success" in result["reason"]
-
-
-def test_min_checks_must_be_positive():
-    with pytest.raises(gh_ops.GhOpsError):
-        wait({}, min_checks=0)
+def test_merge_gate_never_counts_zero_or_all_skipped_as_green():
+    assert gh_ops._summarize_checks([], 1)["reason"] == "only 0 check run(s), expected at least 1"
+    skipped = gh_ops._summarize_checks([check_run("a", conclusion="skipped")], 1)
+    assert skipped["ok"] is False and "no check run concluded success" in skipped["reason"]
 
 
 # --- workflow-dispatch ----------------------------------------------------------------
@@ -612,8 +332,8 @@ def test_invalid_sha_is_an_input_error(sha):
 def test_token_is_sent_but_never_printed(monkeypatch, capsys):
     secret = "ghp_" + "S3cr3t" * 5
     monkeypatch.setenv("GITHUB_TOKEN", secret)
-    stub = Stub({("GET", "/repos/octo/demo/pulls/11"): reply({"message": f"Bad credentials {secret}"}, status=401)})
-    code = gh_ops.main(["--json", "pr-status", REPO, "11"], client=gh_ops.Client(transport=stub))
+    stub = Stub({("GET", "/repos/octo/demo/actions/workflows/ci.yml"): reply({"message": f"Bad credentials {secret}"}, status=401)})
+    code = gh_ops.main(["--json", "workflow-dispatch", REPO, "ci.yml", "--ref", "main"], client=gh_ops.Client(transport=stub))
     captured = capsys.readouterr()
     assert code == 2
     assert stub.calls[0]["headers"]["Authorization"] == f"Bearer {secret}"
@@ -624,15 +344,15 @@ def test_token_is_sent_but_never_printed(monkeypatch, capsys):
 def test_forbidden_is_not_reported_as_unconfigured():
     client, _ = client_for({("GET", "/repos/octo/demo/actions/workflows/codeql.yml"): reply({"message": "Resource not accessible"}, 403)})
     with pytest.raises(gh_ops.GhOpsError, match="not evidence that the feature is unconfigured"):
-        gh_ops.workflow_state(REPO, "codeql.yml", client=client)
+        gh_ops.workflow_dispatch(REPO, "codeql.yml", ref="main", client=client)
 
 
 # --- stdlib-only / one-line import ---------------------------------------------------------
 
 def test_runs_with_python_dash_s_and_imports_in_one_line():
     help_run = run_cli(SCRIPTS / "gh_ops.py", "--help", python_options=("-S",))
-    assert help_run.returncode == 0 and "issue-comments" in help_run.stdout
-    one_line = run_command(Command([sys.executable, "-S", "-c", "from gh_ops import pr_merge, issue_comments; print('ok')"]),
+    assert help_run.returncode == 0 and "pr-merge" in help_run.stdout and "issue-comments" not in help_run.stdout
+    one_line = run_command(Command([sys.executable, "-S", "-c", "from gh_ops import pr_merge, pr_create; print('ok')"]),
                            cwd=SCRIPTS)
     assert one_line.stdout.strip() == "ok", one_line.stderr
 
@@ -691,111 +411,6 @@ def test_sync_main_refuses_diverged_local_or_dirty_tree(repos):
     assert gh_ops.sync_main(cwd=str(work), write=True)["reason"] == "working tree has uncommitted changes"
     git(work, "commit", "-am", "local only")
     assert "differs from origin/feature" in gh_ops.sync_main(cwd=str(work), write=True)["reason"]
-
-
-# --- comments-file (offline digest of a saved JSON dump) ----------------------------
-
-def _saved_comments(count=43, size=2000):
-    return [{"id": n, "created_at": f"2026-09-20T14:{n:02d}:00Z",
-             "user": {"login": "claude[bot]" if n == 0 else "myon"}, "body": ("本文 " * size)[:size],
-             "html_url": f"https://github.com/o/r/issues/24#issuecomment-{n}"} for n in range(count)]
-
-
-def test_comments_file_digests_an_oversized_saved_tool_result(tmp_path, capsys):
-    path = tmp_path / "mcp-github-issue_read.txt"
-    path.write_text(json.dumps(_saved_comments(), ensure_ascii=False), encoding="utf-8")  # ~90k chars, 1 line
-    assert gh_ops.main(["comments-file", str(path), "--preview", "40"]) == 0
-    lines = capsys.readouterr().out.splitlines()
-    assert lines[0] == f"{path} -- 43 comment(s)"
-    assert len(lines) == 44 and max(len(line) for line in lines[1:]) < 120
-    assert lines[1].startswith("[0] 2026-09-20T14:00:00Z claude[bot] 2000 chars: 本文")
-
-
-def test_comments_file_reads_save_output_from_stdin_and_filters(monkeypatch):
-    saved = {"issue": {"title": "Roadmap", "state": "open"}, "comments": _saved_comments(3, 10)}
-    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(saved)))
-    result = gh_ops.comments_file("-", author="myon", last=1, show=(0,))
-    assert (result["title"], result["total_comments"]) == ("Roadmap", 3)
-    assert [row["index"] for row in result["comments"]] == [2]
-    assert result["shown"] == {0: saved["comments"][0]["body"]}
-
-
-def test_comments_file_rejects_non_comment_json(tmp_path):
-    path = tmp_path / "x.json"
-    path.write_text('{"not": "comments"}', encoding="utf-8")
-    assert gh_ops.main(["comments-file", str(path)]) == 2
-    path.write_text("not json", encoding="utf-8")
-    with pytest.raises(gh_ops.GhOpsError, match="not JSON"):
-        gh_ops.comments_file(str(path))
-
-
-def test_comments_file_runs_offline_without_a_token(tmp_path):
-    path = tmp_path / "c.json"
-    path.write_text(json.dumps(_saved_comments(2, 5)), encoding="utf-8")
-    env = {k: v for k, v in os.environ.items() if k not in {"GITHUB_TOKEN", "GH_TOKEN"}}
-    env.update(PYTHONIOENCODING="utf-8", HTTPS_PROXY="http://127.0.0.1:9", HTTP_PROXY="http://127.0.0.1:9")
-    done = run_cli(SCRIPTS / "gh_ops.py", "comments-file", path, "--last", "1", python_options=("-S",), env=env)
-    assert done.returncode == 0, done.stderr
-    assert done.stdout.splitlines()[1].startswith("[1] 2026-09-20T14:01:00Z myon 5 chars: ")
-
-
-# --- pr-for-branch -----------------------------------------------------------------
-
-def test_pr_for_branch_lists_matches_with_an_owner_qualified_head(capsys):
-    pulls = [{"number": 61, "state": "closed", "merged_at": "2026-09-26T17:00:00Z", "draft": False,
-              "head": {"sha": "f534c03af3d5aaaa"}, "base": {"ref": "main"}, "title": "feat: P7",
-              "html_url": "https://github.com/octo/demo/pull/61"}]
-    client, stub = client_for({("GET", "/repos/octo/demo/pulls"): reply(pulls)})
-    assert gh_ops.main(["pr-for-branch", REPO, "claude/x"], client=client) == 0
-    assert capsys.readouterr().out.strip() == (
-        '#61 merged head=f534c03af3d5 -> main "feat: P7" https://github.com/octo/demo/pull/61')
-    assert stub.calls[0]["query"]["head"] == ["octo:claude/x"]
-    assert stub.calls[0]["query"]["state"] == ["all"]
-
-
-def test_pr_for_branch_without_a_pr_is_exit_1(capsys):
-    client, stub = client_for({("GET", "/repos/octo/demo/pulls"): reply([])})
-    assert gh_ops.main(["pr-for-branch", REPO, "fork:feature", "--state", "open"], client=client) == 1
-    assert capsys.readouterr().out.strip() == "no open PR with head fork:feature"
-    assert stub.calls[0]["query"]["head"] == ["fork:feature"]
-
-
-# --- open-prs (cross-repository) ----------------------------------------------------
-
-def test_open_prs_lists_across_repositories(capsys):
-    items = [{"repository_url": "https://api.github.com/repos/octo/web", "number": 7, "draft": True,
-              "updated_at": "2026-09-26T16:00:00Z", "user": {"login": "octo"}, "title": "feat: a",
-              "html_url": "https://github.com/octo/web/pull/7"},
-             {"repository_url": "https://api.github.com/repos/octo/demo", "number": 3,
-              "updated_at": "2026-09-25T10:00:00Z", "user": {"login": "bot"}, "title": "fix: b",
-              "html_url": "https://github.com/octo/demo/pull/3"}]
-    client, stub = client_for({("GET", "/search/issues"): reply({"total_count": 5, "items": items})})
-    assert gh_ops.main(["open-prs", "octo", "--limit", "2"], client=client) == 0
-    assert capsys.readouterr().out.splitlines() == [
-        "5 open PR(s) for octo (showing 2)",
-        'octo/web#7 draft 2026-09-26 octo "feat: a" https://github.com/octo/web/pull/7',
-        'octo/demo#3 2026-09-25 bot "fix: b" https://github.com/octo/demo/pull/3',
-    ]
-    assert stub.calls[0]["query"]["q"] == ["is:pr is:open archived:false user:octo"]
-
-
-def test_open_prs_org_qualifier_and_none_is_exit_1(capsys):
-    client, stub = client_for({("GET", "/search/issues"): reply({"total_count": 0, "items": []})})
-    assert gh_ops.main(["open-prs", "acme", "--org"], client=client) == 1
-    assert stub.calls[0]["query"]["q"] == ["is:pr is:open archived:false org:acme"]
-
-
-def test_open_prs_repos_use_repository_scoped_endpoints(capsys):
-    client, stub = client_for({
-        ("GET", "/repos/octo/web/pulls"): reply([{"number": 1, "updated_at": "2026-09-20T00:00:00Z",
-                                                  "user": {"login": "a"}, "title": "old", "html_url": "u1"}]),
-        ("GET", "/repos/octo/demo/pulls"): reply([{"number": 9, "updated_at": "2026-09-26T00:00:00Z", "draft": True,
-                                                   "user": {"login": "b"}, "title": "new", "html_url": "u9"}]),
-    })
-    assert gh_ops.main(["open-prs", "octo", "--repos", "web,demo"], client=client) == 0
-    assert capsys.readouterr().out.splitlines() == [
-        "2 open PR(s) for octo", 'octo/demo#9 draft 2026-09-26 b "new" u9', 'octo/web#1 2026-09-20 a "old" u1']
-    assert [call["query"]["state"] for call in stub.calls] == [["open"], ["open"]]
 
 
 # --- pr-body-set ------------------------------------------------------------------
@@ -1067,163 +682,16 @@ def test_url_cli_needs_no_client_or_token(monkeypatch):
     assert gh_ops.main(["url", "raw", REPO, "main", "a.py"]) == 0
 
 
-# --- read-only repository counts / open Issues ------------------------------------
-
-def count_routes(repo=REPO, issues=(), commits=(), branch="main"):
-    return {
-        ("GET", f"/repos/{repo}"): reply({"default_branch": branch, "open_issues_count": 999}),
-        ("GET", f"/repos/{repo}/issues"): reply(list(issues)),
-        ("GET", f"/repos/{repo}/commits"): reply(list(commits)),
-    }
-
-
-def test_repo_counts_zero_is_success_and_human_columns(capsys):
-    client, stub = client_for(count_routes())
-    assert gh_ops.main(["repo-counts", "octo", "--repos", "demo"], client=client) == 0
-    assert capsys.readouterr().out.splitlines() == [
-        "repo  open issues  open PRs  commits", "octo/demo  0  0  0"]
-    assert stub.methods == ["GET"] * 3
-    assert stub.calls[0]["query"] == {"per_page": ["100"], "state": ["open"]}
-    assert stub.calls[-1]["query"]["sha"] == ["main"]
-
-
-@pytest.mark.parametrize("org,endpoint", [(True, "/orgs/octo/repos"), (False, "/users/octo/repos")])
-def test_repo_counts_empty_owner(org, endpoint):
-    client, stub = client_for({("GET", endpoint): reply([])})
-    result = gh_ops.repo_counts("octo", org=org, client=client)
-    assert result["ok"] and result["repositories"] == []
-    assert result["repository_count"] == 0
-    assert result["totals"] == {"open_issues": 0, "open_prs": 0, "commits": 0}
-    assert stub.methods == ["GET"]
-
-
-def test_repo_counts_explicit_multiple_repos_mixed_and_json(capsys):
-    routes = count_routes(issues=[{"number": 1}, {"number": 2, "pull_request": {}}], commits=[{"sha": HEAD}])
-    routes.update(count_routes("octo/web", issues=[{"number": 3, "pull_request": None}],
-                               commits=[{"sha": HEAD}, {"sha": OTHER}], branch="trunk"))
-    client, stub = client_for(routes)
-    assert gh_ops.main(["--json", "repo-counts", "octo", "--org", "--repos", " web,demo,web "], client=client) == 0
-    result = json.loads(capsys.readouterr().out)
-    assert result["repositories"] == [
-        {"repo": REPO, "open_issues": 1, "open_prs": 1, "commits": 1, "default_branch": "main"},
-        {"repo": "octo/web", "open_issues": 0, "open_prs": 1, "commits": 2, "default_branch": "trunk"}]
-    assert result["totals"] == {"open_issues": 1, "open_prs": 2, "commits": 3}
-    assert result["commit_scope"] == "default_branch"
-    assert result["repository_count"] == 2
-    assert stub.methods == ["GET"] * 6
-    assert stub.calls[-1]["query"]["sha"] == ["trunk"]
-
-
-def test_repo_counts_paginates_repositories_issues_and_commits_beyond_fifty_pages():
-    def pages(path, data):
-        def route(parts, body):
-            page = int(urllib.parse.parse_qs(parts.query).get("page", ["1"])[0])
-            link = f'<https://api.github.com{path}?per_page=100&page={page + 1}>; rel="next"' if page < len(data) else None
-            return reply(data[page - 1], link=link)
-        return route
-    routes = count_routes()
-    routes.update(count_routes("octo/web"))
-    routes[("GET", "/orgs/octo/repos")] = pages("/orgs/octo/repos", [
-        [{"full_name": "octo/web", "archived": True}], [{"full_name": REPO}]])
-    routes[("GET", f"/repos/{REPO}/issues")] = pages(f"/repos/{REPO}/issues", [
-        [{"number": 1}, {"number": 2, "pull_request": {}}], [{"number": 3}]])
-    routes[("GET", f"/repos/{REPO}/commits")] = pages(f"/repos/{REPO}/commits", [[{"sha": str(i)}] for i in range(51)])
-    client, stub = client_for(routes)
-    result = gh_ops.repo_counts("octo", org=True, client=client)
-    assert result["totals"] == {"open_issues": 2, "open_prs": 1, "commits": 51}
-    assert result["repository_count"] == 2
-    assert set(stub.methods) == {"GET"}
-
-
-def test_repo_counts_empty_git_repository_is_zero():
-    routes = count_routes()
-    routes[("GET", f"/repos/{REPO}/commits")] = reply({"message": "Git Repository is empty.", "status": "409"}, status=409)
-    client, _ = client_for(routes)
-    assert gh_ops.repo_counts("octo", repos=("demo",), client=client)["totals"]["commits"] == 0
-
-
-@pytest.mark.parametrize("status", [403, 404, 409, 500])
-def test_repo_counts_errors_do_not_become_zero(status, capsys):
-    routes = count_routes()
-    routes[("GET", f"/repos/{REPO}/commits")] = reply({"message": "unavailable"}, status=status)
-    client, stub = client_for(routes)
-    assert gh_ops.main(["--json", "repo-counts", "octo", "--repos", "demo"], client=client) == 2
-    captured = capsys.readouterr()
-    assert captured.out == "" and f"HTTP {status}" in captured.err
-    assert set(stub.methods) == {"GET"}
-
-
-def test_open_issues_excludes_prs_and_paginates(capsys):
-    routes = {
-        ("GET", f"/repos/{REPO}/issues"): [
-            reply([{"number": 1, "title": "todo", "html_url": "u1"}, {"number": 2, "pull_request": {}}],
-                  link=f'<https://api.github.com/repos/{REPO}/issues?state=open&per_page=100&page=2>; rel="next"'),
-            reply([{"number": 3, "title": "next", "html_url": "u3"}])],
-        ("GET", "/repos/octo/web/issues"): reply([]),
-    }
-    client, stub = client_for(routes)
-    assert gh_ops.main(["--json", "open-issues", "octo", "--repos", "demo,web"], client=client) == 0
-    result = json.loads(capsys.readouterr().out)
-    assert result["total"] == 2
-    assert [row["number"] for row in result["issues"]] == [1, 3]
-    assert all(row["repo"] == REPO for row in result["issues"])
-    assert stub.calls[1]["query"]["page"] == ["2"]
-    assert set(stub.methods) == {"GET"}
-
-
-def test_open_issues_zero_human_and_org_enumeration(capsys):
-    client, _ = client_for({("GET", "/orgs/octo/repos"): reply([{"full_name": REPO}]),
-                            ("GET", f"/repos/{REPO}/issues"): reply([])})
-    assert gh_ops.main(["open-issues", "octo", "--org"], client=client) == 0
-    assert capsys.readouterr().out.strip() == "0 open Issue(s) for octo"
+# --- REST pagination guard ----------------------------------------------------
 
 
 @pytest.mark.parametrize("link,error", [
     ('<https://evil.example/items>; rel="next"', "outside the API host"),
     (f'<https://api.github.com/repos/{REPO}/issues?page=2>; rel="next"', "repeated pagination")])
-def test_counts_reject_unsafe_or_cyclic_pagination(link, error):
-    routes = count_routes()
-    routes[("GET", f"/repos/{REPO}/issues")] = reply([], link=link)
-    client, _ = client_for(routes)
+def test_all_items_rejects_unsafe_or_cyclic_pagination(link, error):
+    client, _ = client_for({("GET", f"/repos/{REPO}/issues"): reply([], link=link)})
     with pytest.raises(gh_ops.GhOpsError, match=error):
-        gh_ops.repo_counts("octo", repos=("demo",), client=client)
-
-
-def test_counts_validates_all_explicit_repos_before_any_http():
-    client, stub = client_for({})
-    with pytest.raises(gh_ops.GhOpsError):
-        gh_ops.repo_counts("octo", repos=("demo", "../bad"), client=client)
-    assert stub.calls == []
-
-
-def test_counts_cli_stdlib_only_under_python_s():
-    code = '''import gh_ops
-calls = []
-def transport(method, url, body, headers):
-    calls.append(method)
-    return gh_ops.Response(200, [])
-assert gh_ops.main(["--json", "repo-counts", "octo", "--org"],
-                   client=gh_ops.Client(transport=transport)) == 0
-assert calls == ["GET"]
-'''
-    result = run_command(Command([sys.executable, "-S", "-c", code]), cwd=SCRIPTS)
-    assert result.returncode == 0, result.stderr
-    assert json.loads(result.stdout)["totals"] == {"open_issues": 0, "open_prs": 0, "commits": 0}
-
-
-def test_missing_remote_head_preserves_unknown_comparison():
-    client, _ = client_for({("GET", "/repos/octo/demo/pulls/11"): reply(pr_payload(head={}))})
-    result = gh_ops.compare_pr_head_identity(REPO, 11, {"sha": HEAD}, client=client)
-    assert result["comparable"] is False and result["same"] is None
-
-
-def test_both_checks_interfaces_reject_zero_minimum():
-    client, stub = client_for({})
-    with pytest.raises(gh_ops.GhOpsError):
-        gh_ops.checks_status(REPO, HEAD, min_checks=0, client=client)
-    with pytest.raises(ValueError):
-        gh_identity.checks_for_sha(REPO, HEAD, min_checks=0)
-    assert stub.calls == []
+        list(gh_ops._all_items(client, f"/repos/{REPO}/issues"))
 
 
 @pytest.mark.parametrize('case', ['limit', 'cycle', 'missing', 'changed'])
@@ -1258,27 +726,6 @@ def test_last_check_page_failure_prevents_merge():
     result = gh_ops.pr_merge(REPO, 11, sha=HEAD, write=True, client=client)
     assert not result['ok']
     assert 'PUT' not in stub.methods
-
-
-def test_default_pr_status_uses_canonical_transport(monkeypatch):
-    seen = []
-    def request(method, path):
-        seen.append((method, path))
-        return pr_payload()
-    monkeypatch.setattr(gh_identity, "request", request)
-    assert gh_ops.pr_status(REPO, 11)["head_sha"] == HEAD
-    assert seen == [("GET", "repos/octo/demo/pulls/11")]
-
-
-def test_default_open_prs_uses_bounded_canonical_search(monkeypatch):
-    seen = []
-    def search(query, **kwargs):
-        seen.append((query, kwargs))
-        return {"items": [], "total_count": 7, "complete": False, "truncated": True}
-    monkeypatch.setattr(gh_identity, "search", search)
-    result = gh_ops.open_prs("octo", org=True, limit=5)
-    assert result["total"] == 7 and result["truncated"] and not result["complete"]
-    assert seen == [("is:open archived:false org:octo", {"kind": "pr", "max_items": 5})]
 
 
 # --- pr-merge --ignore -------------------------------------------------------------------

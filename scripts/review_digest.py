@@ -1,4 +1,4 @@
-"""Offline, source-linked attribution from gh_ops issue-comments --save or REST rows."""
+"""Offline, source-linked attribution from full REST comment rows (for example `ghi get ... --json`)."""
 import argparse
 from collections import Counter
 import json
@@ -7,7 +7,13 @@ import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from gh_ops import _preview, gh_identity
+from gh_ops import gh_identity
+
+
+def _preview(text, limit):
+    flat = " ".join(text.split())
+    return flat if len(flat) <= limit else flat[: max(limit - 1, 0)] + "…"
+
 
 HEAD = re.compile(r"^(?:[-*] +)?head(?:_sha)?[:：] *`?([a-f0-9]{7,40})`?(?=$|[ (（])", re.I)
 HEADER = re.compile(r"^(from|to):\s*(.+)$", re.I)
@@ -116,7 +122,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         data = json.loads(sys.stdin.read() if args.file == "-" else Path(args.file).read_text())
-        comments = data.get("comments") if isinstance(data, dict) else data
+        comments = (data.get("comments", data.get("data")) if isinstance(data, dict) else data)
         print(json.dumps(digest(comments, args.head, args.keep), ensure_ascii=False))
     except (OSError, ValueError) as error:
         parser.exit(2, f"review-digest: {error}\n")

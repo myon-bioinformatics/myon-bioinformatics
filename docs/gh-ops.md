@@ -8,10 +8,12 @@ separate copies of the generic operation/parity tests.
 ```sh
 python -S vendor_sync.py check --manifest vendor.lock.json
 python -S gh_ops.py --help
-python -S gh_ops.py --json pr-observe OWNER/REPO 24
-python -S gh_ops.py --json-errors pr-status OWNER/REPO 24
-python -S gh_ops.py comments-file comments.json --last 5
+python -S gh_ops.py --json-errors pr-merge OWNER/REPO 24 --sha HEAD_SHA --min-checks 3
 ```
+
+📖 Reads go to GHI (`gh_identity.py`): `ghi pr-status`, `ghi comments`, `ghi checks`,
+`ghi wait-checks`, `ghi runs`, `ghi search`, `ghi get`. `gh_ops.py` keeps only the
+reads a write needs as its own preconditions.
 
 Flags are matched in full. `--json` prints the result on stdout and leaves stdout
 empty when the command exits 2. `--json-errors` adds one object
@@ -24,18 +26,15 @@ the same unmodified source supports an adjacent enrolled `gh_identity.py` (also
 compatible with installation as top-level modules). An unavailable enrolled
 module is an import error; no package/environment fallback or download occurs.
 
-The CLI, injectable Client/Response transport, return shapes and explicit write
-preconditions are preserved by the transfer. Read-only/dry-run operations remain
-read-only; this migration does not execute network writes. GHI remains the owner
-of SHA comparison and pure checks classification. gh_ops owns the compatibility
-output, PR observation/diff, pagination, workflow dispatch and operation
-orchestration. The write-overlap audit in `docs/gh-ops-write-overlap.md` records
+The injectable Client/Response transport and explicit write preconditions
+stay with the writes. Dry runs never issue an HTTP write. GHI owns every
+GitHub read (PR state, comments, checks, runs, search, observation/diff), SHA
+comparison and checks classification; gh_ops owns writes, their precondition
+reads, workflow dispatch and operation orchestration. The write-overlap audit in `docs/gh-ops-write-overlap.md` records
 the other parent files that still commit, push, or call the GitHub write API.
 
-The parent suite contains the former consumer unit tests plus #48/#49's useful
-coverage. It tests missing PR heads as unknown, SHA normalization/mismatch,
-PR fields, success/skipped, all-skipped, all-neutral, failure/cancellation,
-annotations, and rejection of min_checks=0. Consumer tests should instead prove
+The parent suite covers the write paths and the merge gate (success/skipped,
+all-skipped, all-neutral, failure/cancellation, zero checks). Consumer tests should instead prove
 locked source identity, CLI/import compatibility, and actual staging/packaging.
 
 Parent PR #52 uses the same `vendor/gh_identity.py`/license destinations and
@@ -47,11 +46,11 @@ canonical promotion and compatibility tests.
 
 | Concern | Owner | Examples |
 |--------|--------|----------|
-| Cross-repo GitHub REST reads, PR/CI observation, explicit writes | Parent `gh_ops.py` | `pr-observe`, `checks-wait`, `file-put --write`, `commit-files --write`, `pr-create --write`, `pr-merge --write`, `pr-retarget --write`, `run-rerun --write`, `branch-delete --write` |
+| Explicit GitHub writes (with their own precondition reads) | Parent `gh_ops.py` | `file-put --write`, `commit-files --write`, `pr-create --write`, `pr-merge --write`, `pr-retarget --write`, `run-rerun --write`, `branch-delete --write` |
 | Local git writes on an enrolled checkout (explicit paths only) | Parent `gh_ops.py` | `git-commit --message-file msg.txt path/to/file --write` (optional `--push` with `--write`) |
 | Subtree split push from a monorepo to a NEW child branch | Parent `gh_ops.py` | `subtree-push --prefix DIR --remote URL --branch sync/x` (plan), add `--write` to push |
 | GitHub Pages delivery evidence (deploy API + HTTP/bytes/text) | Parent `publish_check.py` | `publish_check.py --site … --repo OWNER/OWNER.github.io` |
-| Search, existence checks, SHA comparison, pure check classification | `gh_identity.py` | Consumer-vendored read-only inventory and checks helpers |
+| Every GitHub read: PR/CI observation, comments, checks, runs, search, SHA comparison | `gh_identity.py` | `pr-status`, `observe-pr`, `comments`, `checks`, `wait-checks`, `runs`, `get` |
 
 Consumers should vendor `gh_ops.py` and the parent `LICENSE` directly from this
 repository. After `gh_ops.py` changes land on the parent default branch, each
@@ -534,7 +533,7 @@ python -S gh_ops.py issue-edit OWNER/REPO 88 --append-body-file note.md --state 
 Save full REST comments and pass the actual PR head to the offline reader.
 
 ```sh
-python -S gh_ops.py issue-comments OWNER/REPO NUMBER --save thread.json
+python -S vendor/gh_identity.py get repos/OWNER/REPO/issues/NUMBER/comments -q per_page=100 > thread.json
 python -S scripts/review_digest.py thread.json --head FULL_HEAD_SHA --keep 2
 ```
 
