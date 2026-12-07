@@ -2,7 +2,7 @@
 
 Start with stdlib Python / Node built-ins and add native capabilities only when
 their implementation benefit justifies the dependency and maintenance cost.
-This first slice describes two configurations; it does not install, benchmark,
+This slice describes one live configuration; it does not install, benchmark,
 launch workers, replace Docker, or distribute anything to children.
 See the [small-runtime principle](small-runtime-principles.md).
 
@@ -10,14 +10,13 @@ The [current cross-repository screening and setup guide](nano-environments.md)
 extends the existing dependency survey, not this planner's v1 contract. It
 separates already-stdlib cores, optional features and real production packages;
 its source observations and installation recipes are not executed or measured
-runtime profiles. Both profiles below and their null evidence remain unchanged.
+runtime profiles.
 
-## Two initial configurations
+## Configuration
 
 | Profile | Runtime requirements | Optional / separate work |
 |---|---|---|
 | `stdlib-core` | Python 3.9+ and its `json` module; no third-party package | Parent-owned `py_launch.cjs` (Node→Python) and the locked `cli_args.run_node` (Python→Node), with Node 26+ only when the bridge is needed |
-| `aoi-numeric-native` | Aoi `shrink/numpy_min.py`, Python 3.11+, `ctypes`; candidate target Debian 13 / amd64 / glibc, LP64 32-bit integers, listed BLAS/LAPACK symbols and package versions | Node bridge is not needed for numeric work. Research-wide NumPy/Polars, browser, model and developer environments are separate |
 
 `runtime-profiles.json` is descriptive metadata, **not a second adoption ledger**.
 The core source references point to existing advisory `vendor-catalog.json`
@@ -26,22 +25,10 @@ references. Actual consumer adoption still uses `vendor-consumers.json`,
 `child-heads.json` and `vendor-lock/1`, with source/byte/license checks. None of
 those records change here. See [vendor automation](vendor-automation.md).
 
-The Aoi reference is explicitly **not adopted**. Its source URL is frozen at
-the reviewed upstream merge SHA. Package versions reproduce the declarations
-in the [upstream backend workflow](https://github.com/myon-bioinformatics/Aoi/blob/2f6907f69856a0f1b1570a039d1feefcf6b2edea/.github/workflows/numpy-min-backends.yml):
-`liblapack3=3.12.1-6`, `libblas3=3.12.1-6`, `libgfortran5=14.2.0-19`.
-Debian 13 / amd64 is the deliberately narrow candidate target here, **not a new
-claim that this planner verified that platform or any library binary**. Ubuntu,
-other releases/architectures, musl and ILP64 require separately reviewed profiles.
-SONAME, complete Fortran calling convention, library origin/hash, loader search
-path and transitive dependencies remain unverified; symbol names and integer
-width alone do not certify an ABI. No `.so` is loaded by this planner.
-
-The source can use a pure-Python fallback, but this profile specifically requests
-native capability. A mismatch is reported, not silently changed to a fallback.
-Its [decomposition-v2 contract](https://github.com/myon-bioinformatics/Aoi/blob/2f6907f69856a0f1b1570a039d1feefcf6b2edea/docs/contracts/numpy-min-acceptance-v2.md)
-does not promise complete NumPy compatibility, identical rankings or universal
-numerical error bounds. A pure backend needs its own explicit selection and tests.
+The former `aoi-numeric-native` profile described Aoi's `numpy_min` LAPACK backend; `numpy_min` was
+retired (2026-12-07) and NumPy is used directly. The planner's native checks (platform, ABI, symbols,
+package versions) are exercised with the invented `native-lapack-example` in
+`tests/fixtures/runtime_plan/profiles.json`.
 
 ## Read-only CLI and Python API
 
@@ -49,8 +36,8 @@ All facts are explicitly supplied. The included fixture is **invented test data*
 not an inventory of this machine or proof that packages are installable.
 
 ```sh
-python -S tools/runtime_plan.py --profiles runtime-profiles.json \
-  --profile aoi-numeric-native \
+python -S tools/runtime_plan.py --profiles tests/fixtures/runtime_plan/profiles.json \
+  --profile native-lapack-example \
   --environment tests/fixtures/runtime_plan/synthetic-debian13-amd64.json
 ```
 

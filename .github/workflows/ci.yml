@@ -91,7 +91,7 @@ jobs:
         with:
           candidate-versions: "3.12"
           case: >-
-            {"script":"tools/runtime_plan.py","args":["--profiles","runtime-profiles.json","--profile","aoi-numeric-native","--environment","tests/fixtures/runtime_plan/synthetic-debian13-amd64.json"]}
+            {"script":"tools/runtime_plan.py","args":["--profiles","tests/fixtures/runtime_plan/profiles.json","--profile","native-lapack-example","--environment","tests/fixtures/runtime_plan/synthetic-debian13-amd64.json"]}
 
   pytest:
     runs-on: ubuntu-latest

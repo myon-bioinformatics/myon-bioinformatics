@@ -11,13 +11,13 @@ FIXTURES = ROOT / "tests/fixtures/runtime_plan"
 
 class RuntimePlanTests(unittest.TestCase):
     def setUp(self):
-        self.manifest = runtime.load_json(ROOT / "runtime-profiles.json")
+        self.manifest = runtime.load_json(FIXTURES / "profiles.json")
         self.environment = runtime.load_json(FIXTURES / "synthetic-debian13-amd64.json")
 
-    def plan(self, profile="aoi-numeric-native"):
+    def plan(self, profile="native-lapack-example"):
         return runtime.plan(self.manifest, profile, self.environment)
 
-    def assert_status(self, status, profile="aoi-numeric-native"):
+    def assert_status(self, status, profile="native-lapack-example"):
         result = self.plan(profile)
         self.assertEqual(result["static_requirements_status"], status)
         self.assertFalse(result["execution_ready"])
@@ -81,14 +81,17 @@ class RuntimePlanTests(unittest.TestCase):
     def test_catalog_sources_refer_to_existing_advisory_entries(self):
         catalog = runtime.load_json(ROOT / "vendor-catalog.json")
         entries = {(item["repository"], item["source"]) for item in catalog["tools"]}
-        core = self.manifest["profiles"]["stdlib-core"]
+        live = runtime.load_json(ROOT / "runtime-profiles.json")
+        self.assertEqual(set(live["profiles"]), {"stdlib-core"})  # the numpy_min native profile is retired
+        self.assertEqual(live["profiles"]["stdlib-core"], self.manifest["profiles"]["stdlib-core"])
+        core = live["profiles"]["stdlib-core"]
         for source in core["sources"]:
             self.assertEqual(source["ledger"], "vendor-catalog.json")
             self.assertIn((source["repository"], source["path"]), entries)
             self.assertIsNone(source["evidence_url"])
-        numeric = self.manifest["profiles"]["aoi-numeric-native"]["sources"][0]
+        numeric = self.manifest["profiles"]["native-lapack-example"]["sources"][0]
         self.assertIsNone(numeric["ledger"])
-        self.assertIn("/2f6907f69856a0f1b1570a039d1feefcf6b2edea/", numeric["evidence_url"])
+        self.assertIn("/0123456789abcdef0123456789abcdef01234567/", numeric["evidence_url"])
 
     def test_unknown_fields_and_missing_fields_fail_closed(self):
         for container in (self.manifest, self.manifest["profiles"]["stdlib-core"],
@@ -135,7 +138,7 @@ class RuntimePlanTests(unittest.TestCase):
             runtime.validate_manifest(self.manifest)
 
     def test_symbols_and_presence_expected_values_are_strict(self):
-        checks = self.manifest["profiles"]["aoi-numeric-native"]["requirements"]["runtime"]
+        checks = self.manifest["profiles"]["native-lapack-example"]["requirements"]["runtime"]
         symbols = next(check for check in checks if check["kind"] == "contains_all")
         original = symbols["expected"]
         for value in [[], ["x", "x"], [True], "x"]:
@@ -164,10 +167,10 @@ class RuntimePlanTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     runtime.validate_manifest(self.manifest)
         source["path"] = "py_launch.cjs"
-        upstream = self.manifest["profiles"]["aoi-numeric-native"]["sources"][0]
+        upstream = self.manifest["profiles"]["native-lapack-example"]["sources"][0]
         original = upstream["evidence_url"]
-        for url in [original.replace("2f6907f69856a0f1b1570a039d1feefcf6b2edea", "main"),
-                    original.replace("/Aoi/", "/other/"), original + "?x=1",
+        for url in [original.replace("0123456789abcdef0123456789abcdef01234567", "main"),
+                    original.replace("/native-numeric/", "/other/"), original + "?x=1",
                     "file:///tmp/code.py", "https://example.com/code.py"]:
             with self.subTest(url=url):
                 upstream["evidence_url"] = url
@@ -268,8 +271,8 @@ class RuntimePlanTests(unittest.TestCase):
                                                        ("unknown.json", 1, "unknown")]:
             stdout, stderr = io.StringIO(), io.StringIO()
             with redirect_stdout(stdout), redirect_stderr(stderr):
-                code = runtime.main(["--profiles", str(ROOT / "runtime-profiles.json"),
-                                     "--profile", "aoi-numeric-native", "--environment", str(FIXTURES / fixture)])
+                code = runtime.main(["--profiles", str(FIXTURES / "profiles.json"),
+                                     "--profile", "native-lapack-example", "--environment", str(FIXTURES / fixture)])
             self.assertEqual(code, expected_code)
             result = json.loads(stdout.getvalue())
             self.assertEqual(result["static_requirements_status"], expected_status)
