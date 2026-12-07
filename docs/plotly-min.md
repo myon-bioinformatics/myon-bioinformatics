@@ -9,7 +9,7 @@ The figure is plotly's own JSON, so `to_dict` / `to_json` / `write_html` feed pl
 | Category | API |
 |---|---|
 | Figure | `Figure(data, layout)` (also `Figure(dict)`), `add_trace`, `update_layout`, `add_shape`, `add_annotation`, `add_vline`, `add_hline`, `to_dict` / `to_plotly_json`, `to_json` |
-| Traces | `Scatter` (`mode` lines / markers / text, `line`, `marker`, `fill` `tozeroy` / `toself`), `Bar` (`orientation`, `base`, `marker.color`, `marker.line`, `text`), `Waterfall` (`measure` absolute / relative / total), `Sankey` (`node.label` / `color` / `pad` / `thickness`, `link.source` / `target` / `value` / `color`), `Heatmap` (`z`, `x`, `y` on numeric or category axes, `zmin` / `zmax`, `colorscale` name or list, `xgap` / `ygap`, `texttemplate` `%{z}` / `%{text}` with a contrasting colour, colour bar), `Pie` (see static pie / donut below) |
+| Traces | `Scatter` (`mode` lines / markers / text, `line`, `marker`, `fill` `tozeroy` / `toself`, `cliponaxis`), `Bar` (`orientation`, `base`, `marker.color`, `marker.line`, `text`), `Waterfall` (`measure` absolute / relative / total), `Sankey` (`node.label` / `color` / `pad` / `thickness`, `link.source` / `target` / `value` / `color`), `Heatmap` (`z`, `x`, `y` on numeric or category axes, `zmin` / `zmax`, `colorscale` name or list, `xgap` / `ygap`, `texttemplate` `%{z}` / `%{text}` with a contrasting colour, colour bar), `Pie` (see static pie / donut below) |
 | Keywords | plotly's magic underscores (`line_color=...` → `{"line": {"color": ...}}`), bare string titles (→ `{"text": ...}`) |
 | Layout | Subplots: every (`xaxis`, `yaxis`) pair the traces name (`xaxis="x2"` → `layout.xaxis2`, as plotly.js; `x2axis` is not read) is a plot area placed by the axes' `domain`; `scaleanchor` / `scaleratio`; `barmode` group / overlay / stack / relative, `bargap`; `legend` `x` / `y` / `xanchor` / `yanchor` / `font`; `template={}` or `"none"` gives plotly.js's own look (white, `#eee` grid, d3 colours), otherwise plotly.py's default |
 | Text | plotly's markup in titles, names, ticks and annotations: `<br>` lines, `<b>` bold, the other markup tags (`<i>`, `<sup>`, `<span>`, …) keep their text, HTML entities decode |
@@ -17,6 +17,10 @@ The figure is plotly's own JSON, so `to_dict` / `to_json` / `write_html` feed pl
 | Namespace | `graph_objects` (`go = plotly_min.graph_objects`) |
 
 Text uses `FONT` (`Meiryo, メイリオ, sans-serif`, the same stack as DRAgoWing) unless `layout.font.family` is set. `write_html` also puts `FONT` into the layout when the figure sets no font, so the browser view matches the SVG. Meiryo cannot be bundled; other systems fall back to their sans-serif.
+
+### Scatter clipping
+
+By default all Cartesian scatter geometry stays clipped to its own plot area. An explicit `cliponaxis=False` removes that clip only from the trace's markers and text, keeping line paths, fills, other traces, and the outer SVG viewport unchanged. This lets graph labels extend into reserved margins without changing their data coordinates, text, or identity. It is not a guarantee of text fit, contrast, or overlap; those still need real-browser observations.
 
 ### Static pie / donut
 

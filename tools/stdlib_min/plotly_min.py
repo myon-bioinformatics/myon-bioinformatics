@@ -634,18 +634,28 @@ def _cartesian(svg: _Svg, fig: Figure, box, theme: dict) -> None:
                 svg.line(left, p, right, p, color, 2) if horizontal else svg.line(p, top, p, bottom, color, 2)
         clip = f'plot-area-{n}'
         svg.raw(f'<clipPath id="{clip}"><rect x="{_n(left)}" y="{_n(top)}" width="{_n(right - left)}" '
-                f'height="{_n(bottom - top)}"/></clipPath><g clip-path="url(#{clip})">')
+                f'height="{_n(bottom - top)}"/></clipPath>')
+        clip_group = f'<g clip-path="url(#{clip})">'
         mine = [t for t in traces if (t.get('xaxis', 'x'), t.get('yaxis', 'y')) == (xr, yr)]
         bars = [t for t in mine if t['type'] in ('bar', 'waterfall')]
+        clipped = False
         for t in mine:
+            outside = t['type'] == 'scatter' and t.get('cliponaxis') is False
+            if clipped and outside:
+                svg.raw('</g>')
+                clipped = False
+            elif not clipped and not outside:
+                svg.raw(clip_group)
+                clipped = True
             i = fig.data.index(t)
             if t['type'] == 'heatmap':
                 _heatmap(svg, t, ax, ay)
             elif t['type'] in ('bar', 'waterfall'):
                 _bars(svg, t, i, ax, ay, bars.index(t), len(bars), lay, stacks.get(id(t)), theme)
             elif t['type'] == 'scatter':
-                _scatter(svg, t, i, ax, ay, theme)
-        svg.raw('</g>')
+                _scatter(svg, t, i, ax, ay, theme, line_clip=clip if outside else None)
+        if clipped:
+            svg.raw('</g>')
         _axis_labels(svg, ax, ay, (left, top, right, bottom))
     full = {'paper': box, **{ref: a for ref, a in axes.items()}}
     for s in sorted(lay.get('shapes', []), key=lambda s: s.get('layer', 'above') != 'below'):
@@ -787,7 +797,7 @@ def _slot(cats: list, axis: _Axis) -> float:
     return abs(axis.pos(nums[0] + step) - axis.pos(nums[0])) if nums else 1.0
 
 
-def _scatter(svg: _Svg, t: dict, index: int, ax: _Axis, ay: _Axis, theme: dict) -> None:
+def _scatter(svg: _Svg, t: dict, index: int, ax: _Axis, ay: _Axis, theme: dict, *, line_clip=None) -> None:
     ys = list(t.get('y', []))
     xs = list(t.get('x', range(len(ys))))
     pts = [(ax.pos(x), ay.pos(y)) for x, y in zip(xs, ys) if x is not None and y is not None]
@@ -796,6 +806,9 @@ def _scatter(svg: _Svg, t: dict, index: int, ax: _Axis, ay: _Axis, theme: dict) 
     mode, color = _mode(t), _trace_color(t, index, theme)
     line = t.get('line', {})
     fill = t.get('fill')
+    clip_lines = line_clip is not None and ('lines' in mode or fill in ('tozeroy', 'toself'))
+    if clip_lines:
+        svg.raw(f'<g clip-path="url(#{line_clip})">')
     if fill in ('tozeroy', 'toself'):
         base = ay.pos(0) if fill == 'tozeroy' else None
         ring = pts + ([(pts[-1][0], base), (pts[0][0], base)] if base is not None else [])
@@ -819,6 +832,8 @@ def _scatter(svg: _Svg, t: dict, index: int, ax: _Axis, ay: _Axis, theme: dict) 
         for segment in segments:
             svg.raw(f'<path d="M{" L".join(f"{_n(x)} {_n(y)}" for x, y in segment)}" fill="none" stroke="{escape(color)}" '
                     f'stroke-width="{_n(line.get("width", 2))}"{_dash(line.get("dash"), line.get("width", 2))}/>')
+    if clip_lines:
+        svg.raw('</g>')
     if 'markers' in mode:
         marker = t.get('marker', {})
         mc = marker.get('color', color)
