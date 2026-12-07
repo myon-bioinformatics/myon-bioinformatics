@@ -62,11 +62,11 @@ env:
   # 📌 PSWB (PySaiyanWeBoo): the reference pin for every guide page; move it here and re-pin the callers.
   #    The parent's pyproject.toml pages group (the audit pages) holds the same string (tests/test_workflows.py);
   #    Update PSWB and the BrowserTestKit overlay provider together when their import contract changes.
-  #    fd9980c4 is the merge of PySaiyanWeBoo #390 (.ui-title text-wrap:balance, so a heading no longer ends on one lone kana).
+  #    PSWB #400 supplies the file-capacity block; the guide fixture exercises the installed provider.
   # ♻️ The CaChereCyCle commit whose store (icons and favicons, Base64 in JSONL) guide_brand reads.
   #    c9ba6cfe is the merge of CaChereCyCle #64, which added MAKIMONO.icon and MAKIMONO.favicon.
   CACHERECYCLE: "c9ba6cfe3eeda84ee462612d6c86f9b48e730bba"
-  PSWB: "pysaiyanweboo @ git+https://github.com/myon-bioinformatics/PySaiyanWeBoo@fd9980c479656d9bb715097c7d7d0d1dc8ae752d" # 📌 exact Pages renderer
+  PSWB: "pysaiyanweboo @ git+https://github.com/myon-bioinformatics/PySaiyanWeBoo@2f9d0ac0cd0ceed6871ac9cc25418d0b992cdf64" # 📌 exact Pages renderer
   # BrowserTestKit serves the same publication tree for the guide overlay.
   BTK: "browser-test-kit-tools @ git+https://github.com/myon-bioinformatics/BrowserTestKit@e787027a0a8e5dc952ec99184b1ee0b1ed923653" # 📌 exact overlay provider
 
@@ -411,7 +411,7 @@ jobs:
 
   deploy:
     needs: verify
-    # A push to the caller's default branch, or a scheduled run on it: a guide follows PySaiyanWeBoo@fd9980c479656d9bb715097c7d7d0d1dc8ae752d and the code it reads
+    # A push to the caller's default branch, or a scheduled run on it: a guide follows the pinned PySaiyanWeBoo renderer and the code it reads
     # (its 🧩 機能一覧) without a change to its spec; a build step regenerates its site on any run.
     if: github.ref_name == github.event.repository.default_branch && (github.event_name == 'push' || github.event_name == 'schedule' || inputs.build != '')
     environment:

@@ -1354,7 +1354,9 @@ def test_parent_audit_dashboard_does_not_render_a_guide_page():
     assert doc["jobs"]["deploy"]["if"] == "github.event_name != 'pull_request'"
 
 
-def test_parent_validates_guide_backlinks_by_calling_the_reusable_workflow():
+def test_parent_validates_guide_backlinks_by_calling_the_reusable_workflow(tmp_path):
+    import pysaiyanweboo as ui
+
     pages = ROOT / ".github/workflows/pages.yml"
     source = pages.read_text(encoding="utf-8")
     assert "workflow_dispatch" not in source
@@ -1371,6 +1373,11 @@ def test_parent_validates_guide_backlinks_by_calling_the_reusable_workflow():
     assert fixture.is_file()
     assert "myon-bioinformatics.github.io" not in fixture.read_text(encoding="utf-8")
     assert "https://github.com/" not in fixture.read_text(encoding="utf-8")
+    site = tmp_path / "guide"
+    ui.guide_site(fixture, site, repository="myon-bioinformatics/myon-bioinformatics", features=["-"], root=ROOT)
+    rendered = (site / "index.html").read_text(encoding="utf-8")
+    assert 'type="file" id="capacity-file"' in rendered
+    assert 'id="capacity-result"' in rendered and "bindFileCapacity(" in rendered
 
 
 
