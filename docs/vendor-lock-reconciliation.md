@@ -51,7 +51,7 @@ The `vendor-lock-reconciliation/1` JSON distinguishes:
 Consumer revisions: Flutter
 [`782babef`](https://github.com/myon-bioinformatics/flutter_navigation_basic/commit/782babef2fed0a068f6b6885ffeb4cdb2900456c);
 mcp-toolcall-lab
-[`059c9456`](https://github.com/myon-bioinformatics/mcp-toolcall-lab/commit/059c9456b5fe9ef06c4749e510fe4a6f2c9c8c17).
+[`059c9456`](https://github.com/myon-bioinformatics/MAKIMONO/commit/059c9456b5fe9ef06c4749e510fe4a6f2c9c8c17).
 
 | Observation | Flutter | mcp-toolcall-lab |
 |---|---:|---:|
@@ -111,7 +111,7 @@ because the catalog lists an additional upstream identity.
 
 Existing consumer test gates:
 [Flutter Non-Dart](https://github.com/myon-bioinformatics/flutter_navigation_basic/blob/782babef2fed0a068f6b6885ffeb4cdb2900456c/.github/workflows/non-dart.yml),
-[lab test.yml](https://github.com/myon-bioinformatics/mcp-toolcall-lab/blob/059c9456b5fe9ef06c4749e510fe4a6f2c9c8c17/.github/workflows/test.yml).
+[lab test.yml](https://github.com/myon-bioinformatics/MAKIMONO/blob/059c9456b5fe9ef06c4749e510fe4a6f2c9c8c17/.github/workflows/test.yml).
 These were inspected, **not** run against newly installed candidate files.
 The parent CI proves the read-only reconciliation, not candidate compatibility.
 Any candidate promotion must go through a separately reviewed child PR and

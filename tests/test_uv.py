@@ -131,11 +131,11 @@ def _opener(url):
 
 def test_git_spec_names_repository_ref_and_optional_subdirectory():
     module = _driver()
-    assert module.git_spec("myon-bioinformatics/browser-test-kit", "main") == (
-        "git+https://github.com/myon-bioinformatics/browser-test-kit@main"
+    assert module.git_spec("myon-bioinformatics/BrowserTestKit", "main") == (
+        "git+https://github.com/myon-bioinformatics/BrowserTestKit@main"
     )
     assert module.git_spec(
-        "myon-bioinformatics/browser-test-kit", "ab" * 20, subdirectory="scripts",
+        "myon-bioinformatics/BrowserTestKit", "ab" * 20, subdirectory="scripts",
     ).endswith("@" + ("ab" * 20) + "#subdirectory=scripts")
 
 

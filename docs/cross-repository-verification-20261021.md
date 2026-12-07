@@ -20,7 +20,7 @@ The analysis inputs came from Aoi commit
 main data. DRAgoWing used the actual custom Markdown implementation (source blob
 `e6dc3771365cae701bd079f104fedcb4f3408647`, not a PyPI substitute); the existing tests additionally cover
 native versus stdlib output. MCP integration used the reviewed source merged in
-[mcp-toolcall-lab #148](https://github.com/myon-bioinformatics/mcp-toolcall-lab/pull/148).
+[mcp-toolcall-lab #148](https://github.com/myon-bioinformatics/MAKIMONO/pull/148).
 No live provider, NVD query, deployment or new data acquisition was performed.
 
 ## Existing tests rerun
