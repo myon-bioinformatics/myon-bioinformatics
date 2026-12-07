@@ -299,7 +299,7 @@
           "enrollment": "enrolled",
           "reason": "locked_vendor_copy"
         },
-        "myon-bioinformatics/mcp-toolcall-lab": {
+        "myon-bioinformatics/MAKIMONO": {
           "enrollment": "enrolled",
           "reason": "locked_vendor_copy"
         }
@@ -370,10 +370,10 @@
       }
     },
     {
-      "repository": "myon-bioinformatics/mcp-toolcall-lab",
-      "commit": "30121e7f713fb689a9a3d0f0b7a4d3444831864e",
+      "repository": "myon-bioinformatics/MAKIMONO",
+      "commit": "fcbabd06a3aff4f2294574fbebcccfbbe8442e6e",
       "reason": "Catalog gap: already locked by consumers but previously uncatalogued; pinned to the commit locked by the most consumers registered in vendor-consumers.json. Not an automatic promotion.",
-      "source": "src/mcp_toolcall_lab/github_public_resolver.py",
+      "source": "src/makimono/github_public_resolver.py",
       "consumers": {
         "myon-bioinformatics/ascii_artist": {
           "enrollment": "enrolled",
@@ -390,10 +390,10 @@
       }
     },
     {
-      "repository": "myon-bioinformatics/mcp-toolcall-lab",
-      "commit": "56982948ba79c070664cf9efe87a3d753e417acf",
+      "repository": "myon-bioinformatics/MAKIMONO",
+      "commit": "fcbabd06a3aff4f2294574fbebcccfbbe8442e6e",
       "reason": "Catalog gap: already locked by consumers but previously uncatalogued; pinned to the commit locked by the most consumers registered in vendor-consumers.json. Not an automatic promotion.",
-      "source": "src/mcp_toolcall_lab/adapters/html_snapshot.py",
+      "source": "src/makimono/adapters/html_snapshot.py",
       "consumers": {
         "myon-bioinformatics/myon-bioinformatics.github.io": {
           "enrollment": "enrolled",
@@ -532,9 +532,9 @@
       "repository": "myon-bioinformatics/myon-bioinformatics",
       "commit": "f789b06b1beb41360e8df163fbf4c19121da3495",
       "source": "vendor_fleet_plan.py",
-      "reason": "Reviewed parent fleet evidence and query implementation from #240; shared with the explicitly listed mcp-toolcall-lab consumer.",
+      "reason": "Reviewed parent fleet evidence and query implementation from #240; shared with the explicitly listed MAKIMONO consumer.",
       "consumers": {
-        "myon-bioinformatics/mcp-toolcall-lab": {
+        "myon-bioinformatics/MAKIMONO": {
           "enrollment": "enrolled",
           "reason": "locked_vendor_copy"
         }

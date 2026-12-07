@@ -70,7 +70,7 @@ jobs:
         if: github.event_name == 'pull_request'
         run: >-
           python -S vendor_lock_reconcile.py
-          --consumer myon-bioinformatics/mcp-toolcall-lab
+          --consumer myon-bioinformatics/MAKIMONO
           --review docs/vendor-registration-review.json
           --heads child-heads.json
           --output reports/vendor-lock-reconciliation.json
@@ -79,7 +79,7 @@ jobs:
         if: github.event_name != 'pull_request'
         run: >-
           python -S vendor_lock_reconcile.py
-          --consumer myon-bioinformatics/mcp-toolcall-lab
+          --consumer myon-bioinformatics/MAKIMONO
           --review docs/vendor-registration-review.json
           --output reports/vendor-lock-reconciliation.json
           --print-summary

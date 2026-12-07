@@ -832,7 +832,7 @@ the export. Each relation reads "target *relation* source".
   repository a name, a previous name or a `repository_id` is, and which remaining
   actions mention a text. `query(kind, term, graph=…)` is one function, so Node
   (`node py_launch.cjs vendor_fleet_plan.py query facts xprobe --format json`)
-  and the MCP wrapper in mcp-toolcall-lab's `github_ops_server.py` (`fleet_query`)
+  and the MCP wrapper in MAKIMONO's `github_ops_server.py` (`fleet_query`)
   reach the same code. Exit 1 when nothing matches. Previous names come from `child-heads.json`
   `optional.previous_names`; `refresh-child-heads` fills it when a registry name
   changes but the `repository_id` is already recorded under the old name.
