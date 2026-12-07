@@ -26,14 +26,13 @@ to resolve latest packages**. Later implementations and removals are recorded in
 `current_snapshot`; do not repeat them. In particular, the old SheetJS and
 Pillow-required descriptions below are not statements about current main.
 
-Four production dependencies are ready to hand to parallel agents, one item each. The machine-readable list is [stdlib-shrink-queue.json](stdlib-shrink-queue.json). Everything else in the public account is a test harness, an optional accelerator that already has a stdlib path, a native or framework library, a vendored copy of an archived template, or work already owned inside Aoi.
+Three production dependencies are ready to hand to parallel agents, one item each (NumPy stays the real package: `numpy_min` was retired on 2026-12-07). The machine-readable list is [stdlib-shrink-queue.json](stdlib-shrink-queue.json). Everything else in the public account is a test harness, an optional accelerator that already has a stdlib path, a native or framework library, a vendored copy of an archived template, or work already owned inside Aoi.
 
 | Priority | Repo | Package | Difficulty | Approach |
 | --- | --- | --- | --- | --- |
 | 1 | DRAgoWing `360afbde` | markdown | easy | CDN-fetch the pure wheel, as in Aoi PR 87 |
 | 2 | NagoyAction `1181e435` | polars | moderate | `polars_min.py` for one join in `research_digest.collect` |
-| 3 | DRAgoWing `360afbde` | numpy | moderate | Port Aoi `shrink/numpy_min.py` (PR 89) for `load_overlap` |
-| 4 | Ironmate `9839f8cd` | pypdf | easy | CDN-fetch the pure wheel for `PdfReader.pages` |
+| 3 | Ironmate `9839f8cd` | pypdf | easy | CDN-fetch the pure wheel for `PdfReader.pages` |
 
 Agents should re-resolve wheels when they implement an item. Versions below are what PyPI returned on 2026-10-20.
 
