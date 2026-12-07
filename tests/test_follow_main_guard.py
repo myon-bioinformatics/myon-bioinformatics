@@ -46,7 +46,8 @@ class FollowMainGuardTests(unittest.TestCase):
         git(repo, "config", "user.name", "Test")
         git(repo, "config", "user.email", "test@example.invalid")
 
-    def run_gate(self, check="true", event="schedule", ref="refs/heads/main", *, junit=False, before=""):
+    def run_gate(self, check="true", event="schedule", ref="refs/heads/main", *, junit=False, before="",
+                 probe_seconds=None):
         audit = self.root / "audit.json"
         env = os.environ.copy()
         env.update({"CHECK": check, "GITHUB_EVENT_NAME": event,
@@ -57,13 +58,21 @@ class FollowMainGuardTests(unittest.TestCase):
         if before:
             env.pop("VIRTUAL_ENV", None)
             env.pop("UV_PROJECT_ENVIRONMENT", None)
-        p = subprocess.run([sys.executable, "-S", str(SCRIPT),
+        entry = [str(SCRIPT)] if probe_seconds is None else [
+            "-c", "import runpy, sys; "
+            "script = sys.argv.pop(1); seconds = float(sys.argv.pop(1)); "
+            "gate = runpy.run_path(script); "
+            "gate['main'].__globals__['MAIN_PROBE_SECONDS'] = seconds; "
+            "raise SystemExit(gate['main']())",
+            str(SCRIPT), str(probe_seconds),
+        ]
+        p = subprocess.run([sys.executable, "-S", *entry,
                             "--audit", str(audit),
                             "--regenerate", str(self.root / "regenerate.sh"),
                             "--source-sha", self.initial,
                             "--tool-sha", "a" * 40,
                             "--follow-json", str(self.root / "follow.json")],
-                           cwd=self.repo, env=env, capture_output=True, text=True)
+                           cwd=self.repo, env=env, capture_output=True, text=True, timeout=30)
         return p, json.loads(audit.read_text())
 
     def add(self, path="changed.txt", text="change\n"):
@@ -439,6 +448,37 @@ class FollowMainGuardTests(unittest.TestCase):
         self.assertEqual(a["junit_commit_sha"], self.remote_head())
         self.assertEqual(git(self.remote, "rev-parse", "main^1"), remote)
         self.assertEqual(git(self.remote, "rev-parse", "main^2"), child)
+
+    @unittest.skipUnless(os.name == "posix", "process-group cancellation requires POSIX")
+    def test_stale_running_check_stops_and_replans_without_partial_junit(self):
+        candidate, child = self.subtree_candidate()
+        self.native_regeneration(child)
+        self.concurrent_commit(push=False)
+        expected = git(self.other, "rev-parse", "HEAD")
+        command = (
+            'if [ ! -f concurrent.txt ]; then '
+            'printf "<partial" > "$RUNNER_TEMP/follow-main-junit.xml"; '
+            'git -C ' + shlex.quote(str(self.other)) + ' push -q origin HEAD:main; '
+            'exec sleep 60; fi; '
+            'printf "<testsuite name=\\"%s\\"/>" "$(git rev-parse HEAD)" '
+            '> "$RUNNER_TEMP/follow-main-junit.xml"'
+        )
+        p, a = self.run_gate(check=command, before="native", junit=True, probe_seconds=0.05)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(a["status"], "pushed")
+        first, final = a["check_history"]
+        self.assertEqual(first["commit_sha"], candidate)
+        self.assertEqual(first["superseded_by"], expected)
+        self.assertIsNone(first["exit_code"])
+        self.assertEqual(a["history_replans"][0]["conflict_phase"], "during_check")
+        self.assertIsNone(a["history_replans"][0]["junit_commit_sha"])
+        self.assertFalse((self.root / "follow-main-attempts/1/follow-main-junit.xml").exists())
+        self.assertEqual(git(self.remote, "rev-parse", "main^1"), expected)
+        self.assertEqual(git(self.remote, "rev-parse", "main^2"), child)
+        self.assertEqual(final["commit_sha"], self.remote_head())
+        self.assertEqual(final["exit_code"], 0)
+        self.assertIn(self.remote_head(), (self.root / "follow-main-junit.xml").read_text())
+        self.assert_check_accounting(a, not_published=1, published_exact=1)
 
     def test_two_history_push_races_account_each_candidate_only_once(self):
         candidate, child = self.subtree_candidate()
