@@ -472,17 +472,23 @@ def slice_graph(graph, seeds, *, depth=1, direction="both", relations=None):
             raise ValueError("relations must contain nonempty strings")
     reached = set(selected)
     frontier = selected
-    for _ in range(depth):
-        near = set()
+    adjacency = {}
+    if depth:
         for edge in data["edges"]:
             label = edge.get("kind", edge.get("relation"))
             if relations is not None and label not in relations:
                 continue
-            if direction in ("both", "out") and edge["source"] in frontier:
-                near.add(edge["target"])
-            if direction in ("both", "in") and edge["target"] in frontier:
-                near.add(edge["source"])
-        frontier = (near & nodes) - reached
+            source, target = edge["source"], edge["target"]
+            # Dangling endpoints have never been eligible traversal nodes.
+            if source not in nodes or target not in nodes:
+                continue
+            if direction in ("both", "out"):
+                adjacency.setdefault(source, set()).add(target)
+            if direction in ("both", "in"):
+                adjacency.setdefault(target, set()).add(source)
+    for _ in range(depth):
+        frontier = {neighbor for node in frontier
+                    for neighbor in adjacency.get(node, ())} - reached
         reached.update(frontier)
         if not frontier:
             break

@@ -608,8 +608,8 @@ def _markdown_doctest_source(content: str) -> str:
     output: list[str] = []
     in_python = False
     for line, item in zip(lines, scanned):
-        match = _FENCE_RE.match(item.text)
         if item.is_fence_open:
+            match = _FENCE_RE.match(item.text)
             info = match.group(2).strip() if match else ""
             language = info.split()[0].lower() if info else ""
             in_python = language in {"python", "python3", "py", "pycon"}
@@ -6476,7 +6476,9 @@ def chat_messages_to_markdown(messages: Any) -> str:
         for item in scanned:
             if not item.in_fenced_code and _CHAT_HEADING_RE.match(item.text):
                 raise ValueError(f"message {position} content contains a role heading line: {item.text!r}")
-        if sum(item.is_fence_open for item in scanned) != sum(item.is_fence_close for item in scanned):
+        # The shared scanner marks the closing line as in-code too.
+        # Its final state is sufficient; no second/third walk is needed.
+        if scanned and scanned[-1].in_fenced_code and not scanned[-1].is_fence_close:
             raise ValueError(f"message {position} content contains an unclosed fenced code block")
         section_text = f"## {role.capitalize()}\n"
         if text:
