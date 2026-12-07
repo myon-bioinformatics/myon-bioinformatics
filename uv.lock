@@ -157,11 +157,11 @@ pytest-only = [
 dev = [
     { name = "coverage", specifier = ">=7" },
     { name = "pip", specifier = ">=23" },
-    { name = "pysaiyanweboo", git = "https://github.com/myon-bioinformatics/PySaiyanWeBoo?rev=977d6c0fbf0fe270658761bcc260bcb7b136ef92" },
+    { name = "pysaiyanweboo", git = "https://github.com/myon-bioinformatics/PySaiyanWeBoo?rev=fd9980c479656d9bb715097c7d7d0d1dc8ae752d" },
     { name = "pytest", specifier = ">=8" },
     { name = "pyyaml", specifier = ">=6" },
 ]
-pages = [{ name = "pysaiyanweboo", git = "https://github.com/myon-bioinformatics/PySaiyanWeBoo?rev=977d6c0fbf0fe270658761bcc260bcb7b136ef92" }]
+pages = [{ name = "pysaiyanweboo", git = "https://github.com/myon-bioinformatics/PySaiyanWeBoo?rev=fd9980c479656d9bb715097c7d7d0d1dc8ae752d" }]
 pytest-only = [{ name = "pytest", specifier = ">=8" }]
 
 [[package]]
@@ -203,7 +203,7 @@ wheels = [
 [[package]]
 name = "pysaiyanweboo"
 version = "0.1.0"
-source = { git = "https://github.com/myon-bioinformatics/PySaiyanWeBoo?rev=977d6c0fbf0fe270658761bcc260bcb7b136ef92#977d6c0fbf0fe270658761bcc260bcb7b136ef92" }
+source = { git = "https://github.com/myon-bioinformatics/PySaiyanWeBoo?rev=fd9980c479656d9bb715097c7d7d0d1dc8ae752d#fd9980c479656d9bb715097c7d7d0d1dc8ae752d" }
 
 [[package]]
 name = "pytest"
