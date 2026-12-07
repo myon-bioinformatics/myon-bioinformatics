@@ -40,16 +40,16 @@
     {
       "repository": "myon-bioinformatics/markdown",
       "ref": "main",
-      "commit": "8537d47f74e5a54205570d46c557a45d89ef8400",
+      "commit": "23cd9b84073dadb547324e0c3bfb1570d95e80ab",
       "source": "markdown.py",
       "destination": "vendor/markdown.py",
-      "blob_sha": "622bd1c48bb570054c2405f577678958f9dce213",
-      "sha256": "ea68336a8f22dc54978157e170a48e378b886a482adc24727bb964e1d53f3cd6"
+      "blob_sha": "cfd371490ff0a4c806ff83734fd0e94a012a7f90",
+      "sha256": "77e0a89a8de414635c30d1eb25388181608739ced10b085fcdf01c6231a1d2b9"
     },
     {
       "repository": "myon-bioinformatics/markdown",
       "ref": "main",
-      "commit": "8537d47f74e5a54205570d46c557a45d89ef8400",
+      "commit": "23cd9b84073dadb547324e0c3bfb1570d95e80ab",
       "source": "LICENSE",
       "destination": "vendor/markdown-LICENSE",
       "blob_sha": "4ec4989b801bf1a3df6184d21f79e6e7ed5931f6",
@@ -76,16 +76,16 @@
     {
       "repository": "myon-bioinformatics/OnTautoLogy",
       "ref": "main",
-      "commit": "5c4f172b1004f92e7d18c3c168f0c36c4c4fdde9",
+      "commit": "dab9c71f650c7a855dc2edaff54c41e4cc758013",
       "source": "ontautology.py",
       "destination": "vendor/ontautology.py",
-      "blob_sha": "c5c9cd77208ee7cfb8356122721cc4f2fe2affb9",
-      "sha256": "82833d5a85855ea8f75b9c4d662f9efa27a80908640f05d755277b49095d67b0"
+      "blob_sha": "466e21fd34510363a57d8cb2432229408834de40",
+      "sha256": "6eac7d8037be3f974395aba04e7b5c4f408d9c97874d5e0e788296cad08c555c"
     },
     {
       "repository": "myon-bioinformatics/OnTautoLogy",
       "ref": "main",
-      "commit": "5c4f172b1004f92e7d18c3c168f0c36c4c4fdde9",
+      "commit": "dab9c71f650c7a855dc2edaff54c41e4cc758013",
       "source": "LICENSE",
       "destination": "vendor/OnTautoLogy-LICENSE",
       "blob_sha": "4ec4989b801bf1a3df6184d21f79e6e7ed5931f6",

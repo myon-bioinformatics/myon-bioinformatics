@@ -71,6 +71,7 @@ __all__ = [
     "footnote_ref",
     "footnote",
     "code_block",
+    "toon_fence_renderer",
     "mermaid_block",
     "extract_mermaid_blocks",
     "markdown_headings_to_mermaid_mindmap",
@@ -1774,6 +1775,69 @@ def code_block(code: str, lang: str = "", *, fence_char: str = "`") -> str:
     if fence_char == "~" and lang.startswith("~"):
         raise ValueError("lang must separate a leading tilde from the fence with whitespace")
     return f"{fence}{lang}\n{code}\n{fence}\n"
+
+
+def toon_fence_renderer(
+    toon: Any, *,
+    text_renderers: Mapping[str, Callable[[str], str]] | None = None,
+    value_renderers: Mapping[str, Callable[[Any], str]] | None = None,
+) -> Callable[[str], str]:
+    """Compose a bounded TOON fence callback using a caller-supplied codec.
+
+    The envelope is exactly renderer/value. Text renderers receive bounded
+    JSON for existing fence contracts; value renderers receive the decoded
+    value. The caller selects trusted callbacks; the document cannot select
+    imports or register handlers. Producer-specific schemas stay with them.
+    """
+    loads = getattr(toon, "loads", None)
+    if not callable(loads):
+        raise TypeError("TOON provider requires loads(text, strict=True, object_hook=...)")
+    text_callbacks = dict(text_renderers or {})
+    value_callbacks = dict(value_renderers or {})
+    if text_callbacks.keys() & value_callbacks.keys() or any(
+        not isinstance(name, str) or not name or not callable(callback)
+        for callbacks in (text_callbacks, value_callbacks)
+        for name, callback in callbacks.items()
+    ):
+        raise ValueError("expected distinct named TOON renderers")
+
+    def render(body: str) -> str:
+        if not isinstance(body, str):
+            raise ValueError("TOON fence requires text")
+        try:
+            size = len(body.encode("utf-8"))
+        except UnicodeError as exc:
+            raise ValueError("invalid UTF-8 TOON") from exc
+        if size > 65536:
+            raise ValueError("TOON fence byte limit exceeded")
+        remaining = 8192
+
+        def bounded_object(value):
+            nonlocal remaining
+            remaining -= 1 + len(value)
+            if remaining < 0:
+                raise ValueError("TOON object/member limit exceeded")
+            return value
+
+        document = loads(body, strict=True, object_hook=bounded_object)
+        if type(document) is not dict or set(document) != {"renderer", "value"}:
+            raise ValueError("TOON fence requires only renderer and value")
+        name, value = document["renderer"], document["value"]
+        if not isinstance(name, str):
+            raise ValueError("TOON renderer is not selected by the host")
+        if name in value_callbacks:
+            return value_callbacks[name](value)
+        if name not in text_callbacks:
+            raise ValueError("TOON renderer is not selected by the host")
+        parts, size = [], 0
+        for part in json.JSONEncoder(ensure_ascii=False, allow_nan=False).iterencode(value):
+            size += len(part.encode("utf-8"))
+            if size > 256 * 1024:
+                raise ValueError("TOON decoded byte limit exceeded")
+            parts.append(part)
+        return text_callbacks[name]("".join(parts))
+
+    return render
 
 
 def mermaid_block(source: str, *, fence_char: str = "`") -> str:
@@ -4959,8 +5023,9 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
     is passed as text; no JSON schema, layout or renderer import is owned here.
     Renderer exceptions propagate, and the return value must be HTML text.
     Without an explicit renderer the fence remains ordinary escaped code.
-    This opt-in hook uses the ordinary Markdown mode, or block IAL mode;
-    it cannot be combined with raw_html=True (which rewrites entities).
+    This opt-in hook also works in block IAL mode and inside trusted
+    raw_html=True containers with markdown="1". Callback HTML bypasses
+    the ordinary text's entity rewriting and is retained verbatim.
     The caller is responsible for safe renderer HTML and any scoped CSS.
 
     Footnotes are numbered per Markdown run between HTML blocks in these modes.
@@ -5032,8 +5097,6 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
         if (not isinstance(language, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.+-]*", language)
                 or not callable(renderer)):
             raise ValueError("fence_renderers requires language names and callable renderers")
-    if raw_html and renderers:
-        raise ValueError("fence_renderers cannot be combined with raw_html=True")
     if raw_html or attr_list:
         return _markdown_to_html_blocks(content, raw_html=raw_html, attr_list=attr_list,
                                         fence_renderers=renderers)
@@ -5370,8 +5433,27 @@ def _markdown_to_html_blocks(content: str, *, raw_html: bool, attr_list: bool,
     buf: list[str] = []
 
     def render(md_lines: list[str]) -> str:
-        html = markdown_to_html("\n".join(md_lines), fence_renderers=fence_renderers).rstrip("\n")
-        return _keep_entities(html) if raw_html else html
+        # Source NULs are replaced above. These call-local markers keep trusted
+        # producer HTML out of the ordinary text's entity rewriting.
+        protected: list[str] = []
+
+        def capture(renderer):
+            def callback(body):
+                rendered = renderer(body)
+                if not isinstance(rendered, str):
+                    return rendered  # The canonical fence path raises its TypeError.
+                protected.append(rendered)
+                return f"\x00markdown-fence-{len(protected) - 1}\x00"
+            return callback
+
+        renderers = ({name: capture(renderer) for name, renderer in (fence_renderers or {}).items()}
+                     if raw_html else fence_renderers)
+        html = markdown_to_html("\n".join(md_lines), fence_renderers=renderers).removesuffix("\n")
+        if raw_html:
+            html = _keep_entities(html)
+            # One substitution pass never interprets marker-like producer text.
+            html = re.sub(r"\x00markdown-fence-(\d+)\x00", lambda match: protected[int(match[1])], html)
+        return html
 
     def flush() -> None:
         if any(line.strip() for line in buf):
@@ -5390,19 +5472,21 @@ def _markdown_to_html_blocks(content: str, *, raw_html: bool, attr_list: bool,
             if kind == "block" and _MARKDOWN_ATTR_RE.search(opener) and re.fullmatch(r"<[^<>]*>", opener):
                 close = re.compile(rf"^ {{0,3}}</{re.escape(tag)}\s*>\s*$", re.I)
                 opens = re.compile(rf"^ {{0,3}}<{re.escape(tag)}(?=[\s/>]|$)", re.I)
-                depth, j = 1, i + 1
+                depth, j, inner_fence = 1, i + 1, None
                 while j < len(lines):
-                    if opens.match(lines[j]):
-                        depth += 1
-                    elif close.match(lines[j]):
-                        depth -= 1
-                        if not depth:
-                            break
+                    inner_fence, opened, closed = _advance_fence(inner_fence, lines[j])
+                    if inner_fence is None and not opened and not closed:
+                        if opens.match(lines[j]):
+                            depth += 1
+                        elif close.match(lines[j]):
+                            depth -= 1
+                            if not depth:
+                                break
                     j += 1
                 if j < len(lines):
                     inner = _markdown_to_html_blocks("\n".join(lines[i + 1:j]), raw_html=raw_html, attr_list=attr_list,
                                                      fence_renderers=fence_renderers)
-                    out.append("\n".join(part for part in (_MARKDOWN_ATTR_RE.sub("", opener), inner.rstrip("\n"), lines[j].strip()) if part))
+                    out.append("\n".join(part for part in (_MARKDOWN_ATTR_RE.sub("", opener), inner.removesuffix("\n"), lines[j].strip()) if part))
                     i = j + 1
                     continue
             j = i

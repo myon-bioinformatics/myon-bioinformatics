@@ -41,7 +41,7 @@ from pathlib import Path
 
 BASIS = ("hypothesis", "derived", "observed", "proof")
 __all__ = ["BASIS", "check", "reach", "why", "order", "ladder",
-           "entailment", "evaluate_facts", "prepare_fact_evaluator", "digest", "timestamp", "parse_evidence_json", "require_sha256", "define_concepts", "roundtrip_elements", "concept_edges", "GuessGame", "exchange", "main"]
+           "entailment", "evaluate_facts", "prepare_fact_evaluator", "digest", "timestamp", "parse_evidence_json", "require_sha256", "define_concepts", "roundtrip_elements", "concept_edges", "read_concept_corpora", "GuessGame", "exchange", "main"]
 
 
 def digest(value):
@@ -769,12 +769,47 @@ def concept_edges(corpus):
 
 # ---------------------------------------------------------------- command line
 
+def read_concept_corpora(path):
+    """Read a UTF-8 JSONL concept ledger, preserving each independent corpus.
+
+    One row is {"id": stable corpus ID, "document": original concept corpus}.
+    Validate the whole inventory before returning; never merge overlapping words.
+    """
+    corpora = {}
+    with Path(path).open(encoding="utf-8") as stream:
+        for number, line in enumerate(stream, 1):
+            row = parse_evidence_json(line)
+            if not isinstance(row, dict) or row.keys() != {"id", "document"}:
+                raise ValueError(f"concept ledger line {number}: expected id and document")
+            ident, document = row["id"], row["document"]
+            if (not isinstance(ident, str) or not ident or "#" in ident
+                    or any(c.isspace() for c in ident)):
+                raise ValueError(f"concept ledger line {number}: invalid corpus id")
+            if ident in corpora:
+                raise ValueError(f"concept ledger line {number}: duplicate corpus id {ident}")
+            if not isinstance(document, dict) or document.get("schema") != CONCEPT_SCHEMA:
+                raise ValueError(f"concept ledger line {number}: invalid concept schema")
+            corpora[ident] = document
+    if not corpora:
+        raise ValueError("empty concept ledger")
+    return corpora
+
+
 def _read_json(path):
-    """A file or one UTF-8 JSON document on stdin; no transport dependencies."""
-    if str(path) == "-":
+    """Read one JSON document, stdin, or an explicit .jsonl#corpus-id selection."""
+    text = str(path)
+    if text == "-":
         stream = getattr(sys.stdin, "buffer", sys.stdin)
         value = stream.read()
         return json.loads(value.decode("utf-8") if isinstance(value, bytes) else value)
+    filename, separator, ident = text.rpartition("#")
+    if separator and Path(filename).suffix.lower() == ".jsonl":
+        corpora = read_concept_corpora(filename)
+        if ident not in corpora:
+            raise ValueError(f"unknown corpus id: {ident!r}")
+        return corpora[ident]
+    if Path(path).suffix.lower() == ".jsonl":
+        raise ValueError("select a concept ledger row with .jsonl#corpus-id")
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
