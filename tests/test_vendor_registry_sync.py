@@ -197,3 +197,11 @@ def test_ironmate_retired_nvd_and_git_ops_do_not_reenroll():
         ("myon-bioinformatics/myon-bioinformatics", "gh_ops.py"),
         ("myon-bioinformatics/nvd_nist_known_vulns", "nvd_nist_known_vulns.py")}]
     assert len(skipped) == 2 and all(item["action"] == "skipped" for item in skipped)
+
+
+def test_retired_empty_pkgmin_sources_are_not_distributed():
+    retired = {f"tools/stdlib_min/{name}_min.py" for name in ("requests", "tqdm", "biopython")}
+    registry, catalog = load("vendor-consumers.json"), load("vendor-catalog.json")
+    assert not any(entry["source"] in retired for row in registry["consumers"] for entry in row["entries"])
+    assert not any(tool["source"] in retired for tool in catalog["tools"])
+    assert not any((ROOT / path).exists() for path in retired)
