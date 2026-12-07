@@ -22,5 +22,5 @@ dev = [
 # PSWB (PySaiyanWeBoo) renders the audit pages (ci_status.py, scripts/build_audit_pages.py). The pin is the same
 # commit as PSWB in .github/workflows/reusable-pages-static.yml (tests/test_workflows.py); move both, then uv lock.
 pages = [
-  "pysaiyanweboo @ git+https://github.com/myon-bioinformatics/PySaiyanWeBoo@977d6c0fbf0fe270658761bcc260bcb7b136ef92", # 📌 exact Pages renderer
+  "pysaiyanweboo @ git+https://github.com/myon-bioinformatics/PySaiyanWeBoo@fd9980c479656d9bb715097c7d7d0d1dc8ae752d", # 📌 exact Pages renderer
 ]
