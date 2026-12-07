@@ -283,3 +283,19 @@ def test_each_registered_retirement_rejects_recurrence(tmp_path, capsys, policy,
     assert observe() == (0, {"status": "pass", "findings": []})
     target.write_bytes(mutant)
     assert observe() == (rc, report)
+
+
+def test_ownership_sources_follow_the_catalogued_source_paths():
+    """A rule whose owner is catalogued must name a source path the catalog lists for that owner.
+
+    The scanner compares a consumer's lock row with the rule, so a rule left on a path the owner has since moved
+    fails every consumer's offline check (TalkCompress, after ONTO moved typed_graph.py to ontolib/).
+    """
+    policy = json.loads((ROOT / "docs/implementation-ownership.json").read_text(encoding="utf-8"))
+    catalog = json.loads((ROOT / "vendor-catalog.json").read_text(encoding="utf-8"))
+    listed = {(tool["repository"], tool["source"]) for tool in catalog["tools"]}
+    catalogued = {repository for repository, _ in listed}
+    stale = sorted((rule["owner"], rule["source"]) for entry in policy["policies"] for rule in entry["owners"]
+                   if rule.get("vendor") and rule["owner"] in catalogued
+                   and (rule["owner"], rule["source"]) not in listed)
+    assert not stale

@@ -55,7 +55,7 @@
       "owners": [
         {
           "owner": "myon-bioinformatics/ONTO",
-          "source": "typed_graph.py",
+          "source": "ontolib/typed_graph.py",
           "vendor": "vendor/onto_typed_graph.py",
           "canonical_symbols": [
             "Graph",
