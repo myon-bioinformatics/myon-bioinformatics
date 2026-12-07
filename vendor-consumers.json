@@ -270,6 +270,16 @@
           "source": "shared/llama_tokenizer.py",
           "destination": "src/makimono/_llama_tokenizer.py",
           "license": "src/makimono/_llama_tokenizer-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/CaChereCyCle",
+          "source": "cacherecycle.py",
+          "destination": "src/makimono/_cacherecycle.py"
+        },
+        {
+          "repository": "myon-bioinformatics/CaChereCyCle",
+          "source": "LICENSE",
+          "destination": "src/makimono/_cacherecycle-LICENSE"
         }
       ]
     },
