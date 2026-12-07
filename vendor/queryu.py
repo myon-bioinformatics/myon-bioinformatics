@@ -22,7 +22,7 @@
 
 from __future__ import annotations
 
-import argparse, asyncio, base64, datetime as dt, email.message, fnmatch, gzip, hashlib, importlib.util, io, json, math, os, re, subprocess, sys, tarfile, threading, time, unicodedata, urllib.error, urllib.parse, urllib.request, zlib
+import argparse, asyncio, base64, datetime as dt, email.message, fnmatch, gzip, hashlib, io, json, math, os, re, runpy, subprocess, sys, tarfile, threading, time, unicodedata, urllib.error, urllib.parse, urllib.request, zlib
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from types import SimpleNamespace
@@ -734,23 +734,11 @@ def _share_query(cache: _Cache, *, key: str | None = None, url: str | None = Non
 
 
 def load_vendored(name, relpath):
-    """Bind the repository root; delegate trusted source loading to cli_args."""
+    """relpath under the repository as name, through the locked cli_args (which loads and checks itself)."""
     root = Path(__file__).resolve().parent
-    key = "queryu_cli_args"
-    source = (root / "vendor/cli_args.py").resolve(strict=True)
-    if key not in sys.modules:
-        spec = importlib.util.spec_from_file_location(key, source)
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[key] = module
-        try:
-            spec.loader.exec_module(module)
-        except BaseException:
-            sys.modules.pop(key, None)
-            raise
-    provider = sys.modules[key]
-    if Path(provider.__file__).resolve() != source:
-        raise ImportError("cli_args already loaded from a different source")
-    return provider.load_vendored(name, root / relpath)
+    source = root / "vendor/cli_args.py"
+    load = getattr(sys.modules.get("queryu_cli_args"), "load_vendored", None) or runpy.run_path(str(source))["load_vendored"]
+    return load("queryu_cli_args", source).load_vendored(name, root / relpath)
 
 
 

@@ -107,9 +107,9 @@ def test_reusable_actionlint_delegates_rfp_to_reviewed_nagoyaction():
     nagoya = next(s for s in steps if s.get("name") == "Checkout reviewed NagoyAction RFP checker")
     xprobe = next(s for s in steps if s.get("name") == "Checkout reviewed xprobe YAML reader")
     assert nagoya["with"]["repository"] == "myon-bioinformatics/NagoyAction"
-    assert nagoya["with"]["ref"] == "5ce303c2c1b332bdad43f0b2411324e2bdb8084c"
+    assert nagoya["with"]["ref"] == "main"
     assert xprobe["with"]["repository"] == "myon-bioinformatics/xprobe"
-    assert xprobe["with"]["ref"] == "e1f2601e3bfd0abce3f22a26f2facf7ed06aa364"
+    assert xprobe["with"]["ref"] == "main"
     assert nagoya["with"]["persist-credentials"] == xprobe["with"]["persist-credentials"] == "false"
     assert nagoya["with"]["sparse-checkout"] == "/nagoyaction.py"
     step = next(s for s in steps if s.get("id") == "rfp")
@@ -143,7 +143,7 @@ def test_reusable_actionlint_only_transports_real_failure_evidence():
     assert raw["with"]["name"] == "rfp-findings-${{ job.check_run_id }}-${{ github.run_attempt }}"
     assert "steps.findings.outcome == 'success'" in fetch["if"]
     assert fetch["with"]["repository"] == "myon-bioinformatics/TalkCompress"
-    assert fetch["with"]["ref"] == "a92e309ffabbc0cf69dc2280c6b47e6b4e0ca1f5"
+    assert fetch["with"]["ref"] == "main"
     assert fetch["with"]["sparse-checkout"].splitlines() == [
         "talkcompress.py", "RulePeerCodec/snapshot_delta.py",
         "RulePeerCodec/json_lexicon.py", "RulePeerCodec/json_packet.py"]
@@ -1758,7 +1758,7 @@ def test_pages_transport_uses_only_original_inspection_and_observation_after_upl
     assert gate.index(raw) < gate.index(fetch)
     assert raw["with"]["path"].splitlines() == ["pages-inspection.json", "guide-cache-observation.json"]
     assert "steps.inspection_upload.outcome == 'success'" in fetch["if"]
-    assert fetch["with"]["ref"] == "a92e309ffabbc0cf69dc2280c6b47e6b4e0ca1f5"
+    assert fetch["with"]["ref"] == "main"
     assert fetch["with"]["persist-credentials"] is False
     for name, source in (("inspection", "pages-inspection.json"), ("observation", "guide-cache-observation.json")):
         step = by_id["pack_" + name]
@@ -1820,7 +1820,7 @@ def test_follow_main_optional_transport_preserves_the_safe_push_and_original_evi
         "${{ runner.temp }}/follow-main-workflows.patch", "${{ runner.temp }}/follow-main-before.json",
         "${{ runner.temp }}/follow-main-attempts/"]
     assert "steps.original_evidence.outcome == 'success'" in fetch["if"]
-    assert fetch["with"]["ref"] == "a92e309ffabbc0cf69dc2280c6b47e6b4e0ca1f5"
+    assert fetch["with"]["ref"] == "main"
     assert fetch["with"]["repository"] == "myon-bioinformatics/TalkCompress"
     assert fetch["with"]["persist-credentials"] is False
     assert fetch["with"]["sparse-checkout"].splitlines() == [

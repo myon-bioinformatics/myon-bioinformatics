@@ -72,12 +72,12 @@
         "ssis.py"
       ],
       "specialists": [
-        "seqlib"
+        "ssislib"
       ],
       "avoid_eager": [
-        "seqlib.sequence_service"
+        "ssislib.sequence_service"
       ],
-      "reason": "Merged #155 at d6b6cf251dc3d54b1d2e7013834cba7d7f851c8e, with main CI verified: ssis.py owns all CLI routes including service stdio/http. The service and sequence/protein specialists stay under seqlib. The obsolete batch launcher and direct service entry are retired; historical data is preserved."
+      "reason": "Merged #155 at d6b6cf251dc3d54b1d2e7013834cba7d7f851c8e, with main CI verified: ssis.py owns all CLI routes including service stdio/http. The service and scientific sequence/protein/vacuum specialists live under ssislib after merged SSIS #167 (9c62c773021081e010cd8fe1c8301431d7dc2667). The obsolete batch launcher and direct service entry are retired; historical data is preserved."
     },
     {
       "name": "FluidFullSpeedSimulation",

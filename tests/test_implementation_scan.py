@@ -118,7 +118,7 @@ def test_canonical_scanner_is_in_existing_ci_job():
     assert "python -S scripts/implementation_scan.py --checkout myon-bioinformatics/myon-bioinformatics=." in workflow
     assert workflow.count('"docs/implementation-ownership.json"') == 2
     assert "repository: myon-bioinformatics/xprobe" in workflow
-    assert "ref: 1f66bb9f1e3dca8097ffe2eae8cf490922172ddb" in workflow
+    assert "ref: main" in workflow
     assert "--discover .rfp-deps/xprobe/xprobe.py" in workflow
 
 
