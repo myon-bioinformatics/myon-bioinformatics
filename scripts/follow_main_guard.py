@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -177,7 +178,66 @@ def replan_history(remote: str, args, record: dict, worktrees: list[Path]) -> bo
     return True
 
 
-def run_check(command: str, audit: dict) -> None:
+MAIN_PROBE_SECONDS = 30
+
+
+def remote_main_tip() -> str | None:
+    """An inconclusive probe never cancels a check or authorizes a push."""
+    try:
+        result = subprocess.run(
+            ["git", "ls-remote", "--exit-code", "origin", "refs/heads/main"],
+            text=True, capture_output=True, timeout=5,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    fields = result.stdout.split()
+    if (result.returncode == 0 and len(fields) == 2 and fields[1] == "refs/heads/main"
+            and len(fields[0]) in (40, 64)
+            and all(char in "0123456789abcdef" for char in fields[0])):
+        return fields[0]
+    return None
+
+
+def stop_check(process: subprocess.Popen) -> None:
+    """Terminate the checker and its subprocesses before replanning."""
+    def send(sig: int) -> None:
+        try:
+            os.killpg(process.pid, sig)
+        except ProcessLookupError:
+            pass
+
+    send(signal.SIGTERM)
+    try:
+        process.wait(timeout=3)
+    except subprocess.TimeoutExpired:
+        pass
+    send(signal.SIGKILL)
+    process.wait()
+
+
+def check_exit(command: str, expected_main: str | None) -> tuple[int | None, str | None]:
+    argv = ["bash", "-euo", "pipefail", "-c", command]
+    if expected_main is None or os.name != "posix":
+        return subprocess.run(argv).returncode, None
+    with subprocess.Popen(argv, start_new_session=True) as process:
+        try:
+            while True:
+                try:
+                    return process.wait(timeout=MAIN_PROBE_SECONDS), None
+                except subprocess.TimeoutExpired:
+                    tip = remote_main_tip()
+                    code = process.poll()
+                    if code is not None:
+                        return code, None
+                    if tip is not None and tip != expected_main:
+                        stop_check(process)
+                        return None, tip
+        finally:
+            if process.poll() is None:
+                stop_check(process)
+
+
+def run_check(command: str, audit: dict, expected_main: str | None = None) -> bool:
     if not command.strip():
         raise GuardError("check is required for an automatic push")
     if dirty():
@@ -195,26 +255,37 @@ def run_check(command: str, audit: dict) -> None:
     started = time.monotonic()
     exit_code = None
     audit["check_runs"] += 1
+    superseded_by = None
     try:
-        result = subprocess.run(["bash", "-euo", "pipefail", "-c", command])
-        exit_code = result.returncode
+        exit_code, superseded_by = check_exit(command, expected_main)
     finally:
         elapsed = int((time.monotonic() - started) * 1000)
         audit["check_elapsed_ms"] += elapsed
-        audit["check_history"].append({"commit_sha": commit, "tree_sha": tree,
-                                       "exit_code": exit_code, "elapsed_ms": elapsed})
-    audit["last_check_exit_code"] = result.returncode
+        row = {"commit_sha": commit, "tree_sha": tree,
+               "exit_code": exit_code, "elapsed_ms": elapsed}
+        if superseded_by:
+            row["superseded_by"] = superseded_by
+        audit["check_history"].append(row)
+    if superseded_by:
+        # A stopped checker can leave partial XML. It is not test evidence.
+        if report is not None:
+            report.unlink(missing_ok=True)
+        print("::notice::main advanced during candidate validation to " + superseded_by
+              + "; stopped stale check", flush=True)
+        return False
+    audit["last_check_exit_code"] = exit_code
     unchanged = not dirty() and sha("HEAD") == commit and sha("HEAD^{tree}") == tree
     if report is not None and report.is_symlink():
         report.unlink()
     if unchanged and report is not None and report.is_file():
         audit["junit_commit_sha"] = commit
-    if result.returncode:
-        raise GuardError("check failed (exit " + str(result.returncode) + ")")
+    if exit_code:
+        raise GuardError("check failed (exit " + str(exit_code) + ")")
     if not unchanged:
         raise GuardError("check changed repository contents or HEAD")
     audit["validated_commit_sha"] = commit
     audit["validated_tree_sha"] = tree
+    return True
 
 
 def fetch_remote(preserve_history: bool) -> str:
@@ -349,7 +420,8 @@ def main(argv: list[str] | None = None) -> int:
                              else "before_check")
                     if not native_replan:
                         require_history_base(remote, record, phase)
-                    record["conflict_phase"] = phase
+                    if record["conflict_phase"] != "during_check":
+                        record["conflict_phase"] = phase
                     if not replan_history(remote, args, record, worktrees):
                         record["status"] = "unchanged"
                         return 0
@@ -381,7 +453,10 @@ def main(argv: list[str] | None = None) -> int:
                     record["conflict_phase"] = "before_check"
                     record["retry_count"] += 1
                     continue
-                run_check(os.environ.get("CHECK", ""), record)
+                if not run_check(os.environ.get("CHECK", ""), record, expected_main=latest):
+                    record["conflict_phase"] = "during_check"
+                    record["retry_count"] += 1
+                    continue
             if dirty() or sha("HEAD^{tree}") != record["validated_tree_sha"]:
                 raise GuardError("final tree differs from validated tree")
             record["final_commit_sha"] = sha("HEAD")
