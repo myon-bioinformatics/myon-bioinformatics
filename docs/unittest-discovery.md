@@ -76,7 +76,7 @@ This is not full-suite or cross-version validation.
 | flutter_navigation_basic | `39d659ebffa5` | `python -S -m unittest discover -s python/tests -p test_flutter_focused_ci_contract.py -v` — 4 tests<br>`python -S -m unittest discover -s .github/scripts -p test_ci_status_label.py -v` — 13 tests |
 | gh_identity | `1dd9b6041c1c` | `python -S -m unittest discover -s tests -p test_gh_identity.py -v` — 66 tests |
 | markdown | `8590570dd5af` | `python -S -m unittest discover -s tests -p test_runtime_compatibility.py -v` — 3 tests |
-| mcp-toolcall-lab | `d66e2e3eb6f2` | `python -S -m unittest discover -s tests -p test_runtime_trust.py -v` — 44 tests |
+| MAKIMONO | `d66e2e3eb6f2` | `python -S -m unittest discover -s tests -p test_runtime_trust.py -v` — 44 tests |
 | myon-bioinformatics | `4a765f6e1da7` | `python -S -m unittest discover -s tests -p test_runtime_plan.py -v` — 27 tests |
 | myon-bioinformatics.github.io | `772c88aaa4d6` | `python -S -m unittest discover -s tests -p test_portable_playwright.py -v` — 9 tests |
 | nvd_nist_known_vulns | `e479242df58b` | `python -S -m unittest discover -s tests -p test_nvd_client.py -v` — 45 tests |
@@ -89,7 +89,7 @@ This is not full-suite or cross-version validation.
 
 - Several roots have no `tests/__init__.py`; an unqualified root discovery can report zero tests. Explicit `-s` avoids depending on package recursion. Adding `__init__.py` indiscriminately changes import identities and is unnecessary for the listed commands.
 - Ironmate `test_studio_*.py` also imports pytest-only files and fails under `-S`; the narrower adaptive-fingerprint recipe above passes.
-- mcp-toolcall-lab `test_portable_*.py` imports pytest-only files, misses src-path setup and hits a local runtime capability mismatch. Use the offline `test_runtime_trust.py` recipe above; full portable tests remain under their existing environment.
+- MAKIMONO `test_portable_*.py` imports pytest-only files, misses src-path setup and hits a local runtime capability mismatch. Use the offline `test_runtime_trust.py` recipe above; full portable tests remain under their existing environment.
 - NagoyAction’s standalone replay tests depend on Aoi parent scripts. The existing CI overlays the subtree into Aoi; this audit does not bypass that integration boundary or silently skip it.
 - README examples in web-ui and ascii_artist that suggested unrestricted discovery have been narrowed to existing stdlib modules.
 - The recipes expose already useful focused tests. They add no dependency, test conversion, custom scanner, extra CI execution, or claim of reduced runtime. Existing pytest collection, JUnit, failure identities, locks and CI ownership remain authoritative.

@@ -35,7 +35,7 @@ Each row's exact revision, manifests and actual consumer source blobs are in
 | PythDRagoras | Full analysis remains package-bearing | Polars expressions and broad NumPy APIs, including operations outside the existing minimum | **Retain:** native analysis needs real Polars/NumPy; a bundler is not a replacement. Next work needs representative analysis parity, not another source-only demo. |
 | SakAnalytics | Full analysis remains package-bearing | Polars; optional OR-Tools exact solver; retain complete numerical tests | **Retain:** separate ordinary analysis from optional CP-SAT; do not remove solver/native tests or claim a stdlib equivalent. |
 | DRAgoWing | Existing explicit stdlib overlap path is a useful minimal slice | Full path still uses Python-Markdown; rendered plots need Plotly.js, exports need Chromium; default overlap retains Polars/NumPy | **Measured:** complete HTML+Markdown/stdlib feature; native/browser exports remain separate. |
-| mcp-toolcall-lab | Reuse existing portable-execution slice; full server is not stdlib | FastMCP/MCP/Pydantic; optional UI/browser/model/product-integration environments remain separate | **Measured caller feature:** 69→28 installed distributions; separate full server still required, so no whole-host saving claim. |
+| MAKIMONO | Reuse existing portable-execution slice; full server is not stdlib | FastMCP/MCP/Pydantic; optional UI/browser/model/product-integration environments remain separate | **Measured caller feature:** 69→28 installed distributions; separate full server still required, so no whole-host saving claim. |
 | NagoyAction | Pipeline runner already stdlib | Existing digest `polars_min` covers one path only; inbox/worker still needs Aoi sources and Polars metadata; optional model/Docker hook | **Retain feature boundary:** keep existing min collector; full worker still requires Aoi source and installed Polars metadata. Do not repeat the already-minimal runner. |
 | QueRyu | Already no mandatory pip runtime dependency | BlueProbe source integration; optional ctypes LAPACK/BLAS auto-discovery is not pure-only execution | **Core excluded:** already vendored numpy_min; retain optional native acceleration and BlueProbe integration. |
 | BlueProbe | Observation/cache core already stdlib | Optional lab extractor bridge or caller-provided extractor; preserve Lexbor comparison tests | **Core excluded:** retain explicitly selected extractor bridge; no new mandatory package to remove. |
@@ -209,7 +209,7 @@ python -S tools/runtime_plan.py --profiles runtime-profiles.json \
 Its unknown result exits 1 intentionally; this is not a failed installation.
 Do not run all feature entrypoints merely to check their presence.
 MCP lab already documents package-free Python/Node
-[portable execution](https://github.com/myon-bioinformatics/mcp-toolcall-lab/blob/06cdc8e4e14d50de45c8b8122a5ccff6911c3404/docs/portable-execution.md);
+[portable execution](https://github.com/myon-bioinformatics/MAKIMONO/blob/06cdc8e4e14d50de45c8b8122a5ccff6911c3404/docs/portable-execution.md);
 it is not the full FastMCP server or a model run.
 
 ### 2. Export only the selected existing Python dependency set
