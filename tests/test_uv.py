@@ -34,7 +34,7 @@ requires = ["setuptools>=64"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "browser-test-kit-tools"
+name = "browsertestkit"
 version = "0.1.0"
 requires-python = ">=3.9"
 

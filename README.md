@@ -422,7 +422,7 @@ opt-in, avoiding additional browser work in periodic CI:
 PAGES_OVERLAY_BROWSER=1 PSWB_CHROME=/path/to/chrome \
   uv run --no-project --with pytest --with playwright \
   --with 'pysaiyanweboo @ git+https://github.com/myon-bioinformatics/PySaiyanWeBoo@main' \
-  --with 'browser-test-kit-tools @ git+https://github.com/myon-bioinformatics/BrowserTestKit@main' \
+  --with 'browsertestkit @ git+https://github.com/myon-bioinformatics/BrowserTestKit@main' \
   python -m pytest tests/test_pages_artifact.py -k detects_image_corrupted -q
 ```
 
