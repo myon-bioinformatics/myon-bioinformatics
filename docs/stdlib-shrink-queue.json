@@ -198,7 +198,7 @@
       ]
     },
     {
-      "repo": "myon-bioinformatics/mcp-toolcall-lab",
+      "repo": "myon-bioinformatics/MAKIMONO",
       "head": "bde35867f7b75df11b578288c53267bae658ca8e",
       "packages": [
         {"import": "fastmcp", "role": "prod", "files": 4, "uses": 50, "names": 7, "classification": "not_feasible", "why": "The server is a FastMCP app. The pure wheel depends on fastmcp-slim[client,server]."},
@@ -1096,7 +1096,7 @@
         ]
       },
       {
-        "repository": "myon-bioinformatics/mcp-toolcall-lab",
+        "repository": "myon-bioinformatics/MAKIMONO",
         "commit": "06cdc8e4e14d50de45c8b8122a5ccff6911c3404",
         "visibility": "public",
         "private": false,
@@ -1123,42 +1123,42 @@
           {
             "path": "pyproject.toml",
             "blob_sha": "4c3d89820b99fd11717ce0c454e0149226e8d8cd",
-            "url": "https://github.com/myon-bioinformatics/mcp-toolcall-lab/blob/06cdc8e4e14d50de45c8b8122a5ccff6911c3404/pyproject.toml"
+            "url": "https://github.com/myon-bioinformatics/MAKIMONO/blob/06cdc8e4e14d50de45c8b8122a5ccff6911c3404/pyproject.toml"
           },
           {
             "path": "uv.lock",
             "blob_sha": "6fd1a4b3a927120d9684d5d3a4e3941de7b13415",
-            "url": "https://github.com/myon-bioinformatics/mcp-toolcall-lab/blob/06cdc8e4e14d50de45c8b8122a5ccff6911c3404/uv.lock"
+            "url": "https://github.com/myon-bioinformatics/MAKIMONO/blob/06cdc8e4e14d50de45c8b8122a5ccff6911c3404/uv.lock"
           },
           {
             "path": "src/mcp_toolcall_lab/server.py",
             "blob_sha": "75086235978da667eb782c236c92dbb62d6867f9",
-            "url": "https://github.com/myon-bioinformatics/mcp-toolcall-lab/blob/06cdc8e4e14d50de45c8b8122a5ccff6911c3404/src/mcp_toolcall_lab/server.py"
+            "url": "https://github.com/myon-bioinformatics/MAKIMONO/blob/06cdc8e4e14d50de45c8b8122a5ccff6911c3404/src/mcp_toolcall_lab/server.py"
           },
           {
             "path": "src/mcp_toolcall_lab/github_ops_server.py",
             "blob_sha": "a08771feeaaac0b57200076db7422558f11eb6af",
-            "url": "https://github.com/myon-bioinformatics/mcp-toolcall-lab/blob/06cdc8e4e14d50de45c8b8122a5ccff6911c3404/src/mcp_toolcall_lab/github_ops_server.py"
+            "url": "https://github.com/myon-bioinformatics/MAKIMONO/blob/06cdc8e4e14d50de45c8b8122a5ccff6911c3404/src/mcp_toolcall_lab/github_ops_server.py"
           },
           {
             "path": "src/mcp_toolcall_lab/chat_sim.py",
             "blob_sha": "f483d77ceb012469f0f4ff7c69d2277d4742d802",
-            "url": "https://github.com/myon-bioinformatics/mcp-toolcall-lab/blob/06cdc8e4e14d50de45c8b8122a5ccff6911c3404/src/mcp_toolcall_lab/chat_sim.py"
+            "url": "https://github.com/myon-bioinformatics/MAKIMONO/blob/06cdc8e4e14d50de45c8b8122a5ccff6911c3404/src/mcp_toolcall_lab/chat_sim.py"
           },
           {
             "path": "src/mcp_toolcall_lab/chat_ui.py",
             "blob_sha": "f45a123e08d475617a3a4d976d30ee7c76cd5ca2",
-            "url": "https://github.com/myon-bioinformatics/mcp-toolcall-lab/blob/06cdc8e4e14d50de45c8b8122a5ccff6911c3404/src/mcp_toolcall_lab/chat_ui.py"
+            "url": "https://github.com/myon-bioinformatics/MAKIMONO/blob/06cdc8e4e14d50de45c8b8122a5ccff6911c3404/src/mcp_toolcall_lab/chat_ui.py"
           },
           {
             "path": "docs/portable-execution.md",
             "blob_sha": "a70fbbfa2662e5614276a29fc7078811a70d583b",
-            "url": "https://github.com/myon-bioinformatics/mcp-toolcall-lab/blob/06cdc8e4e14d50de45c8b8122a5ccff6911c3404/docs/portable-execution.md"
+            "url": "https://github.com/myon-bioinformatics/MAKIMONO/blob/06cdc8e4e14d50de45c8b8122a5ccff6911c3404/docs/portable-execution.md"
           },
           {
             "path": "docker/portable-pages/Dockerfile",
             "blob_sha": "6eb8fd331d56d0d4a4b949d1fc4b3ae6c1d7dd2a",
-            "url": "https://github.com/myon-bioinformatics/mcp-toolcall-lab/blob/06cdc8e4e14d50de45c8b8122a5ccff6911c3404/docker/portable-pages/Dockerfile"
+            "url": "https://github.com/myon-bioinformatics/MAKIMONO/blob/06cdc8e4e14d50de45c8b8122a5ccff6911c3404/docker/portable-pages/Dockerfile"
           }
         ]
       },
@@ -2042,7 +2042,7 @@
           "selected_group": null
         },
         {
-          "repository": "myon-bioinformatics/mcp-toolcall-lab",
+          "repository": "myon-bioinformatics/MAKIMONO",
           "commit": "06cdc8e4e14d50de45c8b8122a5ccff6911c3404",
           "input_blobs_unchanged": {
             "pyproject.toml": "4c3d89820b99fd11717ce0c454e0149226e8d8cd",

@@ -117,7 +117,7 @@
       "existing_destination_collision": null
     },
     {
-      "consumer": "myon-bioinformatics/mcp-toolcall-lab",
+      "consumer": "myon-bioinformatics/MAKIMONO",
       "consumer_revision": "059c9456b5fe9ef06c4749e510fe4a6f2c9c8c17",
       "tool_repository": "myon-bioinformatics/cli_args",
       "source": "cli_args.py",
@@ -136,7 +136,7 @@
       "existing_destination_collision": null
     },
     {
-      "consumer": "myon-bioinformatics/mcp-toolcall-lab",
+      "consumer": "myon-bioinformatics/MAKIMONO",
       "consumer_revision": "059c9456b5fe9ef06c4749e510fe4a6f2c9c8c17",
       "tool_repository": "myon-bioinformatics/myon-bioinformatics",
       "source": "browser_evidence.py",
@@ -155,7 +155,7 @@
       "existing_destination_collision": null
     },
     {
-      "consumer": "myon-bioinformatics/mcp-toolcall-lab",
+      "consumer": "myon-bioinformatics/MAKIMONO",
       "consumer_revision": "059c9456b5fe9ef06c4749e510fe4a6f2c9c8c17",
       "tool_repository": "myon-bioinformatics/myon-bioinformatics",
       "source": "gh_ops.py",
@@ -174,7 +174,7 @@
       "existing_destination_collision": "myon-bioinformatics/browser-test-kit:scripts/gh_ops.py@e4bd079300087a275c4fe577399e3230e5cd5b54"
     },
     {
-      "consumer": "myon-bioinformatics/mcp-toolcall-lab",
+      "consumer": "myon-bioinformatics/MAKIMONO",
       "consumer_revision": "059c9456b5fe9ef06c4749e510fe4a6f2c9c8c17",
       "tool_repository": "myon-bioinformatics/myon-bioinformatics",
       "source": "gh_workflow.py",
@@ -193,7 +193,7 @@
       "existing_destination_collision": null
     },
     {
-      "consumer": "myon-bioinformatics/mcp-toolcall-lab",
+      "consumer": "myon-bioinformatics/MAKIMONO",
       "consumer_revision": "059c9456b5fe9ef06c4749e510fe4a6f2c9c8c17",
       "tool_repository": "myon-bioinformatics/nvd_nist_known_vulns",
       "source": "nvd_nist_known_vulns.py",
@@ -212,7 +212,7 @@
       "existing_destination_collision": null
     },
     {
-      "consumer": "myon-bioinformatics/mcp-toolcall-lab",
+      "consumer": "myon-bioinformatics/MAKIMONO",
       "consumer_revision": "059c9456b5fe9ef06c4749e510fe4a6f2c9c8c17",
       "tool_repository": "myon-bioinformatics/xprobe",
       "source": "xprobe.py",
@@ -231,7 +231,7 @@
       "existing_destination_collision": null
     },
     {
-      "consumer": "myon-bioinformatics/mcp-toolcall-lab",
+      "consumer": "myon-bioinformatics/MAKIMONO",
       "consumer_revision": "059c9456b5fe9ef06c4749e510fe4a6f2c9c8c17",
       "tool_repository": "myon-bioinformatics/yourself",
       "source": "yourself.py",

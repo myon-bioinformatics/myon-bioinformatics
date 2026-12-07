@@ -45,6 +45,17 @@
       "repository_id": 1181998414,
       "sha": "b97aa7d75395a7655f7b130bd05c92d404a2bc7d"
     },
+    "myon-bioinformatics/MAKIMONO": {
+      "optional": {
+        "previous_names": [
+          "myon-bioinformatics/mcp-toolcall-lab"
+        ],
+        "repository_created_at": "2026-09-17T13:04:31Z"
+      },
+      "pull_number": 294,
+      "repository_id": 1374450603,
+      "sha": "fcbabd06a3aff4f2294574fbebcccfbbe8442e6e"
+    },
     "myon-bioinformatics/NagoyAction": {
       "optional": {
         "repository_created_at": "2026-10-17T15:52:21Z"
@@ -134,13 +145,6 @@
       },
       "repository_id": 1374546518,
       "sha": "a9099d9dcd3a4b909b9c447167cbbb6b7e7d71b7"
-    },
-    "myon-bioinformatics/mcp-toolcall-lab": {
-      "optional": {
-        "repository_created_at": "2026-09-17T13:04:31Z"
-      },
-      "repository_id": 1374450603,
-      "sha": "16fd600e485124b8779ca20bb9db98045ac8dd1e"
     },
     "myon-bioinformatics/myon-bioinformatics": {
       "optional": {

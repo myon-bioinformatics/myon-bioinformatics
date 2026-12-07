@@ -667,6 +667,7 @@ PAIRS = [
     ('myon-bioinformatics/web-ui', ('myon-bioinformatics/PySaiyanWeBoo', 1382466695)),
     ('myon-bioinformatics/browser-test-kit', ('myon-bioinformatics/BrowserTestKit', 1384313653)),
     ('myon-bioinformatics/search_seq_including_spaces', ('myon-bioinformatics/SciSeqInfSuites', 537015703)),
+    ('myon-bioinformatics/mcp-toolcall-lab', ('myon-bioinformatics/MAKIMONO', 1374450603)),
 ]
 DATA = b'approved source\n'
 
