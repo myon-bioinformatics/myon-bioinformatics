@@ -67,8 +67,8 @@
 - モデルを起動しないアダプター試験87件、保守的な履歴圧縮core（#116）、履歴計測（#118）、固定GGUFでの圧縮前後比較基盤（#119）は実装済み。
 - CPUでの実GGUF測定は [compaction-gguf-benchmark.md](https://github.com/myon-bioinformatics/MAKIMONO/blob/main/docs/compaction-gguf-benchmark.md) に記録した（SmolLM2-135M、llama.cpp imageをSHA固定）。
 - ローカル確認: lab main `dafcfac` で `pytest tests/test_compaction.py` 93件成功。削除範囲に過去のユーザー指示があると圧縮を辞退すること、圧縮前後でツール名と引数が一致すること（決定的なCPU代替モデル）を含む。
-- GGUFベンチを実行するワークフローは2026-11-06に削除済み（`4088c0d`）で、文書だけが「Actions workflow」を案内していた。文書をローカルのDocker実行に合わせた（[MAKIMONO #223](https://github.com/myon-bioinformatics/MAKIMONO/pull/223)）。
-- vendor追従: [PR #120](https://github.com/myon-bioinformatics/MAKIMONO/pull/120)（2026-10-14マージ。親由来のgh_opsへ再同期しgit_inspectorを削除）と [PR #121](https://github.com/myon-bioinformatics/MAKIMONO/pull/121)（共有JUnit collector pin）は統合済み。現行 `vendor.lock.json` に親の `gh_ops.py` と `gh_identity.py`、PySaiyanWeBooが入る。[PR #221](https://github.com/myon-bioinformatics/MAKIMONO/pull/221) で文書の固定先記載を現状に合わせた。
+- GGUFベンチを実行するワークフローは2026-11-06に削除済み（`4088c0d`）で、文書だけが「Actions workflow」を案内していた。文書をローカルのDocker実行に合わせた（[mcp-toolcall-lab #223](https://github.com/myon-bioinformatics/mcp-toolcall-lab/pull/223)）。
+- vendor追従: [PR #120](https://github.com/myon-bioinformatics/mcp-toolcall-lab/pull/120)（2026-10-14マージ。親由来のgh_opsへ再同期しgit_inspectorを削除）と [PR #121](https://github.com/myon-bioinformatics/mcp-toolcall-lab/pull/121)（共有JUnit collector pin）は統合済み。現行 `vendor.lock.json` に親の `gh_ops.py` と `gh_identity.py`、PySaiyanWeBooが入る。[PR #221](https://github.com/myon-bioinformatics/mcp-toolcall-lab/pull/221) で文書の固定先記載を現状に合わせた。
 - xprobeへのLittleBit入力生成の採用判断は完了。
 
 [元Issueと受入条件](https://github.com/myon-bioinformatics/MAKIMONO/issues/122)
@@ -161,7 +161,7 @@ G6のtokenizer調査（`scripts/tokenizer_compat.py`、`docs/o200k-lookup/`）�
   - 残り: 入力欄を持つほかの公開ページ（DRAgoWing のヒートマップ、OnTautoLogy の `site/`、親の監査ページ `site/ui/`、PySaiyanWeBoo の `index.html`）はスマートフォン幅での操作を確認していない。
   - 11月23日（残りのページ）: 上の4つを確認した。各リポジトリの main を手元で配信し、BrowserTestKit の `observe --profile iphone --touch --step …`（幅390、タッチあり、Chromium headless）で代表操作がすべて `done`。PySaiyanWeBoo `index.html`（`3403f2f`、乱数シードとまばたきのボタンをタップ）、OnTautoLogy `site/atlas/view.html`（`79cb147`、絞り込みに入力して次へ・前へ）と `site/third-design/index.html`（ナビをタップ）、親 `site/ui/compaction.html`（`98a0e61`、タブ切り替え）と `site/ui/evidence.html`（検索に入力して表示切り替え）、DRAgoWing のヒートマップ（`29260a9`、段階数を入力して描画、`scene.json` と `heatmap.svg` のリンクが出る）。公開URLではなく main の手元配信で、実機ではなくエミュレーション。実機での確認は行っていない。
 - [x] 移管先の公開後に旧リンク・query・hashを検証する。入力の保存は利用者の選択とし、公開用の合成fixtureと分ける。
-  - 11月23日: 上と同じ[実行記録](https://github.com/myon-bioinformatics/myon-bioinformatics.github.io/actions/runs/45120652946)で確認した。ポートフォリオのトップから旧ツールと新ツールへのリンクが見える。移管した MAKIMONO のページは `?view=niconico` と `#wiki`・`#niconico` で同じ画面が開く。HTML取り込みは入力を保存しない（操作後も `localStorage` と `sessionStorage` は0件）。テストの入力は `tests/fixtures/html-import/cases.json` の合成データで、利用者の入力とは別。
+  - 11月23日: 上と同じ[実行記録](https://github.com/myon-bioinformatics/myon-bioinformatics.github.io/actions/runs/45120652946)で確認した。ポートフォリオのトップから旧ツールと新ツールへのリンクが見える。移管した mcp-toolcall-lab のページは `?view=niconico` と `#wiki`・`#niconico` で同じ画面が開く。HTML取り込みは入力を保存しない（操作後も `localStorage` と `sessionStorage` は0件）。テストの入力は `tests/fixtures/html-import/cases.json` の合成データで、利用者の入力とは別。
 
 [元Issueと受入条件](https://github.com/myon-bioinformatics/myon-bioinformatics.github.io/issues/32)
 

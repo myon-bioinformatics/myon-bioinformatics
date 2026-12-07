@@ -109,9 +109,9 @@ QueRyu `ask/suggest.py` is byte-identical to Aoi `queryu/ask/suggest.py` (254 li
 
 **Compiled imaging.** browser-test-kit `scripts/image_diff.py` requires Pillow >=13 and uses open, convert, crop, channel difference, lighter, point, histogram, getbbox, and getextrema. `python -S` exits 2 with `Pillow >=13 is required`. Pillow 13 publishes abi wheels only. Ironmate already decodes ordinary PNG without Pillow and raises `ImageDecodeError` naming the optional package for JPEG, WebP, and the PNG variants the stdlib path rejects. flutter_navigation_basic imports Pillow inside a `try` for one JPEG fixture path; `--check` is stdlib.
 
-**PyYAML 6.0.3 has no `py3-none-any` wheel** (abi wheels plus an sdist). The uses are `safe_load`, `load`, `safe_dump`, and `BaseLoader`: the parser itself. That covers production scripts in the markdown repo and test-only loads in myon-bioinformatics, flutter_navigation_basic, browser-test-kit, Ironmate, web-ui, markdown, ascii_artist, nvd_nist_known_vulns, yourself, and MAKIMONO.
+**PyYAML 6.0.3 has no `py3-none-any` wheel** (abi wheels plus an sdist). The uses are `safe_load`, `load`, `safe_dump`, and `BaseLoader`: the parser itself. That covers production scripts in the markdown repo and test-only loads in myon-bioinformatics, flutter_navigation_basic, browser-test-kit, Ironmate, web-ui, markdown, ascii_artist, nvd_nist_known_vulns, yourself, and mcp-toolcall-lab.
 
-**Frameworks and drivers.** Gradio (markdown demos, MAKIMONO, web-ui, optional gh_identity lab), Streamlit (markdown demo), FastMCP and mcp (MAKIMONO's servers; `Field` constraints are consumed by FastMCP; pydantic-core is compiled), httpx there (`post` in `chat_ui.py`, and tests use `AsyncClient` and transport errors; the wheel depends on anyio, certifi, httpcore, and idna), Playwright and `@playwright/test` (Ironmate preview, browser-test-kit, web-ui, ascii_artist, flutter e2e, github.io), stagehand, `serve`, FastAPI, Starlette, and uvicorn.
+**Frameworks and drivers.** Gradio (markdown demos, mcp-toolcall-lab, web-ui, optional gh_identity lab), Streamlit (markdown demo), FastMCP and mcp (mcp-toolcall-lab's servers; `Field` constraints are consumed by FastMCP; pydantic-core is compiled), httpx there (`post` in `chat_ui.py`, and tests use `AsyncClient` and transport errors; the wheel depends on anyio, certifi, httpcore, and idna), Playwright and `@playwright/test` (Ironmate preview, browser-test-kit, web-ui, ascii_artist, flutter e2e, github.io), stagehand, `serve`, FastAPI, Starlette, and uvicorn.
 
 **JavaScript writers.** Ironmate `scripts/xlsx_io.mjs` uses exceljs (9 runtime dependencies) and SheetJS. SheetJS is already the CDN tarball `https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz`. `scripts/pptxgen_render.mjs` uses pptxgenjs `defineLayout`, `addSlide`, `background`, and `writeFile` to emit an OOXML package shell. pptxgenjs 4.0.1 depends on jszip. A min file would be a PPTX writer.
 
@@ -125,7 +125,7 @@ QueRyu `ask/suggest.py` is byte-identical to Aoi `queryu/ask/suggest.py` (254 li
 
 ## CDN scripts already in place
 
-DRAgoWing and Aoi document Plotly as `https://cdn.jsdelivr.net/npm/plotly.js-dist-min/plotly.min.js` and do not depend on the Python `plotly` package. github.io `tools/MAKIMONO/repository-diagnostics.html` loads first-party web-ui CSS and JS from jsDelivr at commit `adb23d7ba6ea94672b76457573f6655a081ee054`. Ironmate's SheetJS pin is the tarball above.
+DRAgoWing and Aoi document Plotly as `https://cdn.jsdelivr.net/npm/plotly.js-dist-min/plotly.min.js` and do not depend on the Python `plotly` package. github.io `tools/mcp-toolcall-lab/repository-diagnostics.html` loads first-party web-ui CSS and JS from jsDelivr at commit `adb23d7ba6ea94672b76457573f6655a081ee054`. Ironmate's SheetJS pin is the tarball above.
 
 ## Repos whose production code does not import a third-party Python or JS library
 
