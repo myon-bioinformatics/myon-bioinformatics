@@ -63,7 +63,8 @@ env:
   #    The parent's pyproject.toml pages group (the audit pages) holds the same string (tests/test_workflows.py);
   #    Update PSWB and the BrowserTestKit overlay provider together when their import contract changes.
   # ♻️ The CaChereCyCle commit whose store (icons and favicons, Base64 in JSONL) guide_brand reads.
-  CACHERECYCLE: "f413e2478fbc5783b02c1fabd3b7a37cb5fa6d4c"
+  #    c9ba6cfe is the merge of CaChereCyCle #64, which added MAKIMONO.icon and MAKIMONO.favicon.
+  CACHERECYCLE: "c9ba6cfe3eeda84ee462612d6c86f9b48e730bba"
   PSWB: "pysaiyanweboo @ git+https://github.com/myon-bioinformatics/PySaiyanWeBoo@977d6c0fbf0fe270658761bcc260bcb7b136ef92" # 📌 exact Pages renderer
   # BrowserTestKit serves the same publication tree for the guide overlay.
   BTK: "browser-test-kit-tools @ git+https://github.com/myon-bioinformatics/BrowserTestKit@e787027a0a8e5dc952ec99184b1ee0b1ed923653" # 📌 exact overlay provider
