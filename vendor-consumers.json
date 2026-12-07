@@ -524,21 +524,6 @@
         },
         {
           "repository": "myon-bioinformatics/myon-bioinformatics",
-          "source": "tools/stdlib_min/biopython_min.py",
-          "destination": "pkgmin/biopython_min.py"
-        },
-        {
-          "repository": "myon-bioinformatics/myon-bioinformatics",
-          "source": "tools/stdlib_min/requests_min.py",
-          "destination": "pkgmin/requests_min.py"
-        },
-        {
-          "repository": "myon-bioinformatics/myon-bioinformatics",
-          "source": "tools/stdlib_min/tqdm_min.py",
-          "destination": "pkgmin/tqdm_min.py"
-        },
-        {
-          "repository": "myon-bioinformatics/myon-bioinformatics",
           "source": "tools/stdlib_min/httpx_min.py",
           "destination": "mindeps/httpx_min.py"
         },
