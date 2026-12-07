@@ -106,7 +106,7 @@ build time, equivalent isolation, or elimination of service/native dependencies.
   define narrow HTTPX/HTML-selector call surfaces. HTTP exceptions/features and
   HTML5 error recovery differ. Keep the real-package comparison tests.
 - Aoi's [pkgmin study](https://github.com/myon-bioinformatics/Aoi/blob/385e14a09ad56b69c57ec1cbae04c16299d387c5/pkgmin/LIMITS.md)
-  found an **empty** requests/tqdm/Bio surface; its stand-ins export no functions.
+  found an **empty** requests/tqdm/Bio surface; the retired stand-ins exported no functions.
   They are not reusable HTTP clients, progress bars or sequence parsers.
 - The [five Aoi distributions](https://github.com/myon-bioinformatics/Aoi/blob/385e14a09ad56b69c57ec1cbae04c16299d387c5/docs/distributions.md)
   expose narrower APIs, not all analysis functionality. The numerical minimum's
