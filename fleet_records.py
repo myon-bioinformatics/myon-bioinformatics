@@ -650,7 +650,7 @@ def collect(fleet, discovery, edges, *, registry=None, snapshot=None, limit=LIMI
                  "kind": e["kind"], "pin": e.get("pin"), "registered": e.get("registered"),
                  "lock": e["lock"], "revision": readable[split(e["target"])[0]]["revision"]}
                 for e in edges if e["source"] == f"{repo}:{path}"
-                and e["kind"] in ("vendor", "launcher", "shared-tools")
+                and e["kind"] in ("vendor", "launcher")
                 and split(e["target"])[0] != repo
                 and split(e["target"])[0] in readable
             ]

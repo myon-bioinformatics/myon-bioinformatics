@@ -40,7 +40,6 @@ __all__ = [
 PARENT_PR_REF_SCHEMA = "parent-pr-ref/1"
 
 SCHEMA = "vendor-lock/1"
-HTML_IMPORT_SCHEMA = "html-import-vendor/1"
 CHILD_HEADS_SCHEMA = "child-heads/1"
 PARENT_PR_RESOLVE_SCHEMA = "parent-pr-resolve/1"
 PARENT_REPOSITORY = "myon-bioinformatics/myon-bioinformatics"
@@ -2421,27 +2420,6 @@ def collect_lock_pins(lock, lock_path):
                 "entry": item["destination"],
                 "file": lock_path,
                 "kind": "vendor-lock",
-            })
-        return pins
-    if schema == HTML_IMPORT_SCHEMA:
-        sources = lock.get("sources")
-        if not isinstance(sources, list) or not sources:
-            raise ValueError("html-import-vendor/1 requires nonempty sources: " + lock_path)
-        for item in sources:
-            if not isinstance(item, dict):
-                raise ValueError("invalid html-import source in " + lock_path)
-            if "bundle" in item:
-                raise ValueError("minpy bundle metadata is no longer supported: " + lock_path)
-            repository = _normalize_repository(item.get("repository"))
-            commit = item.get("commit")
-            _hex(commit, 40)
-            entry = item.get("path") or item.get("source_path") or "source"
-            pins.append({
-                "repository": repository,
-                "commit": commit,
-                "entry": entry,
-                "file": lock_path,
-                "kind": "html-import-vendor",
             })
         return pins
     raise ValueError("unsupported lock schema in " + lock_path + ": " + schema)

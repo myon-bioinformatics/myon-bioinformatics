@@ -103,7 +103,7 @@ New graph logic goes to the owner of its row; a new row is added here before a s
 
 Every relation is an edge **from what is depended on (`source`) to what must be rechecked when it changes
 (`target`)**. One breadth-first walk is the impact; the reverse walk is the basis. The dependency edges of the
-fleet graph (`vendor`, `launcher`, `license`, `workflow-pin`, `subtree`, `shared-tools`, `heads`, `catalog`)
+fleet graph (`vendor`, `launcher`, `license`, `workflow-pin`, `subtree`, `heads`, `catalog`)
 keep their meaning; the evidence relations are:
 
 | Relation | Code | Reads as | Found by (method) | Applies to |
@@ -151,7 +151,7 @@ Candidates by format name conventions (`RECORD_PATTERNS`), then by content. Noth
 
 | Record | Relations | Checked | Stays unknown |
 | --- | --- | --- | --- |
-| `vendor.lock.json`, `shared-tools.lock.json`, `html-import-vendor/1` | vendor/launcher/license (+ `registered`) | content by blob, commit by pin | compatibility (tests) |
+| `vendor.lock.json` | vendor/launcher/license (+ `registered`) | content by blob, commit by pin | compatibility (tests) |
 | Generator markers, `*.generated.json` | `produced_by` | generator path exists (`generator-missing` otherwise) | whether the output is current (regenerate and diff) |
 | `docs/evidence/*.json` `btk-evidence-gif/*` | `verified_by` image→receipt, `derived_from` page→receipt, encoder pin | five separate layers: exists · digest · format (GIF/PNG header) · operation (shots, summary) · commit | visual expectation (`not_collected`: no review record exists) |
 | `*/junit_corpus/classification.json` | `observed_in` run→case, `derived_from` case→golden | case/golden present, duplicate ids, FOUND / NOT FOUND / HINT counts (observed / absent / hypothesis) | run attempts (the corpus does not record them) |

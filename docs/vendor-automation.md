@@ -726,7 +726,7 @@ a run needs in one batch per repository. Every tree and blob is read once per ru
 | Need | Already there (reused) | Added here |
 | --- | --- | --- |
 | Targets | `vendor-consumers.json`, `child-heads.json` (parent and Aoi), `vendor-catalog.json`, each lock, `vendor_consumers.compare` | One classification with reasons: archived/source-only are 🚫, a consumer without a head, a head without topology, registry ≠ lock, a lock outside every hub are ❔ |
-| Graph | Lock rows, `vendor_sync.collect_workflow_pins`, hubs' `subtree_prefix`, `shared-tools.lock.json` | File-level edges (`vendor`, `launcher`, `license`, `workflow-pin`, `heads`, `subtree`, `catalog`, `shared-tools`), `graphlib.TopologicalSorter` order; 🔁 repository-level mutual references are information, ⭕ file-level cycles are errors |
+| Graph | Lock rows, `vendor_sync.collect_workflow_pins`, hubs' `subtree_prefix` | File-level edges (`vendor`, `launcher`, `license`, `workflow-pin`, `heads`, `subtree`, `catalog`), `graphlib.TopologicalSorter` order; 🔁 repository-level mutual references are information, ⭕ file-level cycles are errors |
 | Impact and plan | `vendor_sync.py update` (no-churn), `refresh-child-heads`, `pilot/vendor_dispatch.py --record`, `gh_ops.py subtree-push`, `tools/parent_pin_check.py` | Direct/indirect consumers; ordered waves vendor → regenerate → verify → record; identical bytes are ⏭️ even when the source commit moved; `vendor_sync.py update --only DEST --to-ref SHA` updates only the planned entries |
 | Tests | `unittest.TestLoader`, each repository's `uv.lock`, the [2026-11-03 recipes](unittest-discovery.md) | Per repository: offline `vendor_sync.py check` first, then unittest groups (`loadTestsFromNames`, `testNamePatterns`) or one pytest group in `uv run --locked`; disposable detached worktree per job, cleaned environment, graphlib order, parallel `--jobs`; a failed check blocks its tests |
 | Results | `ci_status.py --audit` snapshot, Pages workbench and `report.html` | `vendor-fleet-report/1`: ✅ success / ❌ failure / 🔄 updated / ⏭️ skipped / ⛔ blocked / ❔ unavailable, SHA and time per row, carried rows only while the SHA is unchanged (otherwise 🕰️ stale), diff to the previous report, remaining actions as numbered facts |
@@ -736,9 +736,8 @@ How each piece decides:
 
 - **Locks.** `vendor.lock.json` rows are vendor edges from `repository:source` to
   `consumer:destination`; a lock under a hub's subtree prefix is relative to that
-  prefix. A `shared-tools.lock.json` row with `consumers` declares who uses an
-  original; a row with only `path`/`source`/`sha256` is the consumer's copy record,
-  matched to the original by path. `html-import-vendor/1` rows are sha256-only.
+  prefix. `vendor-lock/1` is the only lock format (the retired `shared-tools.lock.json`
+  and `html-import-vendor/1` formats are no longer read).
   The same dependency recorded in two locks counts once; different pins are a finding.
 - **Pins.** A reusable workflow `uses: …@SHA` depends on that parent workflow file.
   A pinned whole-repository checkout depends on the parent files the workflow then
@@ -799,7 +798,6 @@ the export. Each relation reads "target *relation* source".
 | `lc` ⚖️ | license | File → File | code | vendor | `prov:wasDerivedFrom` |
 | `wp` 📌 | workflow-pin | File / Workflow / Repository → Workflow | code | regenerate | `prov:used` |
 | `st` 🌿 | subtree | Directory → Repository | code | regenerate | `prov:wasDerivedFrom` |
-| `sh` 🧰 | shared-tools | File → Repository | code | — | — |
 | `hd` 🧷 | heads | Repository → Record | record | record | `prov:used` |
 | `ct` 📚 | catalog | File → Record | record | record | `prov:used` |
 | `in` ↳ | implied | File … → Directory / Repository | structure | — | — |

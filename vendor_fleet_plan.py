@@ -18,8 +18,7 @@ dependency graph and aggregates the results::
     python -S vendor_fleet_plan.py query facts xprobe --severity updated
 
 Inputs, none of them new: the parent's ``vendor-consumers.json``, ``child-heads.json``,
-``vendor-catalog.json`` and ``vendor.lock.json``; every repository's lock files
-(``vendor.lock.json``, ``shared-tools.lock.json``, ``html-import-vendor/1``), a hub's own
+``vendor-catalog.json`` and ``vendor.lock.json``; every repository's ``vendor.lock.json``, a hub's own
 ``child-heads.json`` (Aoi), workflow pins to the parent, the test layout, and each ``uv.lock``'s git
 sources of this owner (📦 ``uv-git``: ✅ the parent's own ``uv.lock`` commit, else the source's main;
 🟡 behind it but on main, best effort; ❌ a commit off main's first-parent history).
@@ -60,7 +59,7 @@ DROPPED_ENV = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTO
                "PYTHONPATH", "PYTHONHOME", "PYTHONSTARTUP", "PYTHONUSERBASE", "PYTHONSAFEPATH", "VIRTUAL_ENV",
                "CONDA_PREFIX", "UV_PROJECT_ENVIRONMENT", "UV_PROJECT", "PYTEST_ADDOPTS", "PYTEST_PLUGINS")
 RESULT_MARK = "FLEET-RESULT "
-LOCK_NAMES = ("vendor.lock.json", "shared-tools.lock.json")
+LOCK_NAMES = ("vendor.lock.json",)
 # One public, fixed codebook for the fleet graph (TalkCompress rule: shared, reproducible codes only, no ad-hoc
 # abbreviations). Classes are inferred from the node string; each relation reads "target <relation> source".
 VOCAB = "https://myon-bioinformatics.github.io/myon-bioinformatics/fleet#"
@@ -81,7 +80,6 @@ RELATIONS = {  # kind: code, icon, domain (source), range (target), group, plan 
     "workflow-pin": ("wp", "📌", "File|Workflow|Repository", "Workflow", "code", "regenerate", "prov:used", "runs a pinned commit of"),
     "uv-git": ("ug", "📦", "Repository", "File|Record", "code", "regenerate", "prov:used", "installs a pinned commit of"),
     "subtree": ("st", "🌿", "Directory", "Repository", "code", "regenerate", "prov:wasDerivedFrom", "is pushed from the subtree"),
-    "shared-tools": ("sh", "🧰", "File", "Repository", "code", None, None, "is a declared consumer of"),
     "heads": ("hd", "🧷", "Repository", "Record", "record", "record", "prov:used", "records the head of"),
     "catalog": ("ct", "📚", "File", "Record", "record", "record", "prov:used", "recommends a commit of"),
     "implied": ("in", "↳", "File|Workflow|Record|Directory", "Directory|Repository", "structure", None, None, "is part of"),
@@ -668,22 +666,6 @@ def _lock_edges(name, lock, document, base):
                 edges.append(_edge(_kind(item["source"], item["destination"]), f"{short(item['repository'])}:{item['source']}",
                                    f"{name}:{at(item['destination'])}", f"{name}:{lock}", pin=item.get("commit"),
                                    blob=item.get("blob_sha"), sha256=item.get("sha256"), auto=full <= set(item)))
-            elif {"path", "source", "consumers"} <= set(item):
-                for consumer in item["consumers"]:
-                    edges.append(_edge("shared-tools", f"{short(item['source'])}:{item['path']}", f"{short(consumer)}:",
-                                       f"{name}:{lock}", sha256=item.get("sha256")))
-            elif {"path", "source", "sha256"} <= set(item):  # a consumer's copy record of a hub original
-                edges.append(_edge("copy", f"{short(item['source'])}:", f"{name}:{at(item['path'])}", f"{name}:{lock}",
-                                   sha256=item["sha256"]))
-            else:
-                unmodeled += 1
-    elif schema == "html-import-vendor/1":
-        for item in document.get("sources", []):
-            source = item.get("source_path") or item.get("source")
-            if item.get("repository") and source and item.get("path"):
-                edges.append(_edge(_kind(source, item["path"]), f"{short(item['repository'])}:{source}",
-                                   f"{name}:{at(item['path'])}", f"{name}:{lock}", pin=item.get("commit"),
-                                   sha256=item.get("sha256")))
             else:
                 unmodeled += 1
     return edges, unmodeled
@@ -817,20 +799,6 @@ def build_graph(fleet, discovery, records=None, *, evidence=True, snapshot=None)
     for (repo, a, b), paths in sorted(disagree.items()):
         findings.append({"repository": repo, "kind": "locks-disagree", "subject": f"{a}|{b}",
                          "detail": f"{a} and {b} pin {len(paths)} shared file(s) differently: {', '.join(sorted(paths)[:4])}"})
-    originals = {}
-    for e in edges:
-        if e["kind"] == "shared-tools":
-            originals.setdefault(split(e["source"])[0], set()).add(split(e["source"])[1])
-    for e in [x for x in edges if x["kind"] == "copy"]:
-        repo, path = split(e["target"])
-        match = sorted(o for o in originals.get(split(e["source"])[0], ()) if path == o or path.endswith("/" + o))
-        if match:
-            e.update(kind="vendor", source=f"{split(e['source'])[0]}:{match[-1]}")
-        else:
-            edges.remove(e)
-            findings.append({"repository": repo, "kind": "copy-record-unmatched", "subject": path,
-                             "detail": f"{e['lock']}: {path} matches no original in {split(e['source'])[0]}:shared-tools.lock.json"})
-    # A hub's shared-tools.lock.json names the consumers of each original; the consumers' locks pin it.
     subtrees = {e["source"]: e["target"] for e in edges if e["kind"] == "subtree"}
     registered = {(short(c["repository"]), x) for c in records["registry"]["consumers"] for entry in c["entries"]
                   for x in (entry.get("destination"), entry.get("license")) if x}
@@ -840,22 +808,6 @@ def build_graph(fleet, discovery, records=None, *, evidence=True, snapshot=None)
             path = split(e["target"])[1]
             prefix = next((p for p, child in subtrees.items() if split(child)[0] == consumer and e["target"].startswith(p)), None)
             e["registered"] = (consumer, path[len(split(prefix)[1]):] if prefix else path) in registered
-    declared = {(split(e["target"])[0], e["source"]) for e in edges if e["kind"] == "shared-tools"}
-    originals = {e["source"] for e in edges if e["kind"] == "shared-tools"}
-    pinned = {}
-    for e in edges:
-        if e["kind"] in UPDATE_KINDS and e["source"] in originals:
-            consumer = _consumer_of(e["target"], subtrees)
-            if consumer != split(e["source"])[0]:
-                pinned.setdefault((consumer, e["source"]), e["lock"])
-    for (consumer, source), lock in sorted(pinned.items()):
-        if (consumer, source) not in declared:
-            findings.append({"repository": consumer, "kind": "shared-tools-undeclared", "subject": source,
-                             "detail": f"{lock} pins {source}, but {split(source)[0]}:shared-tools.lock.json does not list {consumer}"})
-    for consumer, source in sorted(declared):
-        if (consumer, source) not in pinned and rows.get(consumer, {}).get("category") in ("target", "insufficient"):
-            findings.append({"repository": consumer, "kind": "shared-tools-unpinned", "subject": source,
-                             "detail": f"listed as a consumer of {source}, but no lock row pins it"})
     findings += check_shapes(edges, discovery)
     adjacency = _adjacency(edges, prefixes)
     sorter = graphlib.TopologicalSorter()
@@ -1252,9 +1204,6 @@ def plan_updates(fleet, graph, discovery, *, changed=None, python="python"):
             else:
                 row.update(status="updated", reason=f"recorded {str(e['pin'])[:7]}, main {rev[:7]}")
                 _facets(row, "not_applicable", "different", "pending")
-        elif e["kind"] == "shared-tools":
-            row.update(status="skipped", reason="declared consumer (sha256 record)")
-            _facets(row, "unknown", "not_applicable", "unverifiable")
         rows.append(row)
     steps = {}
     subtree_child = {split(child)[0]: split(prefix_node) for prefix_node, child in
