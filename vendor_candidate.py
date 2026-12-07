@@ -40,9 +40,6 @@ def verify_candidate(root, catalog, registry, consumer, repository, source, test
         if tool is None:
             raise ValueError("artifact has no recommendation")
         receipt["recommended_commit"] = tool["commit"]
-        if registered["state"] != "locked":
-            receipt["reason"] = "legacy_consumer"
-            return receipt, junit
         manifest = vendor_sync._target(root, registered["lock"])
         original = manifest.read_bytes()
         lock = vendor_sync.validate(json.loads(original))

@@ -14,7 +14,7 @@ TEMPLATE = b'name: stub\n'
 
 def fixture(monkeypatch):
     registry = {'schema': 'vendor-consumers/1', 'consumers': [{
-        'repository': NAME, 'state': 'locked', 'lock': 'vendor.lock.json',
+        'repository': NAME, 'lock': 'vendor.lock.json',
         'entries': [{'repository': 'owner/source', 'source': 'tool.py',
                      'destination': 'vendor/tool.py'}]}]}
     lock = {'schema': sync.SCHEMA, 'files': [{

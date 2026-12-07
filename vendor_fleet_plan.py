@@ -127,8 +127,7 @@ def plan(catalog, registry, *, active_consumers=None):
     """Identify catalog registrations to review, without guessing file destinations.
 
     active_consumers optionally limits work to explicitly selected repositories.
-    Legacy consumers are reported separately; neither missing locks nor absent
-    source entries imply a successful enrollment or compatible upgrade.
+    Absent source entries never imply a successful enrollment or compatible upgrade.
     """
     catalog_api = _sibling("vendor_catalog")
     catalog = catalog_api.validate(catalog)
@@ -153,9 +152,7 @@ def plan(catalog, registry, *, active_consumers=None):
             key = (tool["repository"].casefold(), tool["source"])
             match = declared.get(key)
             decision = catalog_api.enrollment_decision(tool, name, adopted=match is not None)
-            if consumer["state"] == "legacy":
-                action = "legacy_consumer_review"
-            elif match is not None:
+            if match is not None:
                 action = "registered"
             elif decision["enrollment"] == "skipped":
                 action = "skipped"
@@ -177,8 +174,7 @@ def plan(catalog, registry, *, active_consumers=None):
         "candidate_compatibility": "unverified",
         "rows": rows,
         "counts": {state: sum(r["action"] == state for r in rows)
-                   for state in ("registered", "needs_registration", "skipped",
-                                 "legacy_consumer_review")},
+                   for state in ("registered", "needs_registration", "skipped")},
     }
 
 
@@ -528,15 +524,12 @@ def discover(fleet, records=None, *, listing=None):
 
     def row(name):
         return rows.setdefault(name, {"repository": name, "roles": set(), "hubs": {}, "locks": [], "reasons": [],
-                                      "category": "", "revision": None, "legacy": None})
+                                      "category": "", "revision": None})
     row(PARENT)["roles"].add("hub")
     for consumer in records["registry"]["consumers"]:
         r = row(short(consumer["repository"]))
         r["roles"].add("consumer")
-        if consumer["state"] == "legacy":
-            r["legacy"] = consumer.get("reason") or "legacy"
-        elif consumer.get("lock"):
-            r["locks"].append(consumer["lock"])
+        r["locks"].append(consumer["lock"])
         for entry in consumer["entries"]:
             row(short(entry["repository"]))["roles"].add("source")
     def previous(head):
@@ -559,7 +552,7 @@ def discover(fleet, records=None, *, listing=None):
 
     def scannable(name):
         r = rows[name]
-        return (fleet.selected(name) and not r["legacy"] and r["roles"] - {"catalog", "source"}
+        return (fleet.selected(name) and r["roles"] - {"catalog", "source"}
                 and (inventory is None or name in inventory or name == PARENT))
     # Hubs other than the parent declare their children in their own child-heads.json (Aoi).
     seen = {PARENT}
@@ -587,10 +580,6 @@ def discover(fleet, records=None, *, listing=None):
         if not fleet.selected(name):
             r["category"] = "excluded"
             reasons.append("outside --repos")
-            continue
-        if r["legacy"]:
-            r["category"] = "excluded"
-            reasons.append("legacy consumer: " + r["legacy"])
             continue
         if inventory is not None and name not in inventory and name != PARENT:
             r["category"] = "excluded"

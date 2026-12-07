@@ -1002,8 +1002,6 @@ def monitored_repositories(registry, *, token=None, owner=ORG_OWNER):
     registry = vendor_consumers.validate(registry)
     monitored = []
     for entry in registry["consumers"]:
-        if entry["state"] != "locked":
-            continue
         name = entry["repository"]
         if name.split("/")[0].casefold() != owner.casefold():
             continue
@@ -1176,8 +1174,6 @@ def _load_recorded_child_lock(registry, document, consumer, *, token=None):
     """
     import vendor_consumers
     entry = vendor_consumers.get_consumer(registry, consumer)
-    if entry["state"] != "locked":
-        raise ValueError("child CI requires a locked consumer registration")
     heads = validate_child_heads(document)["heads"]
     recorded = next((v for k, v in heads.items() if k.casefold() == consumer.casefold()), None)
     if recorded is None:
@@ -1231,7 +1227,7 @@ def audit_adopted_child_files(registry, document, repository_names, *, token=Non
 
     for entry in registry["consumers"]:
         name = entry["repository"]
-        if name not in selected or entry["state"] != "locked":
+        if name not in selected:
             continue
         try:
             local_parent = parent_root is not None and name == parent_repository
@@ -1933,7 +1929,6 @@ def pending_enrollments(registry, base_registry, parent_repository=PARENT_REPOSI
         name = consumer["repository"]
         old = base.get(name.casefold())
         if (old is None or name.casefold() == parent_repository.casefold()
-                or consumer["state"] != "locked" or old["state"] != "locked"
                 or consumer["lock"] != old["lock"]):
             continue
         old_entries = {_entry_key(e): e for e in old["entries"]}
@@ -2612,9 +2607,6 @@ def audit_registry_merged_pins(registry, *, ref="main", parent_repository=PARENT
     for entry in registry["consumers"]:
         name = entry["repository"]
         if selected is not None and name.casefold() not in selected:
-            continue
-        if entry["state"] != "locked":
-            results.append({"consumer": name, "state": entry["state"], "skipped": True})
             continue
         if name in local_consumers:
             root = Path(local_consumers[name])

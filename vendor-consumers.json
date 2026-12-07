@@ -3,7 +3,6 @@
   "consumers": [
     {
       "repository": "myon-bioinformatics/myon-bioinformatics",
-      "state": "locked",
       "lock": "vendor.lock.json",
       "entries": [
         {
@@ -63,7 +62,6 @@
     },
     {
       "repository": "myon-bioinformatics/yourself",
-      "state": "locked",
       "lock": "vendor.lock.json",
       "entries": [
         {
@@ -108,7 +106,6 @@
     },
     {
       "repository": "myon-bioinformatics/nvd_nist_known_vulns",
-      "state": "locked",
       "lock": "vendor.lock.json",
       "entries": [
         {
@@ -148,7 +145,6 @@
     },
     {
       "repository": "myon-bioinformatics/ascii_artist",
-      "state": "locked",
       "lock": "vendor.lock.json",
       "entries": [
         {
@@ -188,7 +184,6 @@
     },
     {
       "repository": "myon-bioinformatics/markdown",
-      "state": "locked",
       "lock": "vendor.lock.json",
       "entries": [
         {
@@ -233,7 +228,6 @@
     },
     {
       "repository": "myon-bioinformatics/MAKIMONO",
-      "state": "locked",
       "lock": "vendor.lock.json",
       "entries": [
         {
@@ -291,7 +285,6 @@
     },
     {
       "repository": "myon-bioinformatics/Ironmate",
-      "state": "locked",
       "lock": "vendor.lock.json",
       "entries": [
         {
@@ -370,7 +363,6 @@
     },
     {
       "repository": "myon-bioinformatics/BrowserTestKit",
-      "state": "locked",
       "lock": "vendor.lock.json",
       "entries": [
         {
@@ -409,7 +401,6 @@
     },
     {
       "repository": "myon-bioinformatics/PySaiyanWeBoo",
-      "state": "locked",
       "lock": "vendor.lock.json",
       "entries": [
         {
@@ -443,7 +434,6 @@
     },
     {
       "repository": "myon-bioinformatics/SciSeqInfSuites",
-      "state": "locked",
       "lock": "vendor.lock.json",
       "entries": [
         {
@@ -479,7 +469,6 @@
     },
     {
       "repository": "myon-bioinformatics/Aoi",
-      "state": "locked",
       "lock": "vendor.lock.json",
       "entries": [
         {
@@ -566,7 +555,6 @@
     },
     {
       "repository": "myon-bioinformatics/Err-o-RoadRunner",
-      "state": "locked",
       "lock": "vendor.lock.json",
       "entries": [
         {
@@ -606,7 +594,6 @@
     },
     {
       "repository": "myon-bioinformatics/cli_args",
-      "state": "locked",
       "lock": "vendor.lock.json",
       "entries": [
         {
@@ -634,7 +621,6 @@
     },
     {
       "repository": "myon-bioinformatics/gh_identity",
-      "state": "locked",
       "lock": "vendor.lock.json",
       "entries": [
         {
@@ -662,7 +648,6 @@
     },
     {
       "repository": "myon-bioinformatics/xprobe",
-      "state": "locked",
       "lock": "vendor.lock.json",
       "entries": [
         {
@@ -694,7 +679,6 @@
     },
     {
       "repository": "myon-bioinformatics/myon-bioinformatics.github.io",
-      "state": "locked",
       "lock": "vendor.lock.json",
       "entries": [
         {
@@ -806,7 +790,6 @@
     },
     {
       "repository": "myon-bioinformatics/SakAnalytics",
-      "state": "locked",
       "lock": "vendor.lock.json",
       "entries": [
         {
@@ -840,7 +823,6 @@
     },
     {
       "repository": "myon-bioinformatics/PythDRagoras",
-      "state": "locked",
       "lock": "vendor.lock.json",
       "entries": [
         {
@@ -868,7 +850,6 @@
     },
     {
       "repository": "myon-bioinformatics/BlueProbe",
-      "state": "locked",
       "lock": "vendor.lock.json",
       "entries": [
         {
@@ -890,7 +871,6 @@
     },
     {
       "repository": "myon-bioinformatics/FluidFullSpeedSimulation",
-      "state": "locked",
       "lock": "vendor.lock.json",
       "entries": [
         {
@@ -924,7 +904,6 @@
     },
     {
       "repository": "myon-bioinformatics/OnTautoLogy",
-      "state": "locked",
       "lock": "vendor.lock.json",
       "entries": [
         {
@@ -985,7 +964,6 @@
     },
     {
       "repository": "myon-bioinformatics/NagoyAction",
-      "state": "locked",
       "lock": "vendor.lock.json",
       "entries": [
         {
@@ -1027,7 +1005,6 @@
     },
     {
       "repository": "myon-bioinformatics/TaxOntOy",
-      "state": "locked",
       "lock": "vendor.lock.json",
       "entries": [
         {
@@ -1074,7 +1051,6 @@
     },
     {
       "repository": "myon-bioinformatics/TopOntoLogy",
-      "state": "locked",
       "lock": "vendor.lock.json",
       "entries": [
         {

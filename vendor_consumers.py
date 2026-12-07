@@ -8,7 +8,6 @@ import vendor_sync
 
 SCHEMA = "vendor-consumers/1"
 _REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
-_REASON = re.compile(r"[a-z][a-z0-9_]*")
 
 
 def _repository(value):
@@ -19,21 +18,6 @@ def _repository(value):
     ):
         raise ValueError("expected owner/repository")
     return value
-
-
-def _paths(values, field):
-    if not isinstance(values, list) or not values:
-        raise ValueError(field + " must be a nonempty list")
-    seen = set()
-    result = []
-    for value in values:
-        value = vendor_sync._path(value)
-        key = value.casefold()
-        if key in seen:
-            raise ValueError("duplicate " + field + " path")
-        seen.add(key)
-        result.append(value)
-    return result
 
 
 def validate(registry):
@@ -50,8 +34,8 @@ def validate(registry):
     result = copy.deepcopy(registry)
     names = set()
     for consumer in result["consumers"]:
-        required = {"repository", "state", "lock", "entries"}
-        optional = {"reason", "legacy_provenance", "locked_ci"}
+        required = {"repository", "lock", "entries"}
+        optional = {"locked_ci"}
         if (
             not isinstance(consumer, dict)
             or not required <= consumer.keys()
@@ -65,37 +49,17 @@ def validate(registry):
             raise ValueError("duplicate consumer repository")
         names.add(folded)
 
-        state = consumer["state"]
-        if state not in ("locked", "legacy"):
-            raise ValueError("consumer state must be locked or legacy")
-
-        if state == "locked":
-            if not isinstance(consumer["lock"], str):
-                raise ValueError("locked consumer requires lock path")
-            vendor_sync._path(consumer["lock"])
-            if "reason" in consumer or "legacy_provenance" in consumer:
-                raise ValueError("locked consumer cannot declare legacy fields")
-            if "locked_ci" in consumer:
-                ci = consumer["locked_ci"]
-                if not isinstance(ci, dict) or set(ci) != {"workflow", "sha256"}:
-                    raise ValueError("locked_ci requires workflow and sha256")
-                path = vendor_sync._path(ci["workflow"])
-                if not re.fullmatch(r"\.github/workflows/[^/]+\.ya?ml", path):
-                    raise ValueError("locked_ci requires a workflow path")
-                vendor_sync._hex(ci["sha256"], 64)
-        else:
-            if "locked_ci" in consumer:
-                raise ValueError("legacy consumer cannot declare locked_ci")
-            if consumer["lock"] is not None:
-                raise ValueError("legacy consumer lock must be null")
-            if (
-                not isinstance(consumer.get("reason"), str)
-                or not _REASON.fullmatch(consumer["reason"])
-            ):
-                raise ValueError("legacy consumer requires machine-readable reason")
-            consumer["legacy_provenance"] = _paths(
-                consumer.get("legacy_provenance"), "legacy_provenance"
-            )
+        if not isinstance(consumer["lock"], str):
+            raise ValueError("consumer requires lock path")
+        vendor_sync._path(consumer["lock"])
+        if "locked_ci" in consumer:
+            ci = consumer["locked_ci"]
+            if not isinstance(ci, dict) or set(ci) != {"workflow", "sha256"}:
+                raise ValueError("locked_ci requires workflow and sha256")
+            path = vendor_sync._path(ci["workflow"])
+            if not re.fullmatch(r"\.github/workflows/[^/]+\.ya?ml", path):
+                raise ValueError("locked_ci requires a workflow path")
+            vendor_sync._hex(ci["sha256"], 64)
 
         if not isinstance(consumer["entries"], list) or not consumer["entries"]:
             raise ValueError("consumer entries must be a nonempty list")
@@ -160,8 +124,6 @@ def _topology_entry(entry):
 def _compare_exact(registry, lock, repository):
     """Compare topology only; exact commit/blob/SHA-256 remain lock-owned."""
     consumer = get_consumer(registry, repository)
-    if consumer["state"] != "locked":
-        raise ValueError("legacy consumer has no vendor-lock/1 to compare")
     vendor_sync.validate(lock)
 
     expected = {

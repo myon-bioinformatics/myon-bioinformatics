@@ -40,7 +40,6 @@ The `vendor-lock-reconciliation/1` JSON distinguishes:
 - `unregistered_candidates`: catalog policy recommends an unregistered
   tool. This is not evidence of a broken consumer.
 - `explicit_skips`: policy decisions, not errors.
-- `state: legacy`: separate migration review; no fabricated lock.
 - `baseline_mismatches`: same source identity, a pin differing from the
   recommendation. This does not establish which revision is suitable.
 - `baseline_absent`: recommendation with no matching lock pin; overlaps

@@ -74,21 +74,16 @@ enroll it, but xprobe does not create a redundant self-consumer entry for
 The registry uses `vendor-consumers/1`:
 
 - `repository`: the consumer repository.
-- `state: locked`: the relationship is represented by the listed `lock` path
-  and its topology should match the registry.
-- `state: legacy`: a known checked-in vendor relationship predates
-  `vendor-lock/1`; `lock` is null and a machine-readable `reason` plus the
-  existing `legacy_provenance` paths are recorded until migration.
+- `lock`: the consumer's `vendor-lock/1` path; its topology should match the registry.
+- `locked_ci` (optional): an approved locked verification workflow and its digest.
 - `entries`: exactly `repository`, `source`, and `destination`. Exact
   commit/ref/blob/SHA-256 values stay in each consumer lock.
 - Duplicate consumers or destinations, unsafe paths, and self-vendor entries are
   rejected.
 
-The live registry contains the parent itself and the actively tracked locked
-consumers in `child-heads.json`. The last archived legacy consumer
-(`convert_img_fmt_to_webp-CUI-`) was retired from this registry after confirming
-its archived status. Historical lock and observation fixtures remain unchanged.
-The validator still supports recorded legacy registry documents for historical audits.
+The live registry contains the parent itself and the actively tracked
+consumers in `child-heads.json`. Every consumer has a `vendor-lock/1`; the former
+`state`/`legacy` fields (consumers without a lock) are retired and rejected.
 
 Validate the central topology, or compare one checked-out consumer lock without
 network access:
@@ -669,8 +664,8 @@ python -S vendor_fleet_plan.py
 ```
 
 It emits `vendor-fleet-plan/1` JSON with one row per selected consumer and
-catalog tool: `registered`, `needs_registration`, `skipped`, or
-`legacy_consumer_review`. A missing registration has a null destination:
+catalog tool: `registered`, `needs_registration`, or `skipped`.
+A missing registration has a null destination:
 the planner does not invent a placement path or copy any bytes. Skips include
 their explicit policy reason, and an existing enrolled relationship is
 reported even if a newer catalog default skips it. An optional repeatable
@@ -730,7 +725,7 @@ a run needs in one batch per repository. Every tree and blob is read once per ru
 
 | Need | Already there (reused) | Added here |
 | --- | --- | --- |
-| Targets | `vendor-consumers.json`, `child-heads.json` (parent and Aoi), `vendor-catalog.json`, each lock, `vendor_consumers.compare` | One classification with reasons: legacy/archived/source-only are 🚫, a consumer without a head, a head without topology, registry ≠ lock, a lock outside every hub are ❔ |
+| Targets | `vendor-consumers.json`, `child-heads.json` (parent and Aoi), `vendor-catalog.json`, each lock, `vendor_consumers.compare` | One classification with reasons: archived/source-only are 🚫, a consumer without a head, a head without topology, registry ≠ lock, a lock outside every hub are ❔ |
 | Graph | Lock rows, `vendor_sync.collect_workflow_pins`, hubs' `subtree_prefix`, `shared-tools.lock.json` | File-level edges (`vendor`, `launcher`, `license`, `workflow-pin`, `heads`, `subtree`, `catalog`, `shared-tools`), `graphlib.TopologicalSorter` order; 🔁 repository-level mutual references are information, ⭕ file-level cycles are errors |
 | Impact and plan | `vendor_sync.py update` (no-churn), `refresh-child-heads`, `pilot/vendor_dispatch.py --record`, `gh_ops.py subtree-push`, `tools/parent_pin_check.py` | Direct/indirect consumers; ordered waves vendor → regenerate → verify → record; identical bytes are ⏭️ even when the source commit moved; `vendor_sync.py update --only DEST --to-ref SHA` updates only the planned entries |
 | Tests | `unittest.TestLoader`, each repository's `uv.lock`, the [2026-11-03 recipes](unittest-discovery.md) | Per repository: offline `vendor_sync.py check` first, then unittest groups (`loadTestsFromNames`, `testNamePatterns`) or one pytest group in `uv run --locked`; disposable detached worktree per job, cleaned environment, graphlib order, parallel `--jobs`; a failed check blocks its tests |

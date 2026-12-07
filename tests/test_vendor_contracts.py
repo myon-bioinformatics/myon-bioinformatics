@@ -209,8 +209,8 @@ def _registry(*extra):
     entries = [{"repository": "owner/tool", "source": "tool.py", "destination": "vendor/tool.py"}]
     entries += list(extra)
     return {"schema": "vendor-consumers/1", "consumers": [
-        {"repository": CHILD, "state": "locked", "lock": "vendor.lock.json", "entries": entries},
-        {"repository": sync.PARENT_REPOSITORY, "state": "locked", "lock": "vendor.lock.json",
+        {"repository": CHILD, "lock": "vendor.lock.json", "entries": entries},
+        {"repository": sync.PARENT_REPOSITORY, "lock": "vendor.lock.json",
          "entries": [{"repository": "owner/tool", "source": "tool.py", "destination": "vendor/tool.py"}]},
     ]}
 
@@ -256,8 +256,7 @@ def test_new_consumer_and_parent_entries_are_not_pending():
     base = _registry()
     head = copy.deepcopy(base)
     head["consumers"][1]["entries"].append(NEW)
-    head["consumers"].append({"repository": "owner/new", "state": "locked",
-                              "lock": "vendor.lock.json", "entries": [NEW]})
+    head["consumers"].append({"repository": "owner/new", "lock": "vendor.lock.json", "entries": [NEW]})
     assert sync.pending_enrollments(head, base) == []
 
 
@@ -675,7 +674,7 @@ DATA = b'approved source\n'
 def documents(source):
     row = {'repository': source, 'source': 'tool.py', 'destination': 'vendor/tool.py'}
     registry = {'schema': consumers.SCHEMA, 'consumers': [{
-        'repository': 'owner/app', 'state': 'locked', 'lock': 'vendor.lock.json',
+        'repository': 'owner/app', 'lock': 'vendor.lock.json',
         'entries': [dict(row)],
     }]}
     lock = {'schema': sync.SCHEMA, 'files': [dict(row, ref='1'*40, commit='1'*40,

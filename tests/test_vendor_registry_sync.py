@@ -165,7 +165,7 @@ def test_heartbeat_sources_have_only_reviewed_consumer_enrollments():
     explicit = [row for row in selected if row["consumer"] == nagoya
                 and row["tool_repository"] == "myon-bioinformatics/QueRyu"]
     assert len(explicit) == 1 and explicit[0]["action"] == "registered"
-    assert all(row["action"] in ("skipped", "legacy_consumer_review")
+    assert all(row["action"] == "skipped"
                for row in selected if row["consumer"] != parent and row not in explicit)
     queryu = next(tool for tool in catalog["tools"]
                   if tool["repository"] == "myon-bioinformatics/QueRyu" and tool["source"] == "queryu.py")

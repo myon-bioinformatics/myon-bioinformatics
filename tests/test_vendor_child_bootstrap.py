@@ -89,7 +89,7 @@ def child_fixture(tmp_path, monkeypatch):
     parent, child = tmp_path / 'parent', tmp_path / 'child'
     parent.mkdir(); child.mkdir()
     registry = {'schema': 'vendor-consumers/1', 'consumers': [{
-        'repository': 'owner/child', 'state': 'locked', 'lock': 'vendor.lock.json', 'entries': []}]}
+        'repository': 'owner/child', 'lock': 'vendor.lock.json', 'entries': []}]}
     lock = {'schema': sync.SCHEMA, 'files': []}
     for source, data in [('tool.py', b'adopted code\n'), ('LICENSE', b'adopted license\n')]:
         item = {'repository': 'owner/tool', 'ref': SHA, 'commit': SHA, 'source': source,

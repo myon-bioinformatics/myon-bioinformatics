@@ -38,7 +38,6 @@ def _registry(consumer):
         "schema": "vendor-consumers/1",
         "consumers": [{
             "repository": consumer,
-            "state": "locked",
             "lock": "vendor.lock.json",
             "entries": [{
                 "repository": "owner/tool",
@@ -916,29 +915,6 @@ def test_missing_monitored_repository_fails_parent_ci(tmp_path, monkeypatch):
     assert report['failure_count'] == 1
 
 
-def test_legacy_consumer_is_excluded_without_public_probe(monkeypatch):
-    entry = {
-        "repository": "owner/tool",
-        "source": "tool.py",
-        "destination": "vendor/tool.py",
-    }
-    registry = {
-        "schema": "vendor-consumers/1",
-        "consumers": [
-            {"repository": "owner/public", "state": "locked", "lock": "vendor.lock.json", "entries": [entry]},
-            {
-                "repository": "owner/retired", "state": "legacy", "lock": None,
-                "reason": "repository_archived", "legacy_provenance": ["vendor.lock.json"],
-                "entries": [entry],
-            },
-        ],
-    }
-    monkeypatch.setattr(sync, "public_repository_page_record", lambda name: {
-        "id": 1, "full_name": name, "private": False, "visibility": "public", "archived": False,
-    })
-    assert sync.monitored_repositories(registry, owner="owner") == ["owner/public"]
-
-
 def test_locked_registry_consumer_404_fails_instead_of_silent_exclude(monkeypatch):
     entry = {
         "repository": "owner/tool",
@@ -948,8 +924,8 @@ def test_locked_registry_consumer_404_fails_instead_of_silent_exclude(monkeypatc
     registry = {
         "schema": "vendor-consumers/1",
         "consumers": [
-            {"repository": "owner/public", "state": "locked", "lock": "vendor.lock.json", "entries": [entry]},
-            {"repository": "owner/missing", "state": "locked", "lock": "vendor.lock.json", "entries": [entry]},
+            {"repository": "owner/public", "lock": "vendor.lock.json", "entries": [entry]},
+            {"repository": "owner/missing", "lock": "vendor.lock.json", "entries": [entry]},
         ],
     }
 

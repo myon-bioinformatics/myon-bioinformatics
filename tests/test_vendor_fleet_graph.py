@@ -80,7 +80,7 @@ def lock(*rows):
 
 
 class FleetFixture(unittest.TestCase):
-    """tool → app → relay (an indirect chain), a hub with one subtree child, a legacy and an unrecorded consumer."""
+    """tool → app → relay (an indirect chain), a hub with one subtree child and an unrecorded consumer."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -103,14 +103,11 @@ class FleetFixture(unittest.TestCase):
         commit(self.checkouts / "stray", {"vendor.lock.json": lock(row("tool", "tool.py", "vendor/tool.py", self.tool_v1, v1)),
                                           "vendor/tool.py": v1})
         registry = {"schema": "vendor-consumers/1", "consumers": [
-            {"repository": f"{OWNER}/app", "state": "locked", "lock": "vendor.lock.json",
+            {"repository": f"{OWNER}/app", "lock": "vendor.lock.json",
              "entries": [{"repository": f"{OWNER}/tool", "source": "tool.py", "destination": "vendor/tool.py"}]},
-            {"repository": f"{OWNER}/relay", "state": "locked", "lock": "vendor.lock.json",
+            {"repository": f"{OWNER}/relay", "lock": "vendor.lock.json",
              "entries": [{"repository": f"{OWNER}/app", "source": "vendor/tool.py", "destination": "vendor/tool.py"}]},
-            {"repository": f"{OWNER}/hub", "state": "locked", "lock": "vendor.lock.json",
-             "entries": [{"repository": f"{OWNER}/tool", "source": "tool.py", "destination": "vendor/tool.py"}]},
-            {"repository": f"{OWNER}/old", "state": "legacy", "lock": None, "reason": "repository_archived",
-             "legacy_provenance": ["vendor/tool.provenance.json"],
+            {"repository": f"{OWNER}/hub", "lock": "vendor.lock.json",
              "entries": [{"repository": f"{OWNER}/tool", "source": "tool.py", "destination": "vendor/tool.py"}]}]}
         heads = {"schema": "child-heads/1", "ref": "main", "heads": {
             f"{OWNER}/app": {"sha": self.app, "repository_id": 1}, f"{OWNER}/relay": {"sha": self.relay, "repository_id": 2},
@@ -141,8 +138,6 @@ class DiscoveryAndGraph(FleetFixture):
         self.assertEqual(by["app"]["category"], "target")
         self.assertEqual(by["child"]["category"], "target")  # declared by the hub's own child-heads.json
         self.assertEqual(by["child"]["hubs"]["hub"]["prefix"], "child")
-        self.assertEqual(by["old"]["category"], "excluded")
-        self.assertIn("legacy consumer", by["old"]["reasons"][0])
         self.assertEqual(by["hub"]["category"], "insufficient")
         self.assertIn("registered lock missing: vendor.lock.json", by["hub"]["reasons"])
         self.assertEqual(by["stray"]["category"], "insufficient")
@@ -177,8 +172,6 @@ class DiscoveryAndGraph(FleetFixture):
         self.assertEqual(by["tool"]["entry_points"]["candidates"][0]["basis"],
                          ["repository-name", "vendor-catalog"])
         self.assertEqual(by["child"]["entry_points"]["status"], "skipped")
-        self.assertEqual(by["old"]["entry_points"]["status"], "skipped")
-        self.assertEqual(by["old"]["entry_points"]["candidates"], [])
         shown = fleet.render({"targets": d}, sections=fleet.SECTIONS["targets"])
         self.assertIn("root Python entry candidates", shown)
         self.assertIn("special.py", shown)

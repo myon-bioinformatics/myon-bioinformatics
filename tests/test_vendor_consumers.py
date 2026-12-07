@@ -20,7 +20,6 @@ def registry():
         "consumers": [
             {
                 "repository": "owner/app",
-                "state": "locked",
                 "lock": "vendor.lock.json",
                 "entries": [
                     {
@@ -33,20 +32,6 @@ def registry():
                         "source": "LICENSE",
                         "destination": "vendor/tool-LICENSE",
                     },
-                ],
-            },
-            {
-                "repository": "owner/legacy",
-                "state": "legacy",
-                "lock": None,
-                "reason": "legacy_provenance_without_vendor_lock",
-                "legacy_provenance": ["vendor/tool.provenance.json"],
-                "entries": [
-                    {
-                        "repository": "owner/tool",
-                        "source": "tool.py",
-                        "destination": "vendor/tool.py",
-                    }
                 ],
             },
         ],
@@ -95,11 +80,10 @@ def test_validate_normalizes_without_mutating():
     [
         lambda doc: doc.update(schema="wrong"),
         lambda doc: doc["consumers"].append(copy.deepcopy(doc["consumers"][0])),
-        lambda doc: doc["consumers"][0].update(state="pending"),
+        # The retired consumer state (and its legacy fields) is not part of the schema.
+        lambda doc: doc["consumers"][0].update(state="locked"),
+        lambda doc: doc["consumers"][0].update(reason="repository_archived"),
         lambda doc: doc["consumers"][0].update(lock=None),
-        lambda doc: doc["consumers"][1].update(lock="vendor.lock.json"),
-        lambda doc: doc["consumers"][1].pop("reason"),
-        lambda doc: doc["consumers"][1].update(reason="not a code"),
         lambda doc: doc["consumers"][0]["entries"][0].update(destination="../escape.py"),
         lambda doc: doc["consumers"][0]["entries"][0].update(repository="owner/app"),
     ],
@@ -147,15 +131,6 @@ def test_invalid_locked_ci_contract(ci):
         consumers.validate(doc)
 
 
-def test_legacy_cannot_claim_locked_ci():
-    doc = registry()
-    doc["consumers"][1]["locked_ci"] = {
-        "workflow": ".github/workflows/non-dart.yml", "sha256": "a" * 64,
-    }
-    with pytest.raises(ValueError, match="legacy"):
-        consumers.validate(doc)
-
-
 def test_compare_reports_topology_only():
     doc = registry()
     value = lock()
@@ -196,11 +171,6 @@ def test_compare_reports_topology_only():
     ]
 
 
-def test_legacy_consumer_has_no_lock_comparison():
-    with pytest.raises(ValueError, match="legacy"):
-        consumers.compare(registry(), lock(), "owner/legacy")
-
-
 def test_checked_in_registry_and_parent_lock():
     root = Path(__file__).resolve().parents[1]
     doc = consumers.validate(
@@ -211,14 +181,13 @@ def test_checked_in_registry_and_parent_lock():
     # test_vendor_contracts also requires a reviewed adoption fixture for new consumers.
     expected_locked = set(json.loads((root / "child-heads.json").read_text(encoding="utf-8"))["heads"])
     assert set(by_repo) == expected_locked
-    assert all(row["state"] == "locked" for row in by_repo.values())
+    assert all("state" not in row for row in by_repo.values())
     assert "myon-bioinformatics/convert_img_fmt_to_webp-CUI-" not in by_repo
     # xprobe does not self-enroll xprobe.py; it consumes parent files and cli_args.
     assert {
         entry["repository"] for entry in by_repo["myon-bioinformatics/xprobe"]["entries"]
     } == {"myon-bioinformatics/myon-bioinformatics", "myon-bioinformatics/cli_args"}
     adopted = by_repo["myon-bioinformatics/SciSeqInfSuites"]
-    assert adopted["state"] == "locked"
     assert adopted["lock"] == "vendor.lock.json"
 
     parent_lock = json.loads((root / "vendor.lock.json").read_text(encoding="utf-8"))

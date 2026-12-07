@@ -24,7 +24,7 @@ def fixture(tmp_path):
     (root / 'vendor.lock.json').write_text(json.dumps({'schema': sync.SCHEMA, 'files': files}))
     (root / 'test_use.py').write_text("from pathlib import Path\ndef test_candidate():\n assert Path('vendor/example.py').read_bytes() == b'NEW\\n'\n")
     catalog = {'schema': 'vendor-catalog/1', 'tools': [dict(repository='owner/example', commit=NEW, source='example.py', reason='reviewed')]}
-    registry = {'schema': 'vendor-consumers/1', 'consumers': [dict(repository='owner/consumer', state='locked', lock='vendor.lock.json',
+    registry = {'schema': 'vendor-consumers/1', 'consumers': [dict(repository='owner/consumer', lock='vendor.lock.json',
         entries=[{k: v for k, v in f.items() if k in ('repository', 'source', 'destination')} for f in files])]}
     return root, catalog, registry
 
@@ -175,7 +175,7 @@ def test_live_workflow_is_read_only_and_uses_recommendation():
 
 
 @pytest.mark.parametrize('explicit_enrollment', [False, True])
-def test_missing_enrollment_and_legacy_are_unverified(fixture, explicit_enrollment):
+def test_missing_enrollment_is_unverified(fixture, explicit_enrollment):
     fixture[1]['tools'][0]['source'] = 'other.py'
     if explicit_enrollment:
         fixture[1]['tools'][0]['consumers'] = {
@@ -184,9 +184,6 @@ def test_missing_enrollment_and_legacy_are_unverified(fixture, explicit_enrollme
         snapshot=lambda *a: pytest.fail('network'))
     assert receipt['status'] == 'unverified'
     assert receipt['reason'] == ('not_enrolled' if explicit_enrollment else 'skipped')
-    fixture[2]['consumers'][0].update(state='legacy', lock=None, reason='legacy_format', legacy_provenance=['provenance.json'])
-    receipt, _ = candidate.verify_candidate(*fixture, 'owner/consumer', 'owner/example', 'other.py', ['test_use.py'])
-    assert receipt['reason'] == 'legacy_consumer'
 
 
 def test_unsafe_test_path_rejected_before_fetch(fixture):

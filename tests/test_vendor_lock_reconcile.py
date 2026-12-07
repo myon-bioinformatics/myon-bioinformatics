@@ -15,7 +15,7 @@ def fixture():
     catalog = {"schema": "vendor-catalog/1", "tools": [
         {"repository": source, "source": "markdown.py", "commit": sha, "reason": "test"}]}
     registry = {"schema": "vendor-consumers/1", "consumers": [
-        {"repository": consumer, "state": "locked", "lock": "vendor.lock.json",
+        {"repository": consumer, "lock": "vendor.lock.json",
          "entries": [{"repository": source, "source": "markdown.py", "destination": "vendor/markdown.py"}]}]}
     lock = {"schema": "vendor-lock/1", "files": [
         {"repository": source, "source": "markdown.py", "destination": "vendor/markdown.py",
@@ -73,15 +73,6 @@ def test_missing_lock_fails_closed():
     catalog, registry, consumer, lock = fixture()
     with pytest.raises(ValueError, match="missing actual lock"):
         mod.reconcile(catalog, registry, {}, consumers=[consumer])
-
-
-def test_legacy_requires_no_lock():
-    catalog, registry, consumer, lock = fixture()
-    registry["consumers"][0].update(state="legacy", lock=None, reason="migration_pending",
-                                    legacy_provenance=["vendor/README.md"])
-    report = mod.reconcile(catalog, registry, {}, consumers=[consumer])
-    assert report["results"][0]["state"] == "legacy"
-    assert report["results"][0]["review_required"]
 
 
 def test_cli_offline_and_failure_codes(tmp_path):

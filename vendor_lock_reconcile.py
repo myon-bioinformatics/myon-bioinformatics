@@ -92,11 +92,6 @@ def reconcile(catalog, registry, locks, *, consumers, metadata=None, evidence=No
     outputs = []
     for name in names:
         consumer = vendor_consumers.get_consumer(registry, name)
-        if consumer["state"] == "legacy":
-            outputs.append({"consumer": consumer["repository"], "state": "legacy",
-                            "legacy_provenance": consumer["legacy_provenance"],
-                            "review_required": True})
-            continue
         if name not in locks:
             raise ValueError("missing actual lock for " + name)
         lock = vendor_sync.validate(locks[name])
@@ -129,7 +124,7 @@ def reconcile(catalog, registry, locks, *, consumers, metadata=None, evidence=No
                 for row in candidates),
         }
         outputs.append({
-            "consumer": consumer["repository"], "state": "locked",
+            "consumer": consumer["repository"],
             "lock_path": consumer["lock"], "lock_provenance": source_meta,
             "lock_file_bytes_verified": False,
             "topology": topology,
@@ -218,20 +213,19 @@ def main(argv=None):
         locks, metadata = {}, {}
         for name in args.consumer:
             consumer = vendor_consumers.get_consumer(validated, name)
-            if consumer["state"] == "locked":
-                if name in local:
-                    locks[name] = local[name]
-                    metadata[name] = local_provenance[name]
+            if name in local:
+                locks[name] = local[name]
+                metadata[name] = local_provenance[name]
+            else:
+                if revisions is not None:
+                    revision = revisions.get(name.casefold())
+                    if revision is None:
+                        raise ValueError("missing recorded consumer revision")
                 else:
-                    if revisions is not None:
-                        revision = revisions.get(name.casefold())
-                        if revision is None:
-                            raise ValueError("missing recorded consumer revision")
-                    else:
-                        revision = fetch_revision(name, args.ref)
-                    locks[name], metadata[name] = fetch_lock(
-                        name, consumer["lock"], ref=revision)
-                    metadata[name]["requested_ref"] = revision if revisions is not None else args.ref
+                    revision = fetch_revision(name, args.ref)
+                locks[name], metadata[name] = fetch_lock(
+                    name, consumer["lock"], ref=revision)
+                metadata[name]["requested_ref"] = revision if revisions is not None else args.ref
         report = reconcile(catalog, validated, locks, consumers=args.consumer,
                            metadata=metadata, evidence=evidence)
         encoded = json.dumps(report, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
@@ -244,9 +238,8 @@ def main(argv=None):
         if args.print_summary:
             for row in report["results"]:
                 print(row["consumer"], row.get("counts"), row.get("lock_provenance", {}).get("commit"))
-        drift = any(r["state"] == "locked" and (
-            not r["topology"]["matches"] or r["baseline_mismatches"])
-            for r in report["results"])
+        drift = any(not r["topology"]["matches"] or r["baseline_mismatches"]
+                    for r in report["results"])
         return 1 if args.fail_on_drift and drift else 0
     except vendor_sync.PublicGitAccessBlocked as exc:
         print("vendor lock reconciliation: " + str(exc), file=sys.stderr)

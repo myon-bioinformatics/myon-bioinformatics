@@ -19,9 +19,9 @@ def fixtures():
         "repository": "owner/tool", "source": "tool.py",
         "commit": "a" * 40, "reason": "reviewed"}]}
     registry = {"schema": "vendor-consumers/1", "consumers": [
-        {"repository": "owner/app", "state": "locked", "lock": "vendor.lock.json",
+        {"repository": "owner/app", "lock": "vendor.lock.json",
          "entries": [{"repository": "owner/tool", "source": "tool.py", "destination": "vendor/tool.py"}]},
-        {"repository": "owner/other", "state": "locked", "lock": "vendor.lock.json", "entries": [{"repository": "owner/other-tool", "source": "other.py", "destination": "vendor/other.py"}]},
+        {"repository": "owner/other", "lock": "vendor.lock.json", "entries": [{"repository": "owner/other-tool", "source": "other.py", "destination": "vendor/other.py"}]},
     ]}
     return tool, registry
 
@@ -68,16 +68,6 @@ def test_skip_override_and_explicit_selection():
     assert result["rows"][0]["action"] == "needs_registration"
 
 
-def test_legacy_is_not_silently_treated_as_enrolled():
-    cat, reg = fixtures()
-    reg["consumers"][1] = {
-        "repository": "owner/legacy", "state": "legacy", "lock": None,
-        "reason": "legacy_no_lock", "legacy_provenance": ["vendor/tool.provenance.json"],
-        "entries": [{"repository": "owner/tool", "source": "tool.py",
-                     "destination": "vendor/tool.py"}]}
-    result = vendor_fleet_plan.plan(cat, reg)
-    assert result["rows"][-1]["action"] == "legacy_consumer_review"
-    assert result["rows"][-1]["destination"] == "vendor/tool.py"
 
 
 def test_unknown_consumer_is_error():
