@@ -424,6 +424,12 @@
           "source": "gh_identity.py",
           "destination": "vendor/gh_identity.py",
           "license": "vendor/gh_identity-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/MAKIMONO",
+          "source": "src/makimono/pyodide.py",
+          "destination": "pswlib/makimono_pyodide.py",
+          "license": "vendor/MAKIMONO-LICENSE"
         }
       ]
     },

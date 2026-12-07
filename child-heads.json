@@ -80,9 +80,8 @@
         ],
         "repository_created_at": "2026-09-22T23:31:31Z"
       },
-      "pull_number": 398,
       "repository_id": 1382466695,
-      "sha": "2d3d3e817efd700f48f1a99e4eb2470ed355b785"
+      "sha": "0394f38506e4e5b77dc1ca1e1924f7174338fb1a"
     },
     "myon-bioinformatics/PythDRagoras": {
       "optional": {
