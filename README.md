@@ -506,7 +506,7 @@ drafts; no script of its own); its ▥ 概要 view rolls every repository's PRs,
 observes every open PR and Issue of the organization through the vendored `gh_identity.py` (head,
 base, `mergeable`, check runs of the latest head, stacked-PR dependencies where a base is another open
 PR's head), and the page is rendered from that `data.json` with the pinned PySaiyanWeBoo helpers (the `pages` group in `pyproject.toml`)
-(`stat_tiles`, `data_table`, `view_tabs`, drafts via `records.js`). The browser never calls GitHub.
+(`stat_tiles`, `table`, `view_tabs`, drafts via `records.js`). The browser never calls GitHub.
 
 - Views: 作業キュー / 依存・競合 / 週次差分（前回の公開 `data.json` との差） / 規約ずれ / 🔗 依存・更新（`vendor_fleet_plan.py report` と同じ結果） / 完了
 - 🔗 依存・更新の「残る対応」（`FLEET-n` ＋ 識別子）は `python -S tools/gh_ops.py fleet-issues fleet.json --repo myon-bioinformatics/myon-bioinformatics` で 1 件 1 Issue に起票・更新・クローズ（既定は計画のみ、`--write` で実行）

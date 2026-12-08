@@ -690,8 +690,8 @@ def render_audit_html(snapshot, *, asset_base=".", title="Repository audit — m
     rows = {rid: _record_row(ui, r, i) for i, (rid, r) in enumerate((r["id"], r) for r in records)}
     def table(name, selected, caption):
         chosen = [r for r in records if selected(r)]
-        return ui.data_table(columns, [rows[r["id"]] for r in chosen], id=f"table-{name}", caption=f"{caption}（{len(chosen)}件）",
-                             trusted_cells=True, row_ids=tuple(r["id"] for r in chosen))
+        return ui.table(columns, [rows[r["id"]] for r in chosen], id=f"table-{name}", caption=f"{caption}（{len(chosen)}件）",
+                             trusted_html=True, row_ids=tuple(r["id"] for r in chosen))
     changes = snapshot.get("changes", {})
     changed = set(changes.get("new", [])) | set(changes.get("changed", []))
     fleet = snapshot.get("fleet")
@@ -717,7 +717,7 @@ def render_audit_html(snapshot, *, asset_base=".", title="Repository audit — m
     findings = snapshot.get("conventions", [])
     rules = (f'<section id="rules" data-ui-view="rules" hidden><p class="ui-muted">templates/README.md の命名規約（ci.yml=CI、pages.yml=Pages、resolve-vendor / vendor-locked / failure-identity、docs/ はケバブケース）との差。'
              f'直すときは該当リポジトリに 1 PR（リネームだけなら他 PR より先にマージ）。</p>'
-             + ui.data_table(("リポジトリ", "規約", "対象", "現状", "期待"), [(f["repository"], f["rule"], f["path"], str(f["found"]), f["expected"]) for f in findings],
+             + ui.table(("リポジトリ", "規約", "対象", "現状", "期待"), [(f["repository"], f["rule"], f["path"], str(f["found"]), f["expected"]) for f in findings],
                              id="table-rules", caption=f"規約ずれ（{len(findings)}件）") + "</section>")
     done = f'<section id="done" data-ui-view="done" hidden>{table("done", lambda r: r["state"] == "done", "完了記録")}</section>'
     body = ui.records_board(head + queue + compare + weekly + rules + render_fleet_section(ui, fleet) + done, id="audit")
@@ -783,17 +783,17 @@ def render_fleet_section(ui, fleet):
     notice = (f'生成 {escape(fleet["generated_at"])} · 親 {escape((fleet.get("parent_revision") or "—")[:8])} · '
               f'各行の SHA と確認日時は観測時点のもの。リポジトリが進んだ行は「古い結果」に分け、現在の結果として表示しません。'
               f' 同じ内容は CLI <code>python -S tools/vendor_fleet_plan.py report</code> で再現できます。')
-    steps = ui.data_table(("段", "手順", "", "理由", "コマンド"),
+    steps = ui.table(("段", "手順", "", "理由", "コマンド"),
                           [(str(x.get("wave", "")), x["id"], "🤖" if x["auto"] else "👤", "; ".join(x["reasons"])[:200],
                             " ".join(x.get("argv") or ["(手動)"])) for x in plan["steps"]], id="table-fleet-steps",
                           caption=f"更新・再生成・検証・記録の順序（{len(plan['steps'])}件、dry-run）")
     rows = [r for r in fleet["rows"] if r["status"] != "skipped" or r.get("kind") in ("check", "test")]
     facets = lambda r: " / ".join(FLEET_FACET.get(r.get(k), "—") for k in ("content", "commit", "compatibility")) if "content" in r else "—"
-    results = ui.data_table(("状態", "対象", "SHA", "確認", "内容 / コミット / 互換性", "理由"),
+    results = ui.table(("状態", "対象", "SHA", "確認", "内容 / コミット / 互換性", "理由"),
                             [(FLEET_LABEL[r["status"]], r["id"], (r.get("revision") or "—")[:8], r.get("checked_at") or "",
                               facets(r), str(r["reason"])[:200]) for r in rows], id="table-fleet-rows",
                             caption=f"結果（{len(rows)}件、内容が同じでスキップした {len(fleet['rows']) - len(rows)} 件は省略）")
-    left = ui.data_table(("区分", "番号", "内容", "詳細"), [(FLEET_LABEL.get(x["severity"], x["severity"]), x.get("no", ""), x["what"],
+    left = ui.table(("区分", "番号", "内容", "詳細"), [(FLEET_LABEL.get(x["severity"], x["severity"]), x.get("no", ""), x["what"],
                                                           x["detail"]) for x in fleet.get("remaining", [])], id="table-fleet-remaining",
                          caption=f"残る対応（{len(fleet.get('remaining', []))}件、同じ事実はまとめて1件。番号は同じ事実に付き続けます）")
     packed = fleet.get("compression")
@@ -801,7 +801,7 @@ def render_fleet_section(ui, fleet):
         notice += (f' 🗜️ {packed["rows"]}行 → {packed["facts"]}事実（往復 {"✅" if packed["roundtrip"] else "❌"}・'
                    f'識別子 {"✅" if not packed["missing_identifiers"] else "❌"}）。全依存は <a href="fleet.jsonld">fleet.jsonld</a>（JSON-LD）。')
     stale = fleet.get("stale") or []
-    old = (ui.data_table(("状態", "対象", "確認時 SHA", "現在 SHA", "確認"),
+    old = (ui.table(("状態", "対象", "確認時 SHA", "現在 SHA", "確認"),
                          [(FLEET_LABEL[r["status"]], r["id"], (r.get("revision") or "")[:8], (r.get("current_revision") or "")[:8],
                            r.get("checked_at") or "") for r in stale], id="table-fleet-stale", caption=f"古い結果（{len(stale)}件）")
            if stale else "")
@@ -817,8 +817,8 @@ def render_fleet_section(ui, fleet):
                  f'<code>python -S tools/vendor_fleet_plan.py impact Repo:path</code>、公開グラフだけなら '
                  f'<code>query reverify Repo:path</code> / <code>query why Repo:path</code>。'
                  f'内容やコミットの相違は古さ・非互換を意味しません（互換性はテストで判定）。</p>'
-                 + ui.data_table(("リポジトリ", "再テスト登録済み", "未登録", "生成物", "記録と検証証拠"),
-                                 _fleet_evidence_rows(evidence.get("coverage") or {}), id="table-fleet-evidence", trusted_cells=True,
+                 + ui.table(("リポジトリ", "再テスト登録済み", "未登録", "生成物", "記録と検証証拠"),
+                                 _fleet_evidence_rows(evidence.get("coverage") or {}), id="table-fleet-evidence", trusted_html=True,
                                  caption=f"判断の根拠・再テスト（自動、{len(evidence.get('coverage') or {})}件）"))
     return (f'<section id="fleet" data-ui-view="fleet" hidden><p class="ui-muted">{notice}</p>{tiles}{changed}{left}{steps}{results}{proof}{old}</section>')
 
