@@ -150,9 +150,11 @@ def test_heartbeat_sources_have_only_reviewed_consumer_enrollments():
     assert all(row["action"] == "registered" for row in parent_rows)
     nagoya = "myon-bioinformatics/NagoyAction"
     ssis = "myon-bioinformatics/SciSeqInfSuites"
+    # 2026-12-08: the portfolio (#393 line) and OnTautoLogy (9289f96) adopted conditions.py in their own locks.
+    conditions = {ssis, "myon-bioinformatics/myon-bioinformatics.github.io", "myon-bioinformatics/OnTautoLogy"}
     explicit = [row for row in selected if (row["consumer"], row["tool_repository"]) in {
-        (nagoya, "myon-bioinformatics/QueRyu"), (ssis, "myon-bioinformatics/PythDRagoras")}]
-    assert len(explicit) == 2 and all(row["action"] == "registered" for row in explicit)
+        (nagoya, "myon-bioinformatics/QueRyu"), *((consumer, "myon-bioinformatics/PythDRagoras") for consumer in conditions)}]
+    assert len(explicit) == 4 and all(row["action"] == "registered" for row in explicit)
     assert all(row["action"] == "skipped"
                for row in selected if row["consumer"] != parent and row not in explicit)
     queryu = next(tool for tool in catalog["tools"]
