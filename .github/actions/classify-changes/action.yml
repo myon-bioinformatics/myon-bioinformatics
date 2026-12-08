@@ -205,6 +205,6 @@ runs:
           write_full_suite_outputs not_pull_request
         elif [[ "$force_full_suite" == true ]]; then
           write_full_suite_outputs forced_path
-        elif ! python3 "$ACTION_PATH/select_suites.py" "$changed_paths" >> "$GITHUB_OUTPUT"; then
+        elif ! python3 -I -S "$ACTION_PATH/select_suites.py" "$changed_paths" >> "$GITHUB_OUTPUT"; then
           write_full_suite_outputs unreliable_diff
         fi

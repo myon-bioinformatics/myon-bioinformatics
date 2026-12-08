@@ -294,7 +294,7 @@ def classifier_script():
 
 def classify(tmp_path, files, *, event='pull_request', forced='', fail=False, missing_base=False,
             push_forced=False, push_before_sha=None, suite_paths='', fail_suite_diff=False,
-            fail_selector=False, product_paths=''):
+            fail_selector=False, product_paths='', action_path=None):
     paths = tmp_path / 'paths'
     paths.write_bytes(b''.join(p.encode() + b'\0' for p in files))
     git = tmp_path / 'git'
@@ -323,7 +323,7 @@ def classify(tmp_path, files, *, event='pull_request', forced='', fail=False, mi
     before = push_before_sha if push_before_sha is not None else 'a' * 40
     env = dict(os.environ, PATH=str(tmp_path) + ':' + os.environ['PATH'],
                FAKE_PATHS=str(paths), GITHUB_OUTPUT=str(out), RUNNER_TEMP=str(tmp_path),
-               ACTION_PATH=str(ROOT / '.github/actions/classify-changes'), SUITE_PATHS=suite_paths,
+               ACTION_PATH=str(action_path or ROOT / '.github/actions/classify-changes'), SUITE_PATHS=suite_paths,
                PRODUCT_PATHS=product_paths,
                EVENT_NAME=event, PR_BASE_SHA='a'*40, PR_HEAD_SHA='b'*40,
                PUSH_BEFORE_SHA=before, PUSH_HEAD_SHA='b'*40, FORCE_HEAVY_PATHS=forced,
@@ -435,6 +435,66 @@ def test_opt_in_suite_selection(tmp_path, files, mapping, expected, reason):
     assert values['run_all'] == str(not expected).lower()
     assert values['suite_selection_reason'] == reason
     assert not list(tmp_path.glob('changed-paths.*'))
+
+
+def test_suite_selection_uses_relocated_action_provider_and_fails_open(tmp_path, monkeypatch):
+    # Simulate GitHub's downloaded action in a different repository, with no
+    # implicit imports from the caller and only the two declared source files.
+    downloaded = tmp_path / 'downloaded-parent'
+    action_path = downloaded / '.github/actions/classify-changes'
+    action_path.mkdir(parents=True)
+    selector = ROOT / '.github/actions/classify-changes/select_suites.py'
+    (action_path / selector.name).write_bytes(selector.read_bytes())
+    provider = downloaded / 'vendor/pythdragoras_conditions.py'
+    provider.parent.mkdir()
+    original = ROOT / 'vendor/pythdragoras_conditions.py'
+    provider.write_bytes(original.read_bytes())
+    caller = tmp_path / 'caller'
+    (caller / 'vendor').mkdir(parents=True)
+    (caller / 'vendor/pythdragoras_conditions.py').write_text(
+        "raise AssertionError('caller provider must not be imported')\n")
+    monkeypatch.chdir(caller)
+    monkeypatch.setenv('PYTHONPATH', str(caller))
+    lock = json.loads((ROOT / 'vendor.lock.json').read_text())
+    entries = [row for row in lock['files']
+               if row['repository'] == 'myon-bioinformatics/PythDRagoras']
+    assert len(entries) == 2 and {row['ref'] for row in entries} == {'main'}
+    assert len({row['commit'] for row in entries}) == 1
+
+    for name, files, expected, reason in (
+        ('covered', ['lib/a.py', 'lib/b.py'], ['unit'], 'matched'),
+        ('partial', ['lib/a.py', 'outside.py'], [], 'unmapped_path'),
+        ('empty', [], [], 'no_paths'),
+    ):
+        case = tmp_path / name
+        case.mkdir()
+        result, values = classify(case, files, suite_paths='{"unit":["lib/"]}',
+                                  action_path=action_path)
+        assert result.returncode == 0, result.stderr
+        assert json.loads(values['selected_suites']) == expected
+        assert values['run_all'] == str(not expected).lower()
+        assert values['suite_selection_reason'] == reason
+
+    # A predicate that cannot establish coverage must not enable a narrow suite.
+    # The isolated provider copy is deliberately changed; original bytes stay intact.
+    provider.write_text("def compare_condition(facts, condition): return None\n")
+    case = tmp_path / 'unknown-predicate'
+    case.mkdir()
+    result, values = classify(case, ['lib/a.py'], suite_paths='{"unit":["lib/"]}',
+                              action_path=action_path)
+    assert result.returncode == 0, result.stderr
+    assert values['run_all'] == 'true' and values['selected_suites'] == '[]'
+    assert values['suite_selection_reason'] == 'unmapped_path'
+
+    # An unavailable evaluator cannot turn an incomplete campaign into a skip.
+    provider.unlink()
+    case = tmp_path / 'missing-provider'
+    case.mkdir()
+    result, values = classify(case, ['lib/a.py'], suite_paths='{"unit":["lib/"]}',
+                              action_path=action_path)
+    assert result.returncode == 0, result.stderr
+    assert values['run_all'] == 'true' and values['selected_suites'] == '[]'
+    assert values['suite_selection_reason'] == 'unreliable_diff'
 
 
 @pytest.mark.parametrize('options,reason', [

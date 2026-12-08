@@ -5,6 +5,11 @@ import json
 import os
 import re
 from pathlib import Path
+from runpy import run_path
+
+
+# The downloaded action owns its provider, not the caller's checkout or cwd.
+compare_condition = run_path(str(Path(__file__).resolve().parents[3] / "vendor" / "pythdragoras_conditions.py"))["compare_condition"]
 
 
 def valid_filter(pattern: object) -> bool:
@@ -35,16 +40,15 @@ def select_suites(mapping: str, changed: bytes) -> tuple[list[str], str]:
         for name, patterns in suites.items()
     ):
         return [], "invalid_mapping"
-    if not changed:
-        return [], "no_paths"
-    if not changed.endswith(b"\0"):
+    if changed and not changed.endswith(b"\0"):
         return [], "unreliable_diff"
     try:
-        paths = changed.removesuffix(b"\0").decode().split("\0")
+        paths = changed.removesuffix(b"\0").decode().split("\0") if changed else []
     except UnicodeError:
         return [], "unreliable_diff"
 
     selected = set()
+    covered = set()
     for path in paths:
         if not path or "\n" in path or "\r" in path:
             return [], "unreliable_diff"
@@ -55,8 +59,14 @@ def select_suites(mapping: str, changed: bytes) -> tuple[list[str], str]:
             )
         }
         if not matching:
-            return [], "unmapped_path"
+            break
+        covered.add(path)
         selected.update(matching)
+    # Narrow CI only when the nonempty required path set has no missing members.
+    if compare_condition({"covered": covered}, {
+        "col": "covered", "op": "covers_nonempty", "value": paths,
+    }) is not True:
+        return [], "unmapped_path" if paths else "no_paths"
     return sorted(selected), "matched"
 
 

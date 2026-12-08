@@ -903,6 +903,19 @@ UTF-8とzlibの両方で有利でバイト完全復元が検証済みの場合�
 更新ゲート・押し戻し可否・終了状態は変更しない。圧縮に失敗しても既存の判定は維持する。
 追加処理は各1分の任意ステップ、更新完了後のみ行う。実際の削減率はログに記録される容量から確認する。
 
+### Shared change detection: proposition-based suite coverage
+
+The downloaded `classify-changes` action reuses the parent's locked
+`vendor/pythdragoras_conditions.py` (not the caller's copy). The required
+changed-path set must be nonempty and fully covered by the suite mappings
+(`covers_nonempty`); incomplete or unavailable selection runs the full suite.
+The PythDRagoras source and LICENSE retain `ref: main` in the existing
+vendor lock, with immutable adopted commit/blob/SHA-256 identities. They use the
+parent's existing scheduled `update-readme-stats.yml` / `follow-main` candidate
+check, not a second updater. Its full pytest check includes the actual shared
+action and missing-provider regression. Candidate verification is distinct
+from independently observed upstream CI.
+
 ### History-preserving follow-main preparation (2026-12-04)
 
 The existing reusable follow-main workflow accepts an optional `before` command
