@@ -235,6 +235,17 @@ jobs:
         with:
           name: ${{ needs.build.outputs.artifact_name }}
           path: .downloaded-pages
+      # 🔤 BrowserTestKit owns the check; it reads the exact uploaded tar (every page and Plotly figure: Meiryo first).
+      - name: Fetch the Meiryo checker (BrowserTestKit, stdlib only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: myon-bioinformatics/BrowserTestKit
+          ref: main
+          path: .meiryo-check
+          sparse-checkout: btklib/check_font_family.py
+          persist-credentials: false
+      - name: Every page and Plotly figure asks for Meiryo first
+        run: python3 -S .meiryo-check/btklib/check_font_family.py .downloaded-pages/artifact.tar
       - name: Download recorded generation inputs
         id: generation_plan
         if: needs.build.outputs.guide_plan_name != ''
