@@ -101,7 +101,7 @@ def self_test(env):
     verifier = Path(env["GITHUB_WORKSPACE"]) / ".lean-verifier"
     command = Command((sys.executable, "-S", "-m", "unittest", "discover",
                        "-s", str(verifier / "tests"), "-p", "test_lean_verify_integration.py", "-v"))
-    return execute(command, config=config, env=dict(env, PYTHONPATH=str(verifier)))
+    return execute(command, config=config, env=dict(env, PYTHONPATH=str(verifier / "tools")))
 
 
 def main(argv=None):

@@ -136,7 +136,8 @@ class LeanWorkflowTests(unittest.TestCase):
         verifier = self.workspace / ".lean-verifier"
         tests = verifier / "tests"
         tests.mkdir(parents=True)
-        (verifier / "shared_fixture.py").write_text("VALUE = 42\n", encoding="utf-8")
+        (verifier / "tools").mkdir()  # the parent tools (lean_verify) the integration tests import
+        (verifier / "tools" / "shared_fixture.py").write_text("VALUE = 42\n", encoding="utf-8")
         (tests / "test_lean_verify_integration.py").write_text(
             "import os, unittest\nfrom pathlib import Path\nimport shared_fixture\n"
             "class Probe(unittest.TestCase):\n"
