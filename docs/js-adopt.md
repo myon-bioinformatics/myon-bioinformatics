@@ -38,8 +38,8 @@ python -S tools/js_adopt.py oneliners purify      # bounded curl / browser fetch
 ```
 
 Downloads and all generated examples have a 30 s **total network deadline**
-(including DNS, headers and a trickling body) and a 10,000,000-byte cap
-(`fetch-guard`). Exact-limit bodies are accepted; one extra byte is rejected.
+(including DNS, headers and a trickling body) and a 50,000,000-byte cap
+(`fetch-guard`; sized so that a browser engine's `.wasm`, such as DuckDB-Wasm's 36 MB, can be adopted). Exact-limit bodies are accepted; one extra byte is rejected.
 The Python network worker is killed at the deadline. Generated shell examples
 require Python 3 (the curl example also requires curl), stream through a bounded
 supervisor, verify SHA-256, then atomically replace the destination. Failures keep
@@ -97,5 +97,5 @@ The stated `--license` must equal the package's `license` field (or be reviewed 
 `--allow-license`). `check --remote` re-reads the metadata and tarball and compares the file.
 `tag --cdn` and `oneliners` use jsDelivr's npm mirror of the same file
 (`https://cdn.jsdelivr.net/npm/PACKAGE@VERSION/PATH`), so the SRI value is unchanged. Unpacking
-is bounded (100,000,000 bytes) as well as the download.
+is bounded (200,000,000 bytes) as well as the download.
 

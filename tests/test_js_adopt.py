@@ -311,7 +311,7 @@ def execute(kind, url, body, tmp_path, monkeypatch, *, cap=10_000_000, seconds=3
 @pytest.mark.parametrize('delta', [0, 1])
 def test_real_ten_mb_boundary(kind, delta, tmp_path, monkeypatch):
     # No Content-Length: the streaming cap must work without a trusted header.
-    body = b'x' * (ja.MAX_BYTES + delta)
+    body = b'x' * (10_000_000 + delta)   # execute() sets the cap to this size; the shipped cap is larger
     with server(body, 'unknown') as url:
         ok, data = execute(kind, url, body, tmp_path, monkeypatch)
     assert ok is (delta == 0)
