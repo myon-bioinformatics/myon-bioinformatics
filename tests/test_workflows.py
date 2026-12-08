@@ -352,12 +352,11 @@ def classify(tmp_path, files, *, event='pull_request', forced='', fail=False, mi
     (['docs/looks-safe.md\nunsafe.py'], True, False, False),
     ([], True, False, False),
 ])
-def test_exact_rollout_paths_and_legacy_outputs(tmp_path, files, product, docs, workflow):
+def test_exact_rollout_paths_and_outputs(tmp_path, files, product, docs, workflow):
     result, values = classify(tmp_path, files)
     assert result.returncode == 0, result.stderr
     assert values['product_changed'] == str(product).lower()
     assert values['docs_only'] == str(docs).lower()
-    assert values['non_docs_changed'] == str(not docs).lower()
     assert values['workflow_changed'] == str(workflow).lower()
     assert values['run_all'] == 'true'
 

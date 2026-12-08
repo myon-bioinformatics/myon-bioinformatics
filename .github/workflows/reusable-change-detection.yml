@@ -22,9 +22,6 @@ on:
       docs_only:
         description: "true only when every changed file is documentation-only."
         value: ${{ jobs.changes.outputs.docs_only }}
-      non_docs_changed:
-        description: "true when at least one changed file is not documentation-only."
-        value: ${{ jobs.changes.outputs.non_docs_changed }}
       product_changed:
         description: "Product changes according to product_paths when supplied, otherwise the standard policy."
         value: ${{ jobs.changes.outputs.product_changed }}
@@ -52,7 +49,6 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       docs_only: ${{ steps.classify.outputs.docs_only }}
-      non_docs_changed: ${{ steps.classify.outputs.non_docs_changed }}
       product_changed: ${{ steps.classify.outputs.product_changed }}
       workflow_changed: ${{ steps.classify.outputs.workflow_changed }}
       changed_count: ${{ steps.classify.outputs.changed_count }}
