@@ -84,17 +84,17 @@ class ResultComparisonTests(unittest.TestCase):
         result = parity._cli_args.CommandResult(("uv",), 0, "", "", True)
         with patch.object(parity.sys, "version_info", (3, 15)), patch.object(
                 parity, "run_command", return_value=result) as run:
-            reference, candidates = parity.managed_commands("3.11 3.12 3.13 3.14")
+            reference, candidates = parity.managed_commands("3.12 3.13 3.14")
             run.assert_called_once()
             self.assertEqual(run.call_args.args[0].argv,
-                             ("uv", "python", "install", "3.11", "3.12", "3.13", "3.14"))
+                             ("uv", "python", "install", "3.12", "3.13", "3.14"))
             self.assertEqual(reference.argv, (sys.executable,))
             self.assertEqual([cmd.argv for cmd in candidates],
-                             [parity.uv_python_command(v).argv for v in ("3.11", "3.12", "3.13", "3.14")])
+                             [parity.uv_python_command(v).argv for v in ("3.12", "3.13", "3.14")])
 
     def test_managed_candidates_fail_closed(self):
         with patch.object(parity.sys, "version_info", (3, 15)), patch.object(parity, "run_command") as run:
-            for bad in ("", "3.x", "3.15", "3.12 3.12", "3.12\n3.13", "--python"):
+            for bad in ("", "3.x", "3.9", "3.11", "3.15", "3.12 3.12", "3.12\n3.13", "--python"):
                 with self.subTest(bad=bad), self.assertRaises(ValueError):
                     parity.managed_commands(bad)
             run.assert_not_called()

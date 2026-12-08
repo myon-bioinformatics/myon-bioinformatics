@@ -26,8 +26,8 @@ def managed_commands(versions):
     if not isinstance(versions, str) or "\n" in versions or "\r" in versions:
         raise ValueError("expected space-separated Python candidate versions")
     candidates = versions.split()
-    if not candidates or any(not re.fullmatch(r"3\.(9|1[0-4])", v) for v in candidates):
-        raise ValueError("expected Python candidates from 3.9 through 3.14")
+    if not candidates or any(not re.fullmatch(r"3\.1[2-4]", v) for v in candidates):
+        raise ValueError("expected Python candidates from 3.12 (the floor) through 3.14")
     if len(set(candidates)) != len(candidates):
         raise ValueError("duplicate Python candidate version")
     if sys.version_info[:2] != (3, 15):

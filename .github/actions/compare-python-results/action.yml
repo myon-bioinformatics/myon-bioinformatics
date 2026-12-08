@@ -5,7 +5,7 @@ inputs:
     description: JSON with script, args and optional stdin or output_tree.
     required: true
   candidate-versions:
-    description: Space-separated Python minor versions from 3.9 through 3.14.
+    description: Space-separated Python minor versions from 3.12 (the floor) through 3.14.
     required: false
     default: "3.12"
 runs:
