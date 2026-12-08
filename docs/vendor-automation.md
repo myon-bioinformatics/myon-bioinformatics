@@ -352,7 +352,11 @@ credentials. Shared-tool pin changes remain explicit infrastructure changes.
 
 - `vendor_sync.py follow-main` が上をまとめて書き換え、`uv_upgrade`（`uv lock --upgrade-package` に渡す名前）を JSON で返す。
 - `update --to-ref main`（`--only` なし）は全行の ref を main にする。バイトが同じなら commit は動かさない。
-- 🧊 提供元の main からファイルが消えた行（移動・統合）は固定 commit のまま残し、`stuck` に出す（人が source を付け替える）。
+- 🔒 lockの自動採用は二段階: `ci_status.verify_provider_main` が提供元の `main` / exact SHA / push / 最新attempt / 明示された必須回帰ジョブの成功を既存 `gh_identity` と `verify_workflow` で確認し、その候補だけを `vendor_sync` に渡す。提供元ごとにSHA解決・CI判定は一回。承認後は同じSHAから取得し、blobとSHA-256を照合する。既存の利用側check/pushは別の必須段階として残す。
+- 提供元のCI未実行・失敗・取消・必須ジョブskip・別SHA・途中の観測・未登録のCI条件は採用不可。他の正常な提供元の更新は続ける。既存の `follow.json` に `upstream_ci`（repository、head_sha、decision、run/attempt/必須ジョブの検証結果）を残す。すでに採用済みの同一SHAは再取得・再判定しない。
+- 🧊 解決済み提供元SHAでsourceが消えている場合は、同じ提供元グループ全体の旧lockと配置済みバイトを保持し、`stuck` に出す（人が source を付け替える）。部分的なvendor採用は行わない。
+- 提供元CIの必須ジョブ名は親の `ci_status.py` に宣言する。未登録時は保留する。既存の定期laneは同じ親ツールSHAのobserverとlocked gh_identity/cli_argsを一時領域へ配置する。新しい更新ワークフローは作らない。
+- このゲートは `follow-main` の自動vendor lock採用が対象。独立したpush CIが発生しないGITHUB_TOKEN更新、docs-onlyで回帰ジョブがskipされたSHA、観測権限不足も次の検証済みmainまで保留する。明示的な候補作成用update/promoteや、既存のworkflow/uvのlive `@main` 参照はこのゲートの対象外。
 - 📌 workflow の行に `📌` を書いた固定（データのスナップショットなど、わざと固定するもの）は書き換えない。
 - `.github/workflows/reusable-follow-main.yml`: ⏰ schedule（自動）だけで follow-main（手動実行はしない） → `uv lock` → `after` → commit → `check` → 最新mainへrebase → 必要時のみ再生成・再check → 非強制push。PRではpreview/checkのみ。
 - `check` 未指定で差分がある場合は **push禁止**。変更がなければcheck・pushとも省略。`after` は生成物を更新する呼び出し側の責務で、rebase時は `uv lock` と `after` を再実行する。
