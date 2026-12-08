@@ -847,6 +847,12 @@
           "repository": "myon-bioinformatics/myon-bioinformatics",
           "source": "tools/py_launch.cjs",
           "destination": "vendor/py_launch.cjs"
+        },
+        {
+          "repository": "myon-bioinformatics/CaChereCyCle",
+          "source": "cacherecycle.py",
+          "destination": "vendor/cacherecycle.py",
+          "license": "vendor/CaChereCyCle-LICENSE"
         }
       ]
     },
