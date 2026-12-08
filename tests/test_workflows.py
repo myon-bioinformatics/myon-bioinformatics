@@ -452,7 +452,7 @@ def test_suite_selection_uses_relocated_action_provider_and_fails_open(tmp_path,
     caller = tmp_path / 'caller'
     (caller / 'vendor').mkdir(parents=True)
     (caller / 'vendor/pythdragoras_conditions.py').write_text(
-        "raise AssertionError('caller provider must not be imported')\\n")
+        "raise AssertionError('caller provider must not be imported')\n")
     monkeypatch.chdir(caller)
     monkeypatch.setenv('PYTHONPATH', str(caller))
     lock = json.loads((ROOT / 'vendor.lock.json').read_text())
@@ -474,6 +474,17 @@ def test_suite_selection_uses_relocated_action_provider_and_fails_open(tmp_path,
         assert json.loads(values['selected_suites']) == expected
         assert values['run_all'] == str(not expected).lower()
         assert values['suite_selection_reason'] == reason
+
+    # A predicate that cannot establish coverage must not enable a narrow suite.
+    # The isolated provider copy is deliberately changed; original bytes stay intact.
+    provider.write_text("def compare_condition(facts, condition): return None\n")
+    case = tmp_path / 'unknown-predicate'
+    case.mkdir()
+    result, values = classify(case, ['lib/a.py'], suite_paths='{"unit":["lib/"]}',
+                              action_path=action_path)
+    assert result.returncode == 0, result.stderr
+    assert values['run_all'] == 'true' and values['selected_suites'] == '[]'
+    assert values['suite_selection_reason'] == 'unmapped_path'
 
     # An unavailable evaluator cannot turn an incomplete campaign into a skip.
     provider.unlink()
