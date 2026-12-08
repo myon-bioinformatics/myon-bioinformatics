@@ -812,6 +812,12 @@
           "source": "xprobe.py",
           "destination": "vendor/xprobe.py",
           "license": "vendor/xprobe-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/PythDRagoras",
+          "source": "pythlib/conditions.py",
+          "destination": "vendor/pythdragoras_conditions.py",
+          "license": "vendor/pythdragoras-LICENSE"
         }
       ]
     },
@@ -991,6 +997,11 @@
           "repository": "myon-bioinformatics/xprobe",
           "source": "scripts/branch_trace.py",
           "destination": "tests/branch_trace.py"
+        },
+        {
+          "repository": "myon-bioinformatics/PythDRagoras",
+          "source": "pythlib/conditions.py",
+          "destination": "ontautology_shared/pyth_conditions.py"
         }
       ]
     },
