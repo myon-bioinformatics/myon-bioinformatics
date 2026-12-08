@@ -637,6 +637,105 @@ class IntegrationExplanationTests(unittest.TestCase):
         self.assertIn('更新', row['next'])
 
 
+class ProviderMainVerificationTests(unittest.TestCase):
+    provider = "myon-bioinformatics/PythDRagoras"
+    sha = "a" * 40
+
+    def evidence(self):
+        row = {"workflow_id": 42, "run_id": 7, "attempt": 2, "head_branch": "main",
+               "head_sha": self.sha, "event": "push", "status": "completed",
+               "conclusion": "success"}
+        discovery = {"schema": "gh-identity-workflow-runs/1", "repository": self.provider,
+                     "workflow_id": 42, "workflow_path": ".github/workflows/ci.yml",
+                     "filters": {"branch": "main", "head_sha": self.sha, "event": "push"},
+                     "complete": True, "truncated": False, "count": 1, "runs": [row.copy()]}
+        workflow = {"id": 42, "path": ".github/workflows/ci.yml"}
+        jobs = {"complete": True, "run_id": 7, "attempt": 2, "jobs": [
+            {"job_id": index, "name": name, "head_sha": self.sha, "run_id": 7,
+             "attempt": 2, "status": "completed", "conclusion": "success"}
+            for index, name in enumerate(ci._PROVIDER_MAIN_JOBS["pythdragoras"], 1)]}
+        jobs["count"] = len(jobs["jobs"])
+        return discovery, workflow, row, jobs
+
+    def observe(self, discovery, workflow, run, jobs):
+        with patch.object(ci.ghi, "workflow_run_discovery", return_value=discovery) as query, \
+             patch.object(ci.ghi, "workflow", return_value=workflow), \
+             patch.object(ci.ghi, "run", return_value=run) as latest, \
+             patch.object(ci.ghi, "jobs", return_value=jobs) as job_query:
+            report = ci.verify_provider_main(self.provider, self.sha)
+        query.assert_called_once_with(self.provider, "ci.yml", branch="main",
+                                      head_sha=self.sha, event="push")
+        return report, latest, job_query
+
+    def test_exact_provider_ci_requires_actual_declared_regressions(self):
+        report, latest, jobs = self.observe(*self.evidence())
+        self.assertEqual(report["state"], "success")
+        self.assertEqual(report["head_sha"], self.sha)
+        self.assertEqual(report["required_jobs"], list(ci._PROVIDER_MAIN_JOBS["pythdragoras"]))
+        latest.assert_called_once_with(self.provider, 7)
+        jobs.assert_called_once_with(self.provider, 7, attempt=2)
+
+    def test_missing_ambiguous_and_unrelated_runs_are_not_verified(self):
+        for case in ("missing", "ambiguous", "incomplete", "wrong_branch", "wrong_sha",
+                     "wrong_event", "wrong_workflow", "wrong_path"):
+            with self.subTest(case=case):
+                discovery, workflow, run, jobs = self.evidence()
+                if case == "missing":
+                    discovery.update(runs=[], count=0)
+                elif case == "ambiguous":
+                    discovery["runs"].append(dict(run, run_id=8))
+                    discovery["count"] = 2
+                elif case == "incomplete":
+                    discovery["complete"] = False
+                elif case == "wrong_path":
+                    discovery["workflow_path"] = ".github/workflows/pages.yml"
+                else:
+                    key, value = {"wrong_branch": ("head_branch", "feature"),
+                                  "wrong_sha": ("head_sha", "b" * 40),
+                                  "wrong_event": ("event", "pull_request"),
+                                  "wrong_workflow": ("workflow_id", 99)}[case]
+                    discovery["runs"][0][key] = value
+                report, latest, job_query = self.observe(discovery, workflow, run, jobs)
+                self.assertEqual(report["state"], "unknown")
+                latest.assert_not_called()
+                job_query.assert_not_called()
+
+    def test_latest_attempt_failure_skips_and_incomplete_jobs_do_not_admit(self):
+        for case in ("rerun", "pending", "failed", "skipped", "missing_job",
+                     "wrong_job_sha", "empty_jobs", "incomplete_jobs"):
+            with self.subTest(case=case):
+                discovery, workflow, run, jobs = self.evidence()
+                if case == "rerun":
+                    run["attempt"] = 3  # discovery success from attempt 2 is stale
+                elif case == "pending":
+                    run.update(status="in_progress", conclusion=None)
+                elif case == "failed":
+                    run["conclusion"] = "failure"
+                elif case == "skipped":
+                    jobs["jobs"][0]["conclusion"] = "skipped"
+                elif case == "missing_job":
+                    jobs["jobs"].pop()
+                    jobs["count"] -= 1
+                elif case == "wrong_job_sha":
+                    jobs["jobs"][0]["head_sha"] = "b" * 40
+                elif case == "empty_jobs":
+                    jobs.update(jobs=[], count=0)
+                else:
+                    jobs["complete"] = False
+                report, _, _ = self.observe(discovery, workflow, run, jobs)
+                self.assertNotEqual(report["state"], "success")
+
+    def test_unconfigured_provider_and_transport_failure_hold(self):
+        with patch.object(ci.ghi, "workflow_run_discovery") as query:
+            report = ci.verify_provider_main("myon-bioinformatics/unknown-provider", self.sha)
+            self.assertEqual(report["reason"], "provider_ci_policy_missing")
+            query.assert_not_called()
+        with patch.object(ci.ghi, "workflow_run_discovery", side_effect=ci.ghi.Error("unavailable")):
+            report = ci.verify_provider_main(self.provider, self.sha)
+            self.assertEqual(report["state"], "unknown")
+            self.assertEqual(report["reason"], "provider_observation_error")
+
+
 class HeartbeatIntegrationTests(unittest.TestCase):
     repository = "myon-bioinformatics/QueRyu"
     head = "e" * 40
