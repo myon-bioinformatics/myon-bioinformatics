@@ -779,8 +779,8 @@
         },
         {
           "repository": "myon-bioinformatics/Ironmate",
-          "source": "ironlib/music_plan.mjs",
-          "destination": "tools/vendor/ironmate/music_plan.mjs"
+          "source": "ironlib/music_plan.py",
+          "destination": "vendor/ironmate/music_plan.py"
         },
         {
           "repository": "myon-bioinformatics/Ironmate",
