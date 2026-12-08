@@ -35,8 +35,8 @@ _cli_args = load_cli_args()
 SCHEMA = "js-adopt/1"
 LOCK = "js.lock.json"
 TIMEOUT_SECONDS = 30  # fetch-guard: every download ends within a deadline
-MAX_BYTES = 10_000_000
-MAX_UNPACKED_BYTES = 100_000_000
+MAX_BYTES = 50_000_000  # one file or one tarball; room for a browser engine's .wasm (DuckDB-Wasm: 36 MB)
+MAX_UNPACKED_BYTES = 200_000_000
 # Licenses that may be shipped without review; anything else needs --allow-license.
 ALLOWED = {"MIT", "ISC", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0", "MPL-2.0", "0BSD", "Unlicense", "CC0-1.0"}
 _REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
