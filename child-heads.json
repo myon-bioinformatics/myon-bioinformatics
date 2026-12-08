@@ -5,7 +5,7 @@
         "repository_created_at": "2026-10-03T08:06:15Z"
       },
       "repository_id": 1402862784,
-      "sha": "08acb76d410c07d1b20f68dbeed2fd93c5fa5b7b"
+      "sha": "76a97bec45c9940300cb465c0fed716a6df0c176"
     },
     "myon-bioinformatics/BlueProbe": {
       "optional": {
@@ -43,7 +43,7 @@
         "repository_created_at": "2026-03-14T22:48:38Z"
       },
       "repository_id": 1181998414,
-      "sha": "b9d66ee94cd57db7d1dba986cd695e7badc1467a"
+      "sha": "d81d5231cfdc7265d246c0f250fa8fd279dc49ab"
     },
     "myon-bioinformatics/MAKIMONO": {
       "optional": {
@@ -52,8 +52,9 @@
         ],
         "repository_created_at": "2026-09-17T13:04:31Z"
       },
+      "pull_number": 313,
       "repository_id": 1374450603,
-      "sha": "3e1264b548f4797ea7a3bbdf5c30c762f7ed9524"
+      "sha": "217aa93c024b94bdcb446226437a781dc423868b"
     },
     "myon-bioinformatics/NagoyAction": {
       "optional": {
@@ -76,8 +77,9 @@
         ],
         "repository_created_at": "2026-09-22T23:31:31Z"
       },
+      "pull_number": 410,
       "repository_id": 1382466695,
-      "sha": "67cf04b621b50e48da388f81c97d794bdbecca74"
+      "sha": "67c373fdeaa762d0d42765475179fa1c61353562"
     },
     "myon-bioinformatics/PythDRagoras": {
       "optional": {
@@ -129,7 +131,7 @@
         "repository_created_at": "2026-09-30T15:12:33Z"
       },
       "repository_id": 1398355104,
-      "sha": "5145230924b92658824aa8f0f039e36bdab49110"
+      "sha": "bfe0e9934e18622883f90a77559a3599aa3f325c"
     },
     "myon-bioinformatics/gh_identity": {
       "optional": {
@@ -150,14 +152,14 @@
         "repository_created_at": "2023-05-10T06:18:54Z"
       },
       "repository_id": 638801160,
-      "sha": "5913e123582d1f2d6bc95c031a432495c1587d45"
+      "sha": "c79827d29283270bb987e6b6b2e8de7546ede707"
     },
     "myon-bioinformatics/myon-bioinformatics.github.io": {
       "optional": {
         "repository_created_at": "2023-05-10T05:58:52Z"
       },
       "repository_id": 638795008,
-      "sha": "0377f489ff651c6d2336ab045a3b7ea02e0e7c87"
+      "sha": "3ea4c2fedad7846b41d72e6590a4485c64ff8948"
     },
     "myon-bioinformatics/nvd_nist_known_vulns": {
       "optional": {
@@ -170,8 +172,9 @@
       "optional": {
         "repository_created_at": "2026-09-30T03:48:28Z"
       },
+      "pull_number": 142,
       "repository_id": 1396932157,
-      "sha": "0a967fc6b5a7b26a72109a8150588587f8d75761"
+      "sha": "8a7a2e3131e61c604d6100e1efba73cf6b4a64c8"
     },
     "myon-bioinformatics/yourself": {
       "optional": {
