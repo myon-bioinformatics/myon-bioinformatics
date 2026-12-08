@@ -1,4 +1,4 @@
-"""Catalog pin of the launcher py_launch.cjs (parent PR #171 merge)."""
+"""Catalog pin of the launcher tools/py_launch.cjs (the commit that moved it into tools/)."""
 import hashlib, json
 from pathlib import Path
 
@@ -9,9 +9,9 @@ import vendor_sync
 ROOT = Path(__file__).resolve().parents[1]
 # One row per launcher (py_launch.cjs; Python starts Node through cli_args). The catalog pin stays the accepted main merge until a reviewed promotion.
 LAUNCHERS = pytest.mark.parametrize("pin", [
-    {"source": "tools/py_launch.cjs", "commit": "1116d5c4f55d25af4d21cfe9b3c88f49d3a476fa",
+    {"source": "tools/py_launch.cjs", "commit": "779f46fad20c34d65563d68587644f23fa00b2da",
      "fixture": "py-launch-catalog-pin.lock.json",
-     "pin_blob": "006817bc813187fa45abc3e8954fde27a2b73caa", "pin_sha256": "a78fe656cde285a83501b9b19d97b9ebde6f9637919b3adb95c50eb254154536"},
+     "pin_blob": "28cb9335886aba665592ad249d720956e4072a28", "pin_sha256": "871fddf6af631d307d07f195ec49618c4db5cd78d54b60ccfbe563ad96283021"},
 ], ids=["py_launch"])
 
 

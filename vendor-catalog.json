@@ -101,13 +101,13 @@
     },
     {
       "repository": "myon-bioinformatics/myon-bioinformatics",
-      "commit": "380d877cd85837f36cf6030d626ee8bb7dfa28cb",
+      "commit": "779f46fad20c34d65563d68587644f23fa00b2da",
       "reason": "Explicit baseline selected from the inspected default branch for organization-wide single-file coverage; not an automatic promotion.",
       "source": "tools/browser_evidence.py"
     },
     {
       "repository": "myon-bioinformatics/myon-bioinformatics",
-      "commit": "380d877cd85837f36cf6030d626ee8bb7dfa28cb",
+      "commit": "779f46fad20c34d65563d68587644f23fa00b2da",
       "reason": "Explicit baseline selected from the inspected default branch for organization-wide single-file coverage; not an automatic promotion.",
       "source": "tools/ci_status.py",
       "default_enrollment": {
@@ -123,7 +123,7 @@
     },
     {
       "repository": "myon-bioinformatics/myon-bioinformatics",
-      "commit": "09831b992dc91d83b15c44861a788e03b1e654c4",
+      "commit": "779f46fad20c34d65563d68587644f23fa00b2da",
       "reason": "Parent main merge commit for vendor source ownership (#96); matches Flutter #198 parent gh_ops pin for catalog compare.",
       "source": "tools/gh_ops.py",
       "consumers": {
@@ -135,7 +135,7 @@
     },
     {
       "repository": "myon-bioinformatics/myon-bioinformatics",
-      "commit": "380d877cd85837f36cf6030d626ee8bb7dfa28cb",
+      "commit": "779f46fad20c34d65563d68587644f23fa00b2da",
       "reason": "Explicit baseline selected from the inspected default branch for organization-wide single-file coverage; not an automatic promotion.",
       "source": "tools/vendor_catalog.py",
       "default_enrollment": {
@@ -145,7 +145,7 @@
     },
     {
       "repository": "myon-bioinformatics/myon-bioinformatics",
-      "commit": "380d877cd85837f36cf6030d626ee8bb7dfa28cb",
+      "commit": "779f46fad20c34d65563d68587644f23fa00b2da",
       "reason": "Explicit baseline selected from the inspected default branch for organization-wide single-file coverage; not an automatic promotion.",
       "source": "tools/vendor_stage.py",
       "default_enrollment": {
@@ -161,7 +161,7 @@
     },
     {
       "repository": "myon-bioinformatics/myon-bioinformatics",
-      "commit": "380d877cd85837f36cf6030d626ee8bb7dfa28cb",
+      "commit": "779f46fad20c34d65563d68587644f23fa00b2da",
       "reason": "Explicit baseline selected from the inspected default branch for organization-wide single-file coverage; not an automatic promotion.",
       "source": "tools/vendor_sync.py",
       "default_enrollment": {
@@ -459,7 +459,7 @@
     },
     {
       "repository": "myon-bioinformatics/myon-bioinformatics",
-      "commit": "09831b992dc91d83b15c44861a788e03b1e654c4",
+      "commit": "779f46fad20c34d65563d68587644f23fa00b2da",
       "reason": "Parent-owned pytest matrix helper migrated from browser-test-kit; no fleet-wide enrollment yet. Source accepted by parent PR #96; pinned to its main merge commit.",
       "source": "tools/py_matrix.py",
       "default_enrollment": {
@@ -469,7 +469,7 @@
     },
     {
       "repository": "myon-bioinformatics/myon-bioinformatics",
-      "commit": "09831b992dc91d83b15c44861a788e03b1e654c4",
+      "commit": "779f46fad20c34d65563d68587644f23fa00b2da",
       "reason": "Parent-owned pytest brief runner migrated from browser-test-kit; no fleet-wide enrollment yet. Source accepted by parent PR #96; pinned to its main merge commit.",
       "source": "tools/pytest_brief.py",
       "default_enrollment": {
@@ -479,7 +479,7 @@
     },
     {
       "repository": "myon-bioinformatics/myon-bioinformatics",
-      "commit": "09831b992dc91d83b15c44861a788e03b1e654c4",
+      "commit": "779f46fad20c34d65563d68587644f23fa00b2da",
       "reason": "GitHub Pages publish/delivery checks migrated from browser-test-kit; no consumer enrollment yet. Source accepted by parent PR #96; pinned to its main merge commit.",
       "source": "tools/publish_check.py",
       "default_enrollment": {
@@ -489,7 +489,7 @@
     },
     {
       "repository": "myon-bioinformatics/myon-bioinformatics",
-      "commit": "1116d5c4f55d25af4d21cfe9b3c88f49d3a476fa",
+      "commit": "779f46fad20c34d65563d68587644f23fa00b2da",
       "reason": "Shared Node stdlib launcher for vendored single-file Python tools (parent PR #171 merge, including interpreter-probe isolation and repeated signal forwarding). Consumers lock vendor/py_launch.cjs with vendor-lock/1 blob_sha and sha256 from vendor_sync inspect_source.",
       "source": "tools/py_launch.cjs",
       "default_enrollment": {
@@ -499,7 +499,7 @@
     },
     {
       "repository": "myon-bioinformatics/myon-bioinformatics",
-      "commit": "bc57f08a590ee1cb33a8bb37c1bb3b8f28a2f3c9",
+      "commit": "779f46fad20c34d65563d68587644f23fa00b2da",
       "reason": "Shared child contract checks (parent PR #292, merged via #290; launcher_contract, ci_jobs and resolvePython checks added in PR #294; check_actions, vendor_staging, python_floor and the workflow_job node_floor/setup/dispatch_lock checks added in PR #303; check_imports added and minpy retired in PR #355, whose first-parent merge commit this is): check_lock, parent_refs, workflow_job, run_main, node/node_parity, launcher_contract replace the per-child copies of vendor lock, parent pin, CI setup, benchmark -O guard, Node parity and launcher tests. Consumers lock vendor/fleet_check.py and call it from one tests/test_fleet.py.",
       "source": "tools/fleet_check.py",
       "default_enrollment": {
@@ -520,7 +520,7 @@
     },
     {
       "repository": "myon-bioinformatics/myon-bioinformatics",
-      "commit": "f789b06b1beb41360e8df163fbf4c19121da3495",
+      "commit": "779f46fad20c34d65563d68587644f23fa00b2da",
       "source": "tools/vendor_fleet_plan.py",
       "reason": "Reviewed parent fleet evidence and query implementation from #240; shared with the explicitly listed MAKIMONO consumer.",
       "consumers": {
