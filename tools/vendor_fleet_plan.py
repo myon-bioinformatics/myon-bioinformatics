@@ -101,7 +101,7 @@ UPDATE_KINDS = tuple(k for k, r in RELATIONS.items() if r[5] == "vendor")
 CODE_KINDS = {k for k, r in RELATIONS.items() if r[4] == "code"}
 ICON_OF = {k: r[1] for k, r in RELATIONS.items()}
 RECORD_NAMES = {"child-heads.json", "vendor-catalog.json", *LOCK_NAMES}
-PARENT_REFRESH = ["python", "-S", "vendor_sync.py", "refresh-child-heads", "--registry", "vendor-consumers.json",
+PARENT_REFRESH = ["python", "-S", "tools/vendor_sync.py", "refresh-child-heads", "--registry", "vendor-consumers.json",
                   "--heads", "child-heads.json"]
 __all__ = ["plan", "Fleet", "load_records", "discover", "build_graph", "parse_node", "impact", "plan_updates",
            "discover_tests", "test_jobs", "execute", "apply_plan", "report", "remaining", "diff_reports", "render",
