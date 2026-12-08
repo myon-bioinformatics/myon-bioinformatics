@@ -1,154 +1,264 @@
-"""Offline end-to-end regressions for the scheduled duplicate-files adapter."""
+"""Offline regressions for the duplicate-files scan: provenance, completeness and the scheduled job."""
 
-import importlib.util
-import sys
-import json, os
+import base64, hashlib, importlib.util, json
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 import yaml
 
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "tools/duplicate_files_report.py"
+WORKFLOW = ROOT / ".github/workflows/vendor-lock-reconciliation.yml"
+IDENTITY = ROOT / "vendor/gh_identity.py"
 
-from repo_cli import load_cli_args
+spec = importlib.util.spec_from_file_location("duplicate_files_report", SCRIPT)
+dup = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(dup)
+g = dup.load_identity(IDENTITY)
 
-
-run_cli = load_cli_args().run_cli
-
-SCRIPT = Path(__file__).resolve().parents[1] / "tools/duplicate_files_report.py"
-WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/vendor-lock-reconciliation.yml"
-
-# Fake pinned collector runs as a real child process; its renderer is imported
-# separately by the adapter after the CLI's stdout has been written to disk.
-FAKE_IDENTITY = '''import os, sys, time
-
-def render_duplicates_markdown(report, top=30):
-    if os.getenv("FAKE_RENDER_FAIL") == "1":
-        raise RuntimeError("renderer failed")
-    return "### Duplicate files (fake)\\n"
-
-if __name__ == "__main__":
-    sys.stdout.write(os.getenv("FAKE_JSON", ""))
-    sys.stdout.flush()
-    sys.stderr.write("collector diagnostic\\n")
-    sys.stderr.flush()
-    if os.getenv("FAKE_HANG") == "1":
-        time.sleep(60)
-    sys.exit(int(os.getenv("FAKE_EXIT", "0")))
-'''
+UP_OLD, UP_NEW, OTHER = b"v1\n", b"v2\n", b"other\n"
+CU, CC, CD = "a" * 40, "c" * 40, "d" * 40
+OLD = "1" * 40
 
 
-@pytest.fixture
-def execute(tmp_path):
-    identity = tmp_path / ".gh-identity" / "gh_identity.py"
-    identity.parent.mkdir()
-    identity.write_text(FAKE_IDENTITY, encoding="utf-8")
-    output = tmp_path / "reports" / "duplicate-files.json"
-    summary = tmp_path / "step-summary.md"
-
-    def invoke(payload, collector_exit=0, render_fail=False, hang=False, timeout=900):
-        env = os.environ.copy()
-        env.update(FAKE_JSON=payload, FAKE_EXIT=str(collector_exit),
-                   FAKE_RENDER_FAIL="1" if render_fail else "0",
-                   FAKE_HANG="1" if hang else "0")
-        result = run_cli(SCRIPT, "--identity", identity, "--output", output, "--summary", summary,
-                         "--owner", "fake", "--timeout", str(timeout), python_options=("-S",), env=env)
-        return result, output, output.with_suffix(".md"), summary
-    return invoke
+def lock(files):
+    data = json.dumps({"schema": "vendor-lock/1", "files": files}).encode()
+    return {"encoding": "base64", "content": base64.b64encode(data).decode()}
 
 
-def payload(complete, errors=None):
-    return json.dumps({"schema": "gh-identity-duplicate-files/1", "complete": complete,
-                       "errors": [] if errors is None else errors, "groups": [], "counts": {}})
+def entry(dest, data, source="tool.py", repository="me/up", commit=OLD):
+    return {"repository": repository, "ref": commit, "commit": commit, "source": source, "destination": dest,
+            "blob_sha": g.git_blob_sha(data), "sha256": hashlib.sha256(data).hexdigest()}
 
 
-def test_complete_success(execute):
-    result, raw, markdown, summary = execute(payload(True))
-    assert result.returncode == 0
-    assert json.loads(raw.read_text())["complete"] is True
-    assert markdown.read_text() == summary.read_text().strip() + "\n"
-    assert "### Duplicate files" in summary.read_text()
-    assert "INCOMPLETE" not in summary.read_text()
+def blob(path, data):
+    return {"path": path, "mode": "100644", "type": "blob", "sha": g.git_blob_sha(data)}
 
 
-def test_incomplete_preserves_json_and_collector_status(execute):
-    errors = [{"repository": "myon-bioinformatics/a", "detail": "truncated_tree"},
-              {"repository": "myon-bioinformatics/b", "detail": "http_403"}]
-    result, raw, markdown, summary = execute(payload(False, errors), collector_exit=1)
-    assert result.returncode == 1
-    assert json.loads(raw.read_text())["errors"] == errors
-    assert "INCOMPLETE" in summary.read_text()
-    assert "myon-bioinformatics/a" in summary.read_text()
-    assert "truncated_tree" in markdown.read_text()
-    assert "http_403" in summary.read_text()
-    assert "Collector exit status: `1`" in markdown.read_text()
-    assert raw.with_suffix(".stderr.log").read_text() == "collector diagnostic\n"
+def inventory(files, *, truncated=False):
+    # A recursive Git tree lists every ancestor directory as well as the files.
+    directories = {"/".join(f["path"].split("/")[:i]) for f in files for i in range(1, f["path"].count("/") + 1)}
+    return {"sha": "f" * 40, "truncated": truncated, "tree": [
+        {"path": p, "mode": "040000", "type": "tree", "sha": "e" * 40} for p in sorted(directories)] + files}
 
 
-def test_wall_clock_timeout_keeps_partial_output_and_diagnostics(execute):
-    partial = '{"schema": "gh-identity-duplicate-files/1",'
-    result, raw, markdown, summary = execute(partial, hang=True, timeout=1)
-    assert result.returncode == 124
-    assert raw.read_text() == partial
-    assert raw.with_suffix(".stderr.log").read_text() == "collector diagnostic\n"
-    assert "INCOMPLETE" in summary.read_text()
-    assert "wall-clock timeout" in markdown.read_text()
-    assert "Collector exit status: `124`" in markdown.read_text()
+LISTING = {"complete": True, "repositories": [
+    {"full_name": "me/up", "default_branch": "main"},
+    {"full_name": "me/consumer", "default_branch": "main"},
+    {"full_name": "me/drifted", "default_branch": "dev"}]}
+TREES = {
+    CU: [blob("tool.py", UP_NEW), blob("README.md", b"r"), blob("LICENSE", b"l")],
+    CC: [blob("vendor/tool.py", UP_OLD), blob("README.md", b"r"), blob("vendor.lock.json", b"x"), blob("only.py", b"o")],
+    CD: [blob("scripts/tool.py", OTHER), blob("README.md", b"r2")],
+}
+NAMES = {CU: "me/up", CC: "me/consumer", CD: "me/drifted"}
 
 
-@pytest.mark.parametrize("timeout", [0, -1])
-def test_nonpositive_timeout_is_rejected_before_collection(execute, timeout):
-    result, raw, _, _ = execute(payload(True), timeout=timeout)
-    assert result.returncode == 2
-    assert "--timeout must be greater than zero" in result.stderr
-    assert not raw.exists()
+def fake(method, path, **kw):
+    assert method == "GET"
+    table = {"repos/me/up/commits/main": {"sha": CU, "commit": {"tree": {"sha": "f" * 40}}},
+             "repos/me/consumer/commits/main": {"sha": CC, "commit": {"tree": {"sha": "f" * 40}}},
+             "repos/me/drifted/commits/dev": {"sha": CD, "commit": {"tree": {"sha": "f" * 40}}},
+             f"repos/me/consumer/contents/vendor.lock.json?ref={CC}": lock([entry("vendor/tool.py", UP_OLD)])}
+    for commit, rows in TREES.items():
+        table[f"repos/{NAMES[commit]}/git/trees/" + "f" * 40 + "?recursive=1"] = inventory(rows)
+    if path in table:
+        return table[path]
+    raise g.Error("not_found_or_inaccessible")
 
 
-@pytest.mark.parametrize("invalid", ["", "{bad json", "[]"])
-def test_malformed_json_fails_and_keeps_raw_evidence(execute, invalid):
-    result, raw, markdown, summary = execute(invalid)
-    assert result.returncode != 0
-    assert raw.read_text() == invalid
-    assert "INCOMPLETE" in summary.read_text()
-    assert "Report JSON" in markdown.read_text()
+def scan(transport=fake, listing=LISTING, **kw):
+    with patch.object(g, "list_owner_repositories", return_value=listing), patch.object(g, "request", side_effect=transport):
+        with g.operation(timeout=30):
+            return dup.collect(g, "me", **kw)
 
 
-def test_markdown_render_failure_keeps_json_and_reports_error(execute):
-    valid = payload(True)
-    result, raw, markdown, summary = execute(valid, render_fail=True)
-    assert result.returncode == 1
-    assert raw.read_text() == valid
-    assert "Markdown report generation failed" in summary.read_text()
-    assert "renderer failed" in markdown.read_text()
+def test_groups_provenance_origin_and_stale():
+    out = scan()
+    assert set(out["scanned"]) == {"me/up", "me/consumer", "me/drifted"} and out["complete"] is True
+    assert [x["basename"] for x in out["groups"]] == ["tool.py"]           # README.md / LICENSE ignored, only.py single
+    group = out["groups"][0]
+    assert group["repositories"] == 3 and group["distinct_contents"] == 3 and not group["identical"]
+    assert set(group["warnings"]) == {"content_differs", "unknown_provenance", "stale_pin"}
+    files = {f["repository"]: f for f in group["files"]}
+    up, consumer, drifted = files["me/up"], files["me/consumer"], files["me/drifted"]
+    assert consumer["provenance"] == {"repository": "me/up", "source": "tool.py", "commit": OLD,
+                                      "lock_blob_sha": g.git_blob_sha(UP_OLD)}
+    assert consumer["stale"] is True and consumer["matches_lock"] is True
+    assert up["origin"] is True and up["consumers"] == ["me/consumer"] and up["provenance"] is None
+    assert drifted["provenance"] is None and drifted["origin"] is False and drifted["stale"] is None
+    c = out["counts"]
+    assert c["null_provenance"] == 2 and c["null_provenance_non_origin"] == 1 and c["stale"] == 1
 
 
-def test_legacy_pin_missing_complete_rejected(execute):
-    legacy = json.dumps({"errors": [], "groups": [], "counts": {}})
-    result, raw, markdown, summary = execute(legacy)
-    assert result.returncode == 1
-    assert raw.read_text() == legacy
-    assert "lacks the #60 completeness contract" in summary.read_text()
-    assert "INCOMPLETE" in markdown.read_text()
-    assert "### Duplicate files" not in summary.read_text()
+def test_ignore_and_identical_copies():
+    assert [x["basename"] for x in scan(ignore=("tool.py",))["groups"]] == ["README.md"]
+    with patch.dict(TREES, {CD: [blob("scripts/tool.py", UP_NEW)]}):
+        group = next(x for x in scan()["groups"] if x["basename"] == "tool.py")
+    assert "content_differs" in group["warnings"]                          # the consumer's pinned copy still differs
+    with patch.dict(TREES, {CD: [blob("scripts/tool.py", UP_NEW)], CC: [blob("README.md", b"r")]}):
+        group = scan()["groups"][0]
+    assert group["identical"] is True and "content_differs" not in group["warnings"]
 
 
-def test_status_inconsistency_is_error(execute):
-    assert execute(payload(False, [{"repository": "fake/a", "detail": "truncated_tree"}]))[0].returncode == 1
-    assert execute(payload(True), collector_exit=3)[0].returncode == 3
+@pytest.mark.parametrize("failure", ["truncated", "tree_failure", "lock_failure", "missing_flag"])
+def test_failed_repository_is_reported_and_left_out(failure):
+    def transport(method, path, **kw):
+        if path == "repos/me/consumer/git/trees/" + "f" * 40 + "?recursive=1":
+            if failure == "tree_failure":
+                raise g.Error("http_403")
+            result = fake(method, path, **kw)
+            if failure == "truncated":
+                result["truncated"] = True
+            elif failure == "missing_flag":
+                result.pop("truncated")
+            return result
+        if failure == "lock_failure" and "/contents/" in path:
+            raise g.Error("http_403")
+        if failure == "truncated" and "/contents/" in path:
+            pytest.fail("must exclude a truncated tree before reading locks")
+        return fake(method, path, **kw)
+    report = scan(transport)
+    assert report["complete"] is False and set(report["scanned"]) == {"me/up", "me/drifted"}
+    assert report["counts"]["copies"] == 2
+    assert not any(f["origin"] for group in report["groups"] for f in group["files"])
+    expected = {"truncated": "truncated_tree", "missing_flag": "invalid_tree_response"}.get(failure, "http_403")
+    assert report["errors"] == [{"repository": "me/consumer", "detail": expected}]
+    assert "INCOMPLETE: 1 failed" in dup.render_markdown(report)
 
 
-def test_workflow_runs_offline_regressions_and_uploads_even_on_failure():
+def test_truncated_listing_is_incomplete():
+    report = scan(listing={**LISTING, "complete": False})
+    assert report["complete"] is False and report["errors"] == [{"repository": "me", "detail": "repository_listing_truncated"}]
+
+
+@pytest.mark.parametrize("placement", dup.LOCK_PATHS)
+def test_every_supported_lock_placement_provides_provenance(placement):
+    trees = [b for b in TREES[CC] if b["path"] != "vendor.lock.json"] + [blob(placement, b"lock bytes")]
+    def transport(method, path, **kw):
+        if path == f"repos/me/consumer/contents/{placement}?ref={CC}":
+            return lock([entry("vendor/tool.py", UP_OLD)])
+        return fake(method, path, **kw)
+    with patch.dict(TREES, {CC: trees}):
+        result = scan(transport)
+    row = next(f for f in result["groups"][0]["files"] if f["repository"] == "me/consumer")
+    assert result["complete"] is True and result["scanned"]["me/consumer"]["lock_paths"] == [placement]
+    assert row["provenance"]["commit"] == OLD and row["matches_lock"] is True and row["stale"] is True
+
+
+def test_multiple_locks_merge_distinct_destinations_and_line_wrapped_base64():
+    trees_up = TREES[CU] + [blob("extra.py", UP_NEW)]
+    trees_consumer = TREES[CC] + [blob("python/vendor.lock.json", b"p"), blob("tool/python/vendor.lock.json", b"t"),
+                                  blob("vendor/extra.py", UP_OLD)]
+    locks = {"vendor.lock.json": [entry("vendor/tool.py", UP_OLD)],
+             "tool/python/vendor.lock.json": [entry("vendor/extra.py", UP_OLD, source="extra.py")],
+             "python/vendor.lock.json": [entry("vendor/tool.py", UP_OLD)]}
+    def transport(method, path, **kw):
+        for placement, entries in locks.items():
+            if path == f"repos/me/consumer/contents/{placement}?ref={CC}":
+                encoded = lock(entries)["content"]
+                return {"encoding": "base64", "content": "\n".join(encoded[i:i + 60] for i in range(0, len(encoded), 60))}
+        return fake(method, path, **kw)
+    with patch.dict(TREES, {CU: trees_up, CC: trees_consumer}):
+        result = scan(transport)
+    assert result["complete"] is True and result["scanned"]["me/consumer"]["lock_paths"] == list(locks)
+    rows = {grp["basename"]: grp for grp in result["groups"]}
+    for name in ("tool.py", "extra.py"):
+        found = next(f for f in rows[name]["files"] if f["repository"] == "me/consumer")
+        assert found["provenance"]["source"] == name and found["stale"] is True and found["matches_lock"] is True
+
+
+@pytest.mark.parametrize("failure,expected", [
+    ("conflicting_sha", "conflicting_vendor_lock"),
+    ("conflicting_case", "conflicting_vendor_lock"),
+    ("fetch_failure", "http_403"),
+    ("invalid_response", "invalid_vendor_lock_response"),
+    ("malformed_lock", "invalid_vendor_lock"),
+    ("short_commit", "invalid_vendor_lock"),       # the parent's vendor_sync.validate rejects what a loose reader would not
+])
+def test_lock_conflicts_and_failed_reads_exclude_the_repository(failure, expected):
+    trees = TREES[CC] + [blob("python/vendor.lock.json", b"lock")]
+    def transport(method, path, **kw):
+        if path == f"repos/me/consumer/contents/vendor.lock.json?ref={CC}":
+            return lock([entry("vendor/tool.py", UP_OLD)])
+        if path == f"repos/me/consumer/contents/python/vendor.lock.json?ref={CC}":
+            if failure == "fetch_failure":
+                raise g.Error("http_403")
+            if failure == "invalid_response":
+                return {"encoding": "none"}
+            if failure == "malformed_lock":
+                return {"encoding": "base64", "content": "not-base64"}
+            if failure == "conflicting_case":
+                return lock([entry("VENDOR/tool.py", UP_NEW)])
+            if failure == "short_commit":
+                return lock([{**entry("vendor/tool.py", UP_OLD), "commit": "abc1234"}])
+            return lock([entry("vendor/tool.py", UP_NEW)])
+        return fake(method, path, **kw)
+    with patch.dict(TREES, {CC: trees}):
+        result = scan(transport)
+    assert result["complete"] is False and result["errors"] == [{"repository": "me/consumer", "detail": expected}]
+    assert all(f["repository"] != "me/consumer" for group in result["groups"] for f in group["files"])
+
+
+def test_modified_copy_is_reported_beside_its_provenance():
+    trees = [b for b in TREES[CC] if b["path"] != "vendor.lock.json"] + [blob("python/vendor.lock.json", b"lock")]
+    def transport(method, path, **kw):
+        if path == f"repos/me/consumer/contents/python/vendor.lock.json?ref={CC}":
+            return lock([entry("vendor/tool.py", UP_NEW)])
+        return fake(method, path, **kw)
+    with patch.dict(TREES, {CC: trees}):
+        group = next(grp for grp in scan(transport)["groups"] if grp["basename"] == "tool.py")
+    row = next(f for f in group["files"] if f["repository"] == "me/consumer")
+    assert row["provenance"]["lock_blob_sha"] == g.git_blob_sha(UP_NEW)
+    assert row["matches_lock"] is False and row["stale"] is False
+    assert {"modified_after_lock", "unknown_provenance"} <= set(group["warnings"])
+
+
+def test_markdown_table():
+    md = dup.render_markdown(scan(), top=5)
+    assert md.startswith("### 📑 Duplicate files (me): 3 repositories")
+    assert "| tool.py | 3 | 3 | 2 | 1 | up | content_differs unknown_provenance stale_pin |" in md
+
+
+@pytest.mark.parametrize("complete", [True, False])
+def test_run_writes_json_markdown_and_summary_and_exits_by_completeness(tmp_path, complete):
+    def transport(method, path, **kw):
+        if not complete and path.startswith("repos/me/drifted/git/trees/"):
+            raise g.Error("http_403")
+        return fake(method, path, **kw)
+    output, summary = tmp_path / "reports/duplicate-files.json", tmp_path / "summary.md"
+    with patch.object(dup, "load_identity", return_value=g), \
+         patch.object(g, "list_owner_repositories", return_value=LISTING), patch.object(g, "request", side_effect=transport):
+        assert dup.run(IDENTITY, output, summary, "me", 60) == (0 if complete else 1)
+    assert json.loads(output.read_text())["complete"] is complete
+    assert output.with_suffix(".md").read_text() == summary.read_text().removesuffix("\n")
+    assert ("INCOMPLETE" in summary.read_text()) is not complete
+
+
+def test_whole_scan_failure_still_writes_an_incomplete_report(tmp_path):
+    output = tmp_path / "duplicate-files.json"
+    with patch.object(dup, "load_identity", return_value=g), \
+         patch.object(g, "list_owner_repositories", side_effect=g.Error("http_403")):
+        assert dup.run(IDENTITY, output, None, "me", 60) == 1
+    report = json.loads(output.read_text())
+    assert report["complete"] is False and report["errors"] == [{"repository": "me", "detail": "http_403"}]
+
+
+@pytest.mark.parametrize("timeout", ["0", "-1"])
+def test_nonpositive_timeout_is_rejected(timeout):
+    with pytest.raises(SystemExit):
+        dup.main(["--identity", str(IDENTITY), "--timeout", timeout])
+
+
+def test_workflow_runs_the_scan_and_uploads_even_on_failure():
     workflow = WORKFLOW.read_text(encoding="utf-8")
     assert "tests/test_duplicate_files_report.py" in workflow
     job = workflow.split("\n  duplicate-files:\n", 1)[1]
-    assert "duplicate_files_report.py" in job
-    assert "--identity vendor/gh_identity.py" in job
+    assert "duplicate_files_report.py" in job and "--identity vendor/gh_identity.py" in job
     assert "vendor_sync.py check --manifest vendor.lock.json" in job
-    assert "GH_IDENTITY_SHA" not in job
-    assert "repository: myon-bioinformatics/gh_identity" not in job
     assert "if: always()" in job.split("- name: Upload duplicate-files report", 1)[1]
-    assert "reports/duplicate-files.json" in job
-    assert "reports/duplicate-files.md" in job
-    assert "reports/duplicate-files.stderr.log" in job
+    assert "reports/duplicate-files.json" in job and "reports/duplicate-files.md" in job
     assert "--timeout 900" in job
     assert "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1" in job
 
@@ -169,75 +279,3 @@ def test_weekly_scan_event_and_permission_boundaries():
     upload = job["steps"][-1]
     assert upload["if"] == "always()"
     assert upload["with"]["retention-days"] == "14"
-
-
-@pytest.mark.parametrize("truncated", [False, True])
-def test_locked_collector_preserves_nested_provenance_and_completeness(monkeypatch, truncated):
-    """Exercise the actual dependency selected for the scheduled parent adapter."""
-    import base64
-    import hashlib
-    import importlib.util
-
-    root = SCRIPT.parents[1]
-    spec = importlib.util.spec_from_file_location("locked_collector", root / "vendor/gh_identity.py")
-    ghi = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(ghi)
-    upstream, consumer, old = "a" * 40, "b" * 40, "c" * 40
-    upstream_tree, consumer_tree = "d" * 40, "e" * 40
-    old_bytes, new_bytes = b"old\n", b"new\n"
-    row = {
-        "repository": "sample/upstream", "ref": old, "commit": old,
-        "source": "tool.py", "destination": "python/vendor/tool.py",
-        "blob_sha": ghi.git_blob_sha(old_bytes),
-        "sha256": hashlib.sha256(old_bytes).hexdigest(),
-    }
-    def blob(path, data):
-        return {"path": path, "type": "blob", "mode": "100644", "sha": ghi.git_blob_sha(data)}
-
-    def directory(path, sha):
-        return {"path": path, "type": "tree", "mode": "040000", "sha": sha}
-
-    routes = {
-        "repos/sample/upstream": {"default_branch": "main", "visibility": "public"},
-        "repos/sample/consumer": {"default_branch": "main", "visibility": "public"},
-    }
-    for name, commit, tree_sha, entries, incomplete in (
-        ("upstream", upstream, upstream_tree, [blob("tool.py", new_bytes)], False),
-        ("consumer", consumer, consumer_tree, [
-            blob("vendor.lock.json", b"root"),
-            directory("python", "f" * 40),
-            blob("python/vendor.lock.json", b"nested"),
-            directory("python/vendor", "1" * 40),
-            blob("python/vendor/tool.py", old_bytes),
-        ], truncated),
-    ):
-        routes[f"repos/sample/{name}/commits/main"] = {
-            "sha": commit, "commit": {"tree": {"sha": tree_sha}}}
-        response = {"sha": tree_sha, "tree": entries, "truncated": incomplete}
-        # GitHub's tree endpoint accepts either a commit or a tree SHA. Model
-        # both addresses of the same tree, with distinct commit/tree identities.
-        for ref in (commit, tree_sha):
-            routes[f"repos/sample/{name}/git/trees/{ref}?recursive=1"] = response
-    for placement, entries in (("vendor.lock.json", [row]), ("python/vendor.lock.json", [row])):
-        routes[f"repos/sample/consumer/contents/{placement}?ref={consumer}"] = {
-            "encoding": "base64", "content": base64.b64encode(
-                json.dumps({"schema": "vendor-lock/1", "files": entries}).encode()).decode()}
-
-    def request(method, path, **kwargs):
-        assert method == "GET"
-        return routes[path]
-
-    monkeypatch.setattr(ghi, "request", request)
-    report = ghi.duplicate_files("sample", repos=["upstream", "consumer"])
-    assert report["complete"] is (not truncated)
-    if truncated:
-        assert report["errors"] == [{"repository": "sample/consumer", "detail": "truncated_tree"}]
-        assert "sample/consumer" not in report["scanned"]
-    else:
-        assert report["errors"] == []
-        assert report["scanned"]["sample/consumer"]["lock_paths"] == [
-            "vendor.lock.json", "python/vendor.lock.json"]
-        found = next(f for f in report["groups"][0]["files"] if f["repository"] == "sample/consumer")
-        assert found["provenance"]["commit"] == old
-        assert found["matches_lock"] is True
-        assert found["stale"] is True

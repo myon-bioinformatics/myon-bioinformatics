@@ -130,6 +130,5 @@ jobs:
           path: |
             reports/duplicate-files.json
             reports/duplicate-files.md
-            reports/duplicate-files.stderr.log
           if-no-files-found: warn
           retention-days: 14
