@@ -77,9 +77,9 @@
         ],
         "repository_created_at": "2026-09-22T23:31:31Z"
       },
-      "pull_number": 410,
+      "pull_number": 411,
       "repository_id": 1382466695,
-      "sha": "67c373fdeaa762d0d42765475179fa1c61353562"
+      "sha": "b699924958a830418af29175d17ad9c24b0931d3"
     },
     "myon-bioinformatics/PythDRagoras": {
       "optional": {
@@ -159,7 +159,7 @@
         "repository_created_at": "2023-05-10T05:58:52Z"
       },
       "repository_id": 638795008,
-      "sha": "3ea4c2fedad7846b41d72e6590a4485c64ff8948"
+      "sha": "df9525be7dae28e4249e797db98f27cf67ef4d61"
     },
     "myon-bioinformatics/nvd_nist_known_vulns": {
       "optional": {

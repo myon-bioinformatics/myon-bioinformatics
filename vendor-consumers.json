@@ -427,7 +427,7 @@
         },
         {
           "repository": "myon-bioinformatics/MAKIMONO",
-          "source": "src/makimono/pyodide.py",
+          "source": "makimonolib/pyodide.py",
           "destination": "pswlib/makimono_pyodide.py",
           "license": "vendor/MAKIMONO-LICENSE"
         }
@@ -806,6 +806,12 @@
           "repository": "myon-bioinformatics/MAKIMONO",
           "source": "LICENSE",
           "destination": "vendor/makimono-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/xprobe",
+          "source": "xprobe.py",
+          "destination": "vendor/xprobe.py",
+          "license": "vendor/xprobe-LICENSE"
         }
       ]
     },
