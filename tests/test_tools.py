@@ -1940,6 +1940,10 @@ def test_plotly_min_bars_and_waterfall():
     heights = [round(float(r.get("height")), 2) for r in rects]
     assert heights == [200.0, 12.0, 98.0, 8.0, 82.0]  # 1 unit = 2 px; the total is 100 − 6 − 49 − 4 = 41
     assert [r.get("fill") for r in rects] == ["#4499FF", "#FF4136", "#FF4136", "#FF4136", "#4499FF"]
+    two = go.Figure([go.Bar(x=list("abc"), y=[1, 0, 2]), go.Bar(x=list("abc"), y=[3, 4, 0])])   # 🖱 plotly's point identity
+    marks = [(r.get("class"), r.get("data-curve"), r.get("data-point")) for r in _svg_tree(two).iter(_SVG + "rect")
+             if r.get("class") == "point"]
+    assert marks == [("point", "0", "0"), ("point", "0", "2"), ("point", "1", "0"), ("point", "1", "1")]   # zero bars: none
 
 
 def test_plotly_min_sankey_keeps_flows_and_ignores_units():

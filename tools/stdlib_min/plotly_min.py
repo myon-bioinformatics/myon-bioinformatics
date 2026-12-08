@@ -771,11 +771,12 @@ def _bars(svg: _Svg, t: dict, index: int, ax: _Axis, ay: _Axis, slot: int, count
             color = colors[k] if isinstance(colors, (list, tuple)) else colors
         mid = cat_axis.pos(c) + shift
         a, b = sorted((val_axis.pos(s), val_axis.pos(s + v)))
+        point = f'{stroke} class="point" data-curve="{index}" data-point="{k}"'   # plotly's curveNumber / pointNumber
         if v != 0 or t['type'] == 'waterfall':
             if horizontal:
-                svg.rect(a, mid - width / 2, b - a, width, color, stroke)
+                svg.rect(a, mid - width / 2, b - a, width, color, point)
             else:
-                svg.rect(mid - width / 2, a, width, b - a, color, stroke)
+                svg.rect(mid - width / 2, a, width, b - a, color, point)
         if t['type'] == 'waterfall' and prev is not None:  # connector from the last bar's end
             if horizontal:
                 svg.line(prev[0], prev[1], prev[0], mid - width / 2, '#444', 1)
