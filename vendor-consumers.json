@@ -551,6 +551,16 @@
           "repository": "myon-bioinformatics/xprobe",
           "source": "LICENSE",
           "destination": "vendor/xprobe-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/MAKIMONO",
+          "source": "src/makimono/browser_entry.py",
+          "destination": "vendor/browser_entry.py"
+        },
+        {
+          "repository": "myon-bioinformatics/MAKIMONO",
+          "source": "LICENSE",
+          "destination": "vendor/makimono-LICENSE"
         }
       ]
     },
