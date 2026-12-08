@@ -87,11 +87,11 @@ dependencies = []
 [tool.setuptools]
 py-modules = ["xprobe"]
 """
-ENV = dispatch.Env((3, 11, 0), False, False, True, 26)
+ENV = dispatch.Env((3, 12, 0), False, False, True, 26)
 
 class VendorCICheckoutTests(unittest.TestCase):
     def test_verified_checkout_and_runtime(self):
-        env = ENV._replace(python=(3, 12, 0))
+        env = ENV
         sha = "a" * 40
         with patch.object(dispatch.subprocess, "check_output", return_value=sha + "\n") as git:
             dispatch.verify_ci_checkout(sha, env)
@@ -105,9 +105,9 @@ class VendorCICheckoutTests(unittest.TestCase):
                 dispatch.verify_ci_checkout(sha, env)
 
     def test_invalid_runtime_and_sha_fail_before_git(self):
-        env = ENV._replace(python=(3, 12, 0))
+        env = ENV
         with patch.object(dispatch.subprocess, "check_output") as git:
-            for invalid in (ENV, env._replace(no_site=True), env._replace(offline=True),
+            for invalid in (env._replace(python=(3, 11, 0)), env._replace(no_site=True), env._replace(offline=True),
                             env._replace(node=None), env._replace(node=25), env._replace(uv=False)):
                 with self.subTest(env=invalid), self.assertRaises(SystemExit):
                     dispatch.verify_ci_checkout("a" * 40, invalid)
@@ -120,7 +120,7 @@ def test_ci_lock_mode_cannot_skip_or_rewrite(tmp_path, monkeypatch):
     lock = tmp_path / "lock.json"
     lock.write_text(json.dumps({"schema": dispatch.LOCK_SCHEMA, "files": []}), encoding="utf-8")
     args = ["--manifest", str(lock), "--verify-ci-lock", "a" * 40]
-    monkeypatch.setattr(dispatch, "current_env", lambda *_: ENV._replace(python=(3, 12, 0)))
+    monkeypatch.setattr(dispatch, "current_env", lambda *_: ENV)
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     with patch.object(dispatch, "verify_ci_checkout") as verify, patch.object(dispatch, "dispatch", return_value=[]) as run:
         for flags in (["--record"], ["--offline"], ["--dry-run"], ["--assume-python", "3.15"],
@@ -141,6 +141,8 @@ def test_ci_lock_mode_cannot_skip_or_rewrite(tmp_path, monkeypatch):
 class ExplicitModules(unittest.TestCase):
     def test_installed_module_uses_uv(self):
         self.assertEqual(dispatch.classify("xprobe.py", ENV, dispatch.Probe(PROJECT, None)).action, "uv")
+        below = dispatch.classify("xprobe.py", ENV._replace(python=(3, 11, 0)), dispatch.Probe(PROJECT, None))
+        self.assertEqual((below.action, "floor 3.12" in below.reason), ("skip", True))
 
     def test_adapter_uses_verified_fetch(self):
         self.assertEqual(dispatch.classify("scripts/xprobe_pytest.py", ENV, dispatch.Probe(PROJECT, None)).action, "fetch")

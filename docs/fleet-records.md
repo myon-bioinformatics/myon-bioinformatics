@@ -8,7 +8,7 @@
 It is owned by the parent (AGENTS.md: fleet tooling lives here only) and runs inside the existing entry point,
 `vendor_fleet_plan.py` (`impact`, `report`, `graph --format jsonld`, `query why|reverify`). It reads records and
 never rewrites them; it adds no database, no RDF/OWL store, no network beyond what `--fetch` already does, and no
-LLM. Python 3.11+ standard library only (`tomllib`, `ast`, `json`, `hashlib`).
+LLM. Python 3.12+ standard library only (`tomllib`, `ast`, `json`, `hashlib`).
 
 ### Review each repository's public entry point
 

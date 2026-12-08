@@ -139,7 +139,7 @@ python -S tools/nano_export.py --source /path/to/Aoi-inputs \
   --output-parent /path/to/existing-export-directory
 ```
 
-Use Python 3.11+ and a trusted installed `uv` (optionally `--uv /path/to/uv`).
+Use Python 3.12+ and a trusted installed `uv` (optionally `--uv /path/to/uv`).
 The source directory must contain `pyproject.toml` and `uv.lock` matching the
 exact Aoi Git blobs already recorded in the inventory. No fetch, source refresh,
 full clone, install or workload is performed. Other snapshots/lock structures,

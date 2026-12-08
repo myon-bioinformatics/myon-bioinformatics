@@ -24,9 +24,8 @@ from pathlib import Path; from typing import NamedTuple; from urllib.error impor
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_MANIFEST = ROOT / "vendor-catalog.json"
-UV_FLOOR = (3, 11, 0)
+PYTHON_FLOOR = (3, 12)  # the fleet's requires-python; uv runs and the CI lock both need it
 NODE_FLOOR = 26
-CI_PYTHON_FLOOR = (3, 12)
 NODE_SUFFIXES = {".js", ".cjs", ".mjs"}
 MAX_BYTES = 2_000_000
 USER_AGENT = "vendor-dispatch/1"
@@ -199,7 +198,7 @@ def installable(text, version):
 def needs_probe(source, env):
     suffix = Path(source).suffix
     if suffix == ".py":
-        return not (env.no_site or env.python < UV_FLOOR or env.offline or not env.uv)
+        return not (env.no_site or env.python < PYTHON_FLOOR or env.offline or not env.uv)
     if suffix in NODE_SUFFIXES:
         return not (env.node is None or env.node < NODE_FLOOR or env.offline)
     return False
@@ -210,11 +209,11 @@ def classify(source, env, probe):
     if suffix == ".py":
         if env.no_site:
             return Decision("skip", "python -S lane does not use uv")
-        if env.python < UV_FLOOR:
+        if env.python < PYTHON_FLOOR:
             shown = ".".join(str(part) for part in env.python[:2])
             return Decision(
                 "skip",
-                "Python " + shown + " is below the uv pilot floor 3.11. uv was not invoked",
+                "Python " + shown + " is below the uv pilot floor 3.12. uv was not invoked",
             )
         if env.offline:
             return Decision("skip", "offline. uv git install was not run")
@@ -712,7 +711,7 @@ def verify_ci_checkout(expected_sha, env):
     """Require an exact parent checkout and a live, supported CI runtime."""
     if not re.fullmatch(r"[0-9a-f]{40}", expected_sha):
         raise SystemExit("expected a full parent checkout SHA")
-    if env.python < CI_PYTHON_FLOOR or env.no_site or env.offline:
+    if env.python < PYTHON_FLOOR or env.no_site or env.offline:
         raise SystemExit("vendor lock CI requires Python >= 3.12 with site enabled and network access")
     if env.node is None or env.node < NODE_FLOOR:
         raise SystemExit(f"vendor lock CI requires Node >= {NODE_FLOOR}")
