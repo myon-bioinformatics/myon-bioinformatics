@@ -11,10 +11,10 @@ const manifest = require(path.join(root, 'package.json'));
 test('Git package entry point and minimal packed files', () => {
   assert.equal(manifest.private, true);
   assert.equal(manifest.engines.node, '>=26');
-  assert.deepEqual(manifest.files, ['py_launch.cjs', 'LICENSE']);
-  assert.equal(manifest.exports['./py_launch'], './py_launch.cjs');
+  assert.deepEqual(manifest.files, ['tools/py_launch.cjs', 'LICENSE']);
+  assert.equal(manifest.exports['./py_launch'], './tools/py_launch.cjs');
   assert.deepEqual(Object.keys(manifest.dependencies || {}), []);
-  assert.equal(typeof require(path.join(root, 'py_launch.cjs')).run, 'function');
+  assert.equal(typeof require(path.join(root, 'tools', 'py_launch.cjs')).run, 'function');
 });
 
 test('packed Node module installs into independent consumer offline', (t) => {
@@ -25,7 +25,7 @@ test('packed Node module installs into independent consumer offline', (t) => {
   const packed = JSON.parse(output);
   assert.equal(packed.length, 1);
   const contents = packed[0].files.map(file => file.path);
-  for (const name of ['py_launch.cjs', 'package.json', 'LICENSE']) assert(contents.includes(name), name);
+  for (const name of ['tools/py_launch.cjs', 'package.json', 'LICENSE']) assert(contents.includes(name), name);
   assert(!contents.some(name => /^(vendor|tests|.github)\//.test(name)));
   const consumer = path.join(tmp, 'consumer');
   fs.mkdirSync(consumer);

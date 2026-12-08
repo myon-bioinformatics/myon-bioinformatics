@@ -54,9 +54,9 @@ use `skipped(requires_external_package)`; vendor_sync/catalog/stage remain
 of portable execution. The inventory's import scan is static evidence, not an
 exhaustive dependency or import-side-effect proof.
 
-Verify source identity with `python -S vendor_catalog.py verify`; it delegates to
+Verify source identity with `python -S tools/vendor_catalog.py verify`; it delegates to
 vendor_sync and never imports the sources. Compare an existing consumer lock with
-`python -S vendor_catalog.py compare --lock <path> --consumer owner/repository`.
+`python -S tools/vendor_catalog.py compare --lock <path> --consumer owner/repository`.
 Neither command changes the lock or places a file. Catalog skips do not delete
 already locked files. Consumer enrollment/promotion remains an explicit operation.
 

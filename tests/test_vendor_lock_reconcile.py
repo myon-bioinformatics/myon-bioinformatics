@@ -236,9 +236,9 @@ def test_reconcile_workflow_refreshes_on_parent_registry_and_code_changes():
     pr_section = workflow.split("  pull_request:\n", 1)[1].split("  push:\n", 1)[0]
     push_section = workflow.split("  push:\n", 1)[1].split("\npermissions:", 1)[0]
     assert "    branches: [main]" in push_section
-    for required in ("vendor-catalog.json", "vendor-consumers.json", "vendor_catalog.py",
-                     "vendor_consumers.py", "vendor_fleet_plan.py", "vendor_sync.py",
-                     "vendor_lock_reconcile.py", "docs/vendor-registration-review.json",
+    for required in ("vendor-catalog.json", "vendor-consumers.json", "tools/vendor_catalog.py",
+                     "tools/vendor_consumers.py", "tools/vendor_fleet_plan.py", "tools/vendor_sync.py",
+                     "tools/vendor_lock_reconcile.py", "docs/vendor-registration-review.json",
                      "tests/test_vendor_lock_reconcile.py",
                      ".github/workflows/vendor-lock-reconciliation.yml"):
         expected = f'      - "{required}"'
@@ -305,7 +305,7 @@ def test_reconcile_workflow_selects_recorded_heads_only_for_pr(event):
             matched.append(shlex.split(run))
     assert len(matched) == 1
     args = matched[0]
-    assert args[:3] == ['python', '-S', 'vendor_lock_reconcile.py']
+    assert args[:3] == ['python', '-S', 'tools/vendor_lock_reconcile.py']
     assert ('--heads' in args) == (event == 'pull_request')
     if event == 'pull_request':
         assert args[args.index('--heads') + 1] == 'child-heads.json'
@@ -319,7 +319,7 @@ def test_reconciliation_does_not_repeat_canonical_pytest_suite():
     reconciliation = (workflows / "vendor-lock-reconciliation.yml").read_text(encoding="utf-8")
     ci = (workflows / "ci.yml").read_text(encoding="utf-8")
     assert "uv run pytest" not in reconciliation
-    assert "python -S vendor_lock_reconcile.py" in reconciliation
+    assert "python -S tools/vendor_lock_reconcile.py" in reconciliation
     assert "duplicate_files_report.py" in reconciliation
     assert "run: uv run pytest -q --junitxml=reports/junit.xml" in ci
     for path in ("**.py", "tests/**", "vendor-catalog.json", "vendor-consumers.json",

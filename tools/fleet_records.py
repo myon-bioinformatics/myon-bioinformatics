@@ -28,8 +28,8 @@ import ast, fnmatch, hashlib, json, re, tomllib
 from pathlib import Path, PurePosixPath
 from runpy import run_path
 
-_ONTO = run_path(str(Path(__file__).resolve().parent / "vendor/onto_ontology.py"))
-_ONTO_GRAPH = run_path(str(Path(__file__).resolve().parent / "vendor/onto_knowledgegraph.py"))
+_ONTO = run_path(str(Path(__file__).resolve().parents[1] / "vendor/onto_ontology.py"))
+_ONTO_GRAPH = run_path(str(Path(__file__).resolve().parents[1] / "vendor/onto_knowledgegraph.py"))
 
 OWNER = "myon-bioinformatics"
 PARENT = "myon-bioinformatics"

@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     paths:
-      - ci_status.py
+      - tools/ci_status.py
       - scripts/build_audit_pages.py
       - scripts/verify_pages_artifact.py
       - scripts/pages_guide_cache.py
@@ -13,8 +13,8 @@ on:
       - assets/brand/favicon.ico
       - assets/brand/favicon.png
       - assets/brand/profile-icon.png
-      - vendor_fleet_plan.py
-      - fleet_records.py
+      - tools/vendor_fleet_plan.py
+      - tools/fleet_records.py
       - pyproject.toml
       - uv.lock
       - vendor/gh_identity.py
@@ -25,7 +25,7 @@ on:
       - .github/workflows/reusable-pages-static.yml
   pull_request:
     paths:
-      - ci_status.py
+      - tools/ci_status.py
       - scripts/build_audit_pages.py
       - scripts/verify_pages_artifact.py
       - scripts/pages_guide_cache.py
@@ -34,8 +34,8 @@ on:
       - assets/brand/favicon.ico
       - assets/brand/favicon.png
       - assets/brand/profile-icon.png
-      - vendor_fleet_plan.py
-      - fleet_records.py
+      - tools/vendor_fleet_plan.py
+      - tools/fleet_records.py
       - tools/format-lab/**
       - site/**
       - tests/test_audit_pages.py

@@ -89,7 +89,7 @@
         "vendor_catalog.py",
         "vendor_stage.py",
         "vendor_sync.py",
-        "py_launch.cjs"
+        "tools/py_launch.cjs"
       ],
       "status": "catalogued"
     },
@@ -357,7 +357,7 @@
     },
     {
       "repo": "myon-bioinformatics/myon-bioinformatics",
-      "source": "browser_evidence.py",
+      "source": "tools/browser_evidence.py",
       "commit": "380d877cd85837f36cf6030d626ee8bb7dfa28cb",
       "archived": false,
       "external_imports": [],
@@ -366,7 +366,7 @@
     },
     {
       "repo": "myon-bioinformatics/myon-bioinformatics",
-      "source": "ci_status.py",
+      "source": "tools/ci_status.py",
       "commit": "380d877cd85837f36cf6030d626ee8bb7dfa28cb",
       "archived": false,
       "external_imports": [],
@@ -375,7 +375,7 @@
     },
     {
       "repo": "myon-bioinformatics/myon-bioinformatics",
-      "source": "gh_ops.py",
+      "source": "tools/gh_ops.py",
       "commit": "380d877cd85837f36cf6030d626ee8bb7dfa28cb",
       "archived": false,
       "external_imports": [],
@@ -384,7 +384,7 @@
     },
     {
       "repo": "myon-bioinformatics/myon-bioinformatics",
-      "source": "vendor_catalog.py",
+      "source": "tools/vendor_catalog.py",
       "commit": "380d877cd85837f36cf6030d626ee8bb7dfa28cb",
       "archived": false,
       "external_imports": [
@@ -395,7 +395,7 @@
     },
     {
       "repo": "myon-bioinformatics/myon-bioinformatics",
-      "source": "vendor_stage.py",
+      "source": "tools/vendor_stage.py",
       "commit": "380d877cd85837f36cf6030d626ee8bb7dfa28cb",
       "archived": false,
       "external_imports": [
@@ -406,7 +406,7 @@
     },
     {
       "repo": "myon-bioinformatics/myon-bioinformatics",
-      "source": "vendor_sync.py",
+      "source": "tools/vendor_sync.py",
       "commit": "380d877cd85837f36cf6030d626ee8bb7dfa28cb",
       "archived": false,
       "external_imports": [],

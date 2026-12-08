@@ -9,7 +9,7 @@ from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+sys.path[:0] = [str(ROOT / "tools"), str(ROOT)]
 import vendor_sync
 
 
@@ -73,7 +73,7 @@ class StdlibRuntimeTests(unittest.TestCase):
 
     def test_fleet_check_imports_follows_stdlib_tools(self):
         import fleet_check
-        found = fleet_check.check_imports(ROOT, "vendor_sync.py")
+        found = fleet_check.check_imports(ROOT / "tools", "vendor_sync.py")
         self.assertIn("vendor_sync.py", found["modules"])
         self.assertEqual(found["external"], {})
 

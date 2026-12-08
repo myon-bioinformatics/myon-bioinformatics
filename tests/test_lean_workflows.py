@@ -111,8 +111,8 @@ class LeanWorkflowTests(unittest.TestCase):
 
     def test_wrapper_arguments_and_failure_exit_survive_subprocess_boundary(self):
         self.assertEqual(self.validate(LEAN_USE_LAKE="true").returncode, 0)
-        verifier = self.workspace / ".lean-verifier"
-        verifier.mkdir()
+        verifier = self.workspace / ".lean-verifier" / "tools"
+        verifier.mkdir(parents=True)
         (verifier / "lean_verify.py").write_text(
             "import json, os, sys\nfrom pathlib import Path\n"
             "Path(os.environ['RUNNER_TEMP'], 'invocation.json').write_text("

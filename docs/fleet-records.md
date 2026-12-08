@@ -168,11 +168,11 @@ Limits: 4000 relations per run (`dropped` counts the rest), 600 entries per reco
 ## 4. Answers
 
 ```sh
-python -S vendor_fleet_plan.py impact py_launch.cjs --checkouts ..                       # all answers, CLI
-python -S vendor_fleet_plan.py impact Aoi:cycles/c001-chunichi/outputs/season.jsonl --checkouts .. --format json
-python -S vendor_fleet_plan.py report --checkouts .. --audit site/dist/data.json          # + PR dependencies, CI per head
-python -S vendor_fleet_plan.py query why "Aoi:cycles/c001-chunichi/outputs/ledger.jsonl#P1"   # published graph only
-python -S vendor_fleet_plan.py query reverify PySaiyanWeBoo:web_ui.py
+python -S tools/vendor_fleet_plan.py impact py_launch.cjs --checkouts ..                       # all answers, CLI
+python -S tools/vendor_fleet_plan.py impact Aoi:cycles/c001-chunichi/outputs/season.jsonl --checkouts .. --format json
+python -S tools/vendor_fleet_plan.py report --checkouts .. --audit site/dist/data.json          # + PR dependencies, CI per head
+python -S tools/vendor_fleet_plan.py query why "Aoi:cycles/c001-chunichi/outputs/ledger.jsonl#P1"   # published graph only
+python -S tools/vendor_fleet_plan.py query reverify PySaiyanWeBoo:web_ui.py
 ```
 
 `impact` returns `rows` (unchanged fields: `node`, `depth`, `kind`, `via`; added: `group`, `basis`) and
@@ -253,7 +253,7 @@ diagnosis path is added.
 
 ### Observe exact CI timing
 
-`python -S ci_status.py --timing OWNER/REPO --head-sha FULL_SHA --event push --run-id RUN_ID --attempt ATTEMPT` reads the existing gh_identity run and paginated jobs observation. `fleet_records.ci_timing` returns `fleet-ci-timing/1`: separate job execution, created-to-start delay (not pure runner queue time), step durations, measured workload sum and complete first-job-to-last-job span. Skip rows are excluded from execution sums. No dependency critical path is inferred from display names or timing alone. Partial pages, mismatched SHA/attempt, running jobs and missing/reversed timestamps are never reported as complete. The job span is not the entire workflow lifecycle; parallel durations are not summed as wall clock. Older gh_identity vendor revisions leave step/creation times unknown until the reviewed provider update is installed.
+`python -S tools/ci_status.py --timing OWNER/REPO --head-sha FULL_SHA --event push --run-id RUN_ID --attempt ATTEMPT` reads the existing gh_identity run and paginated jobs observation. `fleet_records.ci_timing` returns `fleet-ci-timing/1`: separate job execution, created-to-start delay (not pure runner queue time), step durations, measured workload sum and complete first-job-to-last-job span. Skip rows are excluded from execution sums. No dependency critical path is inferred from display names or timing alone. Partial pages, mismatched SHA/attempt, running jobs and missing/reversed timestamps are never reported as complete. The job span is not the entire workflow lifecycle; parallel durations are not summed as wall clock. Older gh_identity vendor revisions leave step/creation times unknown until the reviewed provider update is installed.
 
 
 ### Review long-running work across supplied CI attempts
@@ -261,7 +261,7 @@ diagnosis path is added.
 Save exact `ci_status.py --timing` outputs, then run locally:
 
 ```sh
-python -S ci_status.py --parallel-review reports/*.json --min-seconds 60
+python -S tools/ci_status.py --parallel-review reports/*.json --min-seconds 60
 ```
 
 This uses the existing parent public child-heads inventory (plus the parent),

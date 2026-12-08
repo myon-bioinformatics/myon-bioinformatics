@@ -203,7 +203,7 @@
       "repository": "myon-bioinformatics/myon-bioinformatics",
       "stage": "横断管理",
       "use_case": "用途・入口・接続先・検証状態を継続して照合する",
-      "entrypoint": "python -S preflight.py --root . --require git --python-min 3.11",
+      "entrypoint": "python -S tools/preflight.py --root . --require git --python-min 3.12",
       "connection": "採用済みghiの前提確認にyourselfのOS/Python JSONを添え、用途・実装・検証を本一覧へ残す",
       "status": "integrated",
       "verification": "3 focused preflight tests; 1294 full tests plus 50 subtests passed, 64 skipped; existing stdlib runtime smoke passed; independent review passed",

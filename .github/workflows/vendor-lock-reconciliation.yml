@@ -8,12 +8,12 @@ on:
       - "vendor-catalog.json"
       - "vendor-consumers.json"
       - "child-heads.json"
-      - "vendor_catalog.py"
-      - "vendor_consumers.py"
-      - "vendor_fleet_plan.py"
-      - "vendor_sync.py"
-      - "vendor_lock_reconcile.py"
-      - "duplicate_files_report.py"
+      - "tools/vendor_catalog.py"
+      - "tools/vendor_consumers.py"
+      - "tools/vendor_fleet_plan.py"
+      - "tools/vendor_sync.py"
+      - "tools/vendor_lock_reconcile.py"
+      - "tools/duplicate_files_report.py"
       - "docs/vendor-registration-review.json"
       - "tests/test_vendor_lock_reconcile.py"
       - "tests/test_duplicate_files_report.py"
@@ -27,12 +27,12 @@ on:
       - "vendor-catalog.json"
       - "vendor-consumers.json"
       - "child-heads.json"
-      - "vendor_catalog.py"
-      - "vendor_consumers.py"
-      - "vendor_fleet_plan.py"
-      - "vendor_sync.py"
-      - "vendor_lock_reconcile.py"
-      - "duplicate_files_report.py"
+      - "tools/vendor_catalog.py"
+      - "tools/vendor_consumers.py"
+      - "tools/vendor_fleet_plan.py"
+      - "tools/vendor_sync.py"
+      - "tools/vendor_lock_reconcile.py"
+      - "tools/duplicate_files_report.py"
       - "docs/vendor-registration-review.json"
       - "tests/test_vendor_lock_reconcile.py"
       - "tests/test_duplicate_files_report.py"
@@ -69,7 +69,7 @@ jobs:
       - name: Fetch recorded consumer locks for PR baseline (read only)
         if: github.event_name == 'pull_request'
         run: >-
-          python -S vendor_lock_reconcile.py
+          python -S tools/vendor_lock_reconcile.py
           --consumer myon-bioinformatics/MAKIMONO
           --review docs/vendor-registration-review.json
           --heads child-heads.json
@@ -78,7 +78,7 @@ jobs:
       - name: Fetch live consumer locks (read only)
         if: github.event_name != 'pull_request'
         run: >-
-          python -S vendor_lock_reconcile.py
+          python -S tools/vendor_lock_reconcile.py
           --consumer myon-bioinformatics/MAKIMONO
           --review docs/vendor-registration-review.json
           --output reports/vendor-lock-reconciliation.json
@@ -112,12 +112,12 @@ jobs:
           save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           prune-cache: true
       - name: Verify locked gh_identity (offline)
-        run: python -S vendor_sync.py check --manifest vendor.lock.json
+        run: python -S tools/vendor_sync.py check --manifest vendor.lock.json
       - name: Duplicate files with vendor-lock provenance
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          python -S duplicate_files_report.py \
+          python -S tools/duplicate_files_report.py \
             --identity vendor/gh_identity.py \
             --output reports/duplicate-files.json \
             --timeout 900 \

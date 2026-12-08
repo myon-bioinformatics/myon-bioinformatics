@@ -6,9 +6,9 @@ source and parent LICENSE using `vendor_sync`, rather than maintain forks or
 separate copies of the generic operation/parity tests.
 
 ```sh
-python -S vendor_sync.py check --manifest vendor.lock.json
-python -S gh_ops.py --help
-python -S gh_ops.py --json-errors pr-merge OWNER/REPO 24 --sha HEAD_SHA --min-checks 3
+python -S tools/vendor_sync.py check --manifest vendor.lock.json
+python -S tools/gh_ops.py --help
+python -S tools/gh_ops.py --json-errors pr-merge OWNER/REPO 24 --sha HEAD_SHA --min-checks 3
 ```
 
 📖 Reads go to GHI (`gh_identity.py`): `ghi pr-status`, `ghi comments`, `ghi checks`,
@@ -98,8 +98,8 @@ The merge method and `--require-merge-commit` are specified in the Japanese sect
 `--require-merge-commit` は、決まった方法が `merge` でないとき、どの PUT よりも前にエラーになる。`--write` でマージしたあとは、そのマージコミットを GET し、親がちょうど 2 つで、`parents[1]` が検証済みの head SHA と一致しない限り、0 以外で終了する。出力には `merge_sha`、`parent_count`、`parents`、`html_url` が加わる。
 
 ```text
-python -S gh_ops.py pr-merge example-owner/example-repo 11 --sha <sha> --policy-file policy.json
-python -S gh_ops.py pr-merge example-owner/example-repo 11 --sha <sha> --method merge --require-merge-commit --write
+python -S tools/gh_ops.py pr-merge example-owner/example-repo 11 --sha <sha> --policy-file policy.json
+python -S tools/gh_ops.py pr-merge example-owner/example-repo 11 --sha <sha> --method merge --require-merge-commit --write
 ```
 
 ```json
@@ -161,8 +161,8 @@ feature branch to `main` after the parent PR merged). Planning is the default;
 `--write` PATCHes the base only after preconditions pass.
 
 ```text
-python -S gh_ops.py pr-retarget OWNER/REPO 71 --base main
-python -S gh_ops.py pr-retarget OWNER/REPO 71 --base main --write
+python -S tools/gh_ops.py pr-retarget OWNER/REPO 71 --base main
+python -S tools/gh_ops.py pr-retarget OWNER/REPO 71 --base main --write
 ```
 
 - Compare uses `NEW_BASE...OLD_BASE` (`ahead_by`): commits on the old base that
@@ -185,8 +185,8 @@ python -S gh_ops.py pr-retarget OWNER/REPO 71 --base main --write
 ## Subtree push (`subtree-push`)
 
 ```text
-python -S gh_ops.py subtree-push --root MONOREPO --prefix DIR --remote URL --branch sync/x          # plan only
-python -S gh_ops.py subtree-push --root MONOREPO --prefix DIR --remote URL --branch sync/x --write  # push
+python -S tools/gh_ops.py subtree-push --root MONOREPO --prefix DIR --remote URL --branch sync/x          # plan only
+python -S tools/gh_ops.py subtree-push --root MONOREPO --prefix DIR --remote URL --branch sync/x --write  # push
 ```
 
 The read-only split is vendored `gh_identity.git_subtree_split` (stale-split detection,
@@ -243,8 +243,8 @@ Flow for a child repository that was joined with `git subtree add --squash`:
 ## Several files in one commit without a clone (`commit-files`)
 
 ```sh
-python -S gh_ops.py commit-files OWNER/REPO --branch my-branch --file docs/a.md --file src/x.py=/tmp/x.py --delete old.txt --message "msg"
-python -S gh_ops.py commit-files OWNER/REPO --branch my-branch --file docs/a.md --message "msg" --expect-head "$(git rev-parse origin/my-branch)" --write
+python -S tools/gh_ops.py commit-files OWNER/REPO --branch my-branch --file docs/a.md --file src/x.py=/tmp/x.py --delete old.txt --message "msg"
+python -S tools/gh_ops.py commit-files OWNER/REPO --branch my-branch --file docs/a.md --message "msg" --expect-head "$(git rev-parse origin/my-branch)" --write
 ```
 
 Use `--stdin-json` to pipe generated content directly into a single commit. The
@@ -254,7 +254,7 @@ The example plans two files. Add `--write` to apply.
 
 ```sh
 printf '%s' '[{"path":"docs/note.md","encoding":"utf-8","content":"hello\n"},{"path":"test.bin","encoding":"base64","content":"AP8="}]' |
-  python -S gh_ops.py commit-files OWNER/REPO --branch my-branch --stdin-json --message "Add fixtures"
+  python -S tools/gh_ops.py commit-files OWNER/REPO --branch my-branch --stdin-json --message "Add fixtures"
 ```
 
 A blob already listed in the fetched tree or uploaded earlier in the same
@@ -313,9 +313,9 @@ are rejected before any remote request. Up to 100 repositories, 100 paths and
 
 ```sh
 # Inspect every repository before making changes.
-python -S gh_ops.py fleet-apply --manifest fleet.json
+python -S tools/gh_ops.py fleet-apply --manifest fleet.json
 # Run independent repositories in parallel; dependent steps within each stay ordered.
-python -S gh_ops.py --json fleet-apply --manifest fleet.json --jobs 4 --write > receipt.json
+python -S tools/gh_ops.py --json fleet-apply --manifest fleet.json --jobs 4 --write > receipt.json
 ```
 
 `from` paths are relative to the manifest's directory. File inputs are complete
@@ -374,10 +374,10 @@ repository has them: `bug` for failure / blocked / unavailable / insufficient,
 `enhancement` for updated, plus `fleet` when it exists.
 
 ```sh
-python -S vendor_fleet_plan.py report --fetch --out fleet.json
-python -S gh_ops.py fleet-issues fleet.json --repo OWNER/HUB                    # plan: 🆕 ✏️ ♻️ ⏭️
-python -S gh_ops.py fleet-issues fleet.json --repo OWNER/HUB --severities failure,insufficient --write
-python -S gh_ops.py fleet-issues fleet.json --repo OWNER/HUB --close-resolved --write   # ✅ facts that disappeared
+python -S tools/vendor_fleet_plan.py report --fetch --out fleet.json
+python -S tools/gh_ops.py fleet-issues fleet.json --repo OWNER/HUB                    # plan: 🆕 ✏️ ♻️ ⏭️
+python -S tools/gh_ops.py fleet-issues fleet.json --repo OWNER/HUB --severities failure,insufficient --write
+python -S tools/gh_ops.py fleet-issues fleet.json --repo OWNER/HUB --close-resolved --write   # ✅ facts that disappeared
 ```
 
 Actions: create, update (title or body changed), reopen (the fact came back after
@@ -388,9 +388,9 @@ marker are never touched. After `--write` every row is read back and verified.
 ## Edit title and body together (`pr-edit`)
 
 ```sh
-python -S gh_ops.py pr-edit OWNER/REPO 149 --title "Consolidated change" --append-body-file scope.md
-python -S gh_ops.py pr-edit OWNER/REPO 149 --title "Consolidated change" --append-body-file scope.md --write
-python -S gh_ops.py pr-edit OWNER/REPO 150 --state closed --write
+python -S tools/gh_ops.py pr-edit OWNER/REPO 149 --title "Consolidated change" --append-body-file scope.md
+python -S tools/gh_ops.py pr-edit OWNER/REPO 149 --title "Consolidated change" --append-body-file scope.md --write
+python -S tools/gh_ops.py pr-edit OWNER/REPO 150 --state closed --write
 ```
 
 `--body-file` replaces the body exactly, including UTF-8/CRLF/trailing newlines;
@@ -408,8 +408,8 @@ readback have separate receipts. Existing `pr-body-set`, `pr-body-replace` and
 ## Push an already committed branch (`git-push`)
 
 ```sh
-python -S gh_ops.py git-push --root path/to/checkout
-python -S gh_ops.py git-push --root path/to/checkout --write
+python -S tools/gh_ops.py git-push --root path/to/checkout
+python -S tools/gh_ops.py git-push --root path/to/checkout --write
 ```
 
 This pushes the captured HEAD SHA to the current branch on `origin`, without
@@ -426,8 +426,8 @@ exit status with `tail`.
 ## Create a pull request idempotently (`pr-create`)
 
 ```sh
-python -S gh_ops.py pr-create OWNER/REPO --head feat/x --base main --title "Title" --body-file body.md
-python -S gh_ops.py pr-create OWNER/REPO --head feat/x --base main --title "Title" --body-file body.md --expect-head-sha "$(git rev-parse HEAD)" --write
+python -S tools/gh_ops.py pr-create OWNER/REPO --head feat/x --base main --title "Title" --body-file body.md
+python -S tools/gh_ops.py pr-create OWNER/REPO --head feat/x --base main --title "Title" --body-file body.md --expect-head-sha "$(git rev-parse HEAD)" --write
 ```
 
 `pr-create` resolves the head branch tip SHA (`git/ref/heads/<head>`), checks
@@ -441,9 +441,9 @@ branch moved), then reads back `/repos/OWNER/REPO/pulls/NUMBER` to verify
 ## Rerun a failed or cancelled workflow run (`run-rerun`)
 
 ```sh
-python -S gh_ops.py run-rerun OWNER/REPO 123456789
-python -S gh_ops.py run-rerun OWNER/REPO 123456789 --expect-head-sha "$(git rev-parse HEAD)" --write
-python -S gh_ops.py run-rerun OWNER/REPO 123456789 --all --write
+python -S tools/gh_ops.py run-rerun OWNER/REPO 123456789
+python -S tools/gh_ops.py run-rerun OWNER/REPO 123456789 --expect-head-sha "$(git rev-parse HEAD)" --write
+python -S tools/gh_ops.py run-rerun OWNER/REPO 123456789 --all --write
 ```
 
 `run-rerun` reads `/repos/OWNER/REPO/actions/runs/RUN_ID`, requires
@@ -454,8 +454,8 @@ switches to `rerun`. Without `--write` it reports `status="planned"`.
 ## Cancel a queued or in-progress workflow run (`run-cancel`)
 
 ```sh
-python -S gh_ops.py run-cancel OWNER/REPO 123456789
-python -S gh_ops.py run-cancel OWNER/REPO 123456789 --expect-head-sha "$(git rev-parse HEAD)" --write
+python -S tools/gh_ops.py run-cancel OWNER/REPO 123456789
+python -S tools/gh_ops.py run-cancel OWNER/REPO 123456789 --expect-head-sha "$(git rev-parse HEAD)" --write
 ```
 
 `run-cancel` reads `/repos/OWNER/REPO/actions/runs/RUN_ID` and checks optional
@@ -466,8 +466,8 @@ python -S gh_ops.py run-cancel OWNER/REPO 123456789 --expect-head-sha "$(git rev
 ## Delete a branch ref (`branch-delete`)
 
 ```sh
-python -S gh_ops.py branch-delete OWNER/REPO feat/merged-work
-python -S gh_ops.py branch-delete OWNER/REPO feat/merged-work --expect-tip-sha "$(git rev-parse origin/feat/merged-work)" --write
+python -S tools/gh_ops.py branch-delete OWNER/REPO feat/merged-work
+python -S tools/gh_ops.py branch-delete OWNER/REPO feat/merged-work --expect-tip-sha "$(git rev-parse origin/feat/merged-work)" --write
 ```
 
 `branch-delete` is the cleanup counterpart of `pr-create`/`pr-merge`: it removes
@@ -494,10 +494,10 @@ Planning is the default; `--write` issues the DELETE.
 ## Submit a pull request review (`pr-review`) and toggle draft state (`pr-ready`)
 
 ```sh
-python -S gh_ops.py pr-review OWNER/REPO 42 --event APPROVE --expect-head-sha "$(git rev-parse HEAD)" --write
-python -S gh_ops.py pr-review OWNER/REPO 42 --event REQUEST_CHANGES --body-file review.md --write
-python -S gh_ops.py pr-ready OWNER/REPO 42 --write
-python -S gh_ops.py pr-ready OWNER/REPO 42 --draft --write
+python -S tools/gh_ops.py pr-review OWNER/REPO 42 --event APPROVE --expect-head-sha "$(git rev-parse HEAD)" --write
+python -S tools/gh_ops.py pr-review OWNER/REPO 42 --event REQUEST_CHANGES --body-file review.md --write
+python -S tools/gh_ops.py pr-ready OWNER/REPO 42 --write
+python -S tools/gh_ops.py pr-ready OWNER/REPO 42 --draft --write
 ```
 
 - `pr-review` pins `commit_id` to the PR's current `head.sha` (re-verified right
@@ -514,8 +514,8 @@ python -S gh_ops.py pr-ready OWNER/REPO 42 --draft --write
 ## Create and edit repository Issues (`issue-create`, `issue-edit`)
 
 ```sh
-python -S gh_ops.py issue-create OWNER/REPO --title "Bug report" --body-file issue.md --label bug --write
-python -S gh_ops.py issue-edit OWNER/REPO 88 --append-body-file note.md --state closed --state-reason completed --write
+python -S tools/gh_ops.py issue-create OWNER/REPO --title "Bug report" --body-file issue.md --label bug --write
+python -S tools/gh_ops.py issue-edit OWNER/REPO 88 --append-body-file note.md --state closed --state-reason completed --write
 ```
 
 - `issue-create` verifies that every `--label` already exists in the repository

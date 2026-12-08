@@ -219,7 +219,7 @@ def test_cli_validate_compare_and_errors(tmp_path):
     assert consumers.main(["compare", "--registry", str(registry_path)]) == 2
     assert consumers.main(["validate", "--registry", str(tmp_path / "missing")]) == 2
 
-    result = run_cli(root / "vendor_consumers.py", "--help", cwd=tmp_path)
+    result = run_cli(root / "tools/vendor_consumers.py", "--help", cwd=tmp_path)
     assert result.returncode == 0
 
 

@@ -129,7 +129,7 @@ jobs:
               sys.executable,
               "-E",
               "-S",
-              str(work / "vendor_sync.py"),
+              str(work / "tools/vendor_sync.py"),
               "run-child-ci",
               "--root",
               ".",

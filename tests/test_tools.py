@@ -348,24 +348,24 @@ class BrowserEvidenceTests(unittest.TestCase):
 # spawn the tools; they do not replace the in-process suites.
 
 def test_gh_ops_help_documents_exit_codes_and_refuses_abbreviations():
-    help_run = run_cli(ROOT / "gh_ops.py", "--help", python_options=("-S",), cwd=ROOT)
+    help_run = run_cli(ROOT / "tools/gh_ops.py", "--help", python_options=("-S",), cwd=ROOT)
     assert help_run.returncode == 0, help_run.stderr
     assert "Exit codes" in help_run.stdout
     assert "--json-errors" in help_run.stdout
     assert "pr-merge" in help_run.stdout
 
-    abbreviated = run_cli(ROOT / "gh_ops.py", "--js", "pr-merge", "octo/demo", "1", "--sha", "a" * 40,
+    abbreviated = run_cli(ROOT / "tools/gh_ops.py", "--js", "pr-merge", "octo/demo", "1", "--sha", "a" * 40,
                           python_options=("-S",), cwd=ROOT)
     assert abbreviated.returncode == 2
     assert abbreviated.stdout == ""
     assert "unrecognized arguments" in abbreviated.stderr
 
-    plain = run_cli(ROOT / "gh_ops.py", "workflow-dispatch", "bad repo", "ci.yml", "--ref", "main",
+    plain = run_cli(ROOT / "tools/gh_ops.py", "workflow-dispatch", "bad repo", "ci.yml", "--ref", "main",
                     python_options=("-S",), cwd=ROOT)
     assert plain.returncode == 2 and plain.stdout == ""
     assert "repository must look like" in plain.stderr
 
-    guided = run_cli(ROOT / "gh_ops.py", "--json-errors", "workflow-dispatch", "bad repo", "ci.yml", "--ref", "main",
+    guided = run_cli(ROOT / "tools/gh_ops.py", "--json-errors", "workflow-dispatch", "bad repo", "ci.yml", "--ref", "main",
                      python_options=("-S",), cwd=ROOT)
     assert guided.returncode == 2
     assert "repository must look like" in guided.stderr
@@ -386,7 +386,7 @@ def test_publish_check_json_against_a_local_server(tmp_path):
     thread.start()
     try:
         base = f"http://127.0.0.1:{server.server_address[1]}/"
-        result = run_cli(ROOT / "publish_check.py", "--json", "--site", base, "index.html", "--contains", "hello-page", "--no-bust", python_options=("-S",), cwd=ROOT)
+        result = run_cli(ROOT / "tools/publish_check.py", "--json", "--site", base, "index.html", "--contains", "hello-page", "--no-bust", python_options=("-S",), cwd=ROOT)
     finally:
         server.shutdown()
     assert result.returncode == 0, result.stderr
@@ -394,18 +394,18 @@ def test_publish_check_json_against_a_local_server(tmp_path):
     assert payload["ok"] is True and payload["verdict"] == "ok"
     assert any(row["state"] == "ok" and "hello-page" in row["line"] for row in payload["checks"])
 
-    missing = run_cli(ROOT / "publish_check.py", "--json", python_options=("-S",), cwd=ROOT)
+    missing = run_cli(ROOT / "tools/publish_check.py", "--json", python_options=("-S",), cwd=ROOT)
     assert missing.returncode == 2
     assert "at least one target" in missing.stderr
 
 
 def test_py_matrix_json_when_uv_is_missing():
-    help_run = run_cli(ROOT / "py_matrix.py", "--help", python_options=("-S",), cwd=ROOT)
+    help_run = run_cli(ROOT / "tools/py_matrix.py", "--help", python_options=("-S",), cwd=ROOT)
     assert help_run.returncode == 0
     assert "Exit codes" in help_run.stdout and "--json" in help_run.stdout
     if shutil.which("uv"):
         return
-    result = run_cli(ROOT / "py_matrix.py", "--json", "3.12", python_options=("-S",), cwd=ROOT)
+    result = run_cli(ROOT / "tools/py_matrix.py", "--json", "3.12", python_options=("-S",), cwd=ROOT)
     assert result.returncode == 2
     assert "uv not found" in result.stderr
     payload = json.loads(result.stdout)
@@ -415,7 +415,7 @@ def test_py_matrix_json_when_uv_is_missing():
 
 def test_pytest_brief_json_runs_a_real_test(tmp_path):
     (tmp_path / "test_sample.py").write_text("def test_ok():\n    assert 1 + 1 == 2\n", encoding="utf-8")
-    result = run_cli(ROOT / "pytest_brief.py", "--json", "--", "test_sample.py", python_options=("-S",), cwd=tmp_path)
+    result = run_cli(ROOT / "tools/pytest_brief.py", "--json", "--", "test_sample.py", python_options=("-S",), cwd=tmp_path)
     assert result.returncode == 0, result.stderr + result.stdout
     payload = json.loads(result.stdout)
     assert payload["ok"] is True and payload["exit_code"] == 0
@@ -423,7 +423,7 @@ def test_pytest_brief_json_runs_a_real_test(tmp_path):
 
 
 def test_ci_status_json_explains_a_bad_repository_without_network():
-    result = run_cli(ROOT / "ci_status.py", "not a repo", "--json", "--explain", python_options=("-S",), cwd=ROOT)
+    result = run_cli(ROOT / "tools/ci_status.py", "not a repo", "--json", "--explain", python_options=("-S",), cwd=ROOT)
     assert result.returncode == 2, result.stderr
     payload = json.loads(result.stdout)
     assert payload["errors"][0]["error"] == "ValueError"
@@ -556,7 +556,7 @@ def test_fleet_check_import_exclusions_do_not_leak_to_other_branches(tmp_path, s
 
 def test_fleet_check_imports_holds_for_the_parent_stdlib_tools():
     for entry in ("fleet_check.py", "vendor_sync.py", "vendor_consumers.py", "gh_ops.py"):
-        fleet_check.check_imports(ROOT, entry)
+        fleet_check.check_imports(ROOT / "tools", entry)
 
 
 def test_fleet_check_sibling_uses_names_imports_and_sibling_paths(tmp_path):
@@ -741,18 +741,18 @@ def test_fleet_check_vendor_staging_runs_the_workflow_commands(tmp_path):
     (tmp_path / "vendor.lock.json").write_text(json.dumps({"schema": "vendor-lock/1", "files": rows}), encoding="utf-8")
     (tmp_path / ".github/workflows").mkdir(parents=True)
     good = ("jobs:\n  test:\n    steps:\n      - name: Stage canonical vendor evidence\n        if: always()\n        shell: bash\n"
-            "        run: >-\n          python -S .vendor-sync-tools/vendor_stage.py\n"
+            "        run: >-\n          python -S .vendor-sync-tools/tools/vendor_stage.py\n"
             "          --manifest vendor.lock.json --output build/vendor-evidence-test\n"
             "          --runtime-evidence vendor-enrollment.json\n"
             "      - name: Preserve vendor lock used by this run\n        if: always()\n        uses: actions/upload-artifact@v7\n"
             "        with:\n          name: vendor-lock\n          path: build/vendor-evidence-test\n          retention-days: 14\n")
     path = tmp_path / ".github/workflows/ci.yml"
     path.write_text(good, encoding="utf-8")
-    tool = ROOT / "vendor_stage.py"
+    tool = ROOT / "tools/vendor_stage.py"
     command = " ".join(line.strip() for line in good.split("run: >-\n")[1].split("      - name")[0].splitlines())
     assert fleet_check.vendor_staging(tmp_path, tool) == [command]
     assert sorted(p.name for p in tmp_path.iterdir()) == [".github", "vendor", "vendor.lock.json"]  # the child stays untouched
-    with pytest.raises(AssertionError, match="no staging step, or no .vendor-sync-tools/vendor_stage.py"):
+    with pytest.raises(AssertionError, match="no staging step, or no .vendor-sync-tools/tools/vendor_stage.py"):
         fleet_check.vendor_staging(tmp_path)
     for broken, message in (
         (good.replace("        if: always()\n        shell", "        shell"), "always run and fail closed"),
@@ -969,7 +969,7 @@ def test_fleet_check_node_parity_runs_the_same_python(tmp_path, monkeypatch):
         fleet_check.node.cache_clear()
         pytest.skip("Node 26+ not available (set NODE)")
     (tmp_path / "vendor").mkdir()
-    shutil.copy(ROOT / "py_launch.cjs", tmp_path / "vendor/py_launch.cjs")
+    shutil.copy(ROOT / "tools/py_launch.cjs", tmp_path / "vendor/py_launch.cjs")
     (tmp_path / "tool.py").write_text(
         "import json, sys\nprint(json.dumps({'argv': sys.argv[1:], 'stdin': sys.stdin.read(), 'nosite': sys.flags.no_site}))\n"
         "sys.exit(3)\n", encoding="utf-8")
@@ -1064,9 +1064,9 @@ def test_fleet_check_launcher_contract_holds_for_the_parent_launcher(tmp_path, m
         fleet_check.node.cache_clear()
         pytest.skip("Node 26+ not available (set NODE)")
     (tmp_path / "vendor").mkdir()
-    shutil.copy(ROOT / "py_launch.cjs", tmp_path / "vendor/py_launch.cjs")
+    shutil.copy(ROOT / "tools/py_launch.cjs", tmp_path / "vendor/py_launch.cjs")
     fleet_check.launcher_contract(tmp_path)
-    source = (ROOT / "py_launch.cjs").read_text(encoding="utf-8")
+    source = (ROOT / "tools/py_launch.cjs").read_text(encoding="utf-8")
     for old, new, message in (
         (source, "process.exit(0)\n", ""),
         # library run() drops the discovery flags: only the hostile sitecustomize check sees it
@@ -1095,7 +1095,7 @@ def test_fleet_check_launcher_contract_holds_for_the_parent_launcher(tmp_path, m
 # ═══ · git commit ════════════════════════════════════════════════════════════════════════════════════════
 
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
-GIT_COMMIT_SCRIPT = ROOT / "gh_ops.py"
+GIT_COMMIT_SCRIPT = ROOT / "tools/gh_ops.py"
 
 
 class FakeRun:
@@ -1311,7 +1311,7 @@ def test_stdlib_cli_exit_codes_with_real_git(tmp_path):
 # ═══ · publish check ═════════════════════════════════════════════════════════════════════════════════════
 # publish_check: deploy/http/bytes/text/regex checks and exit-code contracts.
 
-spec_publish_check = importlib.util.spec_from_file_location("publish_check", ROOT / "publish_check.py")
+spec_publish_check = importlib.util.spec_from_file_location("publish_check", ROOT / "tools/publish_check.py")
 pc = importlib.util.module_from_spec(spec_publish_check)
 spec_publish_check.loader.exec_module(pc)
 
@@ -1468,7 +1468,7 @@ def test_usage_errors():
 
 # ═══ · py matrix ═════════════════════════════════════════════════════════════════════════════════════════
 
-spec_py_matrix = importlib.util.spec_from_file_location("py_matrix", ROOT / "py_matrix.py")
+spec_py_matrix = importlib.util.spec_from_file_location("py_matrix", ROOT / "tools/py_matrix.py")
 py_matrix = importlib.util.module_from_spec(spec_py_matrix)
 assert spec_py_matrix.loader
 spec_py_matrix.loader.exec_module(py_matrix)
@@ -1531,7 +1531,7 @@ def test_default_version_is_3_13(capsys) -> None:
 # ═══ · pytest brief ══════════════════════════════════════════════════════════════════════════════════════
 # pytest_brief: requirement parsing, missing-only install, and the kept summary lines.
 
-PYTEST_BRIEF_SCRIPT = ROOT / "pytest_brief.py"
+PYTEST_BRIEF_SCRIPT = ROOT / "tools/pytest_brief.py"
 spec_pytest_brief = importlib.util.spec_from_file_location("pytest_brief", PYTEST_BRIEF_SCRIPT)
 pb = importlib.util.module_from_spec(spec_pytest_brief)
 spec_pytest_brief.loader.exec_module(pb)

@@ -579,7 +579,7 @@ def test_real_promisor_snapshot_sizes_missing_blobs(tmp_path, monkeypatch, overs
 def test_vendored_gh_identity_loads_under_python_S():
     code = ("import sys; sys.path.insert(0, %r); import vendor_sync as s; g = s._gh_identity(); "
             "print(all(hasattr(g, n) for n in ('list_owner_repositories', 'commit_pulls', 'request_stub', 'operation')))"
-            % str(ROOT))
+            % str(ROOT / "tools"))
     out = run_command(Command([sys.executable, "-S", "-c", code]), cwd=ROOT)
     assert out.returncode == 0, out.stderr
     assert out.stdout.strip() == "True"

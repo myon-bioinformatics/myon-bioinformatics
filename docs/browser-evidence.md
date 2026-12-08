@@ -9,7 +9,7 @@ requires no model credentials. Run either engine locally with its SDK over the p
 after starting the page you want to capture (`CHROME_BIN` picks the browser binary):
 
 ```sh
-uv run --locked --only-group pages --with stagehand==4.2.0 python browser_evidence.py capture --engine stagehand \
+uv run --locked --only-group pages --with stagehand==4.2.0 python tools/browser_evidence.py capture --engine stagehand \
   --url 'http://localhost:8000/index.html#queue' --root build/browser --run-id run-123 --ready '#queue-list > article:not([hidden])'
 ```
 
@@ -33,7 +33,7 @@ validate. The manifest records the actual local checkout SHA (`--head-sha` overr
 Example (after an engine produced `build/browser/shot.png`):
 
 ```sh
-python -S browser_evidence.py record --engine playwright --root build/browser \
+python -S tools/browser_evidence.py record --engine playwright --root build/browser \
   --screenshot build/browser/shot.png --run-id 123 --head-sha "$GITHUB_SHA" \
   --output build/browser/evidence.json
 ```

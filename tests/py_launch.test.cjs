@@ -23,9 +23,9 @@ const {
   DEFAULT_PROBE_TIMEOUT_MS,
   HOST_RESPONSE_MARGIN_BYTES,
   MIN_NODE,
-} = require("../py_launch.cjs");
+} = require("../tools/py_launch.cjs");
 
-const LAUNCHER = path.join(__dirname, "..", "py_launch.cjs");
+const LAUNCHER = path.join(__dirname, "..", "tools", "py_launch.cjs");
 const FIXTURES = path.join(__dirname, "fixtures", "py_launch");
 const PYTHON =
   process.env.PY_LAUNCH_TEST_PYTHON || (process.platform === "win32" ? "python" : "python3");
@@ -880,7 +880,7 @@ if (require.main === module) main(__dirname + "/echo_argv.py", { python: process
   });
 });
 
-it("CLI: node py_launch.cjs SCRIPT.py ARGS runs the script and forwards its exit code", () => {
+it("CLI: node tools/py_launch.cjs SCRIPT.py ARGS runs the script and forwards its exit code", () => {
   const { spawnSync } = require("node:child_process");
   const fs = require("node:fs");
   const os = require("node:os");
@@ -888,7 +888,7 @@ it("CLI: node py_launch.cjs SCRIPT.py ARGS runs the script and forwards its exit
   const dir = fs.mkdtempSync(p.join(os.tmpdir(), "pyl-cli-"));
   const script = p.join(dir, "echo_args.py");
   fs.writeFileSync(script, "import sys\nprint(' '.join(sys.argv[1:]))\nsys.exit(3)\n");
-  const launcher = p.join(__dirname, "..", "py_launch.cjs");
+  const launcher = p.join(__dirname, "..", "tools", "py_launch.cjs");
   const ok = spawnSync(process.execPath, [launcher, script, "a", "b c"], { encoding: "utf8" });
   assert.strictEqual(ok.stdout.trim(), "a b c");
   assert.strictEqual(ok.status, 3);
@@ -905,7 +905,7 @@ it("CLI: --env-var NAME selects the Python from that variable, and -S is passed 
   const dir = fs.mkdtempSync(p.join(os.tmpdir(), "pyl-env-"));
   const script = p.join(dir, "flags.py");
   fs.writeFileSync(script, "import sys\nprint(sys.flags.no_site)\n");
-  const launcher = p.join(__dirname, "..", "py_launch.cjs");
+  const launcher = p.join(__dirname, "..", "tools", "py_launch.cjs");
   const env = { ...process.env, MY_TOOL_PYTHON: p.join(dir, "no-such-python") };
   const bad = spawnSync(process.execPath, [launcher, "--env-var", "MY_TOOL_PYTHON", script], { encoding: "utf8", env });
   assert.strictEqual(bad.status, 2);
@@ -926,7 +926,7 @@ it("CLI: --site drops -S; default keeps -S; options work in any order before SCR
   const dir = fs.mkdtempSync(p.join(os.tmpdir(), "pyl-site-"));
   const script = p.join(dir, "flags.py");
   fs.writeFileSync(script, "import sys\nprint(sys.flags.no_site, 'site' in sys.modules, ' '.join(sys.argv[1:]))\n");
-  const launcher = p.join(__dirname, "..", "py_launch.cjs");
+  const launcher = p.join(__dirname, "..", "tools", "py_launch.cjs");
   const run = (argv, env) => spawnSync(process.execPath, [launcher, ...argv], { encoding: "utf8", env: env ?? process.env });
   const def = run([script, "x"]);
   assert.strictEqual(def.status, 0, def.stderr);
@@ -972,7 +972,7 @@ it("CLI: lone -- ends options; repeated options: last wins; --site puts site-pac
   fs.writeFileSync(dash, "print('dash')\n");
   const paths = p.join(dir, "paths.py");
   fs.writeFileSync(paths, "import os, sys, site\nn = os.path.normcase\nroots = {n(sys.prefix), n(sys.base_prefix)}\nprint(sum(1 for d in site.getsitepackages() if d in sys.path and n(d) not in roots))\n");
-  const launcher = p.join(__dirname, "..", "py_launch.cjs");
+  const launcher = p.join(__dirname, "..", "tools", "py_launch.cjs");
   const run = (argv, env, cwd) => spawnSync(process.execPath, [launcher, ...argv], { encoding: "utf8", env: env ?? process.env, cwd });
   const sep = run(["--site", "--", script, "--", "x"]);
   assert.strictEqual(sep.status, 0, sep.stderr);
@@ -1006,7 +1006,7 @@ it("CLI: lone -- ends options; repeated options: last wins; --site puts site-pac
 it("CLI: --call TARGET imports SCRIPT.py and calls the name; ARGS are JSON-or-string; __main__ is skipped", () => {
   const { spawnSync } = require("node:child_process");
   const p = require("node:path");
-  const launcher = p.join(__dirname, "..", "py_launch.cjs");
+  const launcher = p.join(__dirname, "..", "tools", "py_launch.cjs");
   const callee = p.join(__dirname, "fixtures", "py_launch", "callee.py");
   const run = (argv) => spawnSync(process.execPath, [launcher, ...argv], { encoding: "utf8" });
   const add = run(["--call", "add", callee, "2", "3"]);

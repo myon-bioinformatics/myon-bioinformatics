@@ -7,7 +7,7 @@ This lane neither updates a child repository nor enrolls any catalog entry.
 ## Reproduce
 
 ```bash
-python -S vendor_lock_reconcile.py \
+python -S tools/vendor_lock_reconcile.py \
   --consumer myon-bioinformatics/MAKIMONO \
   --review docs/vendor-registration-review.json \
   --output reports/vendor-lock-reconciliation.json

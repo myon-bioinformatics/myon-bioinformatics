@@ -4,18 +4,18 @@ The way ``python -m unittest discover`` finds tests, every command here finds it
 repositories, locks, pins and tests from the records that already exist, builds one
 dependency graph and aggregates the results::
 
-    python -S vendor_fleet_plan.py                                  # catalog registration plan (unchanged)
-    python -S vendor_fleet_plan.py targets --checkouts ..           # 🎯 target / 🚫 excluded / ❔ insufficient
-    python -S vendor_fleet_plan.py graph --checkouts .. --check     # 🔗 edges, 🔁 mutual repos, ⭕ execution cycles
-    python -S vendor_fleet_plan.py targets --checkouts .. --at heads # the revisions child-heads.json records
-    python -S vendor_fleet_plan.py impact py_launch.cjs --checkouts ..
-    python -S vendor_fleet_plan.py plan --checkouts ..              # 🌊 dry-run: vendor → regenerate → verify → record
-    python -S vendor_fleet_plan.py plan --changed py_launch.cjs --checkouts .. --apply
-    python -S vendor_fleet_plan.py test --checkouts .. -p 'test_runtime*.py' -k compat --jobs 4
-    python -S vendor_fleet_plan.py report --fetch --previous old.json --format markdown
-    python -S vendor_fleet_plan.py query deps Ironmate            # from the published fleet.jsonld, no checkouts
-    python -S vendor_fleet_plan.py query who web-ui               # name, previous name or repository_id → identity
-    python -S vendor_fleet_plan.py query facts xprobe --severity updated
+    python -S tools/vendor_fleet_plan.py                                  # catalog registration plan (unchanged)
+    python -S tools/vendor_fleet_plan.py targets --checkouts ..           # 🎯 target / 🚫 excluded / ❔ insufficient
+    python -S tools/vendor_fleet_plan.py graph --checkouts .. --check     # 🔗 edges, 🔁 mutual repos, ⭕ execution cycles
+    python -S tools/vendor_fleet_plan.py targets --checkouts .. --at heads # the revisions child-heads.json records
+    python -S tools/vendor_fleet_plan.py impact py_launch.cjs --checkouts ..
+    python -S tools/vendor_fleet_plan.py plan --checkouts ..              # 🌊 dry-run: vendor → regenerate → verify → record
+    python -S tools/vendor_fleet_plan.py plan --changed py_launch.cjs --checkouts .. --apply
+    python -S tools/vendor_fleet_plan.py test --checkouts .. -p 'test_runtime*.py' -k compat --jobs 4
+    python -S tools/vendor_fleet_plan.py report --fetch --previous old.json --format markdown
+    python -S tools/vendor_fleet_plan.py query deps Ironmate            # from the published fleet.jsonld, no checkouts
+    python -S tools/vendor_fleet_plan.py query who web-ui               # name, previous name or repository_id → identity
+    python -S tools/vendor_fleet_plan.py query facts xprobe --severity updated
 
 Inputs, none of them new: the parent's ``vendor-consumers.json``, ``child-heads.json``,
 ``vendor-catalog.json`` and ``vendor.lock.json``; every repository's ``vendor.lock.json``, a hub's own
@@ -42,7 +42,8 @@ from __future__ import annotations
 import argparse, ast, datetime, fnmatch, graphlib, hashlib, importlib, json, os, re, shutil, subprocess, sys, tempfile, time, unittest
 from pathlib import Path, PurePosixPath
 
-ROOT = Path(__file__).resolve().parent
+TOOLS = Path(__file__).resolve().parent  # sibling tools (tools/ in the parent, vendor/ in a consumer)
+ROOT = TOOLS.parent  # the checkout that holds them
 OWNER = "myon-bioinformatics"
 PARENT = "myon-bioinformatics"  # short name of myon-bioinformatics/myon-bioinformatics
 REPORT_SCHEMA = "vendor-fleet-report/1"
@@ -111,8 +112,8 @@ __all__ = ["plan", "Fleet", "load_records", "discover", "build_graph", "parse_no
 
 def _sibling(name):
     """Import a parent module on demand; the unittest worker runs with -I and must not see them."""
-    if str(ROOT) not in sys.path:
-        sys.path.insert(0, str(ROOT))
+    if str(TOOLS) not in sys.path:
+        sys.path.insert(0, str(TOOLS))
     return importlib.import_module(name)
 
 
@@ -1216,7 +1217,7 @@ def plan_updates(fleet, graph, discovery, *, changed=None, python="python"):
         if r["kind"] in UPDATE_KINDS and hub and f"{prefix}{split(r['lock'])[1]}" in repos.get(hub, {}).get("lock_files", []):
             # A subtree child receives this copy with the hub's subtree push, not with its own update.
             sub = _step(steps, f"regenerate:{dst_repo}:subtree", phase="regenerate", repository=dst_repo,
-                        argv=[python, "-S", "<tools>/gh_ops.py", "subtree-push", "--prefix", prefix.rstrip("/"),
+                        argv=[python, "-S", "<tools>/tools/gh_ops.py", "subtree-push", "--prefix", prefix.rstrip("/"),
                               "--remote", f"https://github.com/{OWNER}/{dst_repo}", "--branch", "sync/fleet-update"])
             sub["deps"].add(f"verify:{hub}")
             sub["reasons"].append(f"{dst_path}: {r['reason']} (arrives from {hub}:{prefix})")
@@ -1289,7 +1290,7 @@ def plan_updates(fleet, graph, discovery, *, changed=None, python="python"):
             if hub == repo and any(t.startswith(prefix_node) for t in touched):
                 name = split(child)[0]
                 sub = _step(steps, f"regenerate:{name}:subtree", phase="regenerate", repository=name,
-                            argv=[python, "-S", "<tools>/gh_ops.py", "subtree-push", "--prefix", prefix.rstrip("/"),
+                            argv=[python, "-S", "<tools>/tools/gh_ops.py", "subtree-push", "--prefix", prefix.rstrip("/"),
                                   "--remote", f"https://github.com/{OWNER}/{name}", "--branch", "sync/fleet-update"])
                 sub["deps"].add(key)
                 sub["reasons"].append(f"{prefix_node} changed")
@@ -1298,14 +1299,14 @@ def plan_updates(fleet, graph, discovery, *, changed=None, python="python"):
             root = "<parent>" if step["repository"] == PARENT else f"<checkouts>/{step['repository']}"
             root += f"/{step['base']}" if step["base"] else ""
             manifest = step["lock"][len(step["base"]) + 1:] if step["base"] else step["lock"]
-            step["argv"] = [python, "-S", "<tools>/vendor_sync.py", "update", "--root", root, "--manifest", manifest]
+            step["argv"] = [python, "-S", "<tools>/tools/vendor_sync.py", "update", "--root", root, "--manifest", manifest]
             for entry in sorted(set(step["entries"])):
                 step["argv"] += ["--only", entry]
             step["argv"] += ["--to-ref", step["to_ref"] or "main"]
             step["entries"] = sorted(set(step["entries"]))
         elif step["phase"] == "verify":
             step["related"] = sorted(step["related"])
-            step["argv"] = [python, "-S", "<tools>/vendor_fleet_plan.py", "test", "--repos", step["repository"],
+            step["argv"] = [python, "-S", "<tools>/tools/vendor_fleet_plan.py", "test", "--repos", step["repository"],
                             "--checkouts", "<checkouts>"] + [x for stem in step["related"] for x in ("--related", stem)]
         step["deps"] = sorted(d for d in step["deps"] if d in steps)
         step["reasons"] = list(dict.fromkeys(step["reasons"]))
@@ -1510,7 +1511,7 @@ def test_jobs(fleet, discovery, *, repos=None, pattern="test*.py", keywords=(), 
             commands = []
             for lock in verifiable:
                 base = next((p for p in sorted(prefixes.get(name, ())) if lock.startswith(p + "/")), "")
-                commands.append([python, "-S", "<tools>/vendor_sync.py", "check", "--root", base or ".",
+                commands.append([python, "-S", "<tools>/tools/vendor_sync.py", "check", "--root", base or ".",
                                  "--manifest", lock[len(base) + 1:] if base else lock])
             jobs[f"check:{name}"] = {"id": f"check:{name}", "kind": "check", "repository": name, "revision": rev,
                                      "deps": [], "commands": commands, "argv_display": commands[0]}
@@ -1518,7 +1519,7 @@ def test_jobs(fleet, discovery, *, repos=None, pattern="test*.py", keywords=(), 
         for group in tests["groups"]:
             if group["runner"] == "unittest":
                 head = (["uv", "run", "--locked", "--quiet", "python", "-I"] if group["packages"] else [python, "-I", "-S"])
-                argv = head + ["<tools>/vendor_fleet_plan.py", "unittest-worker", "--start", group["start"]]
+                argv = head + ["<tools>/tools/vendor_fleet_plan.py", "unittest-worker", "--start", group["start"]]
                 for module in group["modules"]:
                     argv += ["--module", module]
                 for keyword in keywords:

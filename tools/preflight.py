@@ -7,7 +7,7 @@ from pathlib import Path
 from repo_cli import load_cli_args
 
 
-ghi = load_cli_args().load_vendored("myon_bioinformatics_gh_identity", Path(__file__).resolve().parent / "vendor/gh_identity.py")
+ghi = load_cli_args().load_vendored("myon_bioinformatics_gh_identity", Path(__file__).resolve().parents[1] / "vendor/gh_identity.py")
 
 
 def runtime_facts(path):

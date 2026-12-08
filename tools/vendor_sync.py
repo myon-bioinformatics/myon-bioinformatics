@@ -881,7 +881,7 @@ def _repository_remote(repository, remotes=None):
 
 # --- Generic GitHub identity lookups are delegated to the vendored gh_identity
 # (vendor/gh_identity.py, pinned in vendor.lock.json). Vendor-specific policy stays here.
-GH_IDENTITY_PATH = Path(__file__).resolve().parent / "vendor" / "gh_identity.py"
+GH_IDENTITY_PATH = Path(__file__).resolve().parents[1] / "vendor" / "gh_identity.py"
 def _gh_identity():
     """The vendored gh_identity, loaded once through the locked cli_args (stdlib only; works under python -S)."""
     from repo_cli import load_cli_args
@@ -1377,7 +1377,7 @@ def run_child_ci(root, parent_ref_path, consumer, *, token=None,
     parent_sha = reference.get("commit")
     if parent_sha is None:
         raise ValueError("child CI requires an explicit parent commit SHA")
-    parent_root = Path(parent_root or Path(__file__).resolve().parent).resolve()
+    parent_root = Path(parent_root or Path(__file__).resolve().parents[1]).resolve()
     actual_sha = _git_run(["git", "-C", str(parent_root), "rev-parse", "HEAD"]).decode().strip()
     if actual_sha != parent_sha:
         raise ValueError("executed parent SHA mismatch")

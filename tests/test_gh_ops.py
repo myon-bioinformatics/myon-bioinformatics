@@ -14,7 +14,7 @@ run_command = _cli_args.run_command
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT
-spec = importlib.util.spec_from_file_location("gh_ops", SCRIPTS / "gh_ops.py")
+spec = importlib.util.spec_from_file_location("gh_ops", SCRIPTS / "tools/gh_ops.py")
 gh_ops = importlib.util.module_from_spec(spec)
 assert spec.loader
 sys.modules["gh_ops"] = gh_ops
@@ -100,7 +100,7 @@ def test_merge_check_summary_matches_ghi_checks_for_sha(monkeypatch, conclusions
 def test_gh_ops_loads_adjacent_ghi_without_scripts_on_sys_path(tmp_path):
     code = (
         "import importlib.util, pathlib, sys; "
-        "p=pathlib.Path(r'" + str(SCRIPTS / "gh_ops.py") + "'); "
+        "p=pathlib.Path(r'" + str(SCRIPTS / "tools/gh_ops.py") + "'); "
         "spec=importlib.util.spec_from_file_location('isolated_gh_ops', p); "
         "m=importlib.util.module_from_spec(spec); sys.modules['isolated_gh_ops']=m; "
         "spec.loader.exec_module(m); "
@@ -350,10 +350,10 @@ def test_forbidden_is_not_reported_as_unconfigured():
 # --- stdlib-only / one-line import ---------------------------------------------------------
 
 def test_runs_with_python_dash_s_and_imports_in_one_line():
-    help_run = run_cli(SCRIPTS / "gh_ops.py", "--help", python_options=("-S",))
+    help_run = run_cli(SCRIPTS / "tools/gh_ops.py", "--help", python_options=("-S",))
     assert help_run.returncode == 0 and "pr-merge" in help_run.stdout and "issue-comments" not in help_run.stdout
     one_line = run_command(Command([sys.executable, "-S", "-c", "from gh_ops import pr_merge, pr_create; print('ok')"]),
-                           cwd=SCRIPTS)
+                           cwd=SCRIPTS / "tools")
     assert one_line.stdout.strip() == "ok", one_line.stderr
 
 
@@ -801,7 +801,7 @@ def _cli(args, extra=None):
     env = {key: value for key, value in os.environ.items()
            if key not in ("GH_OPS_MERGE_METHOD", "GH_OPS_MERGE_POLICY_FILE", "GITHUB_TOKEN", "GH_TOKEN")}
     env.update(extra or {})
-    return run_cli(SCRIPTS / "gh_ops.py", *args, python_options=("-S",), cwd=SCRIPTS, env=env, timeout=20)
+    return run_cli(SCRIPTS / "tools/gh_ops.py", *args, python_options=("-S",), cwd=SCRIPTS, env=env, timeout=20)
 
 
 def test_merge_method_precedence(tmp_path):
@@ -1305,7 +1305,7 @@ def test_branch_state_rest_listing_proves_absence_and_rejects_bad_rows():
 
 
 def test_branch_delete_cli_rejects_a_bad_repository_before_network():
-    proc = run_cli(SCRIPTS / "gh_ops.py", "branch-delete", "not a repo", "feat", python_options=("-S",), cwd=SCRIPTS)
+    proc = run_cli(SCRIPTS / "tools/gh_ops.py", "branch-delete", "not a repo", "feat", python_options=("-S",), cwd=SCRIPTS)
     assert proc.returncode == 2 and proc.stdout == ""
     assert "repository must look like" in proc.stderr
 

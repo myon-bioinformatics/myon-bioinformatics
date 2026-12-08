@@ -5,11 +5,11 @@ on:
     paths:
       - "vendor-catalog.json"
       - "vendor-consumers.json"
-      - "vendor_catalog.py"
-      - "vendor_consumers.py"
-      - "vendor_fleet_plan.py"
-      - "fleet_records.py"
-      - "vendor_sync.py"
+      - "tools/vendor_catalog.py"
+      - "tools/vendor_consumers.py"
+      - "tools/vendor_fleet_plan.py"
+      - "tools/fleet_records.py"
+      - "tools/vendor_sync.py"
       - "child-heads.json"
       - "tests/test_vendor_fleet_plan.py"
       - "tests/test_vendor_fleet_graph.py"
@@ -22,11 +22,11 @@ on:
     paths:
       - "vendor-catalog.json"
       - "vendor-consumers.json"
-      - "vendor_catalog.py"
-      - "vendor_consumers.py"
-      - "vendor_fleet_plan.py"
-      - "fleet_records.py"
-      - "vendor_sync.py"
+      - "tools/vendor_catalog.py"
+      - "tools/vendor_consumers.py"
+      - "tools/vendor_fleet_plan.py"
+      - "tools/fleet_records.py"
+      - "tools/vendor_sync.py"
       - "child-heads.json"
       - "pyproject.toml"
       - "uv.lock"
@@ -55,15 +55,15 @@ jobs:
           save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           prune-cache: true
       - name: Generate read-only registration plan
-        run: python -S vendor_fleet_plan.py --out reports/vendor-fleet-plan.json
+        run: python -S tools/vendor_fleet_plan.py --out reports/vendor-fleet-plan.json
       # Offline consistency: the parent's records alone (no clone, no network). pytest coverage of the
       # planner stays in ci.yml; this lane proves the stdlib-only (-S) entry point and graph.
       - name: Offline fleet graph from the parent records
-        run: python -S vendor_fleet_plan.py graph --check --format markdown --out reports/vendor-fleet-graph.json --github-summary
+        run: python -S tools/vendor_fleet_plan.py graph --check --format markdown --out reports/vendor-fleet-graph.json --github-summary
       - name: Fleet graph tests on synthetic local repositories (python -S, no network)
         run: python -S -m unittest discover -s tests -p test_vendor_fleet_graph.py -v
       - name: Fleet records tests on synthetic local repositories (python -S, no network)
-        run: python -S -m unittest discover -s tests -p test_fleet_records.py -v
+        run: PYTHONPATH=tools python -S -m unittest discover -s tests -p test_fleet_records.py -v
       - name: Keep auditable registration report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

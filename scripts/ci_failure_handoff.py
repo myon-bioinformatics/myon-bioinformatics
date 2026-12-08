@@ -253,7 +253,7 @@ def investigate_setup():
     output.mkdir(exist_ok=True)
     entry = Path("shared-erroroadrunner/erroroadrunner.py").resolve()
     recovery = {"jobs": [], "complete": False, "reason": None, "ticket_errors": []}
-    writer = Path(__file__).resolve().parents[1] / "ci_setup_junit.py"
+    writer = Path(__file__).resolve().parents[1] / "tools/ci_setup_junit.py"
     tickets = Path("recovery-junit").resolve()
     suite = f"ci.recovery.run-{run_id}.attempt-{attempt}"
 

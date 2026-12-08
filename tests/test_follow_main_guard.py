@@ -97,7 +97,7 @@ class FollowMainGuardTests(unittest.TestCase):
 
     def prepare_staging(self, *, requested=True, ignored=True):
         self.add(".github/workflows/ci.yml",
-                 "run: python -S .vendor-sync-tools/vendor_stage.py\n" if requested else "name: ordinary\n")
+                 "run: python -S .vendor-sync-tools/tools/vendor_stage.py\n" if requested else "name: ordinary\n")
         if ignored:
             self.add(".gitignore", ".vendor-sync-tools/\n")
         git(self.repo, "add", ".")
@@ -116,8 +116,8 @@ class FollowMainGuardTests(unittest.TestCase):
         tool_dir.mkdir()
         for name in ("follow_main_guard.py", "follow_main_workflow.sh"):
             (tool_dir / name).write_bytes(SCRIPT.with_name(name).read_bytes())
-        self.add("vendor_sync.py", "print('{\"uv_upgrade\": []}')\n")
-        self.add("vendor_stage.py", "# candidate stage\n")
+        self.add("tools/vendor_sync.py", "print('{\"uv_upgrade\": []}')\n")
+        self.add("tools/vendor_stage.py", "# candidate stage\n")
         git(self.repo, "add", ".")
         git(self.repo, "commit", "-qm", "same revision tools")
         p = subprocess.run(
@@ -136,13 +136,13 @@ class FollowMainGuardTests(unittest.TestCase):
     def test_staging_tools_are_prepared_before_candidate_check(self):
         p = self.prepare_staging()
         self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertEqual((self.repo / ".vendor-sync-tools/vendor_sync.py").read_text(),
+        self.assertEqual((self.repo / ".vendor-sync-tools/tools/vendor_sync.py").read_text(),
                          "# already fetched sync\n")
-        self.assertEqual((self.repo / ".vendor-sync-tools/vendor_stage.py").read_text(),
+        self.assertEqual((self.repo / ".vendor-sync-tools/tools/vendor_stage.py").read_text(),
                          "# staged tool\n")
         self.assertEqual(git(self.repo, "status", "--porcelain"), "")
         self.add()
-        p, audit = self.run_gate(check="test -f .vendor-sync-tools/vendor_stage.py")
+        p, audit = self.run_gate(check="test -f .vendor-sync-tools/tools/vendor_stage.py")
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertEqual(audit["status"], "pushed")
         self.assertEqual(audit["validated_tree_sha"], audit["final_tree_sha"])

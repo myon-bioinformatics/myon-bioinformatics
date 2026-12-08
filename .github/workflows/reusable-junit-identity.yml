@@ -69,7 +69,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             /scripts/ci_failure_handoff.py
-            /ci_setup_junit.py
+            /tools/ci_setup_junit.py
             /vendor/gh_identity.py
             /vendor/cli_args.py
           sparse-checkout-cone-mode: false

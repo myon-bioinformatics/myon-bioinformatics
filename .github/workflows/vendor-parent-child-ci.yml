@@ -9,7 +9,7 @@ on:
       - "child-heads.json"
       - "vendor-consumers.json"
       - "vendor-catalog.json"
-      - "vendor_sync.py"
+      - "tools/vendor_sync.py"
       - "vendor.lock.json"
       - "vendor/**"
       - "templates/vendor-child-ci.workflow.yml"
@@ -48,7 +48,7 @@ jobs:
         id: scope
         env:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: python3 -S vendor_sync.py parent-child-ci-scope --root . --pr-base-sha "$PR_BASE_SHA" --scope-output "$GITHUB_OUTPUT"
+        run: python3 -S tools/vendor_sync.py parent-child-ci-scope --root . --pr-base-sha "$PR_BASE_SHA" --scope-output "$GITHUB_OUTPUT"
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         if: steps.scope.outputs.run == 'true'
         with:
@@ -66,7 +66,7 @@ jobs:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         # New enrollments remain report-only for PRs against the exact base registry.
         run: >-
-          python -S vendor_sync.py run-parent-child-ci --root .
+          python -S tools/vendor_sync.py run-parent-child-ci --root .
           --registry vendor-consumers.json --heads child-heads.json
           --summary "$GITHUB_STEP_SUMMARY" --skip-source-diff --pr-validation
           --pr-base-sha "$PR_BASE_SHA"
@@ -100,7 +100,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          python -S vendor_sync.py run-parent-child-ci \
+          python -S tools/vendor_sync.py run-parent-child-ci \
             --root . \
             --registry vendor-consumers.json \
             --heads child-heads.json \

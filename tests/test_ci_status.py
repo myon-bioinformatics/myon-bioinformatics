@@ -4,7 +4,7 @@ import ci_status as ci
 
 class StatusTests(unittest.TestCase):
     def test_vendor_lock_provenance(self):
-        root = Path(ci.__file__).resolve().parent
+        root = Path(ci.__file__).resolve().parents[1]
         lock = json.loads((root / "vendor.lock.json").read_text(encoding="utf-8"))
         for item in lock["files"]:
             actual = (root / item["destination"]).read_bytes()
@@ -317,7 +317,7 @@ class AuditTests(unittest.TestCase):
                  "targets": {"counts": {"target": 2, "excluded": 1, "insufficient": 0}, "repositories": []},
                  "graph": {"kinds": {"vendor": 2}, "mutual": [{"repositories": ["a", "b"], "kind": "code"}], "cycles": []},
                  "plan": {"steps": [{"id": "vendor:app:vendor.lock.json:tool", "wave": 1, "auto": True, "reasons": ["vendor/tool.py: blob 1→2"],
-                                     "argv": ["python", "-S", "<tools>/vendor_sync.py", "update", "--only", "vendor/tool.py"]}], "waves": [["x"]]},
+                                     "argv": ["python", "-S", "<tools>/tools/vendor_sync.py", "update", "--only", "vendor/tool.py"]}], "waves": [["x"]]},
                  "rows": [{"id": "vendor:app:vendor/tool.py<-tool:tool.py", "kind": "vendor", "status": "updated", "reason": "blob 1→2 <b>",
                            "revision": "b" * 40, "checked_at": "2026-11-09T00:00:00+00:00"},
                           {"id": "same", "kind": "vendor", "status": "skipped", "reason": "same content", "revision": None}],

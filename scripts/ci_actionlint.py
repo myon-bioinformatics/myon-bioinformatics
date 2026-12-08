@@ -14,7 +14,7 @@ import sys
 import tempfile
 
 # Select the reviewed checkout, not a caller's ambient module.
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from repo_cli import load_cli_args
 
 _cli = load_cli_args()

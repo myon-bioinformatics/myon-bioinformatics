@@ -314,7 +314,7 @@ def source_commit(repository, ref, opener):
     if status in (403, 429) and ref == "main":
         # The public API budget is shared by the whole runner. Reuse the
         # existing exact Git branch lookup, not an unverified moving raw URL.
-        root = str(ROOT)
+        root = str(ROOT / "tools")
         if root not in sys.path:
             sys.path.insert(0, root)
         import vendor_sync
@@ -662,7 +662,7 @@ def apply_record(catalog, results):
 
 
 def _validate_catalog(catalog):
-    root = str(ROOT)
+    root = str(ROOT / "tools")
     if root not in sys.path:
         sys.path.insert(0, root)
     import vendor_catalog

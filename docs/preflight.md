@@ -6,8 +6,8 @@ library and does not modify vendor enrollment or pins.
 
 ```sh
 python -S /path/to/yourself.py --format json > /tmp/runtime-facts.json
-python -S preflight.py --root /path/to/checkout --require git --python-min 3.11 --runtime-facts /tmp/runtime-facts.json
-python -S preflight.py --root /path/to/checkout --require git --require gh --require-clean --require-token
+python -S tools/preflight.py --root /path/to/checkout --require git --python-min 3.11 --runtime-facts /tmp/runtime-facts.json
+python -S tools/preflight.py --root /path/to/checkout --require git --require gh --require-clean --require-token
 ```
 
 It reports ghi capabilities and bounded Git status counts, without file paths or

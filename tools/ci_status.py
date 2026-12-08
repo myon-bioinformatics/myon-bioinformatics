@@ -21,7 +21,7 @@ from pathlib import Path; from urllib.parse import quote
 def _load_vendor_module(name):
     """vendor/<name>.py, loaded once through the locked cli_args."""
     from repo_cli import load_cli_args
-    return load_cli_args().load_vendored("ci_status_" + name, Path(__file__).resolve().parent / "vendor" / (name + ".py"))
+    return load_cli_args().load_vendored("ci_status_" + name, Path(__file__).resolve().parents[1] / "vendor" / (name + ".py"))
 
 
 try:
@@ -782,7 +782,7 @@ def render_fleet_section(ui, fleet):
                            *((FLEET_LABEL[k], counts[k]) for k in ("failure", "updated", "blocked", "unavailable"))))
     notice = (f'生成 {escape(fleet["generated_at"])} · 親 {escape((fleet.get("parent_revision") or "—")[:8])} · '
               f'各行の SHA と確認日時は観測時点のもの。リポジトリが進んだ行は「古い結果」に分け、現在の結果として表示しません。'
-              f' 同じ内容は CLI <code>python -S vendor_fleet_plan.py report</code> で再現できます。')
+              f' 同じ内容は CLI <code>python -S tools/vendor_fleet_plan.py report</code> で再現できます。')
     steps = ui.data_table(("段", "手順", "", "理由", "コマンド"),
                           [(str(x.get("wave", "")), x["id"], "🤖" if x["auto"] else "👤", "; ".join(x["reasons"])[:200],
                             " ".join(x.get("argv") or ["(手動)"])) for x in plan["steps"]], id="table-fleet-steps",
@@ -814,7 +814,7 @@ def render_fleet_section(ui, fleet):
         kinds = " · ".join(f"{k} {v}" for k, v in sorted((evidence.get("kinds") or {}).items()))
         proof = (f'<p class="ui-muted">判断の根拠: {escape(kinds) or "—"}（関係ごとの記録・根拠の種類・一致判定は '
                  f'<a href="fleet.jsonld">fleet.jsonld</a>）。変更の影響先と再テスト・再検証の対象は '
-                 f'<code>python -S vendor_fleet_plan.py impact Repo:path</code>、公開グラフだけなら '
+                 f'<code>python -S tools/vendor_fleet_plan.py impact Repo:path</code>、公開グラフだけなら '
                  f'<code>query reverify Repo:path</code> / <code>query why Repo:path</code>。'
                  f'内容やコミットの相違は古さ・非互換を意味しません（互換性はテストで判定）。</p>'
                  + ui.data_table(("リポジトリ", "再テスト登録済み", "未登録", "生成物", "記録と検証証拠"),
@@ -1211,7 +1211,7 @@ def _parallel_review_cli(argv):
     try:
         # Use the parent's existing recorded public inventory, not a new
         # registry or a visibility inference from supplied report names.
-        registry = json.loads(Path(__file__).with_name("child-heads.json").read_text(encoding="utf-8"))
+        registry = json.loads(Path(__file__).resolve().parents[1].joinpath("child-heads.json").read_text(encoding="utf-8"))
         allowed = set(registry["heads"]) | {OWNER + "/" + OWNER}
         out = parallel_review((json.loads(path.read_text(encoding="utf-8")) for path in a.reports),
                               allowed_repositories=allowed, min_seconds=a.min_seconds)

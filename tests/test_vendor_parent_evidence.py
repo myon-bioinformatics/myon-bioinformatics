@@ -72,9 +72,9 @@ jobs:
   python-vendor-locked:
     runs-on: ubuntu-latest
     steps:
-      - run: python -S vendor_sync.py check --manifest vendor.lock.json
-      - run: python -S vendor_sync.py materialize --manifest vendor.lock.json
-      - run: python -S vendor_sync.py check --manifest vendor.lock.json
+      - run: python -S tools/vendor_sync.py check --manifest vendor.lock.json
+      - run: python -S tools/vendor_sync.py materialize --manifest vendor.lock.json
+      - run: python -S tools/vendor_sync.py check --manifest vendor.lock.json
 '''
 LOCKED_PATH = '.github/workflows/non-dart.yml'
 

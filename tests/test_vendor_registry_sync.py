@@ -25,11 +25,11 @@ def test_py_launch_is_registered_for_cli_args_not_auto_proposed():
         load("vendor-consumers.json"),
         active_consumers=[CLI_ARGS],
     )
-    py_launch = [x for x in result["rows"] if x["source"] == "py_launch.cjs"]
+    py_launch = [x for x in result["rows"] if x["source"] == "tools/py_launch.cjs"]
     assert len(py_launch) == 1
     assert py_launch[0]["action"] == "registered"
     assert py_launch[0]["destination"] == "vendor/py_launch.cjs"
-    fleet = [x for x in result["rows"] if x["source"] == "fleet_check.py"]
+    fleet = [x for x in result["rows"] if x["source"] == "tools/fleet_check.py"]
     assert [(x["action"], x["destination"]) for x in fleet] == [("registered", "vendor/fleet_check.py")]
     xprobe = [x for x in result["rows"] if x["source"] == "xprobe.py"]
     assert [(x["action"], x["destination"]) for x in xprobe] == [("registered", "vendor/xprobe.py")]
@@ -68,14 +68,14 @@ def test_retired_sources_are_not_proposed_for_reenrollment():
     assert not [x for x in result['rows'] if x['tool_repository'] ==
                 'myon-bioinformatics/myon-bioinformatics' and x['source'] == 'git_inspector.py']
     rows = [x for x in result['rows'] if x['tool_repository'] ==
-            'myon-bioinformatics/myon-bioinformatics' and x['source'] == 'vendor_sync.py']
+            'myon-bioinformatics/myon-bioinformatics' and x['source'] == 'tools/vendor_sync.py']
     assert len(rows) == 1 and rows[0]['action'] == 'skipped'
     retired = ["myon-bioinformatics/convert_img_fmt_to_webp-CUI-","myon-bioinformatics/convert_img_fmt_to_webp-GUI-","myon-bioinformatics/HelpYouBuildServer","myon-bioinformatics/oci-cost-analysis"]
     for repository in retired:
         rows = [row for row in result['rows'] if row['tool_repository'] == repository]
         assert rows and all(row['action'] == 'skipped' for row in rows)
     # Check policy and identities instead of totals that change with unrelated catalog additions.
-    py_launch = [x for x in result['rows'] if x['source'] == 'py_launch.cjs']
+    py_launch = [x for x in result['rows'] if x['source'] == 'tools/py_launch.cjs']
     assert len(py_launch) == 1
     assert py_launch[0]['action'] == 'registered'
     assert py_launch[0]['destination'] == 'vendor/py_launch.cjs'
@@ -171,7 +171,7 @@ def test_ironmate_unconsumed_environment_inventory_is_not_enrolled():
 
 
 def test_ironmate_unused_parent_cli_copies_are_not_enrolled():
-    retired = {"ci_status.py", "vendor_stage.py"}
+    retired = {"tools/ci_status.py", "tools/vendor_stage.py"}
     registry = load("vendor-consumers.json")
     row = vendor_consumers.get_consumer(registry, IRONMATE)
     assert not any(entry["repository"] == "myon-bioinformatics/myon-bioinformatics"
@@ -194,7 +194,7 @@ def test_ironmate_retired_nvd_and_git_ops_do_not_reenroll():
                for entry in row["entries"]) == 1
     result = vendor_fleet_plan.plan(load("vendor-catalog.json"), registry, active_consumers=[IRONMATE])
     skipped = [item for item in result["rows"] if (item["tool_repository"], item["source"]) in {
-        ("myon-bioinformatics/myon-bioinformatics", "gh_ops.py"),
+        ("myon-bioinformatics/myon-bioinformatics", "tools/gh_ops.py"),
         ("myon-bioinformatics/nvd_nist_known_vulns", "nvd_nist_known_vulns.py")}]
     assert len(skipped) == 2 and all(item["action"] == "skipped" for item in skipped)
 

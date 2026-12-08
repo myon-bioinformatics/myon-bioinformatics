@@ -111,7 +111,7 @@ python3 -S -m unittest discover -s tests -p test_unified_operations.py
 # GH_TOKENを環境変数に設定した上で実データを検証する場合
 python3 -S scripts/build_audit_pages.py --repos cli_args,xprobe --previous '' --previous-history ''
 # 依存・更新だけ（GitHub APIもトークンも不要）
-python3 -S vendor_fleet_plan.py report --fetch --format markdown
+python3 -S tools/vendor_fleet_plan.py report --fetch --format markdown
 ```
 
 全件の公開は `--repos` を指定せず行います。初回公開後はPages workflowの成功と `data.json` のgenerated_atを確認してください。

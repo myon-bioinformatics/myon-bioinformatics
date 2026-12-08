@@ -34,7 +34,7 @@ def test_native_actionlint_is_pinned_and_fails_closed():
     assert adapter["with"]["ref"] == "${{ job.workflow_sha }}"
     assert adapter["with"]["persist-credentials"] is False
     assert "/vendor/cli_args.py" in adapter["with"]["sparse-checkout"]
-    assert "/repo_cli.py" in adapter["with"]["sparse-checkout"].splitlines()
+    assert "/tools/repo_cli.py" in adapter["with"]["sparse-checkout"].splitlines()
     fetch = next(s for s in steps if s.get("name") == "Download pinned native actionlint archive")
     step = next(s for s in steps if s.get("name") == "Validate changed workflow syntax")
     assert step["if"] == fetch["if"] == "steps.files.outputs.count != '0'"
@@ -658,7 +658,7 @@ def test_pytest_workflows_use_uv_run_pytest():
         assert SETUP_UV in text, name
         assert 'UV_LOCKED: "1"' in text, name
     candidate = (WORKFLOWS / "vendor-candidate.yml").read_text(encoding="utf-8")
-    assert "uv run python -S vendor_candidate.py" in candidate
+    assert "uv run python -S tools/vendor_candidate.py" in candidate
     others = [path.name for path in WORKFLOWS.glob("*.yml") if path.name not in PYTEST_WORKFLOWS]
     for name in others:
         text = (WORKFLOWS / name).read_text(encoding="utf-8")
@@ -1864,7 +1864,7 @@ def test_launcher_catalog_network_lane_does_not_repeat_entire_suite():
     assert step["run"] == "uv run --only-group pytest-only pytest -q -m network tests/test_py_launch_catalog.py"
     assert step["continue-on-error"] == "${{ github.event_name == 'pull_request' }}"
     assert "for attempt" not in step["run"]
-    assert "def _retry_transient_public_fetch(" in (ROOT / "vendor_sync.py").read_text()
+    assert "def _retry_transient_public_fetch(" in (ROOT / "tools/vendor_sync.py").read_text()
 
 
 def test_action_uses_lane_runs_nagoyaction_strict_on_main_and_schedule():
@@ -1935,7 +1935,7 @@ def test_parent_pin_check_from_env_and_vendor_fleet_plan_out(tmp_path, monkeypat
 
     out_plan = tmp_path / "reports/plan.json"
     done_plan = subprocess.run(
-        [sys.executable, "-S", str(ROOT / "vendor_fleet_plan.py"), "--out", str(out_plan)],
+        [sys.executable, "-S", str(ROOT / "tools/vendor_fleet_plan.py"), "--out", str(out_plan)],
         cwd=ROOT, capture_output=True, text=True, check=False,
     )
     assert done_plan.returncode == 0, done_plan.stderr
@@ -1946,7 +1946,7 @@ def test_parent_pin_check_from_env_and_vendor_fleet_plan_out(tmp_path, monkeypat
     summary = tmp_path / "summary.md"
     out_graph = tmp_path / "reports/graph.json"
     done_graph = subprocess.run(
-        [sys.executable, "-S", str(ROOT / "vendor_fleet_plan.py"), "graph",
+        [sys.executable, "-S", str(ROOT / "tools/vendor_fleet_plan.py"), "graph",
          "--check", "--format", "markdown", "--out", str(out_graph), "--github-summary"],
         cwd=ROOT, env={**os.environ, "GITHUB_STEP_SUMMARY": str(summary)},
         capture_output=True, text=True, check=False,

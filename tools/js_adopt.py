@@ -1,11 +1,11 @@
 """Adopt a JS file from a public GitHub repository: pinned raw URL, sha256, SRI and license in one lock (js-adopt).
 
-    python -S js_adopt.py add cure53/DOMPurify 3.4.17 dist/purify.min.js --dest vendor/js --license "MPL-2.0 OR Apache-2.0"
-    python -S js_adopt.py add-npm js-yaml 5.5.0 dist/browser/js-yaml.umd.min.js --dest vendor/js --license MIT
-    python -S js_adopt.py check                      # every adopted file still matches its sha256 / SRI
-    python -S js_adopt.py tag purify                 # <script src="vendor/js/..." integrity="sha384-..."> (local)
-    python -S js_adopt.py tag purify --cdn           # the same file from jsDelivr's GitHub mirror, same integrity
-    python -S js_adopt.py oneliners purify           # equivalent curl / browser fetch / Python urllib commands
+    python -S tools/js_adopt.py add cure53/DOMPurify 3.4.17 dist/purify.min.js --dest vendor/js --license "MPL-2.0 OR Apache-2.0"
+    python -S tools/js_adopt.py add-npm js-yaml 5.5.0 dist/browser/js-yaml.umd.min.js --dest vendor/js --license MIT
+    python -S tools/js_adopt.py check                      # every adopted file still matches its sha256 / SRI
+    python -S tools/js_adopt.py tag purify                 # <script src="vendor/js/..." integrity="sha384-..."> (local)
+    python -S tools/js_adopt.py tag purify --cdn           # the same file from jsDelivr's GitHub mirror, same integrity
+    python -S tools/js_adopt.py oneliners purify           # equivalent curl / browser fetch / Python urllib commands
 
 `add` downloads https://raw.githubusercontent.com/OWNER/REPO/REF/PATH with urllib (no git, no npm),
 writes it under --dest, and records `js-adopt/1` in js.lock.json: repository, ref, path, url,

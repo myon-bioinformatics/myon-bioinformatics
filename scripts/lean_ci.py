@@ -15,7 +15,7 @@ import re
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tools"))
 from lean_verify import THEOREM_NAME, _write_report
 from repo_cli import load_cli_args
 
@@ -88,7 +88,7 @@ def install_toolchain(env):
 
 def verify_selected(env):
     config = configuration(env)
-    verifier = Path(env["GITHUB_WORKSPACE"]) / ".lean-verifier" / "lean_verify.py"
+    verifier = Path(env["GITHUB_WORKSPACE"]) / ".lean-verifier" / "tools/lean_verify.py"
     command = Command((sys.executable, "-S", str(verifier), "--cwd", config["project"],
                        "--required", "--json-output", str(directory(env) / "report.json"),
                        "--timeout", str(config["timeout"])))

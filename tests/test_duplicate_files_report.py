@@ -14,7 +14,7 @@ from repo_cli import load_cli_args
 
 run_cli = load_cli_args().run_cli
 
-SCRIPT = Path(__file__).resolve().parents[1] / "duplicate_files_report.py"
+SCRIPT = Path(__file__).resolve().parents[1] / "tools/duplicate_files_report.py"
 WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/vendor-lock-reconciliation.yml"
 
 # Fake pinned collector runs as a real child process; its renderer is imported
@@ -178,7 +178,7 @@ def test_locked_collector_preserves_nested_provenance_and_completeness(monkeypat
     import hashlib
     import importlib.util
 
-    root = SCRIPT.parent
+    root = SCRIPT.parents[1]
     spec = importlib.util.spec_from_file_location("locked_collector", root / "vendor/gh_identity.py")
     ghi = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(ghi)

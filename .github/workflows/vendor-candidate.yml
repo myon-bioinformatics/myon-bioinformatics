@@ -3,15 +3,15 @@ name: Recommended vendor candidate
 on:
   pull_request:
     paths:
-      - "vendor_candidate.py"
-      - "vendor_catalog.py"
-      - "vendor_consumers.py"
-      - "vendor_sync.py"
+      - "tools/vendor_candidate.py"
+      - "tools/vendor_catalog.py"
+      - "tools/vendor_consumers.py"
+      - "tools/vendor_sync.py"
       - "vendor-catalog.json"
       - "vendor-consumers.json"
       - "vendor.lock.json"
       - "vendor/**"
-      - "gh_ops.py"
+      - "tools/gh_ops.py"
       - "tests/**"
       - "pyproject.toml"
       - "uv.lock"
@@ -22,7 +22,7 @@ on:
       - "vendor*.py"
       - "vendor*.json"
       - "vendor/**"
-      - "gh_ops.py"
+      - "tools/gh_ops.py"
       - "tests/**"
       - "pyproject.toml"
       - "uv.lock"
@@ -57,7 +57,7 @@ jobs:
         run: uv run pytest -q tests/test_vendor_candidate.py --junitxml=reports/verifier.xml
       - name: Verify recommended gh_identity in disposable consumer
         run: >-
-          uv run python -S vendor_candidate.py --root .
+          uv run python -S tools/vendor_candidate.py --root .
           --consumer myon-bioinformatics/myon-bioinformatics
           --repository myon-bioinformatics/gh_identity --source gh_identity.py
           --test tests/test_gh_ops.py --test tests/test_duplicate_files_report.py

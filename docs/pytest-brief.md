@@ -18,17 +18,17 @@ the final counts. Consumer repositories vendor this file from here.
      and the final summary line (`X passed, Y failed in ...`).
    - When pytest fails before reporting results, prints the last `--tail` lines, including startup
      tracebacks reported with exit 1 by older pytest versions.
-3. **Stdlib only**: runs as `python -S pytest_brief.py`, loosely coupled to the pytest and pip it drives.
+3. **Stdlib only**: runs as `python -S tools/pytest_brief.py`, loosely coupled to the pytest and pip it drives.
 
 ## Usage
 
 Separate `pytest_brief.py` options from pytest's own options with `--`:
 
 ```sh
-python -S pytest_brief.py [pytest_brief_options] -- [pytest_options]
+python -S tools/pytest_brief.py [pytest_brief_options] -- [pytest_options]
 
-python -S pytest_brief.py -- --cov=xprobe --cov-branch --cov-report=term --cov-fail-under=90
-python -S pytest_brief.py --requirements tool/python/requirements.txt -- tool/python/tests
+python -S tools/pytest_brief.py -- --cov=xprobe --cov-branch --cov-report=term --cov-fail-under=90
+python -S tools/pytest_brief.py --requirements tool/python/requirements.txt -- tool/python/tests
 ```
 
 ### Options

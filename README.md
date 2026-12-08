@@ -369,17 +369,17 @@ sibling repositories. It is both the profile README and the parent tooling repo.
 | Capability | Entry point / contract | Consumer responsibility |
 | --- | --- | --- |
 | Git inspection | [gh_identity](https://github.com/myon-bioinformatics/gh_identity), [contract](docs/git-inspector.md) | Request observations; keep repository-specific presentation local |
-| Vendor placement and artifact staging | [vendor_sync.py](vendor_sync.py), [vendor_stage.py](vendor_stage.py), [guide](docs/vendor-automation.md) | Enroll exact source/LICENSE bytes and an explicit lock; use the parent stager |
-| Fleet discovery, dependency graph, update plan, cross-repository tests | [vendor_fleet_plan.py](vendor_fleet_plan.py) `targets` / `graph` / `impact` / `plan` / `test` / `report` / `query`, [guide](docs/vendor-automation.md#fleet-entry-point-discover-graph-plan-test-report) | Keep locks, heads and tests where they are; the parent reads them and plans in order; `query` asks the published `fleet.jsonld` |
-| 変更の影響先・判断の根拠・再テスト対象 | [fleet_records.py](fleet_records.py) via `vendor_fleet_plan.py impact` / `report` / `query why\|reverify`, [spec](docs/fleet-records.md) | Tests, generators, browser receipts, failure corpus, ledgers, provenance pins and PR dependencies linked with their record, basis and time; differences are reported, never judged as outdated |
+| Vendor placement and artifact staging | [vendor_sync.py](tools/vendor_sync.py), [vendor_stage.py](tools/vendor_stage.py), [guide](docs/vendor-automation.md) | Enroll exact source/LICENSE bytes and an explicit lock; use the parent stager |
+| Fleet discovery, dependency graph, update plan, cross-repository tests | [vendor_fleet_plan.py](tools/vendor_fleet_plan.py) `targets` / `graph` / `impact` / `plan` / `test` / `report` / `query`, [guide](docs/vendor-automation.md#fleet-entry-point-discover-graph-plan-test-report) | Keep locks, heads and tests where they are; the parent reads them and plans in order; `query` asks the published `fleet.jsonld` |
+| 変更の影響先・判断の根拠・再テスト対象 | [fleet_records.py](tools/fleet_records.py) via `vendor_fleet_plan.py impact` / `report` / `query why\|reverify`, [spec](docs/fleet-records.md) | Tests, generators, browser receipts, failure corpus, ledgers, provenance pins and PR dependencies linked with their record, basis and time; differences are reported, never judged as outdated |
 | Shared static Pages guides | [reusable-pages-static.yml](.github/workflows/reusable-pages-static.yml) with PySaiyanWeBoo and BrowserTestKit following `main` | Build the guide from `docs/guide.page.json`; the workflow fills the 🧩 機能一覧 and 📚 機能全一覧 tabs from the code (`guide_features`), serves brand icons from CaChereCyCle without local copies (`guide_brand`), and executes 🔬 検証ガイド (runbook) steps marked `"run": true` in CI (`--run-steps`), showing the real output, and 🧪 lays the guide's 型 over the built guide (`--overlay`: a pull request stops where they part, `main` reports; pictures in the `guide-overlay` artifact); 🔁 a scheduled run on `main` deploys too, so a guide follows PySaiyanWeBoo and its code without a spec change |
 | JUnit failure identity | [reusable collector](.github/workflows/reusable-junit-identity.yml), [contract](docs/junit-identity.md) | Produce raw XML, preserve the test exit code, and configure exact expected report paths |
-| Browser screenshot evidence | [browser_evidence.py](browser_evidence.py), [contract](docs/browser-evidence.md) | Capture screenshots with the consumer's engine runner; supply run and checkout identity |
-| Third-party browser JS (`js-adopt`) | [js_adopt.py](js_adopt.py), [guide](docs/js-adopt.md) | Keep `js.lock.json` (raw GitHub URL or exact npm release, sha256, SRI, license) and check it in CI; verify the page in each engine |
+| Browser screenshot evidence | [browser_evidence.py](tools/browser_evidence.py), [contract](docs/browser-evidence.md) | Capture screenshots with the consumer's engine runner; supply run and checkout identity |
+| Third-party browser JS (`js-adopt`) | [js_adopt.py](tools/js_adopt.py), [guide](docs/js-adopt.md) | Keep `js.lock.json` (raw GitHub URL or exact npm release, sha256, SRI, license) and check it in CI; verify the page in each engine |
 | Single-file stdlib entry → uv tool (`uv_tool_build`) | [tools/uv_tool_build.py](tools/uv_tool_build.py), [guide](docs/uv-tool-build.md) | Keep the entry as one lowercase repository-name `.py`; build with the vendored copy instead of a local builder |
 | Stdlib stand-ins for third-party packages (`*_min.py`) | [tools/stdlib_min/](tools/stdlib_min/), [pillow_min](docs/pillow-min.md), [plotly_min](docs/plotly-min.md) | Lock the exact bytes; each file states the scope it covers and is not the full package. `pillow_min.py` moved here from Ironmate (2026-11-15); edit it here, then update each consumer lock. `plotly_min.py` (2026-11-16) keeps plotly's figure JSON and draws SVG with the standard library instead of Kaleido + Chrome. `polars_min.py` is generated by Aoi's `scripts/shrink_polars.py` from what Aoi's tree calls: regenerate there, update the copy here, then update the consumer lock. NumPy has no stand-in (`numpy_min` was retired 2026-12-07): use NumPy itself, and Pyodide's official ESM in a browser |
-| Child contract checks (lock bytes, parent pins, workflow jobs, benchmark `-O` guards, Node parity) | [fleet_check.py](fleet_check.py), [guide](docs/vendor-automation.md#shared-child-contract-checks-fleet_checkpy) | Vendor `vendor/fleet_check.py` and call it from one `tests/test_fleet.py`; keep only the child's own pins, cases and messages |
-| Concise test runner (`pytest-brief`) | [pytest_brief.py](pytest_brief.py), [contract](docs/pytest-brief.md) | Resolve missing dependencies and run pytest with filtered summary output |
+| Child contract checks (lock bytes, parent pins, workflow jobs, benchmark `-O` guards, Node parity) | [fleet_check.py](tools/fleet_check.py), [guide](docs/vendor-automation.md#shared-child-contract-checks-fleet_checkpy) | Vendor `vendor/fleet_check.py` and call it from one `tests/test_fleet.py`; keep only the child's own pins, cases and messages |
+| Concise test runner (`pytest-brief`) | [pytest_brief.py](tools/pytest_brief.py), [contract](docs/pytest-brief.md) | Resolve missing dependencies and run pytest with filtered summary output |
 | TypeScript compiler policy | [policy](docs/typescript-native-policy.md) | Policy only; pin a compatible stable release and validate each consumer at the same head |
 
 利用ガイドを書くときは、読者が途中から再開できるようにする。操作に迷う箇所では「今どこまで分かるか」「どの表示や記録を見てそう判断するか」「次に誰が何をするか」を、その操作のそばに書く。待ち時間があるなら何を待つか、最後は何を見れば完了といえるかも添える。
@@ -478,7 +478,7 @@ That survey includes this parent repository. The [2026-11-03 unittest audit](doc
 
 The fleet has grown since those dated surveys: the portfolio's [repository index](https://myon-bioinformatics.github.io/api/repos.json) now lists 49 repositories, and their live PR, Issue and CI state is tracked on the audit dashboard below instead of in snapshots.
 
-Local prerequisite observations: `python -S preflight.py --root . --require git
+Local prerequisite observations: `python -S tools/preflight.py --root . --require git
 --python-min 3.11`. Optional `--runtime-facts` connects yourself's OS/runtime JSON
 without importing another checkout; see [preflight usage and limits](docs/preflight.md).
 
@@ -509,28 +509,28 @@ PR's head), and the page is rendered from that `data.json` with the pinned PySai
 (`stat_tiles`, `data_table`, `view_tabs`, drafts via `records.js`). The browser never calls GitHub.
 
 - Views: 作業キュー / 依存・競合 / 週次差分（前回の公開 `data.json` との差） / 規約ずれ / 🔗 依存・更新（`vendor_fleet_plan.py report` と同じ結果） / 完了
-- 🔗 依存・更新の「残る対応」（`FLEET-n` ＋ 識別子）は `python -S gh_ops.py fleet-issues fleet.json --repo myon-bioinformatics/myon-bioinformatics` で 1 件 1 Issue に起票・更新・クローズ（既定は計画のみ、`--write` で実行）
+- 🔗 依存・更新の「残る対応」（`FLEET-n` ＋ 識別子）は `python -S tools/gh_ops.py fleet-issues fleet.json --repo myon-bioinformatics/myon-bioinformatics` で 1 件 1 Issue に起票・更新・クローズ（既定は計画のみ、`--write` で実行）
 - 状態・メモ are browser-local drafts (`records.js`, localStorage); 「↓ JSON」 exports them. To make them
   part of the next build, import the export into `site/records.jsonl`
   (`{"id": "Repo#123", "state": "done", "notes": "..."}`; `state` is one of `doing`, `waiting`, `done` or empty):
 
   ```bash
-  python -S gh_ops.py records-import records.json                      # plan against the local file
-  python -S gh_ops.py records-import records.json --write              # merge locally
-  python -S gh_ops.py records-import records.json --repo myon-bioinformatics/myon-bioinformatics \
+  python -S tools/gh_ops.py records-import records.json                      # plan against the local file
+  python -S tools/gh_ops.py records-import records.json --write              # merge locally
+  python -S tools/gh_ops.py records-import records.json --repo myon-bioinformatics/myon-bioinformatics \
     --branch audit/records --pr --write                                # one commit on a branch + PR, no clone
   ```
 
   An empty draft value removes that field; unrelated fields and the line order are kept.
 - `copilot-pull-request-reviewer` check runs are not counted as CI (`--ignore-checks` to change).
-Use `python -S ci_status.py OWNER/REPO --ref REF --json` to observe checks for
+Use `python -S tools/ci_status.py OWNER/REPO --ref REF --json` to observe checks for
 a branch, tag or commit. The report includes the SHA resolved for this observation.
 
 While waiting on several pull requests, `--format brief` prints one line per target:
 counts by icon and each failed check by name. `REPO#PR` picks a pull request per entry.
 
 ```sh
-python -S ci_status.py --repos 'Aoi#251,BlueProbe#70,BrowserTestKit' --format brief
+python -S tools/ci_status.py --repos 'Aoi#251,BlueProbe#70,BrowserTestKit' --format brief
 # Aoi PR #251 FAILED | ⏳×12 ✅×13 ❌pytest (Python 3.12)×1
 # BlueProbe PR #70 COMPLETE | ✅×11
 # BrowserTestKit main COMPLETE | ✅×13
@@ -547,7 +547,7 @@ The ref is resolved once at observation time. Repeat `--require-job JOB` or
 unique matching job and have an unambiguous step number. The JSON includes its URL.
 
 ```sh
-python -S ci_status.py --verify-workflow myon-bioinformatics/gh_identity 377074728 \
+python -S tools/ci_status.py --verify-workflow myon-bioinformatics/gh_identity 377074728 \
   --head-sha 4ca9ee8f76b091c10abf7e32b52a4b12d00e1004 --event pull_request \
   --run-id 44906180384 --attempt 2 \
   --require-step 'Vendor locked baseline' 'Verify and recreate locked vendor snapshot'
@@ -566,8 +566,8 @@ out by every job. The existing `--ci-check` behavior is unchanged.
   `vendor-locked` / `failure-identity`, kebab-case `docs/*.md`). The terminal form, exit 1 while anything drifts:
 
   ```bash
-  python3 ci_status.py --conventions --all-repos
-  python3 ci_status.py --conventions --repos Aoi,markdown --json
+  python3 tools/ci_status.py --conventions --all-repos
+  python3 tools/ci_status.py --conventions --repos Aoi,markdown --json
   ```
 
   Fix a repository with one PR and merge it before PRs that edit the same files, so git's rename

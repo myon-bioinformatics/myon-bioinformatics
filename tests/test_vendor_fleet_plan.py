@@ -84,7 +84,7 @@ def test_checked_in_fleet_and_cli_read_only(tmp_path):
     assert result["rows"]
     assert result["candidate_compatibility"] == "unverified"
     assert all(r["consumer"] == "myon-bioinformatics/Ironmate" for r in result["rows"])
-    out = run_cli(root / "vendor_fleet_plan.py", "--catalog", root / "vendor-catalog.json",
+    out = run_cli(root / "tools/vendor_fleet_plan.py", "--catalog", root / "vendor-catalog.json",
                   "--registry", root / "vendor-consumers.json", "--consumer", "myon-bioinformatics/Ironmate",
                   python_options=("-S",), cwd=tmp_path)
     assert out.returncode == 0, out.stderr
@@ -112,7 +112,7 @@ def test_strict_mode_detects_missing_without_mutation(tmp_path):
     catalog.write_text(json.dumps(cat), encoding="utf-8")
     registry.write_text(json.dumps(reg), encoding="utf-8")
     root = Path(__file__).resolve().parents[1]
-    args = [root / "vendor_fleet_plan.py", "--catalog", catalog, "--registry", registry,
+    args = [root / "tools/vendor_fleet_plan.py", "--catalog", catalog, "--registry", registry,
             "--consumer", "owner/other", "--fail-on-missing"]
     result = run_cli(*args, python_options=("-S",), cwd=tmp_path)
     assert result.returncode == 1
@@ -128,7 +128,7 @@ def test_fleet_workflow_main_push_tracks_imported_validators():
                 / ".github/workflows/vendor-fleet-plan.yml").read_text(encoding="utf-8")
     pr_section = workflow.split("  pull_request:\n", 1)[1].split("  push:\n", 1)[0]
     push_section = workflow.split("  push:\n", 1)[1].split("  workflow_dispatch:", 1)[0]
-    for filename in ("vendor_catalog.py", "vendor_consumers.py"):
+    for filename in ("tools/vendor_catalog.py", "tools/vendor_consumers.py"):
         entry = '      - "' + filename + '"'
         assert entry in pr_section
         assert entry in push_section

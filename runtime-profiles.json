@@ -6,7 +6,7 @@
       "sources": [
         {
           "repository": "myon-bioinformatics/myon-bioinformatics",
-          "path": "py_launch.cjs",
+          "path": "tools/py_launch.cjs",
           "scope": "optional",
           "ledger": "vendor-catalog.json",
           "evidence_url": null

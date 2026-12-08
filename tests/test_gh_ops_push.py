@@ -27,7 +27,7 @@ run_cli = load_cli_args().run_cli
 # ═══ · gh ops commit files ═══════════════════════════════════════════════════════════════════════════════
 # commit-files: one multi-file commit through the Git Data API, planned first (in-memory API).
 
-spec = importlib.util.spec_from_file_location("gh_ops", ROOT / "gh_ops.py")
+spec = importlib.util.spec_from_file_location("gh_ops", ROOT / "tools/gh_ops.py")
 gh_ops_gh_ops_commit_files = sys.modules.get("gh_ops") or importlib.util.module_from_spec(spec)
 if "gh_ops" not in sys.modules:
     sys.modules["gh_ops"] = gh_ops_gh_ops_commit_files
@@ -337,7 +337,7 @@ def test_successful_push_readback_failure_preserves_mutation(checkout, monkeypat
 # Cases mirror gh_identity#77 (tests/test_subtree_sync_run.py, test_subtree_push_guards.py,
 # test_subtree_stale_split.py at d43ceb5) so the two implementations cannot drift.
 
-SCRIPT = ROOT / "gh_ops.py"
+SCRIPT = ROOT / "tools/gh_ops.py"
 ENV = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull,
            GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@e", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@e")
 needs_subtree = pytest.mark.skipif(
@@ -2027,7 +2027,7 @@ def test_pr_retarget_tree_compare_records_tip_shas():
 
 
 def test_subprocess_cli_without_injected_client():
-    proc = run_cli(ROOT / "gh_ops.py", "pr-retarget", "bad repo", "1", python_options=("-S",), cwd=ROOT)
+    proc = run_cli(ROOT / "tools/gh_ops.py", "pr-retarget", "bad repo", "1", python_options=("-S",), cwd=ROOT)
     assert proc.returncode == 2
     assert "repository must look like" in proc.stderr
 

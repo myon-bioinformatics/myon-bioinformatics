@@ -11,26 +11,26 @@ comes from ``GITHUB_TOKEN`` (fallback ``GH_TOKEN``) and is never printed.
 Every operation is a plain function returning a dict with ``ok``; the CLI
 is a thin adapter over them::
 
-    python -S gh_ops.py issue-comment OWNER/REPO 24 --file comment.md --write
-    python -S gh_ops.py pr-merge OWNER/REPO 11 --sha ecfd0ba --min-checks 5 --write
+    python -S tools/gh_ops.py issue-comment OWNER/REPO 24 --file comment.md --write
+    python -S tools/gh_ops.py pr-merge OWNER/REPO 11 --sha ecfd0ba --min-checks 5 --write
     python -c "from gh_ops import pr_merge; print(pr_merge('OWNER/REPO', 11, sha='ecfd0ba'))"
-    python -S gh_ops.py pr-body-set OWNER/REPO 11 --file body.md --write
-    python -S gh_ops.py pr-edit OWNER/REPO 11 --base develop --write
-    python -S gh_ops.py pr-retarget OWNER/REPO 71 --base main            # plan
-    python -S gh_ops.py pr-retarget OWNER/REPO 71 --base main --write    # apply, then read back
-    python -S gh_ops.py pr-retarget OWNER/REPO 71 --base main --write --allow-unmerged-commits
-    python -S gh_ops.py pr-retarget OWNER/REPO 71 --base main --write --allow-compare-failure
-    python -S gh_ops.py file-put OWNER/REPO docs/x.md --from x.md --branch docs --message "add x" --write
-    python -S gh_ops.py commit-files OWNER/REPO --branch docs --file a.md --file b.py=/tmp/b.py --delete old.md --message "m"
-    python -S gh_ops.py git-commit --message-file msg.txt a.py --write
-    python -S gh_ops.py git-commit --message-file msg.txt a.py --write --push
-    python -S gh_ops.py subtree-push --prefix pythdragoras --remote https://github.com/OWNER/CHILD --branch sync/x
-    python -S gh_ops.py subtree-push --prefix pythdragoras --remote https://github.com/OWNER/CHILD --branch sync/x --write
-    python -S gh_ops.py url compare OWNER/REPO main feature   # no network; prints web + api URLs
-    python -S gh_ops.py records-import records.json                         # merge a dashboard export locally (plan)
-    python -S gh_ops.py records-import records.json --repo OWNER/REPO --branch audit/records --pr --write
-    python -S gh_ops.py fleet-issues fleet.json --repo OWNER/REPO            # one Issue per remaining fact (plan)
-    python -S gh_ops.py fleet-issues fleet.json --repo OWNER/REPO --close-resolved --write
+    python -S tools/gh_ops.py pr-body-set OWNER/REPO 11 --file body.md --write
+    python -S tools/gh_ops.py pr-edit OWNER/REPO 11 --base develop --write
+    python -S tools/gh_ops.py pr-retarget OWNER/REPO 71 --base main            # plan
+    python -S tools/gh_ops.py pr-retarget OWNER/REPO 71 --base main --write    # apply, then read back
+    python -S tools/gh_ops.py pr-retarget OWNER/REPO 71 --base main --write --allow-unmerged-commits
+    python -S tools/gh_ops.py pr-retarget OWNER/REPO 71 --base main --write --allow-compare-failure
+    python -S tools/gh_ops.py file-put OWNER/REPO docs/x.md --from x.md --branch docs --message "add x" --write
+    python -S tools/gh_ops.py commit-files OWNER/REPO --branch docs --file a.md --file b.py=/tmp/b.py --delete old.md --message "m"
+    python -S tools/gh_ops.py git-commit --message-file msg.txt a.py --write
+    python -S tools/gh_ops.py git-commit --message-file msg.txt a.py --write --push
+    python -S tools/gh_ops.py subtree-push --prefix pythdragoras --remote https://github.com/OWNER/CHILD --branch sync/x
+    python -S tools/gh_ops.py subtree-push --prefix pythdragoras --remote https://github.com/OWNER/CHILD --branch sync/x --write
+    python -S tools/gh_ops.py url compare OWNER/REPO main feature   # no network; prints web + api URLs
+    python -S tools/gh_ops.py records-import records.json                         # merge a dashboard export locally (plan)
+    python -S tools/gh_ops.py records-import records.json --repo OWNER/REPO --branch audit/records --pr --write
+    python -S tools/gh_ops.py fleet-issues fleet.json --repo OWNER/REPO            # one Issue per remaining fact (plan)
+    python -S tools/gh_ops.py fleet-issues fleet.json --repo OWNER/REPO --close-resolved --write
 
 Exit codes: 0 = OK, 1 = a checked condition was not met, 2 = input or
 communication error. Flags are matched in full (no abbreviations).
@@ -43,9 +43,9 @@ import argparse, base64, contextlib, difflib, fnmatch, json, os, re, runpy, sign
 from dataclasses import dataclass, field; from datetime import datetime, timezone; from pathlib import Path; from typing import Any, Callable, Mapping, Optional
 
 def _adjacent(name: str) -> Path:
-    """Parent checkout uses vendor/; installed consumers use the adjacent copy."""
+    """Installed consumers use the adjacent copy; the parent checkout (tools/) uses its root vendor/."""
     base = Path(__file__).resolve().parent
-    return base / f"{name}.py" if (base / f"{name}.py").is_file() else base / "vendor" / f"{name}.py"
+    return base / f"{name}.py" if (base / f"{name}.py").is_file() else base.parent / "vendor" / f"{name}.py"
 
 # the locked cli_args loads and checks itself (its README bootstrap), then loads gh_identity
 _load = getattr(sys.modules.get("gh_ops_cli_args"), "load_vendored", None) or runpy.run_path(str(_adjacent("cli_args")))["load_vendored"]
@@ -3175,7 +3175,7 @@ def fleet_issue_text(item: dict, report: dict) -> tuple[str, str]:
     if places:
         lines += ["", "**どこ**", *[f"- {place}" for place in places]]
     lines += ["", f"**観測** {report.get('generated_at', '')} · 親 `{str(report.get('parent_revision') or '')[:8]}`"
-              + " · 再現 `python -S vendor_fleet_plan.py report --fetch`", "",
+              + " · 再現 `python -S tools/vendor_fleet_plan.py report --fetch`", "",
               "同じ識別子の Issue は 1 件に保ち、事実が消えたときに閉じます（`gh_ops.py fleet-issues`）。"]
     return title, "\n".join(lines)
 
@@ -3526,7 +3526,7 @@ def _error_hint(message: str) -> str:
         if needle in message:
             return hint
     return ("Exit 2 is an input or communication error. Exit 1 means a checked condition failed. "
-            "Run: python -S gh_ops.py COMMAND --help")
+            "Run: python -S tools/gh_ops.py COMMAND --help")
 
 
 def _error_payload(message: str, *, exit_code: int = 2) -> dict:

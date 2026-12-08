@@ -7,8 +7,8 @@ prepare() {
   local tool_sha
   tool_sha=$(git -C "$FOLLOW_MAIN_TOOLS" rev-parse HEAD)
   printf '%s\n' "$tool_sha" > "$RUNNER_TEMP/follow-main-tool-sha.txt"
-  git -C "$FOLLOW_MAIN_TOOLS" show "$tool_sha:vendor_sync.py" > "$RUNNER_TEMP/vendor_sync.py"
-  git -C "$FOLLOW_MAIN_TOOLS" show "$tool_sha:vendor_stage.py" > "$RUNNER_TEMP/vendor_stage.py"
+  git -C "$FOLLOW_MAIN_TOOLS" show "$tool_sha:tools/vendor_sync.py" > "$RUNNER_TEMP/vendor_sync.py"
+  git -C "$FOLLOW_MAIN_TOOLS" show "$tool_sha:tools/vendor_stage.py" > "$RUNNER_TEMP/vendor_stage.py"
   git -C "$FOLLOW_MAIN_TOOLS" show "$tool_sha:scripts/follow_main_guard.py" > "$RUNNER_TEMP/follow_main_guard.py"
   git -C "$FOLLOW_MAIN_TOOLS" show "$tool_sha:scripts/follow_main_workflow.sh" > "$RUNNER_TEMP/follow-main-regenerate.sh"
   bash -euo pipefail "$RUNNER_TEMP/follow-main-regenerate.sh"
@@ -33,14 +33,14 @@ regenerate() {
 
 stage() {
   # Use the normal CI staging contract only where the caller declares it.
-  if git grep -q -E -e '^[[:space:]]*(run:[[:space:]]+)?python -S \.vendor-sync-tools/vendor_stage\.py([[:space:]]|$)' -- .github/workflows; then
-    git check-ignore -q -- .vendor-sync-tools/vendor_stage.py
-    git check-ignore -q -- .vendor-sync-tools/vendor_sync.py
+  if git grep -q -E -e '^[[:space:]]*(run:[[:space:]]+)?python -S \.vendor-sync-tools/tools/vendor_stage\.py([[:space:]]|$)' -- .github/workflows; then
+    git check-ignore -q -- .vendor-sync-tools/tools/vendor_stage.py
+    git check-ignore -q -- .vendor-sync-tools/tools/vendor_sync.py
     test ! -e .vendor-sync-tools
     test ! -L .vendor-sync-tools
-    mkdir .vendor-sync-tools
-    cp "$RUNNER_TEMP/vendor_sync.py" .vendor-sync-tools/vendor_sync.py
-    cp "$RUNNER_TEMP/vendor_stage.py" .vendor-sync-tools/vendor_stage.py
+    mkdir -p .vendor-sync-tools/tools
+    cp "$RUNNER_TEMP/vendor_sync.py" .vendor-sync-tools/tools/vendor_sync.py
+    cp "$RUNNER_TEMP/vendor_stage.py" .vendor-sync-tools/tools/vendor_stage.py
   else
     # git grep: 1 means no matching staging contract; other errors are fatal.
     status=$?

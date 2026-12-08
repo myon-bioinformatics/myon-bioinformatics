@@ -35,7 +35,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             /scripts/ci_actionlint.py
-            /repo_cli.py
+            /tools/repo_cli.py
             /scripts/implementation_scan.py
             /docs/implementation-ownership.json
             /vendor/cli_args.py

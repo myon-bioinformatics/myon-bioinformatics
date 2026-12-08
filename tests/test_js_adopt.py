@@ -131,7 +131,7 @@ def test_tags_and_oneliners_carry_the_same_integrity(tmp_path):
 
 def test_cli_runs_under_python_s(tmp_path):
     adopt(tmp_path)
-    run = functools.partial(run_cli, ROOT / "js_adopt.py", "--root", tmp_path, python_options=("-S",), timeout=60)
+    run = functools.partial(run_cli, ROOT / "tools/js_adopt.py", "--root", tmp_path, python_options=("-S",), timeout=60)
     done = run("check")
     assert done.returncode == 0 and "1 adopted, 0 problem(s)" in done.stdout
     assert run("tag", "purify").stdout.startswith('<script src="vendor/js/purify.min.js"')

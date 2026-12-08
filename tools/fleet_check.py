@@ -451,7 +451,7 @@ def workflow_job(root, job, workflow="ci.yml", node_floor=None, setup=None, inpu
     return match[1]
 
 
-def vendor_staging(root, tool=".vendor-sync-tools/vendor_stage.py", timeout=60) -> list:
+def vendor_staging(root, tool=".vendor-sync-tools/tools/vendor_stage.py", timeout=60) -> list:
     """Run every ``Stage canonical vendor evidence`` step against the real locked bytes; return the commands.
 
     Each step runs ``if: always()`` without ``continue-on-error``, and the

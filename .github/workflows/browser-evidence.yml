@@ -2,12 +2,12 @@ name: Browser capture evidence
 on:
   pull_request:
     paths:
-      - browser_evidence.py
+      - tools/browser_evidence.py
       - .github/workflows/browser-evidence.yml
       - .github/actions/setup-chromium/**
       - scripts/unified_operations.py
       - scripts/build_audit_pages.py
-      - ci_status.py
+      - tools/ci_status.py
       - tools/format-lab/**
       - site/ui/compaction.page.json
       - site/nano-environment-benchmarks.md
@@ -65,7 +65,7 @@ jobs:
       - name: Capture and verify screenshot from this checkout
         run: >-
           uv run --locked --only-group pages --with "${{ matrix.package }}"
-          python browser_evidence.py capture-site
+          python tools/browser_evidence.py capture-site
           --engine "${{ matrix.engine }}"
           --site evidence-site
           --root evidence

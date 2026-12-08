@@ -1,7 +1,7 @@
 """Bootstrap the parent's locked CLI provider for checkout tools and tests."""
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]  # the parent checkout (this file lives in tools/)
 
 
 def load_cli_args():

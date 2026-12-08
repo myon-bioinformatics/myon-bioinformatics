@@ -33,7 +33,7 @@ on:
       - "docs/uv-git-source-migration.md"
       - "docs/python-ci-policy.md"
       - ".github/workflows/uv-git-sources.yml"
-      - "py_launch.cjs"
+      - "tools/py_launch.cjs"
   push:
     branches: [main]
     paths:
@@ -67,7 +67,7 @@ on:
       - "docs/uv-git-source-migration.md"
       - "docs/python-ci-policy.md"
       - ".github/workflows/uv-git-sources.yml"
-      - "py_launch.cjs"
+      - "tools/py_launch.cjs"
   schedule:
     - cron: "0 14 * * 1"
 
@@ -119,9 +119,9 @@ jobs:
           # Pull requests restore the cache and never write it; only main saves it.
           save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           prune-cache: true
-      - run: python -m py_compile gh_ops.py vendor_consumers.py tools/parent_pin_check.py
+      - run: python -m py_compile tools/gh_ops.py tools/vendor_consumers.py tools/parent_pin_check.py
       - name: Verify enrolled GitHub identity dependency (offline)
-        run: python -S vendor_sync.py check --manifest vendor.lock.json
+        run: python -S tools/vendor_sync.py check --manifest vendor.lock.json
       - name: Checkout verified xprobe discovery provider
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

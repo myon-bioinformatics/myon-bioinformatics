@@ -39,7 +39,7 @@ LICENSE with its independently verified hashes before adoption.
 
 ## Recreating the locked files in CI
 
-`python -S vendor_sync.py recreate --manifest vendor.lock.json` (or `recreate(manifest, root)` from
+`python -S tools/vendor_sync.py recreate --manifest vendor.lock.json` (or `recreate(manifest, root)` from
 Python) is the CI step that proves every checked-in copy can be fetched again from GitHub. It checks
 the checkout copies, materializes the lock into an empty staging directory under the root (nothing in
 the checkout can satisfy it), checks the staged bytes, moves them over the checkout copies one file at
@@ -89,8 +89,8 @@ Validate the central topology, or compare one checked-out consumer lock without
 network access:
 
 ```sh
-python -S vendor_consumers.py validate
-python -S vendor_consumers.py compare \
+python -S tools/vendor_consumers.py validate
+python -S tools/vendor_consumers.py compare \
   --consumer myon-bioinformatics/yourself \
   --lock path/to/yourself/vendor.lock.json
 ```
@@ -115,14 +115,14 @@ migration and promotion remain explicit reviewed operations.
 ## Commands
 
 ```sh
-python vendor_sync.py --help
-python vendor_sync.py check --root . --manifest vendor.lock.json
-python vendor_sync.py enroll --root . --manifest vendor.lock.json
-python vendor_sync.py materialize --root . --manifest vendor.lock.json
-python vendor_sync.py update --root . --manifest vendor.lock.json
-python vendor_sync.py promote --root . --manifest vendor.lock.json
-python vendor_sync.py evidence --root . --manifest vendor.lock.json --runtime-evidence vendor-promotion.json
-python vendor_sync.py follow-main --root . --manifest vendor.lock.json
+python tools/vendor_sync.py --help
+python tools/vendor_sync.py check --root . --manifest vendor.lock.json
+python tools/vendor_sync.py enroll --root . --manifest vendor.lock.json
+python tools/vendor_sync.py materialize --root . --manifest vendor.lock.json
+python tools/vendor_sync.py update --root . --manifest vendor.lock.json
+python tools/vendor_sync.py promote --root . --manifest vendor.lock.json
+python tools/vendor_sync.py evidence --root . --manifest vendor.lock.json --runtime-evidence vendor-promotion.json
+python tools/vendor_sync.py follow-main --root . --manifest vendor.lock.json
 ```
 
 ### Node launcher for vendored Python CLIs (`py_launch.cjs`)
@@ -361,7 +361,7 @@ credentials. Shared-tool pin changes remain explicit infrastructure changes.
 - `scripts/follow_main_guard.py` は新規生成ファイルもstageするが、`.github/workflows` の変更はGitHub tokenでpushできないため検証前に除外し、差分をArtifactに残す。不要な未追跡ファイルが混入しないよう生成先や.gitignoreを管理する。
 - 検証前後のworktree変更を拒否し、検証済みGit tree SHAとpush候補のtree SHAを一致させる。同時main更新の場合は非強制pushとrebase・再生成を最大3回試み、tree変更時だけ再checkする。
 - checkがGit履歴やコミットSHAへ依存する場合、tree一致でも再検証が必要となり得る。そうしたチェックの扱いは別途検討する。
-- 通常CIが `.vendor-sync-tools/vendor_stage.py` による証跡stagingを宣言している場合、follow-mainも同じ親SHAの `vendor_sync.py`・`vendor_stage.py` をignoredな作業領域に用意してから候補を検査する。ツールを候補treeへ混入させず、検査省略もしない。
+- 通常CIが `.vendor-sync-tools/tools/vendor_stage.py` による証跡stagingを宣言している場合、follow-mainも同じ親SHAの `vendor_sync.py`・`vendor_stage.py` をignoredな作業領域に用意してから候補を検査する。ツールを候補treeへ混入させず、検査省略もしない。
 - `GITHUB_TOKEN` のpushでは後続push CIは起動しない。`follow-main-evidence` Artifact（14日）に `follow-main/1` JSON・更新元SHA・共通ツール取得元SHA・検証済みcommit/tree SHA・最終commit/tree SHA・check回数・push成否・失敗理由を記録する。失敗時も保存する。 監視側は `status == pushed`、`pushed == true`、`check_runs > 0`、`final_commit_sha == 現main SHA`、`validated_tree_sha == final_tree_sha == 現main tree SHA` をすべて照合した場合のみ、その更新を候補検証済みと扱う。独立したpush CI成功とは区別し、証跡欠落・不一致は未確認とする。
 - pytestを使うfollow-main呼出元は `junit-report: true` と `--junitxml="$RUNNER_TEMP/follow-main-junit.xml"` を宣言できる。候補checkごとに古いJUnitを消し、失敗時はattempt固有名 `junit-follow-main-<attempt>` で保存する。監査JSONには最後にcheckしたcommit/tree/exit codeと、worktreeが変化していない場合に限ったJUnitの候補SHAを記録する。親のREADME定期laneでは別のread-only `failure-identity` が `producer-failed` とこの候補SHAを既存collectorに渡す（不明時は空、イベントSHAで代用しない）。JUnit生成前の失敗は従来のErr診断・受付票に接続する。異なるattemptの証跡を原本の代わりに使わない。ほかの利用側は同じ宣言で順次接続する。
 - 回帰テスト: `python -S -m unittest discover -s tests -p test_follow_main_guard.py -v`。
@@ -408,7 +408,7 @@ The offline `evidence` mode derives `vendor-evidence/1` locked paths from the va
 both via a full-commit pinned checkout and invoke the shared script directly:
 
 ```sh
-python -S .vendor-sync-tools/vendor_stage.py --root . \
+python -S .vendor-sync-tools/tools/vendor_stage.py --root . \
   --manifest vendor.lock.json --output build/vendor-evidence
 ```
 
@@ -434,9 +434,9 @@ lock or an alias for development main. `vendor_catalog.py` (stdlib-only, beside
 canonical `vendor_sync.py` in this repository) provides read-only operations:
 
 ```sh
-python vendor_catalog.py validate
-python vendor_catalog.py compare --lock vendor.lock.json --consumer owner/consumer
-python vendor_catalog.py verify
+python tools/vendor_catalog.py validate
+python tools/vendor_catalog.py compare --lock vendor.lock.json --consumer owner/consumer
+python tools/vendor_catalog.py verify
 ```
 
 The parent `vendor-catalog.json` and consumer-held catalog snapshots must
@@ -549,7 +549,7 @@ runs on relevant PRs/main pushes, and supports manual dispatch, on development/t
 and 3.14 with read-only permissions and no persisted checkout credentials.
 
 ```sh
-python -S vendor_candidate.py --root . \
+python -S tools/vendor_candidate.py --root . \
   --consumer myon-bioinformatics/myon-bioinformatics \
   --repository myon-bioinformatics/gh_identity --source gh_identity.py \
   --test tests/test_gh_ops.py --output ../candidate-results
@@ -634,8 +634,8 @@ consumer tests run in the disposable copy. Fetch or test failures remain non-suc
 parent-owned consumer topology into a **read-only** registration worklist:
 
 ```sh
-python -S vendor_fleet_plan.py --consumer myon-bioinformatics/Ironmate
-python -S vendor_fleet_plan.py
+python -S tools/vendor_fleet_plan.py --consumer myon-bioinformatics/Ironmate
+python -S tools/vendor_fleet_plan.py
 ```
 
 It emits `vendor-fleet-plan/1` JSON with one row per selected consumer and
@@ -676,19 +676,19 @@ registration plan above, unchanged. With a command it discovers its targets from
 records that already exist and aggregates one result:
 
 ```sh
-python -S vendor_fleet_plan.py targets --checkouts ..          # 🎯 target / 🚫 excluded / ❔ insufficient
-python -S vendor_fleet_plan.py graph   --checkouts .. --check  # 🔗 edges, 🔁 mutual repositories, ⭕ execution cycles
-python -S vendor_fleet_plan.py impact  py_launch.cjs --checkouts ..
-python -S vendor_fleet_plan.py plan    --checkouts ..          # 🌊 dry-run (default)
-python -S vendor_fleet_plan.py plan    --changed py_launch.cjs --checkouts .. --apply
-python -S vendor_fleet_plan.py test    --checkouts .. --repos cli_args,xprobe -p 'test_*.py' -k runtime --jobs 4
-python -S vendor_fleet_plan.py report  --fetch --previous old.json --format markdown --out new.json
-python -S vendor_fleet_plan.py graph   --checkouts .. --format jsonld > fleet.jsonld
-python -S vendor_fleet_plan.py query   deps Ironmate            # 🔎 from the published fleet.jsonld, no checkouts
-python -S vendor_fleet_plan.py query   who web-ui               # name, previous name or repository_id → identity
-python -S vendor_fleet_plan.py query   facts xprobe --severity updated
-python -S vendor_fleet_plan.py query   why 'Aoi:cycles/c001-chunichi/outputs/ledger.jsonl#P1'  # 判断の根拠
-python -S vendor_fleet_plan.py query   reverify PySaiyanWeBoo:web_ui.py   # 影響先・再テスト・再検証
+python -S tools/vendor_fleet_plan.py targets --checkouts ..          # 🎯 target / 🚫 excluded / ❔ insufficient
+python -S tools/vendor_fleet_plan.py graph   --checkouts .. --check  # 🔗 edges, 🔁 mutual repositories, ⭕ execution cycles
+python -S tools/vendor_fleet_plan.py impact  py_launch.cjs --checkouts ..
+python -S tools/vendor_fleet_plan.py plan    --checkouts ..          # 🌊 dry-run (default)
+python -S tools/vendor_fleet_plan.py plan    --changed py_launch.cjs --checkouts .. --apply
+python -S tools/vendor_fleet_plan.py test    --checkouts .. --repos cli_args,xprobe -p 'test_*.py' -k runtime --jobs 4
+python -S tools/vendor_fleet_plan.py report  --fetch --previous old.json --format markdown --out new.json
+python -S tools/vendor_fleet_plan.py graph   --checkouts .. --format jsonld > fleet.jsonld
+python -S tools/vendor_fleet_plan.py query   deps Ironmate            # 🔎 from the published fleet.jsonld, no checkouts
+python -S tools/vendor_fleet_plan.py query   who web-ui               # name, previous name or repository_id → identity
+python -S tools/vendor_fleet_plan.py query   facts xprobe --severity updated
+python -S tools/vendor_fleet_plan.py query   why 'Aoi:cycles/c001-chunichi/outputs/ledger.jsonl#P1'  # 判断の根拠
+python -S tools/vendor_fleet_plan.py query   reverify PySaiyanWeBoo:web_ui.py   # 影響先・再テスト・再検証
 ```
 
 `--checkouts DIR` holds clones named like the repositories (worktree or bare
@@ -799,7 +799,7 @@ the export. Each relation reads "target *relation* source".
   depends on grouped by relation (hub records about it included), which
   repository a name, a previous name or a `repository_id` is, and which remaining
   actions mention a text. `query(kind, term, graph=…)` is one function, so Node
-  (`node py_launch.cjs vendor_fleet_plan.py query facts xprobe --format json`)
+  (`node tools/py_launch.cjs vendor_fleet_plan.py query facts xprobe --format json`)
   and the MCP wrapper in MAKIMONO's `github_ops_server.py` (`fleet_query`)
   reach the same code. Exit 1 when nothing matches. Previous names come from `child-heads.json`
   `optional.previous_names`; `refresh-child-heads` fills it when a registry name
@@ -880,7 +880,7 @@ ref/commitのみ修正し、vendorのバイト・blob_sha・SHA-256は維持し�
 ### Reusable root entry candidates
 
 ```sh
-python -S vendor_fleet_plan.py targets --checkouts .. --format json
+python -S tools/vendor_fleet_plan.py targets --checkouts .. --format json
 ```
 
 Read `targets.repositories[].entry_points` alongside the existing revision and

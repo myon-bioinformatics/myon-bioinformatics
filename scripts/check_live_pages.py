@@ -6,7 +6,7 @@ from pathlib import Path
 from urllib.parse import urldefrag, urlsplit
 
 if not __package__:
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
 from ci_status import OWNER, ghi
 from repo_cli import load_cli_args

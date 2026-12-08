@@ -6,14 +6,14 @@ on:
       - ".github/workflows/**"
       - "templates/*.workflow.yml"
       - "scripts/ci_actionlint.py"
-      - "repo_cli.py"
+      - "tools/repo_cli.py"
       - "tests/test_workflows.py"
   push:
     paths:
       - ".github/workflows/**"
       - "templates/*.workflow.yml"
       - "scripts/ci_actionlint.py"
-      - "repo_cli.py"
+      - "tools/repo_cli.py"
       - "tests/test_workflows.py"
   # タグと SHA の照合は、タグの付け替えを拾うため毎日も回す（07:00 UTC）。
   schedule:

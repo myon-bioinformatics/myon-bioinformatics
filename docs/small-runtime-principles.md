@@ -636,8 +636,8 @@ the real dependent paths. A cycle in evidence is not itself a runtime import
 cycle. Unmeasured maintenance savings are not a measured reduction.
 
 ```sh
-python -S vendor_fleet_plan.py query deps DRAgoWing
-python -S vendor_fleet_plan.py query reverify 'markdown:markdown.py'
+python -S tools/vendor_fleet_plan.py query deps DRAgoWing
+python -S tools/vendor_fleet_plan.py query reverify 'markdown:markdown.py'
 ```
 
 The commands use the existing published fleet graph (or an explicitly supplied

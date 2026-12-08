@@ -1080,8 +1080,8 @@ def test_upsert_dry_run_and_unchanged_are_read_only():
 # Parent GitHub write files stay on an explicit reviewed list.
 
 ALLOW = (
-    "gh_ops.py",
-    "vendor_sync.py",
+    "tools/gh_ops.py",
+    "tools/vendor_sync.py",
     "vendor/gh_identity.py",
     "scripts/publish_readme.sh",  # invoked by sync-readme.yml
     "scripts/publish_readme_stats.sh",  # invoked by update-readme-stats.yml

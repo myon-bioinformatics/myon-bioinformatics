@@ -39,7 +39,7 @@ class SharedHandoffContract(unittest.TestCase):
         self.assertNotIn("github.event", checkout)
         self.assertNotIn("ref: main", checkout)
         self.assertIn("sparse-checkout: |", checkout)
-        for path in ("/scripts/ci_failure_handoff.py", "/ci_setup_junit.py", "/vendor/gh_identity.py", "/vendor/cli_args.py"):
+        for path in ("/scripts/ci_failure_handoff.py", "/tools/ci_setup_junit.py", "/vendor/gh_identity.py", "/vendor/cli_args.py"):
             self.assertIn(path, checkout)
         self.assertIn("persist-credentials: false", checkout)
         self.assertIn("sparse-checkout-cone-mode: false", checkout)
@@ -53,7 +53,7 @@ class SharedHandoffContract(unittest.TestCase):
         contract = "tests/test_ci_failure_dispatch_contract.py"
         for trigger in (pull, push):
             self.assertIn('- "scripts/ci_failure_handoff.py"', trigger)
-            self.assertIn('- "ci_setup_junit.py"', trigger)
+            self.assertIn('- "tools/ci_setup_junit.py"', trigger)
             self.assertIn(f'- "{contract}"', trigger)
         self.assertIn(f"tests/test_junit_collection.py {contract} --junitxml=", lane)
 
@@ -64,8 +64,8 @@ class SharedHandoffContract(unittest.TestCase):
         lane = (ROOT / ".github/workflows/junit-collector-test.yml").read_text(encoding="utf-8")
         self.assertNotIn("/scripts/ci_setup_junit.py", lane)
         self.assertNotIn("/vendor/ci_setup_junit.py", lane)
-        self.assertIn('Path(__file__).resolve().parents[1] / "ci_setup_junit.py"', DISPATCHER.read_text(encoding="utf-8"))
-        self.assertTrue((ROOT / "ci_setup_junit.py").is_file())
+        self.assertIn('Path(__file__).resolve().parents[1] / "tools/ci_setup_junit.py"', DISPATCHER.read_text(encoding="utf-8"))
+        self.assertTrue((ROOT / "tools/ci_setup_junit.py").is_file())
 
     def test_dispatcher_has_no_implicit_fallback_for_unknown_command(self):
         result = subprocess.run(

@@ -24,8 +24,9 @@ def run_phone_contract() -> None:
 
 def render_dashboard_site(observations_gz: Path, site_dir: Path, repo_root: Path) -> Path:
     """Render checked-in dashboard observations into site_dir using pinned PySaiyanWeBoo."""
-    if str(ROOT) not in sys.path:
-        sys.path.insert(0, str(ROOT))
+    for path in (str(ROOT), str(ROOT / "tools")):  # scripts.* and the parent tools it imports
+        if path not in sys.path:
+            sys.path.insert(0, path)
     import pysaiyanweboo as ui
     from scripts.unified_operations import write_workspace
 
