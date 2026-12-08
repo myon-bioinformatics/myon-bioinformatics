@@ -778,14 +778,10 @@
           "destination": "vendor/ssislib/LICENSE.signal-MIT"
         },
         {
-          "repository": "myon-bioinformatics/Ironmate",
-          "source": "ironlib/music_plan.py",
-          "destination": "vendor/ironmate/music_plan.py"
-        },
-        {
-          "repository": "myon-bioinformatics/Ironmate",
-          "source": "LICENSE",
-          "destination": "tools/vendor/ironmate/LICENSE"
+          "repository": "myon-bioinformatics/QueRyu",
+          "source": "queryu.py",
+          "destination": "vendor/queryu.py",
+          "license": "vendor/queryu-LICENSE"
         },
         {
           "repository": "myon-bioinformatics/MAKIMONO",
