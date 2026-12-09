@@ -12,6 +12,7 @@ from pathlib import Path
 import vendor_sync
 
 SCHEMA = "vendor-consumers/1"
+REGISTRY_PATH = "vendor-consumers.json"
 _REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 
 
@@ -154,6 +155,18 @@ def _unique_json_object(pairs):
     return result
 
 
+def parse_registry(data):
+    """Decode the canonical registry; callers retain their existing validation boundary."""
+    if isinstance(data, bytes):
+        data = data.decode("utf-8")
+    return json.loads(data, object_pairs_hook=_unique_json_object)
+
+
+def load_registry(path=REGISTRY_PATH):
+    """Read a registry once, using the canonical parser."""
+    return parse_registry(Path(path).read_text(encoding="utf-8"))
+
+
 def loads_jsonl(text):
     """Resolve placement references and apply the existing topology validator."""
     lines = text.split("\n")
@@ -265,12 +278,12 @@ def compare(registry, lock, repository):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("validate", "compare", "normalize"),help="validate, compare with --lock, or emit a normalized JSONL migration candidate")
-    parser.add_argument("--registry", default="vendor-consumers.json",help="vendor consumer registry JSON (default: %(default)s)")
+    parser.add_argument("--registry", default=REGISTRY_PATH,help="vendor consumer registry (default: %(default)s)")
     parser.add_argument("--consumer",help="consumer repository, OWNER/REPO (compare)")
     parser.add_argument("--lock",help="consumer vendor lock to compare (compare)")
     args = parser.parse_args(argv)
     try:
-        registry = json.loads(Path(args.registry).read_text(encoding="utf-8"))
+        registry = load_registry(args.registry)
         if args.mode == "normalize":
             candidate = dumps_jsonl(registry)
             if loads_jsonl(candidate) != registry:
