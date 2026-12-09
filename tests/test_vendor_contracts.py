@@ -364,7 +364,7 @@ def test_parent_ci_scope_and_base_registry_are_exact(monkeypatch, tmp_path):
     assert sync.parent_child_ci_scope(tmp_path, sha)
     assert sync.parent_ci_base_registry(tmp_path, sha) == {"consumers": []}
     assert sha + "...HEAD" in calls[0] and "--no-renames" in calls[0]
-    assert sha + ":vendor-consumers.json" in calls[1]
+    assert sha + ":" + consumers.REGISTRY_PATH in calls[1]
     with pytest.raises(ValueError):
         sync.parent_child_ci_scope(tmp_path, "main")
     monkeypatch.setattr(sync, "_git_run", lambda *a, **k: b"docs/readme.md\0")
@@ -730,7 +730,7 @@ def test_current_registration_has_no_retired_identities():
     """
     root = Path(__file__).resolve().parents[1]
     old = {pair[0].casefold() for pair in PAIRS}
-    registry = json.loads((root / 'vendor-consumers.json').read_text())
+    registry = consumers.load_registry(root / consumers.REGISTRY_PATH)
     heads = json.loads((root / 'child-heads.json').read_text())
     catalog = json.loads((root / 'vendor-catalog.json').read_text())
     def check(value, history=False):
@@ -877,3 +877,16 @@ def test_write_inside_replace_window_remains_unsupported(tmp_path, monkeypatch):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_canonical_registry_reader_preserves_raw_topology_and_rejects_duplicate_keys(tmp_path):
+    source = ROOT / consumers.REGISTRY_PATH
+    original = json.loads(source.read_text(encoding="utf-8"))
+    assert consumers.load_registry(source) == original
+    assert consumers.parse_registry(source.read_bytes()) == original
+    bad = tmp_path / "registry.json"
+    bad.write_text('{"schema":"vendor-consumers/1","consumers":[],"consumers":[]}', encoding="utf-8")
+    with pytest.raises(ValueError, match="duplicate JSON field"):
+        consumers.load_registry(bad)
+    with pytest.raises(UnicodeError):
+        consumers.parse_registry(b"\xff")
