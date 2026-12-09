@@ -12,7 +12,8 @@ from pathlib import Path
 import vendor_sync
 
 SCHEMA = "vendor-consumers/1"
-REGISTRY_PATH = "vendor-consumers.json"
+REGISTRY_PATH = "vendor-consumers.jsonl"
+HISTORICAL_REGISTRY_PATH = "vendor-consumers.json"
 _REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 
 
@@ -159,7 +160,7 @@ def parse_registry(data):
     """Decode the canonical registry; callers retain their existing validation boundary."""
     if isinstance(data, bytes):
         data = data.decode("utf-8")
-    return json.loads(data, object_pairs_hook=_unique_json_object)
+    return loads_jsonl(data)
 
 
 def load_registry(path=REGISTRY_PATH):
@@ -215,6 +216,40 @@ def loads_jsonl(text):
         raise ValueError("unused placement definition")
     validate(registry)
     return registry
+
+
+def revision_registry_path(paths):
+    """Select the sole registry recorded in an immutable revision, never a live fallback."""
+    matches = [name for name in (REGISTRY_PATH, HISTORICAL_REGISTRY_PATH) if name in paths]
+    if len(matches) != 1:
+        raise ValueError("expected exactly one registry in the historical revision")
+    return matches[0]
+
+
+def parse_revision_registry(data, path):
+    """Decode a named historical Git record; current files use parse_registry only."""
+    if path == REGISTRY_PATH:
+        return parse_registry(data)
+    if path != HISTORICAL_REGISTRY_PATH:
+        raise ValueError("unexpected historical registry path")
+    if isinstance(data, bytes):
+        data = data.decode("utf-8")
+    document = json.loads(data, object_pairs_hook=_unique_json_object)
+    validate(document)
+    return document
+
+
+def read_git_registry(root, commit):
+    """Read exactly the registry tracked at the supplied immutable commit."""
+    vendor_sync._hex(commit, 40)
+    argv = ["git", "-C", str(Path(root).resolve())]
+    names = vendor_sync._git_run(argv + ["ls-tree", "--name-only", "-z", commit, "--",
+                                         REGISTRY_PATH, HISTORICAL_REGISTRY_PATH])
+    if names and not names.endswith(b"\0"):
+        raise ValueError("incomplete historical registry path observation")
+    path = revision_registry_path(names.decode("utf-8").split("\0"))
+    data = vendor_sync._git_run(argv + ["show", commit + ":" + path])
+    return path, parse_revision_registry(data, path)
 
 
 def get_consumer(registry, repository):
@@ -289,12 +324,13 @@ def parent_observation(root, commit):
     def read(path):
         return vendor_sync._git_run(argv + [commit + ":" + path])
 
-    registry = validate(parse_registry(read(REGISTRY_PATH)))
+    registry_path, document = read_git_registry(root, commit)
+    registry = validate(document)
     catalog = vendor_catalog.validate(json.loads(read("vendor-catalog.json"),
                                                  object_pairs_hook=_unique_json_object))
     heads = vendor_sync.validate_child_heads(json.loads(read("child-heads.json"),
                                                        object_pairs_hook=_unique_json_object))
-    used = {(entry["repository"], entry["source"], REGISTRY_PATH)
+    used = {(entry["repository"], entry["source"], registry_path)
             for consumer in registry["consumers"] for entry in consumer["entries"]}
     return {
         "schema": "vendor-parent-observation/1",
