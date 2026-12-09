@@ -24,3 +24,7 @@ dev = [
 pages = [
   "pysaiyanweboo @ git+https://github.com/myon-bioinformatics/PySaiyanWeBoo@main",
 ]
+# 📱 BrowserTestKit walks the built site in a phone browser (tests/test_audit_pages.py); Playwright comes with --with.
+browser = [
+  "browsertestkit @ git+https://github.com/myon-bioinformatics/BrowserTestKit@main",
+]
