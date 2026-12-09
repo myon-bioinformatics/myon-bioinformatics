@@ -10,12 +10,13 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+for path in (str(ROOT), str(ROOT / "tools")):  # scripts.* and the parent tools it imports
+    if path not in sys.path:
+        sys.path.insert(0, path)
 
 
 def run_phone_contract() -> None:
     """Exercise the five-page phone navigation unittest and fail if skipped or unsuccessful."""
-    if str(ROOT) not in sys.path:
-        sys.path.insert(0, str(ROOT))
     target = "tests.test_audit_pages.PublicationTests.test_the_sites_pages_share_one_header_and_door_in_a_phone_browser"
     result = unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromName(target))
     if result.testsRun != 1 or result.skipped or not result.wasSuccessful():
@@ -24,9 +25,6 @@ def run_phone_contract() -> None:
 
 def render_dashboard_site(observations_gz: Path, site_dir: Path, repo_root: Path) -> Path:
     """Render checked-in dashboard observations into site_dir using pinned PySaiyanWeBoo."""
-    for path in (str(ROOT), str(ROOT / "tools")):  # scripts.* and the parent tools it imports
-        if path not in sys.path:
-            sys.path.insert(0, path)
     import pysaiyanweboo as ui
     from scripts.unified_operations import write_workspace
 

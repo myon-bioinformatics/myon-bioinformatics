@@ -638,7 +638,91 @@ def evidence(manifest, root, *, runtime=None):
     return {"schema": "vendor-evidence/1", "locked": locked, "runtime": runtime_paths}
 
 
-def synchronize(manifest, root, mode, *, get=_get, only=None, to_ref=None):
+def _relocated_source(item, commit, trees, get):
+    """Propose a unique relocation from the admitted immutable tree.
+
+    A unique identical blob is preferred; a unique regular-file namesake
+    is only a candidate, never proof of semantic identity. Consumer tests
+    and the final adoption gate remain mandatory.
+    """
+    key = item["repository"], commit
+    if key not in trees:
+        tree = json.loads(get("https://api.github.com/repos/{}/git/trees/{}?recursive=1".format(*key)))
+        trees[key] = ([e for e in tree["tree"] if isinstance(e, dict)
+                       and e.get("type") == "blob" and e.get("mode") in ("100644", "100755")]
+                      if tree.get("truncated") is False and isinstance(tree.get("tree"), list) else [])
+    blobs = trees[key]
+    name = item["source"].rsplit("/", 1)[-1]
+    for found in ([e for e in blobs if e.get("sha") == item["blob_sha"]],
+                  [e for e in blobs if str(e.get("path", "")).rsplit("/", 1)[-1] == name]):
+        if len(found) == 1:
+            path = _path(found[0]["path"])
+            _hex(found[0]["sha"], 40)
+            if path != item["source"]:
+                return path, found[0]["sha"]
+    return None
+
+
+def _update_source_bytes(item, get):
+    url = "https://api.github.com/repos/{}/contents/{}?ref={}".format(
+        item["repository"], quote(item["source"], safe="/"), item["commit"])
+    metadata = json.loads(get(url))
+    if metadata.get("type") != "file":
+        raise ValueError("source must be a regular file")
+    blob = metadata["sha"]
+    _hex(blob, 40)
+    return blob, _raw(item, get)
+
+
+def _provider_ci_admits(proof, repository, commit):
+    return (isinstance(proof, dict)
+            and proof.get("repository") == repository
+            and proof.get("head_sha") == commit
+            and proof.get("event") == "push"
+            and proof.get("state") == "success"
+            and type(proof.get("run_id")) is int and proof["run_id"] > 0
+            and type(proof.get("attempt")) is int and proof["attempt"] > 0
+            and isinstance(proof.get("required_jobs"), list) and bool(proof["required_jobs"]))
+
+
+def verify_follow_main_adoptions(root, baseline, reports, manifest="vendor.lock.json"):
+    """Offline publication check over the actual lock and exact admitted rows.
+
+    Previous attempts may authorize only the same complete row, never a new
+    SHA/source/digest. Merely changing the ref of an already locked row does
+    not adopt new bytes. Non-own rows remain outside automatic follow-main.
+    """
+    root = Path(root).resolve()
+    target = _target(root, manifest)
+    if not target.exists():
+        return []
+    candidate = validate(json.loads(target.read_bytes()))
+    previous = validate(baseline)["files"] if baseline is not None else []
+    old = {tuple(sorted((k, v) for k, v in row.items() if k != "ref"))
+           for row in previous}
+    owner = PARENT_REPOSITORY.split("/")[0].casefold()
+    required = {tuple(sorted(row.items())) for row in candidate["files"]
+                if row["repository"].split("/")[0].casefold() == owner
+                and tuple(sorted((k, v) for k, v in row.items() if k != "ref")) not in old}
+    approved = set()
+    for report in reports:
+        for receipt in report.get("upstream_ci", []):
+            repo, commit = receipt.get("repository"), receipt.get("head_sha")
+            if receipt.get("decision") != "admitted" or not _provider_ci_admits(
+                    receipt.get("verification"), repo, commit):
+                continue
+            rows = validate({"schema": SCHEMA, "files": receipt.get("files", [])})["files"]
+            approved.update(tuple(sorted(row.items())) for row in rows
+                            if (row["repository"], row["commit"]) == (repo, commit))
+    missing = required - approved
+    if missing:
+        raise ValueError("unverified automatic vendor adoption: " +
+                         ", ".join(sorted(dict(row)["destination"] for row in missing)))
+    synchronize(manifest, root, "check")
+    return sorted(dict(row)["destination"] for row in required)
+
+
+def synchronize(manifest, root, mode, *, get=_get, only=None, to_ref=None, verify_main=None):
     """Check offline, place locked bytes, or resolve an upstream update candidate.
 
     All downloads/digests are validated before any write. Files are placed
@@ -655,6 +739,11 @@ def synchronize(manifest, root, mode, *, get=_get, only=None, to_ref=None):
     equal the recorded ones keeps its whole old record, so a moved commit alone never churns;
     with every entry selected, the new ``ref`` stays and only the old commit is kept.
     """
+    # Automatic follow-main alone requires a provider CI observer. Explicit
+    # update/promote remain candidate operations, not automatic publication.
+    automatic = verify_main is not None
+    if automatic and (mode != "update" or only or to_ref or not callable(verify_main)):
+        raise ValueError("verified main sync requires a full update and a verifier")
     root = Path(root).resolve()
     manifest = _target(root, manifest)
     lock = validate(json.loads(manifest.read_text(encoding="utf-8")))
@@ -690,8 +779,21 @@ def synchronize(manifest, root, mode, *, get=_get, only=None, to_ref=None):
     pending = []
     commits = {}
     snapshots = {}
-    for item in candidate["files"]:
+    receipts = {}
+    held = set()
+    already_locked = set()
+    stuck = []
+    repointed = []
+    trees = {}
+    if automatic:
+        owner = PARENT_REPOSITORY.split("/")[0].casefold()
+        for item in candidate["files"]:
+            if item["repository"].split("/")[0].casefold() == owner:
+                item["ref"] = "main"
+    for index, item in enumerate(candidate["files"]):
         target = _target(root, item["destination"])
+        if automatic and not follows_main(item):
+            continue
         if mode == "check":
             _verify(item, target.read_bytes())
             continue
@@ -719,25 +821,65 @@ def synchronize(manifest, root, mode, *, get=_get, only=None, to_ref=None):
                 except HTTPError as error:
                     if not _limited(error):
                         raise
-                    commits[key], snapshots[key] = _public_git_snapshot(key[0], key[1], sources)
+                    if automatic:
+                        commits[key], _ = _public_git_snapshot(key[0], key[1], [])
+                    else:
+                        commits[key], snapshots[key] = _public_git_snapshot(key[0], key[1], sources)
+                if automatic:
+                    _hex(commits[key], 40)
+                    previous = [a["commit"] for a, b in zip(lock["files"], candidate["files"])
+                                if (b["repository"], b["ref"]) == key]
+                    receipt = {"repository": key[0], "head_sha": commits[key],
+                               "decision": "held", "verification": None}
+                    receipts[key] = receipt
+                    if previous and all(sha == commits[key] for sha in previous):
+                        # No new revision or bytes are adopted; the old lock was
+                        # checked above. Avoid another CI and content lookup.
+                        already_locked.add(key)
+                        receipt["decision"] = "already_locked"
+                    else:
+                        proof = verify_main(key[0], commits[key])
+                        receipt["verification"] = proof if isinstance(proof, dict) else None
+                        if _provider_ci_admits(proof, key[0], commits[key]):
+                            receipt["decision"] = "admitted"
+                        else:
+                            held.add(key)
+            if automatic and (key in held or key in already_locked):
+                continue
             item["commit"] = commits[key]
             if key not in snapshots:
-                url = "https://api.github.com/repos/{}/contents/{}?ref={}".format(
-                    item["repository"], quote(item["source"], safe="/"), item["commit"]
-                )
                 try:
-                    metadata = json.loads(get(url))
-                    if metadata.get("type") != "file":
-                        raise ValueError("source must be a regular file")
-                    item["blob_sha"] = metadata["sha"]
-                    _hex(item["blob_sha"], 40)
-                    data = _raw(item, get)
-                except HTTPError as error:
-                    if not _limited(error):
+                    item["blob_sha"], data = _update_source_bytes(item, get)
+                except (HTTPError, PublicGitNotFound) as error:
+                    if automatic and (isinstance(error, PublicGitNotFound)
+                                      or error.code == 404):
+                        relocated = _relocated_source(lock["files"][index], commits[key], trees, get)
+                        if relocated is not None:
+                            old_source = item["source"]
+                            item["source"], expected_blob = relocated
+                            try:
+                                item["blob_sha"], data = _update_source_bytes(item, get)
+                            except (HTTPError, PublicGitNotFound) as relocated_error:
+                                if not (isinstance(relocated_error, PublicGitNotFound)
+                                        or relocated_error.code == 404):
+                                    raise
+                                relocated = None
+                            if relocated is not None:
+                                if item["blob_sha"] != expected_blob:
+                                    raise ValueError("relocated source does not match admitted tree")
+                                repointed.append({"destination": item["destination"],
+                                                  "from": old_source, "to": item["source"]})
+                        if relocated is None:
+                            held.add(key)
+                            stuck.append(item["destination"])
+                            receipts[key]["decision"] = "source_missing"
+                            continue
+                    elif _limited(error):
+                        resolved, snapshots[key] = _public_git_snapshot(key[0], commits[key], sources)
+                        if resolved != commits[key]:
+                            raise ValueError("public Git commit does not match resolved SHA")
+                    else:
                         raise
-                    resolved, snapshots[key] = _public_git_snapshot(key[0], commits[key], sources)
-                    if resolved != commits[key]:
-                        raise ValueError("public Git commit does not match resolved SHA")
             if key in snapshots:
                 item["blob_sha"], data = snapshots[key][item["source"]]
             item["sha256"] = hashlib.sha256(data).hexdigest()
@@ -763,12 +905,25 @@ def synchronize(manifest, root, mode, *, get=_get, only=None, to_ref=None):
                         raise ValueError("public Git blob does not match locked blob")
         _verify(item, data)
         pending.append((target, data))
+    if automatic and held:
+        blocked_paths = set()
+        for index, (a, b) in enumerate(zip(lock["files"], candidate["files"])):
+            if (b["repository"], b["ref"]) in held:
+                blocked_paths.add(_target(root, a["destination"]))
+                candidate["files"][index] = copy.deepcopy(a)
+        pending = [(target, data) for target, data in pending if target not in blocked_paths]
+        repointed = [row for row in repointed if _target(root, row["destination"]) not in blocked_paths]
     # Unchanged upstream bytes do not churn pins on unrelated upstream commits.
     if mode == "update" and selected is None:
         for key in commits:
+            if key in held:
+                continue
             # Pair rows by position (candidate is a copy of lock), so a ref moved by --to-ref still keeps its commit.
             pairs = [(a, b) for a, b in zip(lock["files"], candidate["files"]) if (b["repository"], b["ref"]) == key]
-            if all(a["blob_sha"] == b["blob_sha"] and a["sha256"] == b["sha256"] for a, b in pairs):
+            if all((a["source"], a["blob_sha"], a["sha256"]) ==
+                   (b["source"], b["blob_sha"], b["sha256"]) for a, b in pairs):
+                if automatic and receipts[key]["decision"] == "admitted":
+                    receipts[key]["decision"] = "unchanged_bytes"
                 for a, b in pairs:
                     b["commit"] = a["commit"]
     elif mode == "update":
@@ -778,6 +933,11 @@ def synchronize(manifest, root, mode, *, get=_get, only=None, to_ref=None):
                 candidate["files"][index] = copy.deepcopy(a)
     if mode == "update":
         validate(candidate)
+        if automatic:
+            for item in candidate["files"]:
+                receipt = receipts.get((item["repository"], item["ref"]))
+                if receipt is not None and receipt["decision"] == "admitted":
+                    receipt.setdefault("files", []).append(dict(item))
         encoded = (json.dumps(candidate, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
         if candidate != lock:
             pending.append((manifest, encoded))
@@ -806,7 +966,10 @@ def synchronize(manifest, root, mode, *, get=_get, only=None, to_ref=None):
             changed.append(target.relative_to(root).as_posix())
     if mode == "enroll":
         synchronize(manifest.relative_to(root).as_posix(), root, "check", get=get)
-    return {"schema": SCHEMA, "mode": mode, "changed_paths": changed}
+    result = {"schema": SCHEMA, "mode": mode, "changed_paths": changed}
+    if automatic:
+        result.update(upstream_ci=list(receipts.values()), repointed=repointed, stuck=stuck)
+    return result
 
 
 def recreate(manifest, root, *, get=_get):
@@ -2777,10 +2940,11 @@ def _write_child_heads_summary(report, summary_path):
     Path(summary_path).write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def follow_main(root, manifest="vendor.lock.json", *, get=_public_http_get):
+def follow_main(root, manifest="vendor.lock.json", *, get=_public_http_get, verify_main=None):
     """🔁 Move everything this checkout takes from the owner's own repositories onto their main.
 
-    - the lock: own rows get ``ref: "main"`` and ``update`` places main's bytes (unchanged bytes keep their commit);
+    - the lock: own rows follow ``main`` only after exact provider main-push CI succeeds;
+      held groups retain their old rows and bytes (unchanged bytes keep their commit);
     - ``.github/workflows/*.y*ml``: ``uses: <owner>/<repo>/…@<40-hex>`` becomes ``@main``, and a checkout's
       ``ref: <40-hex>`` after ``repository: <owner>/<repo>`` in the same mapping becomes ``ref: main``;
       an own ``git+https://github.com/<owner>/<repo>@<40-hex>`` (an ``env:`` install string, say) becomes ``@main``;
@@ -2790,61 +2954,27 @@ def follow_main(root, manifest="vendor.lock.json", *, get=_public_http_get):
       The same inline ``📌`` pin marker protects TOML declarations and excludes
       them from ``uv_upgrade`` (put the marker on the actual requirement/source line).
 
-    Other owners keep their pins. 🚚 A row whose source left main follows the move: the path on main
-    holding the pinned blob, else the only path with the same file name (listed in ``repointed``).
-    🧊 Otherwise it keeps (or goes back to) its pinned commit and is listed in ``stuck``.
+    Other owners keep their pins. A source removed from an admitted SHA can follow a unique
+    identical blob or a unique regular-file namesake at that same SHA (``repointed``).
+    Otherwise its entire group is held and listed in ``stuck``. Provider CI decisions and
+    exact run receipts are retained in ``upstream_ci``; only successful new candidates reach
+    the existing downstream check/push gate. The workflow and uv live-reference policy is unchanged.
     Returns what moved and ``uv_upgrade``: the packages taken from own git
     sources, for ``uv lock --upgrade-package`` (this stdlib tool never runs uv). Nothing is committed.
     The default getter sends ``GH_TOKEN``/``GITHUB_TOKEN`` to api.github.com when set (CI rate limits).
     """
     root = Path(root).resolve()
     owner = PARENT_REPOSITORY.split("/")[0]
-    result = {"lock": [], "workflows": [], "pyproject": False, "uv_upgrade": [], "repointed": [], "stuck": []}
-    trees = {}
-
-    def moved_to(item):
-        """Where a source that left main went: its pinned blob on main, else its only namesake."""
-        if item["repository"] not in trees:
-            tree = json.loads(get("https://api.github.com/repos/{}/git/trees/main?recursive=1".format(item["repository"])))
-            trees[item["repository"]] = [] if tree.get("truncated") else [
-                e for e in tree.get("tree", []) if isinstance(e, dict) and e.get("type") == "blob"]
-        blobs = trees[item["repository"]]
-        name = item["source"].rsplit("/", 1)[-1]
-        for found in ([e["path"] for e in blobs if e.get("sha") == item["blob_sha"]],
-                      [e["path"] for e in blobs if str(e.get("path", "")).rsplit("/", 1)[-1] == name]):
-            if len(found) == 1:
-                return found[0]
-        return None
+    result = {"lock": [], "workflows": [], "pyproject": False, "uv_upgrade": [],
+              "repointed": [], "stuck": [], "upstream_ci": []}
     manifest_path = root / manifest
     if manifest_path.is_file():
-        lock = validate(json.loads(manifest_path.read_text(encoding="utf-8")))
-        moved = False
-        for item in lock["files"]:
-            if item["repository"].split("/")[0].casefold() != owner.casefold():
-                continue
-            url = "https://api.github.com/repos/{}/contents/{}?ref=main".format(
-                item["repository"], quote(item["source"], safe="/"))
-            try:
-                get(url)
-            except (PublicGitNotFound, HTTPError) as error:  # gone from main: follow the move, else 🧊 keep the pin
-                if isinstance(error, HTTPError) and error.code != 404:
-                    raise
-                target = moved_to(item)
-                if target:
-                    result["repointed"].append({"destination": item["destination"], "from": item["source"], "to": target})
-                    item["source"], item["ref"], moved = target, "main", True
-                    continue
-                result["stuck"].append(item["destination"])
-                if item["ref"] != item["commit"]:
-                    item["ref"], moved = item["commit"], True
-                continue
-            if item["ref"] != "main":
-                item["ref"], moved = "main", True
-        if moved:
-            manifest_path.write_text(json.dumps(lock, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        result["lock"] = synchronize(manifest, root, "update", get=get)["changed_paths"]
-        if moved and manifest not in result["lock"]:
-            result["lock"].append(manifest)
+        if verify_main is None:
+            from ci_status import verify_provider_main
+            verify_main = verify_provider_main
+        updated = synchronize(manifest, root, "update", get=get, verify_main=verify_main)
+        result.update(lock=updated["changed_paths"], stuck=updated["stuck"],
+                      repointed=updated["repointed"], upstream_ci=updated["upstream_ci"])
     own = re.escape(owner)
     uses = re.compile(r"^(\s*(?:-\s*)?uses:\s*['\"]?" + own + r"/[^@\s'\"]+)@[0-9a-f]{40}\b", re.M | re.I)
     for path in sorted((root / ".github" / "workflows").glob("*.y*ml")):
