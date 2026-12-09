@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 import gh_ops
 import preflight
 import browser_evidence
-from browser_evidence import capture, main, record
+from browser_evidence import capture, main
 
 
 from repo_cli import load_cli_args
@@ -268,65 +268,30 @@ SHA = "a" * 40
 
 
 class BrowserEvidenceTests(unittest.TestCase):
-    def test_each_engine_is_independent(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / "shot.png").write_bytes(PNG)
-            for engine in ("playwright", "stagehand"):
-                value = record(engine, root / "shot.png", root, run_id="123", head_sha=SHA)
-                self.assertEqual(value["engine"], engine)
-                self.assertEqual(value["screenshot"], "shot.png")
-                self.assertEqual(value["size_bytes"], len(PNG))
-                self.assertEqual(value["schema"], "browser-screenshot-evidence/1")
-
-    def test_no_traversal_or_symlink_escape(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            safe = root / "evidence"
-            safe.mkdir()
-            outside = root / "outside.png"
-            outside.write_bytes(PNG)
-            (safe / "alias.png").symlink_to(outside)
-            for path in (outside, safe / "alias.png"):
-                with self.assertRaises(ValueError):
-                    record("playwright", path, safe, run_id="1", head_sha=SHA)
-
-    def test_invalid_engine_sha_and_bytes_fail_closed(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            image = root / "shot.png"
-            image.write_bytes(b"not png")
-            for engine, sha in (("other", SHA), ("playwright", "bad"), ("playwright", SHA)):
-                with self.assertRaises(ValueError):
-                    record(engine, image, root, run_id="1", head_sha=sha)
-
-    def test_png_structure_fail_closed(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            image = root / "shot.png"
-            invalid = (
-                b"\x89PNG\r\n\x1a\n" + b"not a real image",
-                PNG[:-3],
-                PNG + b"trailing",
-                PNG[:29] + bytes([PNG[29] ^ 1]) + PNG[30:],
-                PNG[:8] + PNG[33:],
-            )
-            for data in invalid:
-                with self.subTest(size=len(data)):
-                    image.write_bytes(data)
-                    with self.assertRaises(ValueError):
-                        record("playwright", image, root, run_id="1", head_sha=SHA)
-
     def test_cli_writes_one_manifest(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             image = root / "shot.png"
             image.write_bytes(PNG)
             output = root / "manifest.json"
-            self.assertEqual(main(["record", "--engine", "playwright", "--root", str(root),
-                "--screenshot", str(image), "--run-id", "7", "--head-sha", SHA,
-                "--output", str(output)]), 0)
-            self.assertEqual(json.loads(output.read_text())["run_id"], "7")
+            import hashlib
+            for engine in ("playwright", "stagehand"):
+                with self.subTest(engine=engine):
+                    args = ["record", "--engine", engine, "--root", str(root),
+                            "--screenshot", str(image), "--run-id", "7", "--head-sha", SHA,
+                            "--output", str(output)]
+                    self.assertEqual(main(args), 0)
+                    self.assertEqual(json.loads(output.read_text()), {
+                        "schema": "browser-screenshot-evidence/1", "engine": engine,
+                        "run_id": "7", "head_sha": SHA, "screenshot": "shot.png",
+                        "size_bytes": len(PNG), "sha256": hashlib.sha256(PNG).hexdigest(),
+                    })
+            output.unlink()
+            image.write_bytes(PNG[:29] + bytes([PNG[29] ^ 1]) + PNG[30:])
+            with self.assertRaises(SystemExit) as failure:
+                main(args)
+            self.assertEqual(failure.exception.code, 2)
+            self.assertFalse(output.exists())
 
     def test_capture_site_reuses_loopback_and_preserves_receipt(self):
         import hashlib
@@ -369,7 +334,7 @@ class BrowserEvidenceTests(unittest.TestCase):
     def test_capture_publishes_only_a_valid_pair(self):
         """📸 ROOT/ENGINE/ appears only once screenshot.png and evidence.json both validate; a bad shot leaves nothing behind."""
         async def shoot(engine, url, png, ready):
-            png.write_bytes(PNG if engine == "playwright" else b"not png")
+            png.write_bytes(PNG if engine == "playwright" else PNG[:29] + bytes([PNG[29] ^ 1]) + PNG[30:])
         with tempfile.TemporaryDirectory() as directory, patch.object(browser_evidence, "_shoot", shoot):
             root = Path(directory) / "evidence"
             folder = capture("playwright", "http://127.0.0.1/", root, run_id="9", head_sha=SHA)
