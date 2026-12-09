@@ -12,6 +12,7 @@ from pathlib import Path
 import vendor_sync
 
 SCHEMA = "vendor-consumers/1"
+REGISTRY_PATH = "vendor-consumers.json"
 _REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 
 
@@ -154,6 +155,18 @@ def _unique_json_object(pairs):
     return result
 
 
+def parse_registry(data):
+    """Decode the canonical registry; callers retain their existing validation boundary."""
+    if isinstance(data, bytes):
+        data = data.decode("utf-8")
+    return json.loads(data, object_pairs_hook=_unique_json_object)
+
+
+def load_registry(path=REGISTRY_PATH):
+    """Read a registry once, using the canonical parser."""
+    return parse_registry(Path(path).read_text(encoding="utf-8"))
+
+
 def loads_jsonl(text):
     """Resolve placement references and apply the existing topology validator."""
     lines = text.split("\n")
@@ -262,15 +275,56 @@ def compare(registry, lock, repository):
     return _compare_exact(registry, lock, repository)
 
 
+
+def parent_observation(root, commit):
+    """Project validated parent policy at one local, immutable Git revision.
+
+    This is an on-demand interchange document, never a second registry.
+    """
+    import vendor_catalog
+
+    vendor_sync._hex(commit, 40)
+    argv = ["git", "-C", str(Path(root).resolve()), "show"]
+
+    def read(path):
+        return vendor_sync._git_run(argv + [commit + ":" + path])
+
+    registry = validate(parse_registry(read(REGISTRY_PATH)))
+    catalog = vendor_catalog.validate(json.loads(read("vendor-catalog.json"),
+                                                 object_pairs_hook=_unique_json_object))
+    heads = vendor_sync.validate_child_heads(json.loads(read("child-heads.json"),
+                                                       object_pairs_hook=_unique_json_object))
+    used = {(entry["repository"], entry["source"], REGISTRY_PATH)
+            for consumer in registry["consumers"] for entry in consumer["entries"]}
+    return {
+        "schema": "vendor-parent-observation/1",
+        "repository": vendor_sync.PARENT_REPOSITORY,
+        "ref": commit,
+        "commit": commit,
+        "errors": {},
+        "catalog": [{"repository": tool["repository"], "source": tool["source"], "explicit": True}
+                    for tool in catalog["tools"]],
+        "consumed": [list(row) for row in sorted(used)],
+        "heads": sorted(heads["heads"]),
+    }
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("validate", "compare", "normalize"),help="validate, compare with --lock, or emit a normalized JSONL migration candidate")
-    parser.add_argument("--registry", default="vendor-consumers.json",help="vendor consumer registry JSON (default: %(default)s)")
+    parser.add_argument("mode", choices=("validate", "compare", "normalize", "observe"),help="validate, compare with --lock, normalize to JSONL, or project parent observations")
+    parser.add_argument("--registry", default=REGISTRY_PATH,help="vendor consumer registry (default: %(default)s)")
     parser.add_argument("--consumer",help="consumer repository, OWNER/REPO (compare)")
     parser.add_argument("--lock",help="consumer vendor lock to compare (compare)")
+    parser.add_argument("--root", default=".",help="local parent checkout (observe)")
+    parser.add_argument("--commit",help="exact parent commit SHA (observe)")
     args = parser.parse_args(argv)
     try:
-        registry = json.loads(Path(args.registry).read_text(encoding="utf-8"))
+        if args.mode == "observe":
+            if args.registry != REGISTRY_PATH:
+                raise ValueError("observe requires the canonical registry")
+            print(json.dumps(parent_observation(args.root, args.commit), ensure_ascii=False))
+            return 0
+        registry = load_registry(args.registry)
         if args.mode == "normalize":
             candidate = dumps_jsonl(registry)
             if loads_jsonl(candidate) != registry:

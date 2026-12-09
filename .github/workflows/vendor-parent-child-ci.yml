@@ -10,6 +10,7 @@ on:
       - "vendor-consumers.json"
       - "vendor-catalog.json"
       - "tools/vendor_sync.py"
+      - "tools/vendor_consumers.py"
       - "vendor.lock.json"
       - "vendor/**"
       - "templates/vendor-child-ci.workflow.yml"
@@ -67,7 +68,7 @@ jobs:
         # New enrollments remain report-only for PRs against the exact base registry.
         run: >-
           python -S tools/vendor_sync.py run-parent-child-ci --root .
-          --registry vendor-consumers.json --heads child-heads.json
+          --heads child-heads.json
           --summary "$GITHUB_STEP_SUMMARY" --skip-source-diff --pr-validation
           --pr-base-sha "$PR_BASE_SHA"
       - name: Unit regressions (offline)
@@ -102,7 +103,6 @@ jobs:
           set -euo pipefail
           python -S tools/vendor_sync.py run-parent-child-ci \
             --root . \
-            --registry vendor-consumers.json \
             --heads child-heads.json \
             --summary "$GITHUB_STEP_SUMMARY" \
             --autofix

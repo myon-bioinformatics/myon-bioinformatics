@@ -364,7 +364,7 @@ def test_parent_ci_scope_and_base_registry_are_exact(monkeypatch, tmp_path):
     assert sync.parent_child_ci_scope(tmp_path, sha)
     assert sync.parent_ci_base_registry(tmp_path, sha) == {"consumers": []}
     assert sha + "...HEAD" in calls[0] and "--no-renames" in calls[0]
-    assert sha + ":vendor-consumers.json" in calls[1]
+    assert sha + ":" + consumers.REGISTRY_PATH in calls[1]
     with pytest.raises(ValueError):
         sync.parent_child_ci_scope(tmp_path, "main")
     monkeypatch.setattr(sync, "_git_run", lambda *a, **k: b"docs/readme.md\0")
@@ -730,7 +730,7 @@ def test_current_registration_has_no_retired_identities():
     """
     root = Path(__file__).resolve().parents[1]
     old = {pair[0].casefold() for pair in PAIRS}
-    registry = json.loads((root / 'vendor-consumers.json').read_text())
+    registry = consumers.load_registry(root / consumers.REGISTRY_PATH)
     heads = json.loads((root / 'child-heads.json').read_text())
     catalog = json.loads((root / 'vendor-catalog.json').read_text())
     def check(value, history=False):
@@ -877,3 +877,58 @@ def test_write_inside_replace_window_remains_unsupported(tmp_path, monkeypatch):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_canonical_registry_reader_preserves_raw_topology_and_rejects_duplicate_keys(tmp_path):
+    source = ROOT / consumers.REGISTRY_PATH
+    original = json.loads(source.read_text(encoding="utf-8"))
+    assert consumers.load_registry(source) == original
+    assert consumers.parse_registry(source.read_bytes()) == original
+    bad = tmp_path / "registry.json"
+    bad.write_text('{"schema":"vendor-consumers/1","consumers":[],"consumers":[]}', encoding="utf-8")
+    with pytest.raises(ValueError, match="duplicate JSON field"):
+        consumers.load_registry(bad)
+    with pytest.raises(UnicodeError):
+        consumers.parse_registry(b"\xff")
+
+
+def test_parent_observation_uses_only_one_immutable_revision(monkeypatch, capsys):
+    sha = "b" * 40
+    paths = (consumers.REGISTRY_PATH, "vendor-catalog.json", "child-heads.json")
+    reads = []
+
+    def git(argv):
+        reads.append(argv)
+        revision, path = argv[-1].split(":", 1)
+        assert revision == sha and path in paths
+        assert argv[0] == "git" and argv[-2] == "show"
+        return (ROOT / path).read_bytes()
+
+    monkeypatch.setattr(sync, "_git_run", git)
+    result = consumers.parent_observation(ROOT, sha)
+    assert result["schema"] == "vendor-parent-observation/1"
+    assert result["repository"] == sync.PARENT_REPOSITORY
+    assert result["ref"] == result["commit"] == sha and not result["errors"]
+    registry = consumers.validate(consumers.load_registry(ROOT / consumers.REGISTRY_PATH))
+    expected = {(entry["repository"], entry["source"], consumers.REGISTRY_PATH)
+                for row in registry["consumers"] for entry in row["entries"]}
+    assert {tuple(row) for row in result["consumed"]} == expected
+    assert len(result["consumed"]) == len(expected)
+    assert [args[-1] for args in reads] == [sha + ":" + path for path in paths]
+    assert consumers.main(["observe", "--root", str(ROOT), "--commit", sha]) == 0
+    assert json.loads(capsys.readouterr().out) == result
+    before = len(reads)
+    with pytest.raises(ValueError):
+        consumers.parent_observation(ROOT, "main")
+    assert len(reads) == before
+
+
+def test_parent_observation_invalid_source_fails_without_partial_evidence(monkeypatch, capsys):
+    def git(argv):
+        path = argv[-1].split(":", 1)[1]
+        return b"{}" if path == "vendor-catalog.json" else (ROOT / path).read_bytes()
+
+    monkeypatch.setattr(sync, "_git_run", git)
+    assert consumers.main(["observe", "--root", str(ROOT), "--commit", "c" * 40]) == 2
+    output = capsys.readouterr()
+    assert not output.out and "vendor-consumers:" in output.err
