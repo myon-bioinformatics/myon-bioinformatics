@@ -4,7 +4,7 @@ on:
   pull_request:
     paths:
       - "vendor-catalog.json"
-      - "vendor-consumers.json"
+      - "vendor-consumers.jsonl"
       - "tools/vendor_catalog.py"
       - "tools/vendor_consumers.py"
       - "tools/vendor_fleet_plan.py"
@@ -21,7 +21,7 @@ on:
     branches: [main]
     paths:
       - "vendor-catalog.json"
-      - "vendor-consumers.json"
+      - "vendor-consumers.jsonl"
       - "tools/vendor_catalog.py"
       - "tools/vendor_consumers.py"
       - "tools/vendor_fleet_plan.py"
