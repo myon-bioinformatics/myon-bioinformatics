@@ -3,6 +3,11 @@ revision = 5
 requires-python = ">=3.12"
 
 [[package]]
+name = "browsertestkit"
+version = "0.1.0"
+source = { git = "https://github.com/myon-bioinformatics/BrowserTestKit?rev=main#d67588cb45d138a73cd235c378f2f2e4aec2a2cd" }
+
+[[package]]
 name = "colorama"
 version = "0.4.6"
 source = { registry = "https://pypi.org/simple" }
@@ -137,6 +142,9 @@ version = "0.0.0"
 source = { virtual = "." }
 
 [package.dev-dependencies]
+browser = [
+    { name = "browsertestkit" },
+]
 dev = [
     { name = "coverage" },
     { name = "pip" },
@@ -154,6 +162,7 @@ pytest-only = [
 [package.metadata]
 
 [package.metadata.requires-dev]
+browser = [{ name = "browsertestkit", git = "https://github.com/myon-bioinformatics/BrowserTestKit?rev=main" }]
 dev = [
     { name = "coverage", specifier = ">=7" },
     { name = "pip", specifier = ">=23" },

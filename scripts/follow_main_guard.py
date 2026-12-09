@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import runpy
 from pathlib import Path
 import shutil
 import signal
@@ -68,6 +69,23 @@ def load_sources(path: Path | None, record: dict) -> None:
             record["sources"] = json.loads(path.read_text(encoding="utf-8"))
         except (ValueError, OSError) as error:
             raise GuardError("invalid follow-main evidence") from error
+
+
+def verify_vendor_publication(remote: str, args, record: dict) -> None:
+    """Bind final root vendor lock to source CI and exact admitted rows."""
+    manifest = Path("vendor.lock.json")
+    if not manifest.exists() and not manifest.is_symlink():
+        return
+    reports = [*record.get("source_history", []), record.get("sources", {})]
+    try:
+        baseline = None
+        if git("ls-tree", remote, "--", str(manifest)).stdout:
+            baseline = json.loads(git("show", remote + ":" + str(manifest)).stdout)
+        verify = runpy.run_path(str(args.vendor_sync))["verify_follow_main_adoptions"]
+        record["vendor_adoptions"] = verify(Path.cwd(), baseline, reports)
+        record["vendor_adoptions_base_sha"] = remote
+    except (ValueError, OSError, KeyError, TypeError, AttributeError) as error:
+        raise GuardError("vendor publication gate: " + str(error)) from error
 
 
 def archive_history_attempt(record: dict, remote: str) -> None:
@@ -351,6 +369,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--source-sha", required=True)
     parser.add_argument("--tool-sha", required=True)
     parser.add_argument("--follow-json", type=Path)
+    parser.add_argument("--vendor-sync", type=Path,
+                        default=Path(__file__).resolve().parents[1] / "tools/vendor_sync.py")
     parser.add_argument("--max-attempts", type=int, default=3)
     args = parser.parse_args(argv)
     started = time.monotonic()
@@ -434,6 +454,8 @@ def main(argv: list[str] | None = None) -> int:
                                              str(args.regenerate)])
                     if result.returncode:
                         raise GuardError("regeneration after rebase failed")
+                    record.setdefault("source_history", []).append(record.pop("sources", {}))
+                    load_sources(args.follow_json, record)
                     changed = prepare()
                     if changed:
                         commit_candidate(amend=True)
@@ -453,12 +475,14 @@ def main(argv: list[str] | None = None) -> int:
                     record["conflict_phase"] = "before_check"
                     record["retry_count"] += 1
                     continue
+                remote = latest
                 if not run_check(os.environ.get("CHECK", ""), record, expected_main=latest):
                     record["conflict_phase"] = "during_check"
                     record["retry_count"] += 1
                     continue
             if dirty() or sha("HEAD^{tree}") != record["validated_tree_sha"]:
                 raise GuardError("final tree differs from validated tree")
+            verify_vendor_publication(remote, args, record)
             record["final_commit_sha"] = sha("HEAD")
             record["final_tree_sha"] = sha("HEAD^{tree}")
             pushed = git("push", "origin", record["final_commit_sha"] + ":refs/heads/main", check=False)

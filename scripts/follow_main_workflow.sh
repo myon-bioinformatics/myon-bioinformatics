@@ -7,7 +7,14 @@ prepare() {
   local tool_sha
   tool_sha=$(git -C "$FOLLOW_MAIN_TOOLS" rev-parse HEAD)
   printf '%s\n' "$tool_sha" > "$RUNNER_TEMP/follow-main-tool-sha.txt"
-  git -C "$FOLLOW_MAIN_TOOLS" show "$tool_sha:tools/vendor_sync.py" > "$RUNNER_TEMP/vendor_sync.py"
+  # Stage one trusted parent revision, including its locked observation
+  # provider. Candidate vendor updates must not replace the gate executing them.
+  local tool_root="$RUNNER_TEMP/follow-main-tools"
+  mkdir -p "$tool_root/tools" "$tool_root/vendor"
+  local path
+  for path in tools/vendor_sync.py tools/ci_status.py tools/repo_cli.py vendor/gh_identity.py vendor/cli_args.py; do
+    git -C "$FOLLOW_MAIN_TOOLS" show "$tool_sha:$path" > "$tool_root/$path"
+  done
   git -C "$FOLLOW_MAIN_TOOLS" show "$tool_sha:tools/vendor_stage.py" > "$RUNNER_TEMP/vendor_stage.py"
   git -C "$FOLLOW_MAIN_TOOLS" show "$tool_sha:scripts/follow_main_guard.py" > "$RUNNER_TEMP/follow_main_guard.py"
   git -C "$FOLLOW_MAIN_TOOLS" show "$tool_sha:scripts/follow_main_workflow.sh" > "$RUNNER_TEMP/follow-main-regenerate.sh"
@@ -17,7 +24,7 @@ prepare() {
 regenerate() {
   # History-bearing work must start from the clean event checkout, before vendor edits.
   if [[ -n "${BEFORE:-}" ]]; then bash -euo pipefail -c "$BEFORE"; fi
-  python -S "$RUNNER_TEMP/vendor_sync.py" follow-main --root . > "$RUNNER_TEMP/follow.json"
+  python -E -S "$RUNNER_TEMP/follow-main-tools/tools/vendor_sync.py" follow-main --root . > "$RUNNER_TEMP/follow.json"
   mapfile -t upgrade < <(python -S -c '
   import json,os
   doc=json.load(open(os.path.join(os.environ["RUNNER_TEMP"],"follow.json")))
@@ -39,7 +46,7 @@ stage() {
     test ! -e .vendor-sync-tools
     test ! -L .vendor-sync-tools
     mkdir -p .vendor-sync-tools/tools
-    cp "$RUNNER_TEMP/vendor_sync.py" .vendor-sync-tools/tools/vendor_sync.py
+    cp "$RUNNER_TEMP/follow-main-tools/tools/vendor_sync.py" .vendor-sync-tools/tools/vendor_sync.py
     cp "$RUNNER_TEMP/vendor_stage.py" .vendor-sync-tools/tools/vendor_stage.py
   else
     # git grep: 1 means no matching staging contract; other errors are fatal.
@@ -54,8 +61,9 @@ gate() {
     --regenerate "$RUNNER_TEMP/follow-main-regenerate.sh" \
     --source-sha "$(cat "$RUNNER_TEMP/follow-main-source.txt")" \
     --tool-sha "$(cat "$RUNNER_TEMP/follow-main-tool-sha.txt")" \
-    --follow-json "$RUNNER_TEMP/follow.json"
-  # 🧊 A source gone from main with no single successor stays pinned: the rest still lands, the run goes red.
+    --follow-json "$RUNNER_TEMP/follow.json" \
+    --vendor-sync "$RUNNER_TEMP/follow-main-tools/tools/vendor_sync.py"
+  # A missing successor remains pinned; other verified updates may land first.
   python -S - "$RUNNER_TEMP/follow.json" <<'PY'
 import json, sys
 stuck = json.load(open(sys.argv[1], encoding="utf-8")).get("stuck", [])

@@ -101,6 +101,11 @@
           "source": "cli_args.py",
           "destination": "vendor/cli_args.py",
           "license": "vendor/cli_args-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/xprobe",
+          "source": "docs/direct-runtime.md",
+          "destination": "docs/direct-runtime.md"
         }
       ]
     },
@@ -140,6 +145,11 @@
           "source": "cli_args.py",
           "destination": "vendor/cli_args.py",
           "license": "vendor/cli_args-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/myon-bioinformatics",
+          "source": "templates/AGENTS.md",
+          "destination": "AGENTS.md"
         }
       ]
     },
@@ -149,7 +159,7 @@
       "entries": [
         {
           "repository": "myon-bioinformatics/MAKIMONO",
-          "source": "src/makimono/github_public_resolver.py",
+          "source": "makimonolib/github_public_resolver.py",
           "destination": "vendor/github_public_resolver.py",
           "license": "vendor/MAKIMONO-LICENSE"
         },
@@ -188,7 +198,7 @@
       "entries": [
         {
           "repository": "myon-bioinformatics/MAKIMONO",
-          "source": "src/makimono/github_public_resolver.py",
+          "source": "makimonolib/github_public_resolver.py",
           "destination": "vendor/github_public_resolver.py",
           "license": "vendor/MAKIMONO-LICENSE"
         },
@@ -218,6 +228,16 @@
           "source": "cli_args.py",
           "destination": "vendor/cli_args.py",
           "license": "vendor/cli_args-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/myon-bioinformatics",
+          "source": "tests/fixtures/lean/lean-toolchain",
+          "destination": "formal/lean-toolchain"
+        },
+        {
+          "repository": "myon-bioinformatics/myon-bioinformatics",
+          "source": "templates/AGENTS.md",
+          "destination": "AGENTS.md"
         }
       ]
     },
@@ -280,6 +300,36 @@
           "repository": "myon-bioinformatics/CaChereCyCle",
           "source": "LICENSE",
           "destination": "makimonolib/_cacherecycle-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/myon-bioinformatics",
+          "source": "tests/fixtures/lean/lean-toolchain",
+          "destination": "formal/lean-toolchain"
+        },
+        {
+          "repository": "myon-bioinformatics/PySaiyanWeBoo",
+          "source": "tests/fixtures/source/ditto.json",
+          "destination": "fixtures/pokeapi/ditto.json"
+        },
+        {
+          "repository": "myon-bioinformatics/PySaiyanWeBoo",
+          "source": "tests/fixtures/source/pokeapi.spec.json",
+          "destination": "fixtures/pokeapi/pokeapi.spec.json"
+        },
+        {
+          "repository": "myon-bioinformatics/SakAnalytics",
+          "source": "LICENSE",
+          "destination": "vendor/SakAnalytics-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/SakAnalytics",
+          "source": "sakalib/team_season.sql",
+          "destination": "tests/fixtures/team_season.sql"
+        },
+        {
+          "repository": "myon-bioinformatics/myon-bioinformatics",
+          "source": "templates/AGENTS.md",
+          "destination": "AGENTS.md"
         }
       ]
     },
@@ -358,6 +408,11 @@
           "repository": "myon-bioinformatics/myon-bioinformatics",
           "source": "tools/ci_setup_junit.py",
           "destination": "vendor/ci_setup_junit.py"
+        },
+        {
+          "repository": "myon-bioinformatics/myon-bioinformatics",
+          "source": "templates/AGENTS.md",
+          "destination": "AGENTS.md"
         }
       ]
     },
@@ -396,6 +451,11 @@
           "repository": "myon-bioinformatics/myon-bioinformatics",
           "source": "tools/fleet_check.py",
           "destination": "vendor/fleet_check.py"
+        },
+        {
+          "repository": "myon-bioinformatics/myon-bioinformatics",
+          "source": "tests/fixtures/lean/lean-toolchain",
+          "destination": "formal/lean-toolchain"
         }
       ]
     },
@@ -430,6 +490,16 @@
           "source": "makimonolib/pyodide.py",
           "destination": "pswlib/makimono_pyodide.py",
           "license": "vendor/MAKIMONO-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/BrowserTestKit",
+          "source": "fixtures/page_text/alpine-code-dom.json",
+          "destination": "docs/evidence/alpine-code-dom.json"
+        },
+        {
+          "repository": "myon-bioinformatics/BrowserTestKit",
+          "source": "fixtures/page_text/deno-doc-dom.json",
+          "destination": "docs/evidence/deno-doc-dom.json"
         }
       ]
     },
@@ -490,6 +560,11 @@
           "repository": "myon-bioinformatics/yourself",
           "source": "LICENSE",
           "destination": "vendor/yourself-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/myon-bioinformatics",
+          "source": "templates/AGENTS.md",
+          "destination": "AGENTS.md"
         }
       ]
     },
@@ -554,13 +629,23 @@
         },
         {
           "repository": "myon-bioinformatics/MAKIMONO",
-          "source": "src/makimono/browser_entry.py",
+          "source": "makimonolib/browser_entry.py",
           "destination": "vendor/browser_entry.py"
         },
         {
           "repository": "myon-bioinformatics/MAKIMONO",
           "source": "LICENSE",
           "destination": "vendor/makimono-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/myon-bioinformatics",
+          "source": "tests/fixtures/lean/lean-toolchain",
+          "destination": "formal/lean-toolchain"
+        },
+        {
+          "repository": "myon-bioinformatics/myon-bioinformatics",
+          "source": "templates/AGENTS.md",
+          "destination": "AGENTS.md"
         }
       ]
     },
@@ -627,6 +712,11 @@
           "source": "xprobe.py",
           "destination": "vendor/xprobe.py",
           "license": "vendor/xprobe-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/myon-bioinformatics",
+          "source": "templates/AGENTS.md",
+          "destination": "AGENTS.md"
         }
       ]
     },
@@ -654,6 +744,11 @@
           "source": "cli_args.py",
           "destination": "vendor/cli_args.py",
           "license": "vendor/cli_args-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/myon-bioinformatics",
+          "source": "templates/AGENTS.md",
+          "destination": "AGENTS.md"
         }
       ]
     },
@@ -680,6 +775,16 @@
           "repository": "myon-bioinformatics/cli_args",
           "source": "cli_args.py",
           "destination": "vendor/cli_args.py"
+        },
+        {
+          "repository": "myon-bioinformatics/myon-bioinformatics",
+          "source": "tests/fixtures/lean/lean-toolchain",
+          "destination": "formal/lean-toolchain"
+        },
+        {
+          "repository": "myon-bioinformatics/myon-bioinformatics",
+          "source": "templates/AGENTS.md",
+          "destination": "AGENTS.md"
         }
       ]
     },
@@ -694,7 +799,7 @@
         },
         {
           "repository": "myon-bioinformatics/MAKIMONO",
-          "source": "src/makimono/adapters/html_snapshot.py",
+          "source": "makimonolib/adapters/html_snapshot.py",
           "destination": "tools/vendor/lab/html_snapshot.py"
         },
         {
@@ -784,18 +889,29 @@
           "license": "vendor/queryu-LICENSE"
         },
         {
+          "repository": "myon-bioinformatics/Ironmate",
+          "source": "ironlib/music_xml.py",
+          "destination": "vendor/ironlib/music_xml.py",
+          "license": "vendor/ironmate-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/Ironmate",
+          "source": "ironlib/xml_structure.py",
+          "destination": "vendor/ironlib/xml_structure.py"
+        },
+        {
           "repository": "myon-bioinformatics/MAKIMONO",
-          "source": "src/makimono/mcp_inprocess.py",
+          "source": "makimonolib/mcp_inprocess.py",
           "destination": "tools/vendor/lab/mcp_inprocess.py"
         },
         {
           "repository": "myon-bioinformatics/MAKIMONO",
-          "source": "src/makimono/wave_lab.py",
+          "source": "makimonolib/wave_lab.py",
           "destination": "tools/vendor/lab/wave_lab.py"
         },
         {
           "repository": "myon-bioinformatics/MAKIMONO",
-          "source": "src/makimono/browser_entry.py",
+          "source": "makimonolib/browser_entry.py",
           "destination": "vendor/browser_entry.py"
         },
         {
@@ -814,6 +930,11 @@
           "source": "pythlib/conditions.py",
           "destination": "vendor/pythdragoras_conditions.py",
           "license": "vendor/pythdragoras-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/myon-bioinformatics",
+          "source": "templates/AGENTS.md",
+          "destination": "AGENTS.md"
         }
       ]
     },
@@ -880,6 +1001,11 @@
           "repository": "myon-bioinformatics/myon-bioinformatics",
           "source": "tools/py_launch.cjs",
           "destination": "vendor/py_launch.cjs"
+        },
+        {
+          "repository": "myon-bioinformatics/myon-bioinformatics",
+          "source": "templates/AGENTS.md",
+          "destination": "AGENTS.md"
         }
       ]
     },
@@ -901,6 +1027,16 @@
           "repository": "myon-bioinformatics/xprobe",
           "source": "xprobe.py",
           "destination": "vendor/xprobe.py"
+        },
+        {
+          "repository": "myon-bioinformatics/xprobe",
+          "source": "tests/fixtures/emoji_corpus.txt",
+          "destination": "tests/cases/emoji_corpus.txt"
+        },
+        {
+          "repository": "myon-bioinformatics/myon-bioinformatics",
+          "source": "templates/AGENTS.md",
+          "destination": "AGENTS.md"
         }
       ]
     },
@@ -939,6 +1075,16 @@
           "repository": "myon-bioinformatics/SciSeqInfSuites",
           "source": "ssislib/thermal_reference.py",
           "destination": "vendor/ssis_thermal_reference.py"
+        },
+        {
+          "repository": "myon-bioinformatics/myon-bioinformatics",
+          "source": "tests/fixtures/lean/lean-toolchain",
+          "destination": "formal/lean-toolchain"
+        },
+        {
+          "repository": "myon-bioinformatics/myon-bioinformatics",
+          "source": "templates/AGENTS.md",
+          "destination": "AGENTS.md"
         }
       ]
     },
@@ -1004,6 +1150,16 @@
           "repository": "myon-bioinformatics/PythDRagoras",
           "source": "pythlib/conditions.py",
           "destination": "ontautology_shared/pyth_conditions.py"
+        },
+        {
+          "repository": "myon-bioinformatics/myon-bioinformatics",
+          "source": "tests/fixtures/lean/lean-toolchain",
+          "destination": "formal/lean-toolchain"
+        },
+        {
+          "repository": "myon-bioinformatics/myon-bioinformatics",
+          "source": "templates/AGENTS.md",
+          "destination": "AGENTS.md"
         }
       ]
     },
@@ -1064,6 +1220,11 @@
           "repository": "myon-bioinformatics/myon-bioinformatics",
           "source": "tools/py_launch.cjs",
           "destination": "vendor/py_launch.cjs"
+        },
+        {
+          "repository": "myon-bioinformatics/myon-bioinformatics",
+          "source": "templates/AGENTS.md",
+          "destination": "AGENTS.md"
         }
       ]
     },
@@ -1110,6 +1271,11 @@
           "repository": "myon-bioinformatics/xprobe",
           "source": "xprobe.py",
           "destination": "tests/xprobe.py"
+        },
+        {
+          "repository": "myon-bioinformatics/myon-bioinformatics",
+          "source": "templates/AGENTS.md",
+          "destination": "AGENTS.md"
         }
       ]
     },
@@ -1161,6 +1327,292 @@
           "repository": "myon-bioinformatics/CaChereCyCle",
           "source": "LICENSE",
           "destination": "vendor/CCCC-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/myon-bioinformatics",
+          "source": "tests/fixtures/lean/lean-toolchain",
+          "destination": "formal/lean-toolchain"
+        },
+        {
+          "repository": "myon-bioinformatics/myon-bioinformatics",
+          "source": "templates/AGENTS.md",
+          "destination": "AGENTS.md"
+        }
+      ]
+    },
+    {
+      "repository": "myon-bioinformatics/CaChereCyCle",
+      "lock": "vendor.lock.json",
+      "entries": [
+        {
+          "repository": "myon-bioinformatics/cli_args",
+          "source": "cli_args.py",
+          "destination": "vendor/cli_args.py"
+        },
+        {
+          "repository": "myon-bioinformatics/cli_args",
+          "source": "LICENSE",
+          "destination": "vendor/cli_args-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/xprobe",
+          "source": "xprobe.py",
+          "destination": "vendor/xprobe.py"
+        },
+        {
+          "repository": "myon-bioinformatics/xprobe",
+          "source": "LICENSE",
+          "destination": "vendor/xprobe-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/myon-bioinformatics",
+          "source": "tests/fixtures/lean/lean-toolchain",
+          "destination": "formal/lean-toolchain"
+        },
+        {
+          "repository": "myon-bioinformatics/myon-bioinformatics",
+          "source": "templates/AGENTS.md",
+          "destination": "AGENTS.md"
+        }
+      ]
+    },
+    {
+      "repository": "myon-bioinformatics/ONTO",
+      "lock": "vendor.lock.json",
+      "entries": [
+        {
+          "repository": "myon-bioinformatics/myon-bioinformatics",
+          "source": "tools/fleet_check.py",
+          "destination": "vendor/fleet_check.py"
+        },
+        {
+          "repository": "myon-bioinformatics/cli_args",
+          "source": "cli_args.py",
+          "destination": "vendor/cli_args.py"
+        },
+        {
+          "repository": "myon-bioinformatics/cli_args",
+          "source": "LICENSE",
+          "destination": "vendor/cli_args-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/xprobe",
+          "source": "scripts/branch_trace.py",
+          "destination": "vendor/branch_trace.py"
+        },
+        {
+          "repository": "myon-bioinformatics/xprobe",
+          "source": "LICENSE",
+          "destination": "vendor/xprobe-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/PythDRagoras",
+          "source": "pythlib/conditions.py",
+          "destination": "vendor/pythdragoras_conditions.py"
+        },
+        {
+          "repository": "myon-bioinformatics/PythDRagoras",
+          "source": "LICENSE",
+          "destination": "vendor/pythdragoras-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/myon-bioinformatics",
+          "source": "tests/fixtures/lean/lean-toolchain",
+          "destination": "formal/lean-toolchain"
+        },
+        {
+          "repository": "myon-bioinformatics/myon-bioinformatics",
+          "source": "templates/AGENTS.md",
+          "destination": "AGENTS.md"
+        }
+      ]
+    },
+    {
+      "repository": "myon-bioinformatics/QueRyu",
+      "lock": "vendor.lock.json",
+      "entries": [
+        {
+          "repository": "myon-bioinformatics/myon-bioinformatics",
+          "source": "tools/fleet_check.py",
+          "destination": "vendor/fleet_check.py"
+        },
+        {
+          "repository": "myon-bioinformatics/cli_args",
+          "source": "cli_args.py",
+          "destination": "vendor/cli_args.py"
+        },
+        {
+          "repository": "myon-bioinformatics/cli_args",
+          "source": "LICENSE",
+          "destination": "vendor/cli_args-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/CaChereCyCle",
+          "source": "cacherecycle.py",
+          "destination": "vendor/cacherecycle.py"
+        },
+        {
+          "repository": "myon-bioinformatics/CaChereCyCle",
+          "source": "LICENSE",
+          "destination": "vendor/CaChereCyCle-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/gh_identity",
+          "source": "gh_identity.py",
+          "destination": "vendor/gh_identity.py"
+        },
+        {
+          "repository": "myon-bioinformatics/gh_identity",
+          "source": "LICENSE",
+          "destination": "vendor/gh_identity-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/xprobe",
+          "source": "xprobe.py",
+          "destination": "vendor/xprobe.py"
+        },
+        {
+          "repository": "myon-bioinformatics/xprobe",
+          "source": "LICENSE",
+          "destination": "vendor/xprobe-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/myon-bioinformatics",
+          "source": "templates/AGENTS.md",
+          "destination": "AGENTS.md"
+        }
+      ]
+    },
+    {
+      "repository": "myon-bioinformatics/TalkCompress",
+      "lock": "vendor.lock.json",
+      "entries": [
+        {
+          "repository": "myon-bioinformatics/myon-bioinformatics",
+          "source": "tools/fleet_check.py",
+          "destination": "vendor/fleet_check.py"
+        },
+        {
+          "repository": "myon-bioinformatics/cli_args",
+          "source": "cli_args.py",
+          "destination": "vendor/cli_args.py"
+        },
+        {
+          "repository": "myon-bioinformatics/cli_args",
+          "source": "LICENSE",
+          "destination": "vendor/cli_args-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/ONTO",
+          "source": "ontolib/typed_graph.py",
+          "destination": "vendor/onto_typed_graph.py"
+        },
+        {
+          "repository": "myon-bioinformatics/ONTO",
+          "source": "LICENSE",
+          "destination": "vendor/onto-typed-graph-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/xprobe",
+          "source": "xprobe.py",
+          "destination": "vendor/xprobe.py"
+        },
+        {
+          "repository": "myon-bioinformatics/xprobe",
+          "source": "LICENSE",
+          "destination": "vendor/xprobe-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/myon-bioinformatics",
+          "source": "tests/fixtures/lean/lean-toolchain",
+          "destination": "formal/lean-toolchain"
+        },
+        {
+          "repository": "myon-bioinformatics/MAKIMONO",
+          "source": "fixtures/budget_compression/templates/minicpm5_nonthinking.jinja",
+          "destination": "shared/l3_templates/minicpm5_nonthinking.jinja"
+        }
+      ]
+    },
+    {
+      "repository": "myon-bioinformatics/OneLaunchNumerousModules",
+      "lock": "vendor.lock.json",
+      "entries": [
+        {
+          "repository": "myon-bioinformatics/myon-bioinformatics",
+          "source": "tools/fleet_check.py",
+          "destination": "vendor/fleet_check.py"
+        },
+        {
+          "repository": "myon-bioinformatics/cli_args",
+          "source": "cli_args.py",
+          "destination": "vendor/cli_args.py"
+        },
+        {
+          "repository": "myon-bioinformatics/cli_args",
+          "source": "LICENSE",
+          "destination": "vendor/cli_args-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/myon-bioinformatics",
+          "source": "templates/AGENTS.md",
+          "destination": "AGENTS.md"
+        }
+      ]
+    },
+    {
+      "repository": "myon-bioinformatics/DRAgoWing",
+      "lock": "vendor.lock.json",
+      "entries": [
+        {
+          "repository": "myon-bioinformatics/cli_args",
+          "source": "LICENSE",
+          "destination": "vendor/cli_args/LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/gh_identity",
+          "source": "LICENSE",
+          "destination": "vendor/gh_identity/LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/PythDRagoras",
+          "source": "LICENSE",
+          "destination": "vendor/pythdragoras/LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/cli_args",
+          "source": "cli_args.py",
+          "destination": "vendor/cli_args/cli_args.py"
+        },
+        {
+          "repository": "myon-bioinformatics/myon-bioinformatics",
+          "source": "tools/fleet_check.py",
+          "destination": "vendor/fleet_check.py"
+        },
+        {
+          "repository": "myon-bioinformatics/gh_identity",
+          "source": "gh_identity.py",
+          "destination": "vendor/gh_identity/gh_identity.py"
+        },
+        {
+          "repository": "myon-bioinformatics/markdown",
+          "source": "markdown.py",
+          "destination": "vendor/markdown/markdown.py"
+        },
+        {
+          "repository": "myon-bioinformatics/PythDRagoras",
+          "source": "pythlib/finite_partition.py",
+          "destination": "vendor/pythdragoras/pythlib/finite_partition.py"
+        },
+        {
+          "repository": "myon-bioinformatics/myon-bioinformatics",
+          "source": "tools/stdlib_min/plotly_min.py",
+          "destination": "vendor/tools/stdlib_min/plotly_min.py"
+        },
+        {
+          "repository": "myon-bioinformatics/myon-bioinformatics",
+          "source": "templates/AGENTS.md",
+          "destination": "AGENTS.md"
         }
       ]
     }

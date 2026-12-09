@@ -869,8 +869,11 @@ def render(rows):
             print(f'  {check["status"]:10} {str(check["conclusion"] or "-"):12} {check["name"]}')
             
 def verify_workflow(name, workflow, head_sha, event, run_id, attempt, required_jobs=(),
-                    *, ref=None, required_steps=()):
-    """Read-only proof for one expected workflow and one explicitly chosen attempt."""
+                    *, ref=None, required_steps=(), latest_attempt=False):
+    """Read-only proof for one expected workflow and one explicitly chosen attempt.
+
+    Automatic adoption also requires the discovered attempt to remain the latest.
+    """
     name = repository(name)
     if ref is not None and (not isinstance(ref, str) or not ref.strip()):
         raise ValueError("expected a nonempty ref")
@@ -913,7 +916,7 @@ def verify_workflow(name, workflow, head_sha, event, run_id, attempt, required_j
                 or (str(wid) != workflow if workflow.isdigit() else Path(path).name != workflow)):
             return finish("unknown", "workflow_identity_mismatch")
         report.update(workflow_id=wid, workflow_path=path)
-        observed = ghi.run(name, run_id, attempt=attempt)
+        observed = ghi.run(name, run_id) if latest_attempt else ghi.run(name, run_id, attempt=attempt)
         if (observed.get("workflow_id"), observed.get("run_id"), observed.get("attempt"),
                 observed.get("head_sha"), observed.get("event")) != (wid, run_id, attempt, sha, event):
             report["observed_run"] = {key: observed.get(key) for key in
@@ -976,6 +979,177 @@ def verify_workflow(name, workflow, head_sha, event, run_id, attempt, required_j
         return finish("success", None)
     except (RuntimeError, ValueError, OSError, AttributeError, TypeError):
         return finish("unknown", "observation_error")
+
+
+# Provider CI policy: actual regression jobs, not merely any green check.
+# New/renamed providers require an explicit declaration here. The common
+# verifier and follow-main updater never infer success from a job-name pattern.
+_PROVIDER_MAIN_JOBS = {
+    "aoi": ("pytest (Python 3.15)",),
+    "ascii_artist": ("test",),
+    "blueprobe": ("test (3.12)", "test (3.15)"),
+    "browsertestkit": ("Stdlib and base package / Python 3.12",
+                       "Stdlib and base package / Python 3.15",
+                       "Python browser integration (Chromium)",
+                       "Python browser integration (Firefox and WebKit)"),
+    "cacherecycle": ("unittest (ubuntu-latest, Python 3.x)", "Python result parity"),
+    "cli_args": ("test (3.15)", "Python result parity"),
+    "dragowing": ("pytest (Python 3.12)", "pytest (Python 3.15)"),
+    "err-o-roadrunner": ("pytest (Python 3.15)", "Python result parity"),
+    "gh_identity": ("test", "Python result parity"),
+    "ironmate": ("test",),
+    "makimono": ("test (3.12.15, 26.13.1)", "test (3.15, 26.13.1)"),
+    "markdown": ("test",),
+    "myon-bioinformatics": ("pytest (3.15)", "Stdlib floor (Python 3.12)"),
+    "nagoyaction": ("pytest (Python 3.12)", "pytest (Python 3.15)"),
+    "ontautology": ("test (3.15)",),
+    "onto": ("consumer (3.12)", "consumer (3.15)"),
+    "pysaiyanweboo": ("tooling", "python-floor-page-contract"),
+    "pythdragoras": ("pytest (Python 3.x)", "Python result parity"),
+    "queryu": ("pytest (Python 3.12)", "pytest (Python 3.15)"),
+    "sakanalytics": ("pytest (Python 3.x)", "Python result parity"),
+    "sciseqinfsuites": ("unittest (Python 3.12, stdlib only)", "unittest (Python 3.15, stdlib only)"),
+    "talkcompress": ("pytest (Python 3.15)", "Python result parity"),
+    "xprobe": ("pytest (ubuntu-latest, Python 3.15)", "Python result parity"),
+    "yourself": ("pytest (ubuntu-latest, Python 3.15)", "Python result parity"),
+}
+
+
+def verify_provider_main(name, head_sha):
+    """Discover and verify the provider's required main-push CI at one exact SHA.
+
+    No fallback to PR-only checks, another SHA, skipped test jobs, an older
+    attempt, or an unrelated successful workflow. This selects an observation;
+    verify_workflow remains the sole verifier of the run/jobs themselves.
+    """
+    name = repository(name)
+    if not isinstance(head_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", head_sha):
+        raise ValueError("expected a full lowercase provider SHA")
+    owner, provider = name.casefold().split("/")
+    required = _PROVIDER_MAIN_JOBS.get(provider) if owner == OWNER.casefold() else None
+    workflow = "ci.yml"
+    report = dict(repository=name, head_sha=head_sha, event="push", workflow=workflow,
+                  required_jobs=list(required or ()), observed_at=datetime.datetime.now(datetime.timezone.utc).isoformat())
+    def unknown(reason):
+        return dict(report, state="unknown", reason=reason)
+    if not required:
+        return unknown("provider_ci_policy_missing")
+    if ghi is None:
+        return unknown("observer_unavailable")
+    scope = {"branch": "main", "head_sha": head_sha, "event": "push"}
+    try:
+        with ghi.operation(max_pages=10, max_items=1000, max_bytes=5000000, timeout=30):
+            observed = ghi.workflow_run_discovery(name, workflow, **scope)
+            rows = observed.get("runs")
+            wid = observed.get("workflow_id")
+            if (observed.get("schema") != "gh-identity-workflow-runs/1"
+                    or observed.get("repository") != name
+                    or observed.get("workflow_path") != ".github/workflows/" + workflow
+                    or type(wid) is not int or wid < 1
+                    or observed.get("filters") != scope or not isinstance(rows, list)
+                    or observed.get("complete") is not True or observed.get("truncated") is not False
+                    or type(observed.get("count")) is not int or observed["count"] != len(rows)):
+                return unknown("provider_run_discovery_unverified")
+            if len(rows) != 1:
+                return unknown("provider_run_missing" if not rows else "provider_run_ambiguous")
+            row = rows[0]
+            if (not isinstance(row, dict)
+                    or (row.get("workflow_id"), row.get("head_branch"), row.get("head_sha"), row.get("event"))
+                       != (wid, "main", head_sha, "push")
+                    or type(row.get("run_id")) is not int or row["run_id"] < 1
+                    or type(row.get("attempt")) is not int or row["attempt"] < 1):
+                return unknown("provider_run_identity_mismatch")
+            return verify_workflow(name, str(wid), head_sha, "push", row["run_id"], row["attempt"],
+                                   required, latest_attempt=True)
+    except (RuntimeError, ValueError, OSError, KeyError, AttributeError, TypeError):
+        return unknown("provider_observation_error")
+
+
+def verify_provider_advance(name, head_sha, locked_commits):
+    """Prove that an exact candidate does not regress any existing provider pin."""
+    name = repository(name)
+    report = {"repository": name, "head_sha": head_sha, "verified_ancestors": [],
+              "ancestry": [], "state": "unknown", "reason": None}
+
+    def hold(reason):
+        return dict(report, reason=reason)
+
+    if (not isinstance(head_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", head_sha)
+            or not isinstance(locked_commits, (list, tuple, set, frozenset)) or not locked_commits
+            or any(not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha)
+                   for sha in locked_commits)):
+        return hold("advance_identity_invalid")
+    if ghi is None:
+        return hold("observer_unavailable")
+    try:
+        with ghi.operation(max_pages=10, max_items=1000, max_bytes=5000000, timeout=30):
+            for locked in sorted(set(locked_commits)):
+                if locked != head_sha:
+                    comparison = ghi.compare_refs(name, locked, head_sha, max_items=1)
+                    evidence = {key: comparison.get(key) for key in
+                                ("schema", "repository", "base", "head", "status",
+                                 "base_sha", "merge_base_sha", "ahead_by", "behind_by")}
+                    report["ancestry"].append(evidence)
+                    if (evidence["schema"] != "gh-identity-compare/1"
+                            or (evidence["repository"], evidence["base"], evidence["head"]) != (name, locked, head_sha)
+                            or evidence["base_sha"] != locked or evidence["merge_base_sha"] != locked
+                            or evidence["status"] != "ahead"
+                            or type(evidence["behind_by"]) is not int or evidence["behind_by"] != 0
+                            or type(evidence["ahead_by"]) is not int or evidence["ahead_by"] < 1):
+                        return hold("would_rollback_or_ancestry_unknown")
+                report["verified_ancestors"].append(locked)
+        return dict(report, state="success", reason="verified_forward_ancestry")
+    except (RuntimeError, ValueError, OSError, KeyError, AttributeError, TypeError):
+        return hold("advance_observation_error")
+
+
+def verify_provider_parent(name, head_sha, locked_commits, *, verify=verify_provider_main):
+    """Try just the direct parent of a main head with no observed push run.
+
+    The caller establishes that the head's push run is absent. Never search
+    past a failed, pending or ambiguous run, and never move an existing lock
+    backwards. The chosen parent must independently pass the exact CI gate.
+    """
+    name = repository(name)
+    report = {"repository": name, "requested_head_sha": head_sha, "parent_sha": None,
+              "advance": None, "verification": None, "state": "unknown", "reason": None}
+
+    def hold(reason):
+        return dict(report, reason=reason)
+
+    if (not isinstance(head_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", head_sha)
+            or not locked_commits or any(not isinstance(sha, str)
+                or not re.fullmatch(r"[0-9a-f]{40}", sha) for sha in locked_commits)):
+        return hold("parent_selection_identity_invalid")
+    if ghi is None:
+        return hold("observer_unavailable")
+    try:
+        with ghi.operation(max_pages=10, max_items=1000, max_bytes=5000000, timeout=30):
+            commit = ghi.request("GET", f"repos/{name}/commits/{head_sha}")
+            parents = commit.get("parents")
+            if (commit.get("sha") != head_sha or not isinstance(parents, list)
+                    or len(parents) != 1 or not isinstance(parents[0], dict)):
+                return hold("direct_parent_unverified")
+            parent = parents[0].get("sha")
+            if not isinstance(parent, str) or not re.fullmatch(r"[0-9a-f]{40}", parent) or parent == head_sha:
+                return hold("direct_parent_unverified")
+            report["parent_sha"] = parent
+            if all(sha == parent for sha in locked_commits):
+                return hold("parent_already_locked")
+        advance = verify_provider_advance(name, parent, locked_commits)
+        report["advance"] = advance
+        if advance["state"] != "success":
+            return hold("parent_would_rollback_or_ancestry_unknown")
+        # Separate bounded observation scopes; never repeat ancestry for the parent.
+        proof = verify(name, parent)
+        report["verification"] = proof
+        if (not isinstance(proof, dict) or
+                (proof.get("repository"), proof.get("head_sha"), proof.get("event"), proof.get("state"))
+                != (name, parent, "push", "success")):
+            return hold("parent_ci_unverified")
+        return dict(report, state="success", reason="verified_direct_parent")
+    except (RuntimeError, ValueError, OSError, KeyError, AttributeError, TypeError):
+        return hold("parent_observation_error")
 
 
 def _verify_workflow_cli(argv):

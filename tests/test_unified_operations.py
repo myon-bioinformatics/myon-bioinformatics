@@ -235,8 +235,11 @@ class UnifiedOperationsTests(unittest.TestCase):
             write_workspace(snap,ev,{'weeks':[]},stage,root,ui=pswb)
             page=(stage/'index.html').read_text()
             self.assertNotIn('<script>alert', page);self.assertIn('&lt;/script&gt;&lt;script&gt;alert(1)', page)
-            self.assertEqual(json.loads((stage/'unified-data.json').read_text())['research']['note'], '</script><script>alert(2)</script>')
-            self.assertEqual(json.loads((stage/'unified-data.json').read_text())['records'][1]['title'],ev['records'][1]['title'])
+            published = json.loads((stage/'unified-data.json').read_text())
+            self.assertEqual(published['research']['note'], '</script><script>alert(2)</script>')
+            self.assertEqual(published['records'][1]['title'], ev['records'][1]['title'])
+            self.assertEqual(next(row['title'] for row in published['queue'] if row['id'] == 'demo#2'),
+                             ev['records'][1]['title'])
 if __name__=='__main__':unittest.main()
 
 
@@ -639,7 +642,11 @@ class DashboardTests(unittest.TestCase):
         from scripts.unified_operations import prepare_queue, summarize, _state
         snap, ev = self.values()
         data = view_data(snap, ev, {}, [])
-        verdicts = prepare_queue(data)
+        from unittest.mock import patch
+        with patch('scripts.unified_operations.summarize', wraps=summarize) as observed:
+            verdicts = prepare_queue(data)
+        self.assertEqual([entry.args[0]['id'] for entry in observed.call_args_list],
+                         [record['id'] for record in data['records']])
         self.assertEqual([row['id'] for row in data['queue']], ['demo#1', 'Aoi#2'])
         for row in data['queue']:
             record = next(r for r in data['records'] if r['id'] == row['id'])

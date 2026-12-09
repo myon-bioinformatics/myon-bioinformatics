@@ -1,6 +1,7 @@
 """Offline regression tests for scripts/follow_main_guard.py (unittest, no deps)."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -104,7 +105,9 @@ class FollowMainGuardTests(unittest.TestCase):
         git(self.repo, "commit", "-qm", "declare staging contract")
         git(self.repo, "push", "-q", "origin", "HEAD:main")
         self.initial = self.remote_head()
-        (self.root / "vendor_sync.py").write_text("# already fetched sync\n")
+        sync_tool = self.root / "follow-main-tools" / "tools" / "vendor_sync.py"
+        sync_tool.parent.mkdir(parents=True)
+        sync_tool.write_text("# already fetched sync\n")
         (self.root / "vendor_stage.py").write_text("# staged tool\n")
         return subprocess.run(
             ["bash", str(SCRIPT.with_name("follow_main_workflow.sh")), "stage"],
@@ -116,7 +119,12 @@ class FollowMainGuardTests(unittest.TestCase):
         tool_dir.mkdir()
         for name in ("follow_main_guard.py", "follow_main_workflow.sh"):
             (tool_dir / name).write_bytes(SCRIPT.with_name(name).read_bytes())
-        self.add("tools/vendor_sync.py", "print('{\"uv_upgrade\": []}')\n")
+        self.add("tools/vendor_sync.py",
+                 "from ci_status import result\nprint(result)\n")
+        self.add("tools/ci_status.py", "result = '{\"uv_upgrade\": []}'\n")
+        self.add("tools/repo_cli.py", "# locked loader\n")
+        self.add("vendor/gh_identity.py", "# locked observer\n")
+        self.add("vendor/cli_args.py", "# locked CLI provider\n")
         self.add("tools/vendor_stage.py", "# candidate stage\n")
         git(self.repo, "add", ".")
         git(self.repo, "commit", "-qm", "same revision tools")
@@ -132,6 +140,10 @@ class FollowMainGuardTests(unittest.TestCase):
                          (tool_dir / "follow_main_guard.py").read_bytes())
         self.assertEqual(json.loads((self.root / "follow.json").read_text()),
                          {"uv_upgrade": []})
+        for source in ("tools/vendor_sync.py", "tools/ci_status.py", "tools/repo_cli.py",
+                       "vendor/gh_identity.py", "vendor/cli_args.py"):
+            self.assertEqual((self.root / "follow-main-tools" / source).read_bytes(),
+                             (self.repo / source).read_bytes())
 
     def test_gate_goes_red_after_the_guard_while_a_source_is_stuck(self):
         (self.root / "follow-main-source.txt").write_text(self.initial + "\n")
@@ -179,6 +191,52 @@ class FollowMainGuardTests(unittest.TestCase):
         self.assertEqual(sum(row["elapsed_ms"] for row in totals.values()), audit["check_elapsed_ms"])
         self.assertEqual({key: row["check_runs"] for key, row in totals.items()},
                          {key: counts.get(key, 0) for key in totals})
+
+    def test_final_vendor_adoption_requires_exact_admitted_rows(self):
+        repository = "myon-bioinformatics/PythDRagoras"
+        def row(commit, content):
+            data = content.encode()
+            return {"repository": repository, "ref": "main", "commit": commit,
+                    "source": "pythlib/conditions.py", "destination": "vendor/tool.py",
+                    "blob_sha": hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest(),
+                    "sha256": hashlib.sha256(data).hexdigest()}
+        old = row("1" * 40, "old\n")
+        new = row("2" * 40, "new\n")
+        def place(entry, content):
+            self.add("vendor/tool.py", content)
+            self.add("vendor.lock.json", json.dumps({"schema": "vendor-lock/1", "files": [entry]}))
+        place(old, "old\n")
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-qm", "locked baseline")
+        git(self.repo, "push", "-q", "origin", "HEAD:main")
+        self.initial = self.remote_head()
+        proof = {"repository": repository, "head_sha": new["commit"], "event": "push",
+                 "state": "success", "run_id": 7, "attempt": 1, "required_jobs": ["regression"]}
+        advance = {"repository": repository, "head_sha": new["commit"], "state": "success",
+                   "verified_ancestors": [old["commit"]]}
+        receipt = {"repository": repository, "head_sha": new["commit"], "decision": "admitted",
+                   "verification": proof, "advance": advance, "files": [new]}
+        for case in ("missing", "different_blob", "bad_bytes", "stale_ancestry", "exact"):
+            with self.subTest(case=case):
+                git(self.repo, "reset", "--hard", self.initial)
+                place(new, "bad\n" if case == "bad_bytes" else "new\n")
+                evidence = [] if case == "missing" else [receipt]
+                if case == "different_blob":
+                    evidence = [dict(receipt, files=[dict(new, sha256="0" * 64)])]
+                if case == "stale_ancestry":
+                    evidence = [dict(receipt, advance=dict(advance, verified_ancestors=["3" * 40]))]
+                (self.root / "follow.json").write_text(json.dumps({"upstream_ci": evidence}))
+                p, audit = self.run_gate()
+                if case == "exact":
+                    self.assertEqual(p.returncode, 0, p.stderr)
+                    self.assertEqual(audit["vendor_adoptions"], ["vendor/tool.py"])
+                    self.assertEqual(audit["vendor_adoptions_base_sha"], self.initial)
+                    self.assertEqual(self.remote_head(), audit["final_commit_sha"])
+                else:
+                    self.assertNotEqual(p.returncode, 0)
+                    self.assertEqual(audit["status"], "failed")
+                    self.assertIn("vendor publication gate:", audit["error"])
+                    self.assertEqual(self.remote_head(), self.initial)
 
     def test_normal_push_checks_once_and_records_tree(self):
         self.add()

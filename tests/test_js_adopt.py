@@ -169,6 +169,26 @@ def npm_release(files, *, name="js-yaml", version="5.5.0", license="MIT", top="p
     return fetch, seen
 
 
+def test_npm_extraction_cap_checks_entire_archive_and_crc(monkeypatch):
+    import gzip
+
+    fetch, _ = npm_release({"dist/a.js": BODY, "unused": b"x" * (3 << 20)})
+    url = "https://registry.npmjs.org/js-yaml/-/js-yaml-5.5.0.tgz"
+    tarball = fetch(url)
+    size = len(gzip.decompress(tarball))
+    monkeypatch.setattr(ja, "MAX_UNPACKED_BYTES", size)
+    assert ja._npm_member(tarball, "dist/a.js") == BODY
+    # The wanted member is first, but unselected contents and the gzip trailer
+    # must still count towards the cap / integrity checks.
+    monkeypatch.setattr(ja, "MAX_UNPACKED_BYTES", size - 1)
+    with pytest.raises(ValueError, match="unpacks beyond"):
+        ja._npm_member(tarball, "dist/a.js")
+    monkeypatch.setattr(ja, "MAX_UNPACKED_BYTES", size)
+    broken = tarball[:-8] + bytes([tarball[-8] ^ 1]) + tarball[-7:]
+    with pytest.raises(gzip.BadGzipFile):
+        ja._npm_member(broken, "dist/a.js")
+
+
 def test_add_npm_verifies_the_tarball_and_extracts_one_file(tmp_path):
     fetch, seen = npm_release({"dist/browser/js-yaml.umd.min.js": BODY, "README.md": b"r"})
     lock = ja.load_lock(tmp_path / "js.lock.json")
@@ -182,6 +202,48 @@ def test_add_npm_verifies_the_tarball_and_extracts_one_file(tmp_path):
     assert ja.check(lock, tmp_path, remote=True, fetch=fetch) == []
     assert "vendor/js/js-yaml.umd.min.js -text" in (tmp_path / ".gitattributes").read_text()
     assert all(ja.cdn_url(entry) in line for line in ja.oneliners(entry))  # the file, not the tarball
+
+
+def test_npm_cache_shares_verified_tarballs_and_never_masks_remote_changes(tmp_path):
+    files = {"dist/entry.mjs": BODY, "dist/engine.wasm": b"\\0asm", "dist/worker.js": b"worker"}
+    fetch, seen = npm_release(files)
+    lock, cache = ja.load_lock(tmp_path / "js.lock.json"), {}
+    for i, (path, data) in enumerate(files.items()):
+        entry = ja.add_npm(lock, tmp_path, "js-yaml", "5.5.0", path, "vendor/js",
+                           license="MIT", name=f"asset-{i}", fetch=fetch, cache=cache)
+        assert (tmp_path / entry["destination"]).read_bytes() == data
+    assert len(cache) == 1
+    assert sum(url.endswith(".tgz") for url in seen) == 1
+    assert sum(not url.endswith(".tgz") for url in seen) == 3
+    # A warm cache is not used by remote verification, even for the same release.
+    changed, changed_seen = npm_release({**files, "README.md": b"changed"})
+    assert len(ja.check(lock, tmp_path, remote=True, fetch=changed)) == 3
+    assert len(changed_seen) == 3
+    # The new integrity selects a distinct cache entry instead of stale bytes.
+    ja.add_npm(lock, tmp_path, "js-yaml", "5.5.0", "README.md", "vendor/js",
+               license="MIT", name="changed", fetch=changed, cache=cache)
+    assert len(cache) == 2
+    assert sum(url.endswith(".tgz") for url in changed_seen) == 1
+
+
+def test_npm_cache_rejects_corrupt_hit_and_never_retains_unverified_download(tmp_path):
+    files = {"dist/a.js": BODY}
+    fetch, seen = npm_release(files)
+    lock, cache = ja.load_lock(tmp_path / "js.lock.json"), {}
+    def add(fetch):
+        return ja.add_npm(lock, tmp_path, "js-yaml", "5.5.0", "dist/a.js", "vendor/js",
+                          license="MIT", fetch=fetch, cache=cache)
+    bad, _ = npm_release(files, tamper=True)
+    with pytest.raises(ValueError, match="registry integrity"):
+        add(bad)
+    assert cache == {} and not (tmp_path / "vendor").exists()
+    add(fetch)
+    cache[next(iter(cache))] = b"corrupt"
+    seen.clear()
+    with pytest.raises(ValueError, match="registry integrity"):
+        add(fetch)
+    assert len(seen) == 1 and not seen[0].endswith(".tgz")
+    assert (tmp_path / "vendor/js/a.js").read_bytes() == BODY
 
 
 def test_add_npm_names_scoped_packages_and_renames_the_file(tmp_path):
