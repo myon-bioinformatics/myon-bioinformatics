@@ -58,7 +58,7 @@ lock state, rerun `recreate`. Do not delete the checkout copies as a recovery st
 
 ## Central consumer topology
 
-`vendor-consumers.json` is the parent-owned machine-readable registry of
+`vendor-consumers.jsonl` is the parent-owned machine-readable registry of
 cross-repository vendor placement intent. It answers **which repository consumes
 which upstream source at which destination**. It deliberately does not repeat
 commit, Git blob, or SHA-256 identity: the consumer's `vendor-lock/1` remains the
@@ -71,7 +71,7 @@ uniform. For example, `xprobe` owns `xprobe.py`; downstream repositories may
 enroll it, but xprobe does not create a redundant self-consumer entry for
 `xprobe.py`.
 
-The registry uses `vendor-consumers/1`:
+The canonical JSONL registry uses `vendor-consumers-jsonl/1`. Its decoded topology uses `vendor-consumers/1`:
 
 - `repository`: the consumer repository.
 - `lock`: the consumer's `vendor-lock/1` path; its topology should match the registry.
@@ -110,10 +110,9 @@ The read-only gh_identity inventory accepts this document with
 [#185](https://github.com/myon-bioinformatics/gh_identity/pull/185) integration.
 The GitHub scanner does not need to fetch or interpret parent storage formats.
 
-### JSONL normalization preflight
+### Canonical JSONL normalization
 
-`python -S tools/vendor_consumers.py normalize` emits a reversible JSONL
-migration candidate to stdout without writing or updating the registry.
+`python -S tools/vendor_consumers.py normalize` emits the canonical normalized JSONL to stdout without writing or updating the registry.
 The header declares `vendor-consumers-jsonl/1`; placement rows define one
 exact source/destination/license mapping, and consumer rows reference those
 definitions in their original order, retaining lock paths and locked CI
@@ -122,13 +121,13 @@ provenance digest. Conflicting or duplicate definitions, dangling or unused
 references, duplicate destinations and invalid topology are rejected. The
 existing validator and lock comparison still establish the same contracts.
 
-Do not check in a second registry. Cut over to a single JSONL source only
-after all readers, workflow path filters, base-revision audits, and external
-consumers (including Ironmate's audit and gh_identity's fleet inventory)
-are migrated and checked against the existing locked topology. Keep
-`child-heads.json` and consumer locks as independent observation/byte
-evidence during this first topology-only step. The catalog's recommendations
-must not be promoted merely by changing serialization.
+Do not check in a second registry or accept legacy JSON as the current registry.
+Only an explicitly selected immutable Git revision may read its historical
+`vendor-consumers.json` record; selecting a revision with both or neither record
+is an error. This preserves baseline comparisons across the cutover without a
+live fallback. Keep `child-heads.json` and consumer locks as independent
+observation/byte evidence. The catalog's recommendations must not be promoted
+merely by changing serialization.
 
 
 A comparison checks only repository/source/destination topology. It never
@@ -137,7 +136,7 @@ bytes in a consumer checkout.
 
 Keep the three ownership layers distinct:
 
-1. `vendor-consumers.json` — intended consumer/source/destination topology.
+1. `vendor-consumers.jsonl` — intended consumer/source/destination topology.
 2. `vendor-catalog.json` — reviewed recommended upstream baselines and
    enrollment policy.
 3. Consumer `vendor.lock.json` — exact adopted commit/blob/SHA-256 identity.
@@ -543,7 +542,7 @@ or `skipped` with a machine-readable lowercase snake_case reason. With neither
 setting, an already adopted source remains `enrolled` with
 `reason: already_locked_by_consumer`; an unadopted source is `skipped` with
 `reason: explicit_consumer_only`. Comparison reads adoption from the supplied
-lock; the fleet registration plan reads it from `vendor-consumers.json` and only
+lock; the fleet registration plan reads it from `vendor-consumers.jsonl` and only
 plans for registered consumer repositories. A catalog recommendation alone does
 not propose a new copy or reintroduce a removed copy. New enrollment requires an
 explicit consumer decision or an explicit tool default, and removing unused
@@ -741,7 +740,7 @@ a run needs in one batch per repository. Every tree and blob is read once per ru
 
 | Need | Already there (reused) | Added here |
 | --- | --- | --- |
-| Targets | `vendor-consumers.json`, `child-heads.json` (parent and Aoi), `vendor-catalog.json`, each lock, `vendor_consumers.compare` | One classification with reasons: archived/source-only are 🚫, a consumer without a head, a head without topology, registry ≠ lock, a lock outside every hub are ❔ |
+| Targets | `vendor-consumers.jsonl`, `child-heads.json` (parent and Aoi), `vendor-catalog.json`, each lock, `vendor_consumers.compare` | One classification with reasons: archived/source-only are 🚫, a consumer without a head, a head without topology, registry ≠ lock, a lock outside every hub are ❔ |
 | Graph | Lock rows, `vendor_sync.collect_workflow_pins`, hubs' `subtree_prefix` | File-level edges (`vendor`, `launcher`, `license`, `workflow-pin`, `heads`, `subtree`, `catalog`), `graphlib.TopologicalSorter` order; 🔁 repository-level mutual references are information, ⭕ file-level cycles are errors |
 | Impact and plan | `vendor_sync.py update` (no-churn), `refresh-child-heads`, `pilot/vendor_dispatch.py --record`, `gh_ops.py subtree-push`, `tools/parent_pin_check.py` | Direct/indirect consumers; ordered waves vendor → regenerate → verify → record; identical bytes are ⏭️ even when the source commit moved; `vendor_sync.py update --only DEST --to-ref SHA` updates only the planned entries |
 | Tests | `unittest.TestLoader`, each repository's `uv.lock`, the [2026-11-03 recipes](unittest-discovery.md) | Per repository: offline `vendor_sync.py check` first, then unittest groups (`loadTestsFromNames`, `testNamePatterns`) or one pytest group in `uv run --locked`; disposable detached worktree per job, cleaned environment, graphlib order, parallel `--jobs`; a failed check blocks its tests |
