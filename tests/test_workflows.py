@@ -692,7 +692,9 @@ def test_dev_group_matches_requirements_lower_bounds():
     assert project["project"]["dependencies"] == []
     assert project["tool"]["uv"]["package"] is False
     assert project["dependency-groups"]["pytest-only"] == ["pytest>=8"]
-    assert project["dependency-groups"]["dev"] == [{"include-group": "pytest-only"}, "PyYAML>=6", "coverage>=7", "pip>=23", {"include-group": "pages"}]
+    assert project["dependency-groups"]["dev"] == [{"include-group": "pytest-only"},
+                                                   "blueprobe @ git+https://github.com/myon-bioinformatics/BlueProbe@main",
+                                                   "PyYAML>=6", "coverage>=7", "pip>=23", {"include-group": "pages"}]
     assert not list((ROOT / "tests").glob("*requirements*.txt"))
     assert "uv.lock" not in (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
     lock = (ROOT / "uv.lock").read_text(encoding="utf-8")
