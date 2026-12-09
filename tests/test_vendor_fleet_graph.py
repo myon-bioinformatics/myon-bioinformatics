@@ -497,6 +497,103 @@ class MetabolismObservation(FleetFixture):
         self.assertNotIn("rows", unmatched)
 
 
+class MetabolismRegions(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.checkouts = Path(self.temp.name)
+        self.window = {"kind": "window", "schema": "fleet-metabolism-map/1",
+                       "start": "2026-12-01", "end": "2026-12-08",
+                       "update_scope": "merged_prs", "usage_scope": "synthetic comparable workloads",
+                       "usage_cuts": [1, 5], "update_cuts": [1, 5]}
+        bands = ["low", "middle", "high"]
+        self.records = [self.window]
+        rows = []
+        for j, y in enumerate((0, 3, 6)):
+            for i, x in enumerate((0, 3, 6)):
+                name = f"repo-{j}-{i}"
+                opportunities = (0, None, 2)[j]
+                record = {"kind": "repository", "repository": name,
+                          "merged_prs": y, "merged_prs_evidence": "synthetic update receipt",
+                          "function_entries": x, "function_entries_evidence": "synthetic trace receipt",
+                          "eligible_opportunities": opportunities}
+                if opportunities is not None:
+                    record["eligible_opportunities_evidence"] = "synthetic eligibility receipt"
+                self.records.append(record)
+                rows.append({"id": name, "x": x, "y": y, "x_band": bands[i],
+                             "y_band": bands[j], "state": "classified"})
+        self.records.append({"kind": "repository", "repository": "unknown",
+                             "merged_prs": 0, "merged_prs_evidence": "synthetic update receipt"})
+        rows.append({"id": "unknown", "x": None, "y": 0, "x_band": None,
+                     "y_band": None, "state": "unobserved"})
+        self.metabolism = {"rows": [{"repository": r["repository"]} for r in self.records[1:]]
+                           + [{"repository": "outside-cohort"}]}
+        axis = {"lower": 1, "center": 3.0, "upper": 5, "basis": "fixed"}
+        self.summary = {"rows": rows, "bands": bands, "matrix": [[1, 1, 1]] * 3,
+                        "x_axis": axis, "y_axis": axis, "classified_pairs": 9, "matched_pairs": 9,
+                        "total_pairs": 10, "matrix_order": "y_ascending_x_ascending",
+                        "coverage": {"numerator": 9, "denominator": 10, "total": 10, "rate": 0.9}}
+        expected = {"pairs": [[r["id"], r["x"], r["y"]] for r in rows],
+                    "x_cuts": [1, 5], "y_cuts": [1, 5]}
+        self.revision = commit(self.checkouts / "SakAnalytics", {
+            "sakanalytics.py": ("def paired_band_summary(**request):\n"
+                                f"    assert request == {expected!r}\n"
+                                f"    return {self.summary!r}\n"),
+        })
+        self.fleet = fleet.Fleet(checkouts=self.checkouts)
+
+    def evaluate(self, records=None):
+        return fleet.metabolism_regions(self.fleet, self.metabolism,
+                                        self.records if records is None else records,
+                                        revision=self.revision)
+
+    def test_nine_regions_policy_and_figure_recipe(self):
+        dirty = self.checkouts / "SakAnalytics" / "sakanalytics.py"
+        dirty.write_text("raise AssertionError('dirty checkout')\n", encoding="utf-8")
+        report = self.evaluate()
+        self.assertEqual(report["status"], "success", report)
+        self.assertEqual(report["cohort_size"], 10)
+        self.assertEqual(report["outside_cohort"], 1)
+        summary = report["summary"]
+        self.assertEqual(summary["matrix"], [[1, 1, 1]] * 3)
+        self.assertEqual([row["region"] for row in summary["rows"]],
+                         ["SW", "S", "SE", "W", "C", "E", "NW", "N", "NE", None])
+        rows = {row["id"]: row for row in summary["rows"]}
+        self.assertEqual(rows["repo-2-0"]["review_request"], "investigate_reuse_gap")
+        self.assertEqual(rows["repo-1-0"]["review_request"], "verify_reuse_opportunities")
+        self.assertEqual(rows["repo-0-0"]["review_request"], "no_applicable_opportunities")
+        self.assertIsNone(rows["repo-0-2"]["review_request"])
+        self.assertIsNone(rows["unknown"]["region"])
+        self.assertIsNone(rows["unknown"]["predicates"]["zero_usage"])
+        self.assertEqual(rows["unknown"]["recommendation"], "collect_comparable_evidence")
+        args = report["figure_recipe"]["args"]
+        self.assertEqual(args["x_guides"], [1, 3.0, 5])
+        self.assertEqual(args["y_guides"], [1, 3.0, 5])
+        self.assertEqual(len(args["point_labels"]), 9)
+        self.assertNotIn("unknown", args["point_labels"])
+        self.assertIn("dirty checkout", dirty.read_text(encoding="utf-8"))
+        self.assertNotIn("runtime_calls", report)
+
+    def test_missing_and_invalid_evidence_is_not_classified_as_zero(self):
+        for change in (
+            {"function_entries_evidence": ""},
+            {"function_entries": -1},
+            {"function_entries": True},
+            {"repository": "not-in-inventory"},
+            {"repository": "repo-0-1"},
+        ):
+            with self.subTest(change=change):
+                records = [self.records[0], dict(self.records[1], **change), *self.records[2:]]
+                with self.assertRaises(ValueError):
+                    self.evaluate(records)
+        with self.assertRaises(ValueError):
+            self.evaluate([dict(self.window, end=self.window["start"]), *self.records[1:]])
+        unavailable = fleet.metabolism_regions(self.fleet, self.metabolism, self.records,
+                                               revision="f" * 40)
+        self.assertEqual(unavailable["status"], "unavailable")
+        self.assertNotIn("summary", unavailable)
+
+
 class Reports(FleetFixture):
     def test_report_rows_staleness_diff_and_no_machine_paths(self):
         f = self.fleet()
