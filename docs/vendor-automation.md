@@ -98,6 +98,18 @@ python -S tools/vendor_consumers.py compare \
 The CLI exits 0 for a match (or valid registry), 1 for topology drift, and 2
 for input/schema/I/O errors. Drift still emits the full comparison JSON.
 
+### Parent-owned inventory observation
+
+`python -S tools/vendor_consumers.py observe --root . --commit SHA` reads the
+canonical registry, catalog and child heads from the same exact local Git commit,
+validates each through the existing owner module, and emits a deduplicated
+`vendor-parent-observation/1` JSON document to stdout. A missing or malformed
+record fails without partial output. No observation file is checked in.
+The read-only gh_identity inventory accepts this document with
+`repo-name-files OWNER --parent-observation -` (stdin), after its coordinated
+[#185](https://github.com/myon-bioinformatics/gh_identity/pull/185) integration.
+The GitHub scanner does not need to fetch or interpret parent storage formats.
+
 ### JSONL normalization preflight
 
 `python -S tools/vendor_consumers.py normalize` emits a reversible JSONL
