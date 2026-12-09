@@ -685,6 +685,20 @@ def _provider_ci_admits(proof, repository, commit):
             and isinstance(proof.get("required_jobs"), list) and bool(proof["required_jobs"]))
 
 
+def _provider_advance_admits(proof, repository, commit, previous):
+    if (not isinstance(proof, dict) or
+            (proof.get("repository"), proof.get("head_sha"), proof.get("state"))
+            != (repository, commit, "success")):
+        return False
+    ancestors = proof.get("verified_ancestors")
+    if not isinstance(ancestors, list) or not ancestors:
+        return False
+    if any(not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha)
+           for sha in ancestors):
+        return False
+    return not (set(previous) - set(ancestors) - {commit})
+
+
 def verify_follow_main_adoptions(root, baseline, reports, manifest="vendor.lock.json"):
     """Offline publication check over the actual lock and exact admitted rows.
 
@@ -704,12 +718,17 @@ def verify_follow_main_adoptions(root, baseline, reports, manifest="vendor.lock.
     required = {tuple(sorted(row.items())) for row in candidate["files"]
                 if row["repository"].split("/")[0].casefold() == owner
                 and tuple(sorted((k, v) for k, v in row.items() if k != "ref")) not in old}
+    previous_by_repo = {}
+    for row in previous:
+        previous_by_repo.setdefault(row["repository"].casefold(), set()).add(row["commit"])
     approved = set()
     for report in reports:
         for receipt in report.get("upstream_ci", []):
             repo, commit = receipt.get("repository"), receipt.get("head_sha")
-            if receipt.get("decision") != "admitted" or not _provider_ci_admits(
-                    receipt.get("verification"), repo, commit):
+            if (receipt.get("decision") != "admitted" or not _provider_ci_admits(
+                    receipt.get("verification"), repo, commit)
+                    or not isinstance(repo, str) or not _provider_advance_admits(
+                        receipt.get("advance"), repo, commit, previous_by_repo.get(repo.casefold(), set()))):
                 continue
             rows = validate({"schema": SCHEMA, "files": receipt.get("files", [])})["files"]
             approved.update(tuple(sorted(row.items())) for row in rows
@@ -839,6 +858,7 @@ def synchronize(manifest, root, mode, *, get=_get, only=None, to_ref=None, verif
                         receipt["decision"] = "already_locked"
                     else:
                         proof = verify_main(key[0], commits[key])
+                        advance = None
                         receipt["verification"] = proof if isinstance(proof, dict) else None
                         if (isinstance(proof, dict)
                                 and (proof.get("repository"), proof.get("head_sha"), proof.get("event"),
@@ -846,7 +866,8 @@ def synchronize(manifest, root, mode, *, get=_get, only=None, to_ref=None, verif
                                 == (key[0], commits[key], "push", "unknown", "provider_run_missing")):
                             from ci_status import verify_provider_parent
                             selection = verify_provider_parent(key[0], commits[key], previous, verify=verify_main)
-                            receipt["parent_selection"] = selection
+                            advance = selection.get("advance")
+                            receipt["parent_selection"] = {k: v for k, v in selection.items() if k != "advance"}
                             if selection["state"] == "success" and _provider_ci_admits(
                                     selection["verification"], key[0], selection["parent_sha"]):
                                 receipt["requested_head_sha"] = commits[key]
@@ -855,8 +876,15 @@ def synchronize(manifest, root, mode, *, get=_get, only=None, to_ref=None, verif
                                 proof = selection["verification"]
                                 receipt["verification"] = proof
                         if _provider_ci_admits(proof, key[0], commits[key]):
-                            receipt["decision"] = "admitted"
-                        else:
+                            if advance is None:
+                                from ci_status import verify_provider_advance
+                                advance = verify_provider_advance(key[0], commits[key], previous)
+                            if _provider_advance_admits(advance, key[0], commits[key], previous):
+                                receipt["decision"] = "admitted"
+                            else:
+                                receipt["decision"] = "ancestry_held"
+                        receipt["advance"] = advance
+                        if receipt["decision"] != "admitted":
                             held.add(key)
             if automatic and (key in held or key in already_locked):
                 continue

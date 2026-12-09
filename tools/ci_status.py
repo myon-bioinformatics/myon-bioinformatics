@@ -1065,6 +1065,44 @@ def verify_provider_main(name, head_sha):
         return unknown("provider_observation_error")
 
 
+def verify_provider_advance(name, head_sha, locked_commits):
+    """Prove that an exact candidate does not regress any existing provider pin."""
+    name = repository(name)
+    report = {"repository": name, "head_sha": head_sha, "verified_ancestors": [],
+              "ancestry": [], "state": "unknown", "reason": None}
+
+    def hold(reason):
+        return dict(report, reason=reason)
+
+    if (not isinstance(head_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", head_sha)
+            or not isinstance(locked_commits, (list, tuple, set, frozenset)) or not locked_commits
+            or any(not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha)
+                   for sha in locked_commits)):
+        return hold("advance_identity_invalid")
+    if ghi is None:
+        return hold("observer_unavailable")
+    try:
+        with ghi.operation(max_pages=10, max_items=1000, max_bytes=5000000, timeout=30):
+            for locked in sorted(set(locked_commits)):
+                if locked != head_sha:
+                    comparison = ghi.compare_refs(name, locked, head_sha, max_items=1)
+                    evidence = {key: comparison.get(key) for key in
+                                ("schema", "repository", "base", "head", "status",
+                                 "base_sha", "merge_base_sha", "ahead_by", "behind_by")}
+                    report["ancestry"].append(evidence)
+                    if (evidence["schema"] != "gh-identity-compare/1"
+                            or (evidence["repository"], evidence["base"], evidence["head"]) != (name, locked, head_sha)
+                            or evidence["base_sha"] != locked or evidence["merge_base_sha"] != locked
+                            or evidence["status"] != "ahead"
+                            or type(evidence["behind_by"]) is not int or evidence["behind_by"] != 0
+                            or type(evidence["ahead_by"]) is not int or evidence["ahead_by"] < 1):
+                        return hold("would_rollback_or_ancestry_unknown")
+                report["verified_ancestors"].append(locked)
+        return dict(report, state="success", reason="verified_forward_ancestry")
+    except (RuntimeError, ValueError, OSError, KeyError, AttributeError, TypeError):
+        return hold("advance_observation_error")
+
+
 def verify_provider_parent(name, head_sha, locked_commits, *, verify=verify_provider_main):
     """Try just the direct parent of a main head with no observed push run.
 
@@ -1074,7 +1112,7 @@ def verify_provider_parent(name, head_sha, locked_commits, *, verify=verify_prov
     """
     name = repository(name)
     report = {"repository": name, "requested_head_sha": head_sha, "parent_sha": None,
-              "ancestry": [], "verification": None, "state": "unknown", "reason": None}
+              "advance": None, "verification": None, "state": "unknown", "reason": None}
 
     def hold(reason):
         return dict(report, reason=reason)
@@ -1098,22 +1136,11 @@ def verify_provider_parent(name, head_sha, locked_commits, *, verify=verify_prov
             report["parent_sha"] = parent
             if all(sha == parent for sha in locked_commits):
                 return hold("parent_already_locked")
-            for locked in sorted(set(locked_commits)):
-                if locked == parent:
-                    continue
-                comparison = ghi.compare_refs(name, locked, parent, max_items=1)
-                evidence = {key: comparison.get(key) for key in
-                            ("schema", "repository", "base", "head", "status",
-                             "base_sha", "merge_base_sha", "ahead_by", "behind_by")}
-                report["ancestry"].append(evidence)
-                if (evidence["schema"] != "gh-identity-compare/1"
-                        or (evidence["repository"], evidence["base"], evidence["head"]) != (name, locked, parent)
-                        or evidence["base_sha"] != locked or evidence["merge_base_sha"] != locked
-                        or evidence["status"] != "ahead"
-                        or type(evidence["behind_by"]) is not int or evidence["behind_by"] != 0
-                        or type(evidence["ahead_by"]) is not int or evidence["ahead_by"] < 1):
-                    return hold("parent_would_rollback_or_ancestry_unknown")
-        # Separate bounded observation scope; verify_provider_main owns its budget.
+        advance = verify_provider_advance(name, parent, locked_commits)
+        report["advance"] = advance
+        if advance["state"] != "success":
+            return hold("parent_would_rollback_or_ancestry_unknown")
+        # Separate bounded observation scopes; never repeat ancestry for the parent.
         proof = verify(name, parent)
         report["verification"] = proof
         if (not isinstance(proof, dict) or

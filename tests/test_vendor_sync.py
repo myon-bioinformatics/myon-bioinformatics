@@ -992,7 +992,20 @@ def upstream_proof(repository, head_sha, **overrides):
                 required_jobs=["actual regression"]) | overrides
 
 
-def test_follow_main_moves_own_sources_onto_main_and_keeps_other_pins(tmp_path):
+@pytest.fixture
+def forward_ancestry(monkeypatch):
+    """Synthetic forward history for tests exercising other parts of the updater."""
+    import ci_status
+
+    def compare(repo, base, head, **kwargs):
+        return {"schema": "gh-identity-compare/1", "repository": repo,
+                "base": base, "head": head, "base_sha": base, "merge_base_sha": base,
+                "status": "ahead", "ahead_by": 1, "behind_by": 0}
+
+    monkeypatch.setattr(ci_status.ghi, "compare_refs", compare)
+
+
+def test_follow_main_moves_own_sources_onto_main_and_keeps_other_pins(tmp_path, forward_ancestry):
     rows = [dict(entry(), ref=OLD), dict(entry(source="x.py", destination="vendor/x.py"), repository="someone/else", ref=OLD)]
     path, _ = lock(tmp_path, rows)
     sync.synchronize(path.name, tmp_path, "materialize", get=lambda url: b"old\n")
@@ -1064,7 +1077,7 @@ def test_follow_main_moves_own_sources_onto_main_and_keeps_other_pins(tmp_path):
     {"repository": "myon-bioinformatics/wrong"}, {"event": "pull_request"},
     {"required_jobs": []}, {"run_id": 0}, {"attempt": True},
 ])
-def test_verified_follow_main_holds_whole_unverified_group(tmp_path, override):
+def test_verified_follow_main_holds_whole_unverified_group(tmp_path, override, forward_ancestry):
     first = entry()
     second = entry(source="LICENSE", destination="vendor/LICENSE")
     other = dict(entry(source="other.py", destination="vendor/other.py"),
@@ -1100,7 +1113,7 @@ def test_verified_follow_main_holds_whole_unverified_group(tmp_path, override):
     sync.synchronize(path.name, tmp_path, "check", get=lambda url: pytest.fail("offline check used network"))
 
 
-def test_verified_follow_main_discards_earlier_staged_bytes_if_sibling_disappears(tmp_path):
+def test_verified_follow_main_discards_earlier_staged_bytes_if_sibling_disappears(tmp_path, forward_ancestry):
     rows = [entry(), entry(source="LICENSE", destination="vendor/LICENSE")]
     path, _ = lock(tmp_path, rows)
     sync.synchronize(path.name, tmp_path, "materialize", get=lambda url: b"old\n")
@@ -1188,8 +1201,55 @@ def test_follow_main_direct_parent_selection_binds_exact_adoption(tmp_path, monk
         assert json.loads(path.read_text()) == original
 
 
+@pytest.mark.parametrize("status", ["ahead", "behind", "diverged", "unavailable"])
+def test_follow_main_requires_forward_ancestry_even_for_green_main(tmp_path, monkeypatch, status):
+    import ci_status
+
+    rows = [entry(), entry(source="LICENSE", destination="vendor/LICENSE")]
+    path, original = lock(tmp_path, rows)
+    sync.synchronize(path.name, tmp_path, "materialize", get=lambda url: b"old\n")
+    calls, comparisons = [], []
+
+    def get(url):
+        calls.append(url)
+        if "/commits?" in url:
+            return json.dumps([{"sha": NEW}]).encode()
+        assert status == "ahead", "unadmitted candidate must not be downloaded"
+        data = b"new\n"
+        return json.dumps({"type": "file", "sha": sync.git_blob(data)}).encode() if "/contents/" in url else data
+
+    def compare(repo, base, head, **kwargs):
+        comparisons.append((repo, base, head))
+        if status == "unavailable":
+            raise ci_status.ghi.Error("unavailable")
+        return {"schema": "gh-identity-compare/1", "repository": repo,
+                "base": base, "head": head, "base_sha": base, "merge_base_sha": base,
+                "status": status, "ahead_by": 1 if status == "ahead" else 0,
+                "behind_by": 0 if status == "ahead" else 1}
+
+    monkeypatch.setattr(ci_status.ghi, "compare_refs", compare)
+    result = sync.follow_main(tmp_path, get=get, verify_main=upstream_proof)
+    receipt = result["upstream_ci"][0]
+    assert comparisons == [(rows[0]["repository"], OLD, NEW)]
+    if status == "ahead":
+        assert receipt["decision"] == "admitted"
+        assert sync.verify_follow_main_adoptions(tmp_path, original, [result]) == [
+            "vendor/LICENSE", "vendor/adapter.py"]
+        # A newer remote baseline may have landed while the candidate was tested.
+        # An older approval must not authorize rolling back that provider group.
+        newer = copy.deepcopy(original)
+        newer["files"][1]["commit"] = "3" * 40
+        with pytest.raises(ValueError, match="unverified automatic vendor adoption"):
+            sync.verify_follow_main_adoptions(tmp_path, newer, [result])
+    else:
+        assert receipt["decision"] == "ancestry_held"
+        assert result["lock"] == [] and len(calls) == 1
+        assert json.loads(path.read_text()) == original
+        assert all((tmp_path / row["destination"]).read_bytes() == b"old\n" for row in rows)
+
+
 @pytest.mark.parametrize("kind", ["same_blob", "namesake", "ambiguous", "truncated", "unverified"])
-def test_verified_follow_main_relocation_uses_only_admitted_tree(tmp_path, kind):
+def test_verified_follow_main_relocation_uses_only_admitted_tree(tmp_path, kind, forward_ancestry):
     original = entry()
     license_row = entry(source="LICENSE", destination="vendor/LICENSE")
     path, _ = lock(tmp_path, [original, license_row])
