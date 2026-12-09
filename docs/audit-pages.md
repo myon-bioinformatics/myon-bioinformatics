@@ -29,9 +29,10 @@ PRではPython標準unittestを実行します（Nodeは使いません）。同
 `scripts/unified_operations.py` の `dashboard_page()` がビルド時に PySaiyanWeBoo の部品だけで描きます。独自の JS・CSS・テンプレートはありません。
 
 - 🧰 `add_site_chrome`（`site_chrome()`）：サイトの 5 ページ（🛰️ 継続監査・📄 レポート・🗃️ フォーマットラボ・🗜️ 圧縮・📏 ベンチ）に、ほかのサイトと同じ共通ヘッダー（戻り道の 🏠 ポートフォリオ・🐙 GitHub リポジトリ、⭐ ⚙️ 🌐、☰ そのページの見出し）と、フッターの 🚪（5 ページの一覧。いまのページに印。続いて 🏠 🐙）。ページの一覧は `SITE_PAGES` に 1 回だけ書き、どのページも独自のリンク列を持ちません。
-  📱 `PublicationTests.test_the_sites_pages_share_one_header_and_door_in_a_phone_browser`：392×800 で 5 ページを巡り、🚪 で行き来できること・🏠 がポートフォリオへ向くこと・各ページが「いまのページ」と出ること・横はみ出しがないことを確かめる。`PSWB_GIFS=フォルダ` で GIF を残す。
+  📱 `PublicationTests.test_btk_walks_every_site_page_in_a_phone_browser`：組み上げた 5 ページを BrowserTestKit（`route_trail.run_plan`、392×800、`page_checks`）が巡り、共通ヘッダーが立ち上がること・ページのエラーがないこと・横はみ出しがないことを確かめる。🚪 や表の描き方そのものは PySaiyanWeBoo 側のテストが持つ。
 
   ![サイト共通のヘッダーと 🚪：5 ページを巡り、フォーマットラボから 🚪 でベンチへ、🚪 で継続監査へ（392×800、Chromium）](site-chrome-walk.gif)
+  🎞️ 撮り直しも BrowserTestKit：`site/dist` を組んでから `uv run --group pages --group browser --with playwright==1.64.0 python -m btklib.evidence_gif docs/site-chrome-walk.gif --serve site/dist --shot "🛰️|/index.html|392x800" --shot "🗃️|/tools/format-lab/index.html|392x800" --shot "📏|/nano-environment-benchmarks.html|392x800" --force`。
 
 - 🧰 `views_html`：🏠 `#home` と 🔎 `#queue`・▥ `#overview`・🔗 `#audit`・▶️ `#ops`・🧬 `#research`・📝 `#records`・📋 `#plan`・📦 `#artifacts`・🗂️ `#tasks`。開くまで `<template>` のまま。
 - 🗂️ records ボード（`pswb-records.js`）：🔎 文字・📍 状態・🏷️ 分類（📦 リポジトリ・⚠️ リスク・🕰️ 過去も）で同じ一覧を絞る。

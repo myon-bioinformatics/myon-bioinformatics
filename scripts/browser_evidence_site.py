@@ -16,8 +16,8 @@ for path in (str(ROOT), str(ROOT / "tools")):  # scripts.* and the parent tools 
 
 
 def run_phone_contract() -> None:
-    """Exercise the five-page phone navigation unittest and fail if skipped or unsuccessful."""
-    target = "tests.test_audit_pages.PublicationTests.test_the_sites_pages_share_one_header_and_door_in_a_phone_browser"
+    """Run BrowserTestKit's five-page phone walk of the built site; fail if skipped or unsuccessful."""
+    target = "tests.test_audit_pages.PublicationTests.test_btk_walks_every_site_page_in_a_phone_browser"
     result = unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromName(target))
     if result.testsRun != 1 or result.skipped or not result.wasSuccessful():
         raise RuntimeError("The five-page phone contract must run and pass without skips.")
