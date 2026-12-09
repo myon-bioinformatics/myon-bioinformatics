@@ -391,9 +391,9 @@
     },
     {
       "repository": "myon-bioinformatics/MAKIMONO",
-      "commit": "01fb1112cee11bdad0d75ebc1a8e29901d0ea1d1",
+      "commit": "fcbabd06a3aff4f2294574fbebcccfbbe8442e6e",
       "reason": "Catalog gap: already locked by consumers but previously uncatalogued; pinned to the commit locked by the most consumers registered in vendor-consumers.json. Not an automatic promotion.",
-      "source": "makimonolib/adapters/html_snapshot.py",
+      "source": "src/makimono/adapters/html_snapshot.py",
       "consumers": {
         "myon-bioinformatics/myon-bioinformatics.github.io": {
           "enrollment": "enrolled",

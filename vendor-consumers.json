@@ -754,7 +754,7 @@
         },
         {
           "repository": "myon-bioinformatics/MAKIMONO",
-          "source": "makimonolib/adapters/html_snapshot.py",
+          "source": "src/makimono/adapters/html_snapshot.py",
           "destination": "tools/vendor/lab/html_snapshot.py"
         },
         {
@@ -856,17 +856,17 @@
         },
         {
           "repository": "myon-bioinformatics/MAKIMONO",
-          "source": "makimonolib/mcp_inprocess.py",
+          "source": "src/makimono/mcp_inprocess.py",
           "destination": "tools/vendor/lab/mcp_inprocess.py"
         },
         {
           "repository": "myon-bioinformatics/MAKIMONO",
-          "source": "makimonolib/wave_lab.py",
+          "source": "src/makimono/wave_lab.py",
           "destination": "tools/vendor/lab/wave_lab.py"
         },
         {
           "repository": "myon-bioinformatics/MAKIMONO",
-          "source": "makimonolib/browser_entry.py",
+          "source": "src/makimono/browser_entry.py",
           "destination": "vendor/browser_entry.py"
         },
         {
