@@ -3,6 +3,7 @@
 Standard library only (runs under ``python -S -m unittest``); no network: every
 repository is a local clone, and nothing is fetched.
 """
+import datetime
 import hashlib
 import json
 import os
@@ -592,6 +593,112 @@ class MetabolismRegions(unittest.TestCase):
                                                revision="f" * 40)
         self.assertEqual(unavailable["status"], "unavailable")
         self.assertNotIn("summary", unavailable)
+
+
+class MetabolismHistory(unittest.TestCase):
+    @staticmethod
+    def snapshot(day, usage, region, *, scope="same workload", fixed=True):
+        start = datetime.date(2026, 12, 1) + datetime.timedelta(days=day)
+        end = start + datetime.timedelta(days=1)
+        axis = {"lower": 1, "center": 2.0, "upper": 3,
+                "basis": "fixed" if fixed else "inclusive_terciles"}
+        return {"status": "success", "window": {"start": start.isoformat(),
+                "end": end.isoformat(), "timezone": "UTC"}, "provider_revision": "a" * 40,
+                "input_sha256": hashlib.sha256(f"{day}:{usage}:{region}".encode()).hexdigest(),
+                "update_scope": "merged_prs", "usage_scope": scope,
+                "summary": {"x_axis": axis, "y_axis": axis,
+                            "rows": [{"id": "a", "x": usage, "y": 1, "region": region},
+                                     {"id": "b", "x": None, "y": 0, "region": None}]}}
+
+    def append(self, day, usage, region, previous=None, **options):
+        current = self.snapshot(day, usage, region, **options)
+        current["history"] = fleet.metabolism_history(current, previous)
+        return current
+
+    def test_transitions_replay_and_missing_do_not_invent_movement(self):
+        first = self.append(0, 0, "W")
+        self.assertEqual(first["history"]["state"], "initial")
+        second = self.append(1, 2, "C", first)
+        history = second["history"]
+        self.assertEqual(history["state"], "continued")
+        self.assertEqual(history["window_days"], 1)
+        self.assertEqual(history["transitions"], [
+            {"repository": "a", "from": "W", "to": "C", "state": "moved"},
+            {"repository": "b", "from": None, "to": None, "state": "unknown"},
+        ])
+        replay = self.append(1, 2, "C", second)["history"]
+        self.assertEqual(replay["state"], "replayed")
+        self.assertEqual(replay["frames"], history["frames"])
+        third = self.append(2, 2, "C", second)
+        self.assertEqual(third["history"]["transitions"][0]["state"], "unchanged")
+
+    def test_changed_reference_gap_and_conflicting_replay_start_new_segment(self):
+        first = self.append(0, 0, "W")
+        for current in (
+            self.append(2, 2, "C", first),
+            self.append(0, 2, "C", first),
+            self.append(1, 2, "C", first, scope="other workload"),
+            self.append(1, 2, "C", first, fixed=False),
+        ):
+            history = current["history"]
+            self.assertEqual(history["state"], "incomparable")
+            self.assertEqual(len(history["frames"]), 1)
+            self.assertEqual(history["transitions"], [])
+        for invalid in ([], {"reference": {}, "frames": []}):
+            bad = dict(first, history=invalid)
+            with self.assertRaises(ValueError):
+                self.append(1, 2, "C", bad)
+
+    def test_history_retains_only_the_latest_32_adjacent_windows(self):
+        last = None
+        for day in range(34):
+            last = self.append(day, 2, "C", last)
+        self.assertEqual(len(last["history"]["frames"]), 32)
+        self.assertEqual(last["history"]["frames"][0]["window"]["start"], "2026-12-03")
+        self.assertEqual(last["history"]["frames"][-1]["window"]["end"], "2027-01-04")
+
+    def test_activity_delegates_complete_sequences_and_does_not_pad(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            checkouts = Path(temporary)
+            # The real SSIS numerical kernels have upstream regressions;
+            # this fixture verifies the exact adapter call/selection contract.
+            provider = (
+                "def signal_energy(samples):\n"
+                "    return {(0, 2): 4, (1, 1): 2, (0, 0): 0, "
+                "(0, 2, 0): 4, (1, 1, 1): 3, (0, 0, 0): 0, "
+                "(0, 2, 0, 2): 8, (1, 1, 1, 1): 4, (0, 0, 0, 0): 0}[tuple(samples[0])]\n"
+                "def rms_amplitude(samples):\n"
+                "    return {(0, 2): 1.4142135623730951, (1, 1): 1, (0, 0): 0, "
+                "(0, 2, 0): 1.1547005383792515, (1, 1, 1): 1, (0, 0, 0): 0, "
+                "(0, 2, 0, 2): 1.4142135623730951, (1, 1, 1, 1): 1, (0, 0, 0, 0): 0}[tuple(samples[0])]\n"
+                "def magnitude_spectrum(samples):\n"
+                "    return [{(0, 2, 0, 2): [4, 0, 4], (1, 1, 1, 1): [4, 0, 0], "
+                "(0, 0, 0, 0): [0, 0, 0]}[tuple(samples[0])]]\n"
+            )
+            revision = commit(checkouts / "SciSeqInfSuites", {
+                "ssislib/__init__.py": "", "ssislib/signal.py": provider,
+            })
+            f = fleet.Fleet(checkouts=checkouts)
+            last = None
+            for day, value in enumerate((0, 2, 0, 2)):
+                last = self.append(day, value, "C" if value else "W", last)
+                report = fleet.metabolism_activity(f, last["history"], revision=revision)
+                self.assertEqual(report["status"], "success", report)
+                self.assertEqual(report["windows"], day + 1)
+                a, b = report["rows"]
+                self.assertEqual(b["usage"]["state"], "unobserved")
+                self.assertIsNone(b["usage"]["energy"])
+                if day == 0:
+                    self.assertEqual(a["usage"]["state"], "insufficient_windows")
+                if day < 3:
+                    self.assertIsNone(a["usage"]["spectrum"])
+            self.assertEqual(a["usage"]["energy"], 8)
+            self.assertEqual(a["usage"]["spectrum"], [4, 0, 4])
+            self.assertEqual(a["updates"]["energy"], 4)
+            self.assertEqual(b["updates"]["energy"], 0)
+            missing = fleet.metabolism_activity(f, last["history"], revision="f" * 40)
+            self.assertEqual(missing["status"], "unavailable")
+            self.assertNotIn("rows", missing)
 
 
 class Reports(FleetFixture):
