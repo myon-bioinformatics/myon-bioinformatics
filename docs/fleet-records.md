@@ -80,6 +80,41 @@ and comparable evidence for transitions. Physical loss is not inferred from
 these counts or their ratio; retain separately measured costs or explicit
 FFSS what-if parameters.
 
+#### Comparable regional history and activity
+
+Pass the previous report using the existing `--previous` option and retain the
+new report with `--out`. The local map keeps at most 32 adjacent, equal-duration
+UTC windows, the cohort, scopes, fixed cuts, statistics-provider SHA and each
+input digest. Original evidence remains in the caller's input records; no
+additional persistent ledger is introduced. Replaying an identical window
+does not count it twice. A gap, overlap, conflicting replay, different cohort,
+provider revision, scope or cuts starts a new explicitly incomparable segment;
+automatic terciles do not qualify for movement comparisons. The preceding
+report remains the record of the earlier segment. Unknown endpoints never
+become movements or zeros. The report lists changed, unchanged and unknown
+latest transitions; the raw observations remain available for further review.
+
+With `--ssis-revision SHA` (for example the verified SSIS #189 main
+`11809057696c832154743783d4070a03cd2b2b31`), reuse `signal_energy`,
+`rms_amplitude` and `magnitude_spectrum`. Ordinary frame-entry counts and
+merged-PR counts form separate signals; both use the same complete, equally
+spaced windows. A missing sample makes that axis unobserved, and fewer than
+two windows are insufficient. Spectrum magnitudes are returned only for
+power-of-two lengths of at least four, with bin k corresponding to k/N cycles
+per window (divide by window_days for cycles per day). There is no padding,
+interpolation, significance claim, or physical energy conversion.
+The count-squared sum is a descriptive concentration measure, not joules,
+calories, economic loss or proof of wasted development.
+
+For a **hypothetical** decay experiment, the existing
+`--reuse-scenario FILE --ffss-revision SHA` accepts an FFSS spec with finite
+stock, a decay valve and an explicit loss sink, e.g. a tank called "available"
+with volume 20, an empty "loss" tank, a valve from available to loss with
+tau 10, dt 1 and t_end 10 (model units only). The FFSS engine owns integration
+and its native conservation receipt. The scenario is kept separate from the
+observed signal; neither the decay parameter nor loss stock is inferred from
+region counts. The input and receipts are not automatically published.
+
 ## 1. Identifiers
 
 | Class | Node string | Identity |
