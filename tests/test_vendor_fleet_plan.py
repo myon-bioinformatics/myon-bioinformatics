@@ -120,7 +120,8 @@ def test_strict_mode_detects_missing_without_mutation(tmp_path):
     assert result.json()["counts"]["needs_registration"] == 1
     assert run_cli(*args[:-1], python_options=("-S",), cwd=tmp_path).returncode == 0
     assert json.loads(catalog.read_text(encoding="utf-8")) == cat
-    assert json.loads(registry.read_text(encoding="utf-8")) == reg
+    assert registry.read_text(encoding="utf-8") == consumers.dumps_jsonl(reg)
+    assert consumers.load_registry(registry) == reg
 
 
 def test_fleet_workflow_main_push_tracks_imported_validators():
