@@ -644,6 +644,12 @@ def _load_pysaiyanweboo():
         raise RuntimeError("pysaiyanweboo is not installed: run with `uv run --locked --group pages`") from exc
 
 
+def _wide_table(ui, headers, rows, *, caption, **table):
+    """↔️ A ``ui.table`` in its own sideways scroll box (PSWB ``scroll_html``), named by its caption, so a wide report
+    never widens a phone's page."""
+    return ui.scroll_html(ui.table(headers, rows, caption=caption, **table), label=caption, kind="table")
+
+
 def _link(ui, text, url):
     return f'<a href="{escape(url, quote=True)}" target="_blank" rel="noopener noreferrer">{escape(text)}</a>'
 
@@ -664,21 +670,21 @@ def _record_row(ui, r, index):
 
 
 def render_dependency_report(snapshot):
-    """Escaped shared report for both Pages entry points."""
+    """Escaped shared report for both Pages entry points (PSWB's table, in its own scroll box)."""
+    ui = _load_pysaiyanweboo()
     plan = snapshot.get("dependency_plan", {})
     labels = {"match": "一致", "different": "不一致（互換性未評価）", "unknown": "確認不能"}
-    rows = "".join("<tr>" + "".join(f"<td>{escape(str(value))}</td>" for value in
-                  (r.get("repository", ""), r.get("destination", ""), r.get("source_repository", ""),
-                   r.get("commit", ""), r.get("main_sha", ""), labels[r["freshness"]])) + "</tr>"
-                   for r in snapshot.get("vendor_pins", []))
+    pins = snapshot.get("vendor_pins", [])
+    rows = [tuple(str(value) for value in (r.get("repository", ""), r.get("destination", ""), r.get("source_repository", ""),
+                                          r.get("commit", ""), r.get("main_sha", ""), labels[r["freshness"]])) for r in pins]
     return ('<section class="card"><h2>依存順序・固定SHA</h2>'
             '<p>順序は構造上の推奨です。CI・レビュー・競合は別途確認してください。SHA不一致は古さや互換性違反を断定しません。</p>'
             + ''.join(f'<p>{label}: {escape(json.dumps(plan.get(key, []), ensure_ascii=False))}</p>'
                       for label, key in (("推奨統合順序", "order"), ("循環（代表経路）", "cycle"),
                                          ("存在しない参照", "missing"), ("統合待ち", "waiting"),
                                          ("順序計算不能", "blocked"), ("不明な依存元", "unknown_owners")))
-            + '<table><thead><tr><th>利用側</th><th>配置先</th><th>提供元</th><th>固定SHA</th><th>main SHA</th><th>一致判定</th></tr></thead><tbody>'
-            + rows + '</tbody></table></section>')
+            + _wide_table(ui, ("利用側", "配置先", "提供元", "固定SHA", "main SHA", "一致判定"), rows,
+                          caption=f"固定SHA（{len(rows)}件）") + '</section>')
 
 
 def render_audit_html(snapshot, *, asset_base=".", title="Repository audit — myon-bioinformatics"):
@@ -690,7 +696,7 @@ def render_audit_html(snapshot, *, asset_base=".", title="Repository audit — m
     rows = {rid: _record_row(ui, r, i) for i, (rid, r) in enumerate((r["id"], r) for r in records)}
     def table(name, selected, caption):
         chosen = [r for r in records if selected(r)]
-        return ui.table(columns, [rows[r["id"]] for r in chosen], id=f"table-{name}", caption=f"{caption}（{len(chosen)}件）",
+        return _wide_table(ui, columns, [rows[r["id"]] for r in chosen], id=f"table-{name}", caption=f"{caption}（{len(chosen)}件）",
                              trusted_html=True, row_ids=tuple(r["id"] for r in chosen))
     changes = snapshot.get("changes", {})
     changed = set(changes.get("new", [])) | set(changes.get("changed", []))
@@ -717,7 +723,7 @@ def render_audit_html(snapshot, *, asset_base=".", title="Repository audit — m
     findings = snapshot.get("conventions", [])
     rules = (f'<section id="rules" data-ui-view="rules" hidden><p class="ui-muted">templates/README.md の命名規約（ci.yml=CI、pages.yml=Pages、resolve-vendor / vendor-locked / failure-identity、docs/ はケバブケース）との差。'
              f'直すときは該当リポジトリに 1 PR（リネームだけなら他 PR より先にマージ）。</p>'
-             + ui.table(("リポジトリ", "規約", "対象", "現状", "期待"), [(f["repository"], f["rule"], f["path"], str(f["found"]), f["expected"]) for f in findings],
+             + _wide_table(ui, ("リポジトリ", "規約", "対象", "現状", "期待"), [(f["repository"], f["rule"], f["path"], str(f["found"]), f["expected"]) for f in findings],
                              id="table-rules", caption=f"規約ずれ（{len(findings)}件）") + "</section>")
     done = f'<section id="done" data-ui-view="done" hidden>{table("done", lambda r: r["state"] == "done", "完了記録")}</section>'
     body = ui.records_board(head + queue + compare + weekly + rules + render_fleet_section(ui, fleet) + done, id="audit")
@@ -783,17 +789,17 @@ def render_fleet_section(ui, fleet):
     notice = (f'生成 {escape(fleet["generated_at"])} · 親 {escape((fleet.get("parent_revision") or "—")[:8])} · '
               f'各行の SHA と確認日時は観測時点のもの。リポジトリが進んだ行は「古い結果」に分け、現在の結果として表示しません。'
               f' 同じ内容は CLI <code>python -S tools/vendor_fleet_plan.py report</code> で再現できます。')
-    steps = ui.table(("段", "手順", "", "理由", "コマンド"),
+    steps = _wide_table(ui, ("段", "手順", "", "理由", "コマンド"),
                           [(str(x.get("wave", "")), x["id"], "🤖" if x["auto"] else "👤", "; ".join(x["reasons"])[:200],
                             " ".join(x.get("argv") or ["(手動)"])) for x in plan["steps"]], id="table-fleet-steps",
                           caption=f"更新・再生成・検証・記録の順序（{len(plan['steps'])}件、dry-run）")
     rows = [r for r in fleet["rows"] if r["status"] != "skipped" or r.get("kind") in ("check", "test")]
     facets = lambda r: " / ".join(FLEET_FACET.get(r.get(k), "—") for k in ("content", "commit", "compatibility")) if "content" in r else "—"
-    results = ui.table(("状態", "対象", "SHA", "確認", "内容 / コミット / 互換性", "理由"),
+    results = _wide_table(ui, ("状態", "対象", "SHA", "確認", "内容 / コミット / 互換性", "理由"),
                             [(FLEET_LABEL[r["status"]], r["id"], (r.get("revision") or "—")[:8], r.get("checked_at") or "",
                               facets(r), str(r["reason"])[:200]) for r in rows], id="table-fleet-rows",
                             caption=f"結果（{len(rows)}件、内容が同じでスキップした {len(fleet['rows']) - len(rows)} 件は省略）")
-    left = ui.table(("区分", "番号", "内容", "詳細"), [(FLEET_LABEL.get(x["severity"], x["severity"]), x.get("no", ""), x["what"],
+    left = _wide_table(ui, ("区分", "番号", "内容", "詳細"), [(FLEET_LABEL.get(x["severity"], x["severity"]), x.get("no", ""), x["what"],
                                                           x["detail"]) for x in fleet.get("remaining", [])], id="table-fleet-remaining",
                          caption=f"残る対応（{len(fleet.get('remaining', []))}件、同じ事実はまとめて1件。番号は同じ事実に付き続けます）")
     packed = fleet.get("compression")
@@ -801,7 +807,7 @@ def render_fleet_section(ui, fleet):
         notice += (f' 🗜️ {packed["rows"]}行 → {packed["facts"]}事実（往復 {"✅" if packed["roundtrip"] else "❌"}・'
                    f'識別子 {"✅" if not packed["missing_identifiers"] else "❌"}）。全依存は <a href="fleet.jsonld">fleet.jsonld</a>（JSON-LD）。')
     stale = fleet.get("stale") or []
-    old = (ui.table(("状態", "対象", "確認時 SHA", "現在 SHA", "確認"),
+    old = (_wide_table(ui, ("状態", "対象", "確認時 SHA", "現在 SHA", "確認"),
                          [(FLEET_LABEL[r["status"]], r["id"], (r.get("revision") or "")[:8], (r.get("current_revision") or "")[:8],
                            r.get("checked_at") or "") for r in stale], id="table-fleet-stale", caption=f"古い結果（{len(stale)}件）")
            if stale else "")
@@ -817,7 +823,7 @@ def render_fleet_section(ui, fleet):
                  f'<code>python -S tools/vendor_fleet_plan.py impact Repo:path</code>、公開グラフだけなら '
                  f'<code>query reverify Repo:path</code> / <code>query why Repo:path</code>。'
                  f'内容やコミットの相違は古さ・非互換を意味しません（互換性はテストで判定）。</p>'
-                 + ui.table(("リポジトリ", "再テスト登録済み", "未登録", "生成物", "記録と検証証拠"),
+                 + _wide_table(ui, ("リポジトリ", "再テスト登録済み", "未登録", "生成物", "記録と検証証拠"),
                                  _fleet_evidence_rows(evidence.get("coverage") or {}), id="table-fleet-evidence", trusted_html=True,
                                  caption=f"判断の根拠・再テスト（自動、{len(evidence.get('coverage') or {})}件）"))
     return (f'<section id="fleet" data-ui-view="fleet" hidden><p class="ui-muted">{notice}</p>{tiles}{changed}{left}{steps}{results}{proof}{old}</section>')

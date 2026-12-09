@@ -29,7 +29,7 @@ PRではPython標準unittestを実行します（Nodeは使いません）。同
 `scripts/unified_operations.py` の `dashboard_page()` がビルド時に PySaiyanWeBoo の部品だけで描きます。独自の JS・CSS・テンプレートはありません。`prepare_queue()` は既存の `summarize()` を観測ごとに一度だけ実行し、従来画面と `unified-data.json` の `queue`（順序・優先度・状態・次アクション・判定根拠）へ共有します。Portfolio側で判定を再計算する必要はありません。作業状態の手入力はGitHub状態とは別です。
 
 - 🧰 `add_site_chrome`（`site_chrome()`）：サイトの 5 ページ（🛰️ 継続監査・📄 レポート・🗃️ フォーマットラボ・🗜️ 圧縮・📏 ベンチ）に、ほかのサイトと同じ共通ヘッダー（戻り道の 🏠 ポートフォリオ・🐙 GitHub リポジトリ、⭐ ⚙️ 🌐、☰ そのページの見出し）と、フッターの 🚪（5 ページの一覧。いまのページに印。続いて 🏠 🐙）。ページの一覧は `SITE_PAGES` に 1 回だけ書き、どのページも独自のリンク列を持ちません。
-  📱 `PublicationTests.test_btk_walks_every_site_page_in_a_phone_browser`：組み上げた 5 ページを BrowserTestKit（`route_trail.run_plan`、392×800、`page_checks`）が巡り、共通ヘッダーが立ち上がること・ページのエラーがないこと・横はみ出しがないことを確かめる。ブラウザなしで毎回走る側は BlueProbe（`HtmlTree`）が組み上げた DOM を読み、共通ヘッダーと 🚪 が 1 つずつ・🚪 がどこからでもサイトの全ページへ届き今のページに印・ベンチの表がそれぞれスクロール箱の中、を確かめる。
+  📱 `PublicationTests.test_btk_walks_every_site_page_in_a_phone_browser`：組み上げた 5 ページを BrowserTestKit（`route_trail.run_plan`、392×800、`page_checks`）が巡り、共通ヘッダーが立ち上がること・ページのエラーがないこと・横はみ出しがないことを確かめる。ブラウザなしで毎回走る側は BlueProbe（`HtmlTree`）が組み上げた DOM を読み、共通ヘッダーと 🚪 が 1 つずつ・🚪 がどこからでもサイトの全ページへ届き今のページに印・どのページの表もそれぞれ横スクロール箱の中、を確かめる。
 
   ![サイト共通のヘッダーと 🚪：5 ページを巡り、フォーマットラボから 🚪 でベンチへ、🚪 で継続監査へ（392×800、Chromium）](site-chrome-walk.gif)
   🎞️ 撮り直しも BrowserTestKit：`site/dist` を組んでから `uv run --group pages --group browser --with playwright==1.64.0 python -m btklib.evidence_gif docs/site-chrome-walk.gif --serve site/dist --shot "🛰️|/index.html|392x800" --shot "🗃️|/tools/format-lab/index.html|392x800" --shot "📏|/nano-environment-benchmarks.html|392x800" --force`。

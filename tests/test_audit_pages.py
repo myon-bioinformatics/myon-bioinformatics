@@ -114,8 +114,8 @@ class PublicationTests(unittest.TestCase):
             self.assertIn('<title>継続監査</title>', html)
             self.assertIn('<section id="overview" data-ui-view', html)
             # 🧰 The site's pages. 🔎 BlueProbe reads each built page's DOM (no browser, so every run): the shared header and
-            # 🚪 once, the 🚪 leading to every page of the site from where it is with this one marked, and each of the ledger's
-            # wide tables in its own scroll box. BrowserTestKit walks them in a phone browser (below).
+            # 🚪 once, the 🚪 leading to every page of the site from where it is with this one marked, and every table in its
+            # own sideways scroll box. BrowserTestKit walks them in a phone browser (below).
             import blueprobe
             from scripts.unified_operations import SITE_PAGES
             self.assertEqual([name for _, name in SITE_PAGES], ['index.html', 'report.html', 'tools/format-lab/index.html', 'compaction.html',
@@ -134,10 +134,10 @@ class PublicationTests(unittest.TestCase):
                 self.assertEqual(sorted((out / name).parent.joinpath(way).resolve() for way in pages), expected_pages, name)
                 here = [o.attributes.get('value') for o in options if 'selected' in o.attributes]
                 self.assertEqual(here, ['./' + name.rsplit('/', 1)[-1]], name)
+                table_count = len(tree.css('table'))
+                self.assertEqual(table_count, len(tree.css('[data-ui-scroll=table] > table')), name)
                 if name == ledger_name:
-                    table_count = len(tree.css('table'))
                     self.assertGreaterEqual(table_count, 2)
-                    self.assertEqual(table_count, len(tree.css('[data-ui-scroll=table] > table')))
             self.assertNotIn('🗃️ フォーマットラボ</a>', html)                                        # the dashboard's own footer links are gone
             source = build.ROOT / 'site/nano-environment-benchmarks.md'
             self.assertEqual((out / source.name).read_bytes(), source.read_bytes())
