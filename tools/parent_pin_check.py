@@ -23,7 +23,7 @@ ZERO_SHA = "0" * 40
 DEFAULT_EXCLUDE_GLOBS = (
     "child-heads.json",
     "vendor-catalog.json",
-    "vendor-consumers.json",
+    "vendor-consumers.jsonl",
     "docs/vendor-*.json",
     "docs/vendor-target-inventory.json",
     "**/parent-pr.ref.json",
