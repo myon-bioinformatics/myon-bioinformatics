@@ -960,6 +960,20 @@ def _state(r, s):
     return 'ブロッカー' if r.get('kind') == 'pr' and s['priority'] == 0 else (r.get('migration') or {}).get('state') or ('完了' if r.get('merged') else '調査中')
 
 
+def prepare_queue(data):
+    """One verdict calculation feeds both the existing view and public queue rows."""
+    verdicts = {r['id']: summarize(r) for r in data['records']}
+    records = sorted(data['records'], key=lambda r: (verdicts[r['id']]['priority'], r['repository'].lower(), -r['number']))
+    rows = []
+    for r in records:
+        s = verdicts[r['id']]
+        rows.append({**{key: r.get(key) for key in ('id', 'repository', 'number', 'kind', 'title', 'url', 'head_sha')},
+                     **{key: s[key] for key in ('priority', 'open', 'ci', 'approved', 'changes_requested', 'flags', 'gaps')},
+                     'state': _state(r, s), 'next': (r.get('migration') or {}).get('next') or s['next']})
+    data['queue'] = rows
+    return verdicts
+
+
 def _metrics(ui, data, verdicts):
     records = data['records']
     open_ = [r for r in records if verdicts[r['id']]['open']]
@@ -1061,7 +1075,8 @@ def _record_detail(ui, data, r, s):
 
 
 def _queue_view(ui, data, verdicts):
-    records = sorted(data['records'], key=lambda r: (verdicts[r['id']]['priority'], r['repository'].lower(), -r['number']))
+    by_id = {r['id']: r for r in data['records']}
+    records = [by_id[row['id']] for row in data['queue']]
     cards = []
     for r in records:
         s = verdicts[r['id']]
@@ -1537,12 +1552,11 @@ def site_chrome(ui, page, path='index.html'):
                                     'here': at(path)})
 
 
-def dashboard_page(ui, data, *, theme='green', head=''):
+def dashboard_page(ui, data, *, verdicts, theme='green', head=''):
     """🛰️ index.html: the views (queue first) around one 🏠 list, drawn from ``data`` (view_data's dictionary); ``head`` joins the
     document's head (the site's favicon links)."""
     if data.get('schema') != 'integrated-operations/1':
         raise ValueError('integrated-operations/1 のデータが必要です')
-    verdicts = {r['id']: summarize(r) for r in data['records']}
     views = (('queue', '🔎 優先確認', 'CI・競合・レビュー・SHA', lambda: _queue_view(ui, data, verdicts)),
              ('overview', '▥ リポジトリ概要', '件数・main CI', lambda: _overview_view(ui, data, verdicts)),
              ('audit', '🔗 監査・依存', '件数・固定SHA・vendor・収束', lambda: _audit_view(ui, data)),
@@ -1576,7 +1590,8 @@ def write_workspace(snapshot, evidence, history, stage, source_root, previous=No
     if task_snapshot.exists():
         data['development_tasks'] = load_development_tasks(task_snapshot)
     ui = ui or importlib.import_module('pysaiyanweboo')
-    (Path(stage) / 'index.html').write_text(dashboard_page(ui, data, head=head), encoding='utf-8')
+    verdicts = prepare_queue(data)
+    (Path(stage) / 'index.html').write_text(dashboard_page(ui, data, verdicts=verdicts, head=head), encoding='utf-8')
     (Path(stage) / 'unified-data.json').write_text(json.dumps(data, ensure_ascii=False), encoding='utf-8')
     (Path(stage) / 'ontautology-snapshot.json').write_text(
         json.dumps(data['aoi_integration'], ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
