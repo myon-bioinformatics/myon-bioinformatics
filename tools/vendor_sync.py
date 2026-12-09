@@ -840,6 +840,20 @@ def synchronize(manifest, root, mode, *, get=_get, only=None, to_ref=None, verif
                     else:
                         proof = verify_main(key[0], commits[key])
                         receipt["verification"] = proof if isinstance(proof, dict) else None
+                        if (isinstance(proof, dict)
+                                and (proof.get("repository"), proof.get("head_sha"), proof.get("event"),
+                                     proof.get("state"), proof.get("reason"))
+                                == (key[0], commits[key], "push", "unknown", "provider_run_missing")):
+                            from ci_status import verify_provider_parent
+                            selection = verify_provider_parent(key[0], commits[key], previous, verify=verify_main)
+                            receipt["parent_selection"] = selection
+                            if selection["state"] == "success" and _provider_ci_admits(
+                                    selection["verification"], key[0], selection["parent_sha"]):
+                                receipt["requested_head_sha"] = commits[key]
+                                commits[key] = selection["parent_sha"]
+                                receipt["head_sha"] = commits[key]
+                                proof = selection["verification"]
+                                receipt["verification"] = proof
                         if _provider_ci_admits(proof, key[0], commits[key]):
                             receipt["decision"] = "admitted"
                         else:
