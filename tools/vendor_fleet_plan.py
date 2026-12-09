@@ -2031,7 +2031,7 @@ def metabolism_history(regions, previous=None):
             state, reason = "incomparable", "window duration changed"
         else:
             saved = previous.get("history")
-            if saved is not None and (saved.get("reference") != prior_basis or
+            if saved is not None and (not isinstance(saved, dict) or saved.get("reference") != prior_basis or
                                       not isinstance(saved.get("frames"), list) or
                                       not 1 <= len(saved["frames"]) <= 32 or saved["frames"][-1] != prior):
                 raise ValueError("previous metabolism history does not match its last report")
