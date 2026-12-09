@@ -698,6 +698,12 @@ def test_dev_group_matches_requirements_lower_bounds():
     assert "uv.lock" not in (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
     lock = (ROOT / "uv.lock").read_text(encoding="utf-8")
     assert lock.startswith("version = ")
+    parent = next(package for package in tomllib.loads(lock)["package"]
+                  if package["name"] == "myon-bioinformatics")
+    groups = parent["dev-dependencies"]
+    assert {item["name"] for item in groups["observe"]} == {"blueprobe", "browsertestkit"}
+    assert {item["name"] for item in groups["pages"]} == {"pysaiyanweboo"}
+    assert "pages-check" not in groups and "browser" not in groups
     ini = (ROOT / "pytest.ini").read_text(encoding="utf-8")
     assert "pythonpath = ." in ini
 
@@ -1851,6 +1857,11 @@ def test_pages_moved_stages_are_direct_commands_and_cache_identity_includes_them
     assert caller.count("- scripts/pages_workflow.sh") == 2
     assert "bash scripts/pages_workflow.sh parent-tests" in caller
     assert "bash scripts/pages_workflow.sh parent-smoke" in caller
+    validation = PAGES_RUNNER.read_text().split("# BEGIN parent-tests\n", 1)[1].split("# END parent-tests", 1)[0]
+    assert "uv run --locked --only-group pages --only-group observe python -m unittest discover -s tests -p test_audit_pages.py" in validation
+    assert all(f"uv run --locked --only-group pages python -m unittest discover -s tests -p test_{name}.py" in validation
+               for name in ("ci_status", "unified_operations"))
+    assert "pages-check" not in validation
     receipt = next(step for step in deploy["steps"] if step.get("id") == "receipt")
     assert "steps.receipt_tools.outcome == 'success'" in receipt["if"]
     checkout = next(step for step in deploy["steps"] if step.get("id") == "receipt_tools")

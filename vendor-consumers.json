@@ -76,12 +76,6 @@
           "destination": "vendor/xprobe.py"
         },
         {
-          "repository": "myon-bioinformatics/gh_identity",
-          "source": "gh_identity.py",
-          "destination": "vendor/gh_identity.py",
-          "license": "vendor/gh_identity-LICENSE"
-        },
-        {
           "repository": "myon-bioinformatics/myon-bioinformatics",
           "source": "LICENSE",
           "destination": "vendor/myon-bioinformatics-LICENSE"
@@ -118,12 +112,6 @@
           "source": "scripts/xprobe_pytest.py",
           "destination": "vendor/xprobe_pytest.py",
           "license": "vendor/xprobe-LICENSE"
-        },
-        {
-          "repository": "myon-bioinformatics/gh_identity",
-          "source": "gh_identity.py",
-          "destination": "vendor/gh_identity.py",
-          "license": "vendor/gh_identity-LICENSE"
         },
         {
           "repository": "myon-bioinformatics/myon-bioinformatics",
