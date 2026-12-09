@@ -237,3 +237,12 @@ def test_ironmate_screenshot_receipt_uses_canonical_btk_registration():
     assert next(row for row in rows if row["source"] == "tools/browser_evidence.py")["action"] == "skipped"
     assert next(row for row in rows if row["tool_repository"] == "myon-bioinformatics/BrowserTestKit"
                 and row["source"] == "btk.py")["action"] == "registered"
+
+
+def test_unadopted_portfolio_office_placements_are_not_registered():
+    entries = vendor_consumers.get_consumer(
+        load("vendor-consumers.json"), "myon-bioinformatics/myon-bioinformatics.github.io"
+    )["entries"]
+    unadopted = {"vendor/ironlib/page_ooxml.py", "vendor/ironlib/xlsx_ooxml.py",
+                 "vendor/ironlib/xlsx_spec.py"}
+    assert unadopted.isdisjoint(entry["destination"] for entry in entries)
