@@ -1,7 +1,12 @@
 """Validate the organization-wide vendor consumer topology (stdlib only)."""
 from __future__ import annotations
 
-import argparse, copy, json, re, sys
+import argparse
+import copy
+import hashlib
+import json
+import re
+import sys
 from pathlib import Path
 
 import vendor_sync
@@ -104,6 +109,101 @@ def validate(registry):
     return result
 
 
+
+JSONL_SCHEMA = "vendor-consumers-jsonl/1"
+
+
+def _json_line(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def _placement_id(entry):
+    # Content-derived identity is independent of consumer and row position.
+    # A shortened key is only an index: conflicting definitions are rejected.
+    return hashlib.sha256(_json_line(entry).encode("ascii")).hexdigest()[:24]
+
+
+def dumps_jsonl(registry):
+    """Factor exact placement definitions; retain consumer order and license grouping."""
+    validate(registry)
+    placements = {}
+    consumers = []
+    for consumer in registry["consumers"]:
+        refs = []
+        for entry in consumer["entries"]:
+            key = _placement_id(entry)
+            if key in placements and placements[key] != entry:
+                raise ValueError("placement identity collision")
+            placements[key] = entry
+            refs.append(key)
+        row = {k: v for k, v in consumer.items() if k != "entries"}
+        consumers.append(dict(row, kind="consumer", placements=refs))
+    rows = [{"schema": JSONL_SCHEMA}]
+    rows.extend({"kind": "placement", "id": key, "entry": placements[key]}
+                for key in sorted(placements))
+    rows.extend(consumers)
+    return "".join(_json_line(row) + "\n" for row in rows)
+
+
+def _unique_json_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON field: " + key)
+        result[key] = value
+    return result
+
+
+def loads_jsonl(text):
+    """Resolve placement references and apply the existing topology validator."""
+    lines = text.split("\n")
+    if lines[-1] == "":
+        lines.pop()
+    if not lines:
+        raise ValueError("missing JSONL schema")
+    rows = (json.loads(line, object_pairs_hook=_unique_json_object) for line in lines)
+    if next(rows) != {"schema": JSONL_SCHEMA}:
+        raise ValueError("expected " + JSONL_SCHEMA)
+    placements = {}
+    consumers = []
+    for row in rows:
+        if not isinstance(row, dict):
+            raise ValueError("expected JSONL record")
+        kind = row.get("kind")
+        if kind == "placement":
+            if (set(row) != {"kind", "id", "entry"}
+                    or not isinstance(row["entry"], dict)
+                    or row["id"] != _placement_id(row["entry"])):
+                raise ValueError("invalid placement identity")
+            key = row["id"]
+            if key in placements:
+                raise ValueError("duplicate placement definition")
+            placements[key] = row["entry"]
+        elif kind == "consumer":
+            required = {"kind", "repository", "lock", "placements"}
+            if (not required <= row.keys() or row.keys() - required - {"locked_ci"}
+                    or not isinstance(row["placements"], list)
+                    or not all(isinstance(key, str) for key in row["placements"])):
+                raise ValueError("invalid consumer record")
+            consumers.append(row)
+        else:
+            raise ValueError("unknown JSONL record kind")
+    used = set()
+    registry = {"schema": SCHEMA, "consumers": []}
+    for row in consumers:
+        refs = row["placements"]
+        if any(key not in placements for key in refs):
+            raise ValueError("unknown placement reference")
+        used.update(refs)
+        consumer = {k: v for k, v in row.items() if k not in {"kind", "placements"}}
+        consumer["entries"] = [dict(placements[key]) for key in refs]
+        registry["consumers"].append(consumer)
+    if used != placements.keys():
+        raise ValueError("unused placement definition")
+    validate(registry)
+    return registry
+
+
 def get_consumer(registry, repository):
     registry = validate(registry)
     repository = _repository(repository)
@@ -164,13 +264,19 @@ def compare(registry, lock, repository):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("validate", "compare"),help="validate the registry, or compare it with --lock")
+    parser.add_argument("mode", choices=("validate", "compare", "normalize"),help="validate, compare with --lock, or emit a normalized JSONL migration candidate")
     parser.add_argument("--registry", default="vendor-consumers.json",help="vendor consumer registry JSON (default: %(default)s)")
     parser.add_argument("--consumer",help="consumer repository, OWNER/REPO (compare)")
     parser.add_argument("--lock",help="consumer vendor lock to compare (compare)")
     args = parser.parse_args(argv)
     try:
         registry = json.loads(Path(args.registry).read_text(encoding="utf-8"))
+        if args.mode == "normalize":
+            candidate = dumps_jsonl(registry)
+            if loads_jsonl(candidate) != registry:
+                raise ValueError("JSONL round trip changed the registry")
+            sys.stdout.write(candidate)
+            return 0
         if args.mode == "compare":
             if not args.consumer or not args.lock:
                 raise ValueError("compare requires --consumer and --lock")

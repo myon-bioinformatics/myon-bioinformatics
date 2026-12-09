@@ -98,6 +98,27 @@ python -S tools/vendor_consumers.py compare \
 The CLI exits 0 for a match (or valid registry), 1 for topology drift, and 2
 for input/schema/I/O errors. Drift still emits the full comparison JSON.
 
+### JSONL normalization preflight
+
+`python -S tools/vendor_consumers.py normalize` emits a reversible JSONL
+migration candidate to stdout without writing or updating the registry.
+The header declares `vendor-consumers-jsonl/1`; placement rows define one
+exact source/destination/license mapping, and consumer rows reference those
+definitions in their original order, retaining lock paths and locked CI
+metadata. The content-derived 96-bit placement key is an index, not a
+provenance digest. Conflicting or duplicate definitions, dangling or unused
+references, duplicate destinations and invalid topology are rejected. The
+existing validator and lock comparison still establish the same contracts.
+
+Do not check in a second registry. Cut over to a single JSONL source only
+after all readers, workflow path filters, base-revision audits, and external
+consumers (including Ironmate's audit and gh_identity's fleet inventory)
+are migrated and checked against the existing locked topology. Keep
+`child-heads.json` and consumer locks as independent observation/byte
+evidence during this first topology-only step. The catalog's recommendations
+must not be promoted merely by changing serialization.
+
+
 A comparison checks only repository/source/destination topology. It never
 promotes a recommendation or treats the parent registry as evidence of the exact
 bytes in a consumer checkout.

@@ -296,3 +296,87 @@ def test_license_cannot_chain_another_license():
     doc['consumers'][0]['entries'][1]['license'] = 'vendor/extra-LICENSE'
     with pytest.raises(ValueError, match='another license'):
         consumers.validate(doc)
+
+
+
+def test_jsonl_shared_placement_and_metadata_round_trip():
+    doc = registry()
+    first = doc["consumers"][0]
+    first["entries"][0]["license"] = first["entries"].pop()["destination"]
+    first["locked_ci"] = {"workflow": ".github/workflows/ci.yml", "sha256": "a" * 64}
+    second = copy.deepcopy(first)
+    second["repository"] = "owner/other"
+    second.pop("locked_ci")
+    doc["consumers"].append(second)
+    before = copy.deepcopy(doc)
+
+    encoded = consumers.dumps_jsonl(doc)
+    rows = [json.loads(line) for line in encoded.splitlines()]
+    definitions = [row for row in rows if row.get("kind") == "placement"]
+    relations = [row for row in rows if row.get("kind") == "consumer"]
+    assert len(definitions) == 1
+    assert relations[0]["placements"] == relations[1]["placements"]
+    assert consumers.loads_jsonl(encoded) == before == doc
+    assert consumers.dumps_jsonl(consumers.loads_jsonl(encoded)) == encoded
+    assert consumers.compare(consumers.loads_jsonl(encoded), lock(), "owner/app")["matches"]
+
+    # Removing an unrelated consumer must not renumber the remaining placement.
+    doc["consumers"].pop(0)
+    assert definitions == [row for row in map(json.loads, consumers.dumps_jsonl(doc).splitlines())
+                           if row.get("kind") == "placement"]
+
+
+@pytest.mark.parametrize("failure", ["duplicate", "unknown", "unused", "tampered",
+                                     "duplicate_field", "schema", "destination", "consumer"])
+def test_jsonl_rejects_invalid_registry(failure):
+    rows = list(map(json.loads, consumers.dumps_jsonl(registry()).splitlines()))
+    placement = next(row for row in rows if row.get("kind") == "placement")
+    consumer = next(row for row in rows if row.get("kind") == "consumer")
+    if failure == "duplicate":
+        rows.insert(1, copy.deepcopy(placement))
+    elif failure == "unknown":
+        consumer["placements"][0] = "0" * 24
+    elif failure == "unused":
+        consumer["placements"].remove(placement["id"])
+    elif failure == "tampered":
+        placement["entry"]["source"] = "wrong.py"
+    elif failure == "schema":
+        rows[0]["schema"] = "unknown"
+    elif failure == "destination":
+        consumer["placements"].append(consumer["placements"][0])
+    elif failure == "consumer":
+        rows.append(copy.deepcopy(consumer))
+    encoded = "".join(json.dumps(row) + "\n" for row in rows)
+    if failure == "duplicate_field":
+        encoded = encoded.replace('"kind": "placement"', '"kind": "placement", "kind": "placement"', 1)
+    with pytest.raises(ValueError):
+        consumers.loads_jsonl(encoded)
+
+
+def test_jsonl_current_registry_round_trip_and_definition_count():
+    source = Path(__file__).resolve().parents[1] / "vendor-consumers.json"
+    doc = json.loads(source.read_text(encoding="utf-8"))
+    encoded = consumers.dumps_jsonl(doc)
+    restored = consumers.loads_jsonl(encoded)
+    assert restored == doc
+    assert consumers.validate(restored) == consumers.validate(doc)
+    entries = [entry for row in doc["consumers"] for entry in row["entries"]]
+    unique = {json.dumps(entry, sort_keys=True) for entry in entries}
+    rows = list(map(json.loads, encoded.splitlines()))
+    definitions = [row for row in rows if row.get("kind") == "placement"]
+    assert len(definitions) == len(unique)
+    assert len(definitions) < len(entries)
+    assert sum(len(row["placements"]) for row in rows if row.get("kind") == "consumer") == len(entries)
+    assert len(encoded.encode("utf-8")) < source.stat().st_size
+
+
+def test_normalize_cli_emits_only_reversible_jsonl(tmp_path, capsys):
+    source = tmp_path / "registry.json"
+    doc = registry()
+    source.write_text(json.dumps(doc), encoding="utf-8")
+    before = source.read_bytes()
+    assert consumers.main(["normalize", "--registry", str(source)]) == 0
+    captured = capsys.readouterr()
+    assert consumers.loads_jsonl(captured.out) == doc
+    assert not captured.err
+    assert source.read_bytes() == before
