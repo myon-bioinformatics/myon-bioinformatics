@@ -101,7 +101,7 @@ UPDATE_KINDS = tuple(k for k, r in RELATIONS.items() if r[5] == "vendor")
 CODE_KINDS = {k for k, r in RELATIONS.items() if r[4] == "code"}
 ICON_OF = {k: r[1] for k, r in RELATIONS.items()}
 RECORD_NAMES = {"child-heads.json", "vendor-catalog.json", *LOCK_NAMES}
-PARENT_REFRESH = ["python", "-S", "tools/vendor_sync.py", "refresh-child-heads", "--registry", "vendor-consumers.json",
+PARENT_REFRESH = ["python", "-S", "tools/vendor_sync.py", "refresh-child-heads",
                   "--heads", "child-heads.json"]
 __all__ = ["plan", "Fleet", "load_records", "discover", "build_graph", "parse_node", "impact", "plan_updates",
            "discover_tests", "test_jobs", "execute", "apply_plan", "report", "remaining", "diff_reports", "render",
@@ -446,13 +446,17 @@ class Fleet:
 def load_records(fleet):
     """The parent's records at the analysed revision, validated by their own modules."""
     rev = fleet.revision(PARENT)
+    registry_api = _sibling("vendor_consumers")
+    raw_registry = fleet.read(PARENT, rev, registry_api.REGISTRY_PATH)
+    if raw_registry is None:
+        raise ValueError("parent record missing: " + registry_api.REGISTRY_PATH)
     documents = {}
-    for name in ("vendor-consumers.json", "child-heads.json", "vendor-catalog.json"):
+    for name in ("child-heads.json", "vendor-catalog.json"):
         documents[name] = fleet.json(PARENT, rev, name)
         if documents[name] is None:
             raise ValueError("parent record missing: " + name)
     records = {
-        "registry": _sibling("vendor_consumers").validate(documents["vendor-consumers.json"]),
+        "registry": registry_api.validate(registry_api.parse_registry(raw_registry)),
         "heads": _sibling("vendor_sync").validate_child_heads(documents["child-heads.json"]),
         "catalog": _sibling("vendor_catalog").validate(documents["vendor-catalog.json"]),
         "revision": rev,
@@ -2287,7 +2291,8 @@ def _registration_main(argv=None):
     parser = argparse.ArgumentParser(description="Read-only vendor fleet registration plan "
                                      f"(fleet commands: {', '.join(COMMANDS)}; see --help of each).")
     parser.add_argument("--catalog", default="vendor-catalog.json",help="parent vendor catalog JSON (default: %(default)s)")
-    parser.add_argument("--registry", default="vendor-consumers.json",help="vendor consumer registry JSON (default: %(default)s)")
+    registry_api = _sibling("vendor_consumers")
+    parser.add_argument("--registry", default=registry_api.REGISTRY_PATH,help="vendor consumer registry (default: %(default)s)")
     parser.add_argument("--consumer", action="append", default=[],help="limit the plan to this consumer repository (repeatable)")
     parser.add_argument("--fail-on-missing", action="store_true",
                         help="exit 1 for unregistered non-skipped source candidates")
@@ -2296,7 +2301,7 @@ def _registration_main(argv=None):
     args = parser.parse_args(argv)
     try:
         cat = json.loads(Path(args.catalog).read_text(encoding="utf-8"))
-        reg = json.loads(Path(args.registry).read_text(encoding="utf-8"))
+        reg = registry_api.load_registry(args.registry)
         result = plan(cat, reg, active_consumers=args.consumer or None)
         encoded = json.dumps(result, indent=2, ensure_ascii=False)
         if args.out:
