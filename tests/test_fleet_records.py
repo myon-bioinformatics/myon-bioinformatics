@@ -61,6 +61,69 @@ class CorpusIdentity(unittest.TestCase):
         self.assertEqual((identity["verdict"], identity["missing"]), ("incomplete", 1))
 
 
+class CorpusLedger(unittest.TestCase):
+    @staticmethod
+    def collect(data, *, extra=None):
+        fixture = "tests/fixtures/"
+        paths = {
+            fixture + "junit_corpus/cases/a.xml": None,
+            fixture + "junit_corpus/golden/a.out": None,
+            fixture + "junit_corpus/classification.json": b'[{"id":"legacy","xml":"cases/a.xml","run_id":99}]',
+            fixture + "unrelated.jsonl": b'not a corpus',
+            **(extra or {}),
+        }
+        if data is not ...:
+            paths[records.CORPUS_LEDGER] = data
+
+        class PartialTree:
+            def files(self, *_args):
+                return paths
+
+            def blobs_local(self, _repo):
+                return False
+
+            def prefetch(self, _repo, _rev, files):
+                assert not any("/cases/" in path or "/golden/" in path for path in files)
+
+            def read(self, _repo, _rev, path):
+                assert path in (records.CORPUS_LEDGER, fixture + "junit_corpus/classification.json")
+                return paths[path]
+
+        discovery = {"repositories": [{"repository": "lab", "category": "target", "revision": "fixed"}]}
+        return records.collect(PartialTree(), discovery, [], registry_path="unused")
+
+    def test_projects_only_xml_and_does_not_fetch_goldens(self):
+        rows = [
+            {"id": "shared", "repo": "myon-bioinformatics/old", "run_id": 5, "attempt": 2,
+             "xml": "cases/a.xml", "golden": "golden/a.out", "artifact": "junit"},
+            {"id": "shared", "data": "cases/a.jsonl", "run_id": 5, "source_file": "b\u2028c"},
+        ]
+        result = self.collect(("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows)).encode())
+        coverage = result["coverage"]["lab"]
+        corpus = coverage["corpus:" + records.CORPUS_LEDGER]
+        self.assertEqual((corpus["cases"], corpus["non_junit_rows"], corpus["read"]), (1, 1, 0))
+        self.assertEqual(corpus["identity"]["id"]["collisions"], 0)
+        self.assertEqual(corpus["goldens"], "not_collected")
+        self.assertNotIn("corpus:" + records.CORPUS_CLASSIFICATION, coverage)
+        observed, derived = (next(e for e in result["relations"] if e["kind"] == kind)
+                             for kind in ("observed_in", "derived_from"))
+        self.assertEqual(observed["source"], "old:actions/runs/5/attempts/2")
+        self.assertEqual(observed["target"], "lab:tests/fixtures/junit_corpus/cases/a.xml")
+        self.assertEqual(derived["target"], "lab:tests/fixtures/junit_corpus/golden/a.out")
+        self.assertEqual(derived["lock"], "lab:" + records.CORPUS_LEDGER)
+        self.assertNotIn("classification", derived.get("value", {}))
+
+    def test_invalid_or_unacquired_new_ledger_never_uses_stale_classification(self):
+        for data, state in ((None, "not_collected"), (b'{"id":"a","xml":"../a.xml"}\n', "unverifiable"),
+                            (b'{"xml":"a","data":"b"}\n', "unverifiable"), (b"[]\n", "unverifiable")):
+            with self.subTest(data=data):
+                result = self.collect(data)
+                self.assertEqual(result["coverage"]["lab"]["corpus:" + records.CORPUS_LEDGER]["state"], state)
+                self.assertFalse(result["relations"])
+        historical = self.collect(...)
+        self.assertEqual(historical["coverage"]["lab"]["corpus:" + records.CORPUS_CLASSIFICATION]["cases"], 1)
+
+
 class EvidenceFixture(FleetFixture):
     """The tool → app → relay chain plus a research ledger (lab), a browser receipt (web) and generated files (gen)."""
 
