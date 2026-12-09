@@ -1,78 +1,14 @@
 #!/usr/bin/env python3
-"""📸 Screenshot evidence: ``capture`` shoots a page with one engine, ``record`` writes its stdlib-only manifest.
+"""📸 Screenshot evidence: ``capture`` shoots a page with one engine, ``record`` writes its manifest using BrowserTestKit.
 
 Engines stay independent: Playwright and Stagehand are their own Python packages, imported only by ``capture``.
 """
 from __future__ import annotations
 
-import argparse, asyncio, hashlib, json, os, shutil, struct, subprocess, tempfile, zlib
+import argparse, asyncio, json, os, shutil, subprocess, tempfile
 from pathlib import Path
 
-SCHEMA = "browser-screenshot-evidence/1"
 ENGINES = frozenset({"playwright", "stagehand"})
-
-
-def validate_png(data: bytes) -> None:
-    """Check PNG chunk framing, CRC and required chunks (not pixel decoding)."""
-    if not data.startswith(b"\x89PNG\r\n\x1a\n"):
-        raise ValueError("invalid PNG signature")
-    offset = 8
-    seen_ihdr = seen_idat = seen_iend = False
-    while offset < len(data):
-        if len(data) - offset < 12:
-            raise ValueError("truncated PNG chunk")
-        size = struct.unpack_from(">I", data, offset)[0]
-        kind = data[offset + 4:offset + 8]
-        end = offset + 12 + size
-        if end > len(data):
-            raise ValueError("truncated PNG chunk")
-        body = data[offset + 8:offset + 8 + size]
-        expected_crc = struct.unpack_from(">I", data, offset + 8 + size)[0]
-        if zlib.crc32(kind + body) != expected_crc:
-            raise ValueError("PNG chunk CRC mismatch")
-        if not seen_ihdr:
-            if kind != b"IHDR" or size != 13:
-                raise ValueError("missing PNG IHDR")
-            width, height = struct.unpack_from(">II", body)
-            if width == 0 or height == 0:
-                raise ValueError("invalid PNG dimensions")
-            seen_ihdr = True
-        elif kind == b"IHDR":
-            raise ValueError("duplicate PNG IHDR")
-        if kind == b"IDAT":
-            seen_idat = True
-        if kind == b"IEND":
-            if size != 0 or not seen_idat or end != len(data):
-                raise ValueError("invalid PNG IEND")
-            seen_iend = True
-            break
-        offset = end
-    if not (seen_ihdr and seen_idat and seen_iend):
-        raise ValueError("incomplete PNG")
-
-
-def record(engine: str, screenshot: Path, root: Path, *, run_id: str, head_sha: str) -> dict:
-    if engine not in ENGINES:
-        raise ValueError("unsupported browser engine")
-    if not run_id or not run_id.strip():
-        raise ValueError("run_id is required")
-    if len(head_sha) != 40 or any(c not in "0123456789abcdef" for c in head_sha):
-        raise ValueError("head_sha must be a lowercase 40-character Git SHA")
-    base = root.resolve(strict=True)
-    image = screenshot.resolve(strict=True)
-    if not image.is_relative_to(base) or not image.is_file() or image.suffix.lower() != ".png":
-        raise ValueError("screenshot must be a PNG file within the evidence root")
-    data = image.read_bytes()
-    validate_png(data)
-    return {
-        "schema": SCHEMA,
-        "engine": engine,
-        "run_id": run_id,
-        "head_sha": head_sha,
-        "screenshot": image.relative_to(base).as_posix(),
-        "size_bytes": len(data),
-        "sha256": hashlib.sha256(data).hexdigest(),
-    }
 
 
 async def _shoot(engine: str, url: str, png: Path, ready: str | None) -> None:
@@ -111,6 +47,8 @@ def capture(engine: str, url: str, root: Path, *, run_id: str, ready: str | None
     ``ready`` waits for a selector first; ``head_sha`` defaults to this checkout's HEAD."""
     if engine not in ENGINES:
         raise ValueError("unsupported browser engine")
+    from btk import record_screenshot
+
     head_sha = head_sha or subprocess.run(["git", "rev-parse", "--verify", "HEAD"], cwd=Path(__file__).resolve().parent,
                                           capture_output=True, text=True, check=True).stdout.strip()
     root = Path(root)
@@ -119,7 +57,7 @@ def capture(engine: str, url: str, root: Path, *, run_id: str, ready: str | None
     try:
         png = work / "screenshot.png"
         asyncio.run(_shoot(engine, url, png, ready))
-        manifest = record(engine, png, work, run_id=run_id, head_sha=head_sha)
+        manifest = record_screenshot(engine, png, work, run_id=run_id, head_sha=head_sha)
         (work / "evidence.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
         return work.rename(root / engine)
     finally:
@@ -136,14 +74,14 @@ def capture_and_verify_directory(
     path_fragment: str = "/index.html#queue",
     ready: str | None = "#queue-list > article:not([hidden])",
 ) -> dict:
-    """Serve site_dir on localhost, capture a screenshot with engine, and verify evidence.json matches record()."""
-    from btk import serve_static
+    """Serve site_dir on localhost, capture a screenshot with engine, and verify evidence.json matches the canonical BTK receipt."""
+    from btk import record_screenshot, serve_static
 
     with serve_static(site_dir) as origin:
         capture(engine, origin + path_fragment, root, run_id=run_id, ready=ready, head_sha=expected_sha)
     out = Path(root) / engine
     manifest = json.loads((out / "evidence.json").read_text(encoding="utf-8"))
-    expected = record(engine, out / "screenshot.png", out, run_id=run_id, head_sha=expected_sha)
+    expected = record_screenshot(engine, out / "screenshot.png", out, run_id=run_id, head_sha=expected_sha)
     if manifest != expected:
         raise ValueError("recorded browser evidence manifest does not match recomputed record")
     return expected
@@ -186,7 +124,9 @@ def main(argv=None) -> int:
                 path_fragment=args.path, ready=args.ready,
             )))
             return 0
-        result = record(args.engine, args.screenshot, args.root, run_id=args.run_id, head_sha=args.head_sha)
+        from btk import record_screenshot
+
+        result = record_screenshot(args.engine, args.screenshot, args.root, run_id=args.run_id, head_sha=args.head_sha)
     except (OSError, ValueError, RuntimeError) as exc:
         parser.exit(2, "browser-evidence: " + str(exc) + "\n")
     args.output.parent.mkdir(parents=True, exist_ok=True)

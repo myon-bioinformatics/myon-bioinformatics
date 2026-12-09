@@ -365,9 +365,10 @@
           "license": "vendor/xprobe-LICENSE"
         },
         {
-          "repository": "myon-bioinformatics/myon-bioinformatics",
-          "source": "tools/browser_evidence.py",
-          "destination": "vendor/browser_evidence.py"
+          "repository": "myon-bioinformatics/BrowserTestKit",
+          "source": "btk.py",
+          "destination": "vendor/btk.py",
+          "license": "vendor/BrowserTestKit-LICENSE"
         },
         {
           "repository": "myon-bioinformatics/myon-bioinformatics",
@@ -911,21 +912,6 @@
           "repository": "myon-bioinformatics/Ironmate",
           "source": "ironlib/xml_structure.py",
           "destination": "vendor/ironlib/xml_structure.py"
-        },
-        {
-          "repository": "myon-bioinformatics/Ironmate",
-          "source": "ironlib/page_ooxml.py",
-          "destination": "vendor/ironlib/page_ooxml.py"
-        },
-        {
-          "repository": "myon-bioinformatics/Ironmate",
-          "source": "ironlib/xlsx_ooxml.py",
-          "destination": "vendor/ironlib/xlsx_ooxml.py"
-        },
-        {
-          "repository": "myon-bioinformatics/Ironmate",
-          "source": "ironlib/xlsx_spec.py",
-          "destination": "vendor/ironlib/xlsx_spec.py"
         },
         {
           "repository": "myon-bioinformatics/MAKIMONO",

@@ -102,8 +102,18 @@
     {
       "repository": "myon-bioinformatics/myon-bioinformatics",
       "commit": "779f46fad20c34d65563d68587644f23fa00b2da",
-      "reason": "Explicit baseline selected from the inspected default branch for organization-wide single-file coverage; not an automatic promotion.",
-      "source": "tools/browser_evidence.py"
+      "reason": "Historical standalone source superseded by BrowserTestKit record_screenshot; retain the reviewed inventory record, not a distribution candidate.",
+      "source": "tools/browser_evidence.py",
+      "default_enrollment": {
+        "enrollment": "skipped",
+        "reason": "superseded_provider"
+      }
+    },
+    {
+      "repository": "myon-bioinformatics/BrowserTestKit",
+      "commit": "ace374600f070d6ff8be8b7fcfe100d95419c792",
+      "source": "btk.py",
+      "reason": "Verified canonical screenshot receipt provider; Ironmate candidate #390 replaces the independent parent recorder. No automatic enrollment."
     },
     {
       "repository": "myon-bioinformatics/myon-bioinformatics",

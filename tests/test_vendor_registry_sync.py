@@ -224,3 +224,25 @@ def test_retired_gh_identity_is_not_reenrolled():
                 if row["consumer"] == consumer and row["tool_repository"] == "myon-bioinformatics/gh_identity"]
         assert len(rows) == 1 and rows[0]["action"] == "skipped"
         assert rows[0]["destination"] is None
+
+
+def test_ironmate_screenshot_receipt_uses_canonical_btk_registration():
+    registry, catalog = load("vendor-consumers.json"), load("vendor-catalog.json")
+    entries = vendor_consumers.get_consumer(registry, IRONMATE)["entries"]
+    assert not any(row["source"] == "tools/browser_evidence.py" for row in entries)
+    btk = [row for row in entries if row["repository"] == "myon-bioinformatics/BrowserTestKit"]
+    assert {(row["source"], row["destination"]) for row in btk} == {
+        ("btk.py", "vendor/btk.py"), ("LICENSE", "vendor/BrowserTestKit-LICENSE")}
+    rows = vendor_fleet_plan.plan(catalog, registry, active_consumers=[IRONMATE])["rows"]
+    assert next(row for row in rows if row["source"] == "tools/browser_evidence.py")["action"] == "skipped"
+    assert next(row for row in rows if row["tool_repository"] == "myon-bioinformatics/BrowserTestKit"
+                and row["source"] == "btk.py")["action"] == "registered"
+
+
+def test_unadopted_portfolio_office_placements_are_not_registered():
+    entries = vendor_consumers.get_consumer(
+        load("vendor-consumers.json"), "myon-bioinformatics/myon-bioinformatics.github.io"
+    )["entries"]
+    unadopted = {"vendor/ironlib/page_ooxml.py", "vendor/ironlib/xlsx_ooxml.py",
+                 "vendor/ironlib/xlsx_spec.py"}
+    assert unadopted.isdisjoint(entry["destination"] for entry in entries)
