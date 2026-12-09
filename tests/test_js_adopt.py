@@ -169,6 +169,26 @@ def npm_release(files, *, name="js-yaml", version="5.5.0", license="MIT", top="p
     return fetch, seen
 
 
+def test_npm_extraction_cap_checks_entire_archive_and_crc(monkeypatch):
+    import gzip
+
+    fetch, _ = npm_release({"dist/a.js": BODY, "unused": b"x" * (3 << 20)})
+    url = "https://registry.npmjs.org/js-yaml/-/js-yaml-5.5.0.tgz"
+    tarball = fetch(url)
+    size = len(gzip.decompress(tarball))
+    monkeypatch.setattr(ja, "MAX_UNPACKED_BYTES", size)
+    assert ja._npm_member(tarball, "dist/a.js") == BODY
+    # The wanted member is first, but unselected contents and the gzip trailer
+    # must still count towards the cap / integrity checks.
+    monkeypatch.setattr(ja, "MAX_UNPACKED_BYTES", size - 1)
+    with pytest.raises(ValueError, match="unpacks beyond"):
+        ja._npm_member(tarball, "dist/a.js")
+    monkeypatch.setattr(ja, "MAX_UNPACKED_BYTES", size)
+    broken = tarball[:-8] + bytes([tarball[-8] ^ 1]) + tarball[-7:]
+    with pytest.raises(gzip.BadGzipFile):
+        ja._npm_member(broken, "dist/a.js")
+
+
 def test_add_npm_verifies_the_tarball_and_extracts_one_file(tmp_path):
     fetch, seen = npm_release({"dist/browser/js-yaml.umd.min.js": BODY, "README.md": b"r"})
     lock = ja.load_lock(tmp_path / "js.lock.json")

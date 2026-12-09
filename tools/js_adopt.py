@@ -240,22 +240,30 @@ def _npm_member(tarball: bytes, path: str) -> bytes:
     import gzip
     import io
     import tarfile
-    with gzip.GzipFile(fileobj=io.BytesIO(tarball)) as stream:
-        unpacked = stream.read(MAX_UNPACKED_BYTES + 1)  # bounded: a small tarball can inflate a lot
-    if len(unpacked) > MAX_UNPACKED_BYTES:
-        raise ValueError("npm tarball unpacks beyond the byte limit")
-    with tarfile.open(fileobj=io.BytesIO(unpacked), mode="r:") as archive:
-        members = archive.getmembers()
-        tops = {m.name.split("/", 1)[0] for m in members}
-        if len(tops) != 1:
-            raise ValueError("npm tarball must have one top-level directory")
-        wanted = f"{tops.pop()}/{path}"
-        member = next((m for m in members if m.name == wanted), None)
-        if member is None or not member.isfile():
-            raise ValueError(f"no regular file {path!r} in the package")
-        if member.size > MAX_BYTES:
-            raise ValueError("file exceeds byte limit")
-        return archive.extractfile(member).read()
+    import tempfile
+
+    # CCCC retains verified compressed npm bytes; only this private extraction
+    # staging file is uncompressed. Read through gzip EOF (including CRC)
+    # before selecting anything, with a bounded buffer and total-byte cap.
+    with tempfile.TemporaryFile(mode="w+b") as unpacked:
+        with gzip.GzipFile(fileobj=io.BytesIO(tarball)) as stream:
+            while block := stream.read(min(1 << 20, MAX_UNPACKED_BYTES - unpacked.tell() + 1)):
+                if unpacked.tell() + len(block) > MAX_UNPACKED_BYTES:
+                    raise ValueError("npm tarball unpacks beyond the byte limit")
+                unpacked.write(block)
+        unpacked.seek(0)
+        with tarfile.open(fileobj=unpacked, mode="r:") as archive:
+            members = archive.getmembers()
+            tops = {m.name.split("/", 1)[0] for m in members}
+            if len(tops) != 1:
+                raise ValueError("npm tarball must have one top-level directory")
+            wanted = f"{tops.pop()}/{path}"
+            member = next((m for m in members if m.name == wanted), None)
+            if member is None or not member.isfile():
+                raise ValueError(f"no regular file {path!r} in the package")
+            if member.size > MAX_BYTES:
+                raise ValueError("file exceeds byte limit")
+            return archive.extractfile(member).read()
 
 
 def _npm_fetch(package: str, version: str, path: str, fetch=download,
