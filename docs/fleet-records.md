@@ -154,7 +154,7 @@ Candidates by format name conventions (`RECORD_PATTERNS`), then by content. Noth
 | `vendor.lock.json` | vendor/launcher/license (+ `registered`) | content by blob, commit by pin | compatibility (tests) |
 | Generator markers, `*.generated.json` | `produced_by` | generator path exists (`generator-missing` otherwise) | whether the output is current (regenerate and diff) |
 | `docs/evidence/*.json` `btk-evidence-gif/*` | `verified_by` image→receipt, `derived_from` page→receipt, encoder pin | five separate layers: exists · digest · format (GIF/PNG header) · operation (shots, summary) · commit | visual expectation (`not_collected`: no review record exists) |
-| `*/junit_corpus/classification.json` | `observed_in` run→case, `derived_from` case→golden | case/golden present, duplicate ids, FOUND / NOT FOUND / HINT counts (observed / absent / hypothesis) | run attempts (the corpus does not record them) |
+| `tests/fixtures/corpus.jsonl` (XML rows only) | `observed_in` run→case, `derived_from` case→golden | JUnit keys, tree paths, and explicitly recorded classifications; local goldens provide separate FOUND / NOT FOUND / HINT counts | unknown attempt, classification, or content is not inferred; non-JUnit rows are counted separately |
 | `cycles/*/outputs/ledger.jsonl` | `derived_from` data→judgement (by sha256 in the cycle), definition→judgement (TOML entry at `code_version` vs now), `supports` / `contradicts` | data hash, definition entry | definitions not present at `code_version` (moved histories) |
 | Input bundles, provenance and source receipts (`path`/`sha256`/`git_blob`/`repository`/`revision`) | `derived_from` file→record, in the repository the item names | sha256 or blob against that repository's current tree; logical names by hash | paths the record does not place in any repository (installed packages, exports) |
 | `vendor-consumers.json` `locked_ci` | `tested_by` copy→workflow | workflow sha256 | — |
@@ -163,7 +163,7 @@ Candidates by format name conventions (`RECORD_PATTERNS`), then by content. Noth
 Relations naming a repository outside the public, non-archived inventory are dropped and only counted
 (`outside_inventory`, per record). Only identifiers, hashes, commits, counts and verdicts are copied; no log
 text, environment description or secret from the records reaches the report, the page or `fleet.jsonld`.
-Limits: 4000 relations per run (`dropped` counts the rest), 600 entries per record, sorted output.
+Limits: 4000 relations per run (`dropped` counts the rest), 600 entries per record, sorted output. Corpus coverage counts all XML rows before that cap and reports the remainder as `truncated`. Trees recorded before the single ledger was published still use their historical classification record; a present but unreadable ledger is not replaced by stale observations.
 
 ## 4. Answers
 

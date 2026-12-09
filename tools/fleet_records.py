@@ -46,6 +46,8 @@ PER_RECORD = 600   # entries read from one record (a corpus manifest, a ledger)
 HISTORY = 8        # ledger rows kept inline per proposition; the count of all rows is always given
 # Where records are looked for: name conventions of formats, not a list of repositories. A match is read and
 # then recognised by its content (schema, keys); anything unrecognised is ignored.
+CORPUS_LEDGER = "tests/fixtures/corpus.jsonl"
+CORPUS_CLASSIFICATION = "tests/fixtures/junit_corpus/classification.json"
 RECORD_PATTERNS = ("docs/evidence/*.json", "docs/experiments/*.json", "docs/results/*provenance*.json",
                    "docs/*-replay.json", "*/input-bundles/*.json", "*.generated.json", "cycles/*/outputs/ledger.jsonl",
                    "*/junit_corpus/classification.json")
@@ -132,6 +134,8 @@ def canonical_names(discovery):
 
 
 def _record_kind(path):
+    if path == CORPUS_LEDGER:
+        return True
     parts = path.split("/")
     if SKIP & set(parts[:-1]) or (("fixtures" in parts[:-1] or "tests" in parts[:1]) and not path.endswith("classification.json")):
         return False
@@ -304,10 +308,12 @@ def _is_shipped(path):
     return not SKIP & set(parts[:-1]) and not {"tests", "test", "fixtures", "vendor"} & set(parts[:-1])
 
 
-def _corpus(rel, fleet, repo, rev, path, items, names):
+def _corpus(rel, fleet, repo, rev, path, items, names, *, payload_dir=None, non_junit_rows=None):
     """JUnit failure corpus: each case is its own observation of one run; equal messages are never merged."""
     lock = f"{repo}:{path}"
     base = PurePosixPath(path).parent
+    if payload_dir:
+        base /= payload_dir
     files = fleet.files(repo, rev)
     entries = sorted((x for x in items if isinstance(x, dict) and x.get("id")), key=lambda x: str(x["id"]))
     counts = {"cases": len(entries), "read": 0, "found": 0, "not_found": 0, "hint": 0, "missing": 0}
@@ -327,7 +333,7 @@ def _corpus(rel, fleet, repo, rev, path, items, names):
                 value={"artifact": item.get("artifact"), "job": item.get("job")})
         if item.get("golden"):
             golden = str(base / item["golden"])
-            value = {"classification": item.get("classification")}
+            value = {key: item[key] for key in ("classification",) if key in item}
             if golden in files and local:
                 lines = (fleet.read(repo, rev, golden) or b"").decode("utf-8", "replace").splitlines()
                 # FOUND is an observation, NOT FOUND an absence that was looked for, HINT a candidate (hypothesis).
@@ -354,7 +360,45 @@ def _corpus(rel, fleet, repo, rev, path, items, names):
     counts["truncated"] = max(0, len(entries) - PER_RECORD)
     if not local:
         counts["goldens"] = "not_collected"
+    if non_junit_rows is not None:
+        counts["non_junit_rows"] = non_junit_rows
     rel.cover(repo, "corpus:" + path, counts)
+
+
+def _corpus_ledger(rel, fleet, repo, rev, path, data, names):
+    """Project only XML rows into the JUnit graph; item IDs are kind-scoped."""
+    key = "corpus:" + path
+    if data is None:
+        rel.cover(repo, key, {"state": "not_collected"})
+        return
+    xml, other = [], 0
+    line_number = 0
+
+    def relative(value):
+        return (isinstance(value, str) and bool(value) and "\\" not in value
+                and not PurePosixPath(value).is_absolute()
+                and all(part not in ("", ".", "..") for part in value.split("/")))
+
+    try:
+        rows = data.decode("utf-8").removesuffix("\n")
+        for line_number, line in enumerate(rows.split("\n") if rows else (), 1):
+            row = json.loads(line)
+            if not isinstance(row, dict) or ("xml" in row) == ("data" in row):
+                raise ValueError("expected exactly one payload kind")
+            if not isinstance(row.get("id"), str) or not row["id"]:
+                raise ValueError("expected a nonempty case ID")
+            payload = row.get("xml") if "xml" in row else row.get("data")
+            if not relative(payload) or ("golden" in row and not relative(row["golden"])):
+                raise ValueError("invalid payload path")
+            if "xml" in row:
+                xml.append(row)
+            else:
+                other += 1
+    except ValueError:
+        rel.finding(repo, "record-unreadable", path, f"{path}: invalid corpus record near line {line_number}")
+        rel.cover(repo, key, {"state": "unverifiable"})
+        return
+    _corpus(rel, fleet, repo, rev, path, xml, names, payload_dir="junit_corpus", non_junit_rows=other)
 
 
 def _toml_entries(data, table, key="id"):
@@ -608,7 +652,9 @@ def collect(fleet, discovery, edges, *, registry=None, registry_path=None, snaps
     for repo, r in sorted(readable.items()):
         rev = r["revision"]
         files = fleet.files(repo, rev)
-        records = [p for p in sorted(files) if _record_kind(p)]
+        # Pick one input per tree; a present but unreadable ledger is not grounds to fall back.
+        records = [p for p in sorted(files) if _record_kind(p)
+                   and not (CORPUS_LEDGER in files and p == CORPUS_CLASSIFICATION)]
         fleet.prefetch(repo, rev, records)
         # Use the planner's existing root-entry discovery, including declared aliases.
         # A candidate is a subject for review, never proof of an executable or vendor contract.
@@ -617,6 +663,9 @@ def collect(fleet, discovery, edges, *, registry=None, registry_path=None, snaps
         subjects = set(copies.get(repo, ())) | set(entries)
         for path in records:
             data = fleet.read(repo, rev, path)
+            if path == CORPUS_LEDGER:
+                _corpus_ledger(rel, fleet, repo, rev, path, data, names)
+                continue
             if path.endswith(".jsonl"):
                 _ledger(rel, fleet, repo, rev, path, data)
                 continue
