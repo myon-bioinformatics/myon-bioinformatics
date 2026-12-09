@@ -138,7 +138,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', default='.',help="consumer checkout; never written (default: .)")
     parser.add_argument('--catalog', default='vendor-catalog.json',help="parent vendor catalog JSON (default: %(default)s)")
-    parser.add_argument('--registry', default='vendor-consumers.json',help="vendor consumer registry JSON (default: %(default)s)")
+    parser.add_argument('--registry', default=vendor_consumers.REGISTRY_PATH,help="vendor consumer registry (default: %(default)s)")
     parser.add_argument('--consumer', required=True,help="registered consumer repository, OWNER/REPO")
     parser.add_argument('--repository', required=True,help="repository of the catalog tool, OWNER/REPO")
     parser.add_argument('--source', required=True,help="file path of the tool in --repository")
@@ -157,7 +157,7 @@ def main(argv=None):
         return 2
     try:
         catalog = json.loads(Path(args.catalog).read_text(encoding='utf-8'))
-        registry = json.loads(Path(args.registry).read_text(encoding='utf-8'))
+        registry = vendor_consumers.load_registry(args.registry)
         receipt, junit = verify_candidate(root, catalog, registry, args.consumer,
                                          args.repository, args.source, args.test)
     except (ValueError, OSError) as error:
