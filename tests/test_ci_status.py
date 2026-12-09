@@ -641,7 +641,7 @@ class ProviderMainVerificationTests(unittest.TestCase):
     provider = "myon-bioinformatics/PythDRagoras"
     sha = "a" * 40
 
-    def evidence(self):
+    def evidence(self, names=None):
         row = {"workflow_id": 42, "run_id": 7, "attempt": 2, "head_branch": "main",
                "head_sha": self.sha, "event": "push", "status": "completed",
                "conclusion": "success"}
@@ -653,7 +653,7 @@ class ProviderMainVerificationTests(unittest.TestCase):
         jobs = {"complete": True, "run_id": 7, "attempt": 2, "jobs": [
             {"job_id": index, "name": name, "head_sha": self.sha, "run_id": 7,
              "attempt": 2, "status": "completed", "conclusion": "success"}
-            for index, name in enumerate(ci._PROVIDER_MAIN_JOBS["pythdragoras"], 1)]}
+            for index, name in enumerate(ci._PROVIDER_MAIN_JOBS["pythdragoras"] if names is None else names, 1)]}
         jobs["count"] = len(jobs["jobs"])
         return discovery, workflow, row, jobs
 
@@ -674,6 +674,56 @@ class ProviderMainVerificationTests(unittest.TestCase):
         self.assertEqual(report["required_jobs"], list(ci._PROVIDER_MAIN_JOBS["pythdragoras"]))
         latest.assert_called_once_with(self.provider, 7)
         jobs.assert_called_once_with(self.provider, 7, attempt=2)
+
+    def test_current_provider_regression_lanes_are_required_individually(self):
+        # Independent observations of the actual CI job names, not generated
+        # from the policy under test. No generic green job may replace a lane.
+        observed = {
+            "ascii_artist": ("test (3.12)", "test (3.15)", "Python result parity"),
+            "markdown": ("test (3.15)", "Python result parity"),
+            "BrowserTestKit": ("Stdlib and base package / Python 3.12",
+                               "Images and development / Python 3.12", "python",
+                               "Python result parity", "Python browser integration (Chromium)",
+                               "Python browser integration (Firefox and WebKit)"),
+        }
+        for provider, names in observed.items():
+            with patch.object(self, "provider", "myon-bioinformatics/" + provider):
+                discovery, workflow, run, jobs = self.evidence(names + ("changes",))
+                good, _, _ = self.observe(discovery, workflow, run, jobs)
+                self.assertEqual(good["state"], "success")
+                self.assertEqual(set(good["required_jobs"]), set(names))
+                for missing in names:
+                    for mutation in ("missing", "skipped", "duplicate"):
+                        with self.subTest(provider=provider, job=missing, mutation=mutation):
+                            discovery, workflow, run, jobs = self.evidence(names + ("changes",))
+                            target = next(row for row in jobs["jobs"] if row["name"] == missing)
+                            if mutation == "missing":
+                                jobs["jobs"].remove(target)
+                            elif mutation == "skipped":
+                                target["conclusion"] = "skipped"
+                            else:
+                                jobs["jobs"].append(dict(target, job_id=99))
+                            jobs["count"] = len(jobs["jobs"])
+                            result, _, _ = self.observe(discovery, workflow, run, jobs)
+                            self.assertNotEqual(result["state"], "success")
+                            if mutation != "skipped":
+                                self.assertEqual(result["unverified_job"], {
+                                    "name": missing, "matches": 0 if mutation == "missing" else 2})
+                                self.assertEqual(len(result["jobs"]), jobs["count"])
+
+    def test_all_registered_providers_have_nonempty_ci_policy(self):
+        root = Path(ci.__file__).resolve().parents[1]
+        registry = json.loads((root / "vendor-consumers.json").read_text(encoding="utf-8"))
+        providers = {row["repository"].split("/", 1)[1].casefold()
+                     for consumer in registry["consumers"] for row in consumer["entries"]
+                     if row["repository"].split("/", 1)[0].casefold() == ci.OWNER.casefold()}
+        self.assertTrue(providers)
+        self.assertFalse(providers - set(ci._PROVIDER_MAIN_JOBS))
+        for name, jobs in ci._PROVIDER_MAIN_JOBS.items():
+            with self.subTest(provider=name):
+                self.assertTrue(jobs)
+                self.assertEqual(len(jobs), len(set(jobs)))
+                self.assertTrue(all(isinstance(job, str) and job.strip() for job in jobs))
 
     def test_missing_ambiguous_and_unrelated_runs_are_not_verified(self):
         for case in ("missing", "ambiguous", "incomplete", "wrong_branch", "wrong_sha",
