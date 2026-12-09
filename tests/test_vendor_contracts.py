@@ -943,3 +943,33 @@ def test_parent_observation_invalid_source_fails_without_partial_evidence(monkey
     assert consumers.main(["observe", "--root", str(ROOT), "--commit", "c" * 40]) == 2
     output = capsys.readouterr()
     assert not output.out and "vendor-consumers:" in output.err
+
+
+def test_legacy_registry_is_only_read_at_an_immutable_revision(tmp_path, monkeypatch):
+    sha = "d" * 40
+    data = json.dumps(_registry()).encode("utf-8")
+    calls = []
+
+    def git(argv):
+        calls.append(argv)
+        if "ls-tree" in argv:
+            assert sha in argv
+            return (consumers.HISTORICAL_REGISTRY_PATH + "\0").encode()
+        assert argv[-2:] == ["show", sha + ":" + consumers.HISTORICAL_REGISTRY_PATH]
+        return data
+
+    monkeypatch.setattr(sync, "_git_run", git)
+    assert sync.parent_ci_base_registry(tmp_path, sha) == _registry()
+    assert len(calls) == 2
+    with pytest.raises(ValueError, match="vendor-consumers-jsonl/1"):
+        consumers.parse_registry(data)
+    with pytest.raises(ValueError):
+        consumers.read_git_registry(tmp_path, "main")
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize("paths", [[], [consumers.REGISTRY_PATH, consumers.HISTORICAL_REGISTRY_PATH]])
+def test_revision_registry_selection_rejects_missing_and_duplicate_authority(paths):
+    with pytest.raises(ValueError, match="exactly one registry"):
+        consumers.revision_registry_path(paths)
+
