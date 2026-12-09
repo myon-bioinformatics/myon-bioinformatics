@@ -20,6 +20,11 @@ axe-core, KaTeX): it reads https://registry.npmjs.org/PACKAGE/VERSION, downloads
 tarball, checks it against the registry's `dist.integrity` (sha512) before reading it, and
 extracts one regular file. The lock keeps the tarball URL and integrity next to the file's own
 sha256 / SRI; the CDN form is jsDelivr's npm mirror of the same file.
+An optional --npm-cache-provider PATH uses a trusted, caller-pinned CCCC
+(cacherecycle.py) BinaryCache in ROOT/.js-adopt-cache. Only integrity-checked
+tarballs are retained; metadata and tarball integrity are checked on every
+adoption, and check --remote always downloads independently. The caller
+owns this workspace and its lifetime.
 
 Stdlib only; runs under `python -S`. Exit codes: 0 OK; 1 mismatch or license not allowed; 2 input error.
 """
@@ -254,7 +259,7 @@ def _npm_member(tarball: bytes, path: str) -> bytes:
 
 
 def _npm_fetch(package: str, version: str, path: str, fetch=download,
-               *, locked_integrity: str | None = None) -> tuple[dict, str, bytes]:
+               *, locked_integrity: str | None = None, cache=None) -> tuple[dict, str, bytes]:
     meta = json.loads(fetch(f"{NPM_REGISTRY}{quote(package, safe='@')}/{version}").decode("utf-8"))
     dist = meta.get("dist") if isinstance(meta, dict) else None
     if not isinstance(dist, dict) or meta.get("name") != package or meta.get("version") != version:
@@ -265,16 +270,25 @@ def _npm_fetch(package: str, version: str, path: str, fetch=download,
     if locked_integrity is not None and integrity != locked_integrity:
         raise ValueError(f"{package}@{version} tarball integrity differs from the lock")
     expected = locked_integrity if locked_integrity is not None else integrity
-    raw = fetch(tarball)
+    # Cache identity is the complete expected integrity, not a mutable URL.
+    # The provider's own frame checksum does not replace upstream verification.
+    key = hashlib.sha256(expected.encode("utf-8")).hexdigest()
+    hit = cache is not None and key in cache
+    raw = cache[key] if hit else fetch(tarball)
+    if len(raw) > MAX_BYTES:
+        raise ValueError("npm tarball exceeds byte limit")
     if not _npm_integrity(raw, expected):
         label = "lock" if locked_integrity is not None else "registry"
         raise ValueError(f"{package}@{version} tarball does not match the {label} integrity")
-    return meta, tarball, _npm_member(raw, path)
+    data = _npm_member(raw, path)
+    if cache is not None and not hit:
+        cache[key] = raw
+    return meta, tarball, data
 
 
 def add_npm(lock: dict, root: Path, package: str, version: str, path: str, dest: str, *, license: str,
             name: str | None = None, file_name: str | None = None, allow_license: bool = False,
-            fetch=download) -> dict:
+            fetch=download, cache=None) -> dict:
     if not _NPM_PACKAGE.fullmatch(package) or len(package) > 214:
         raise ValueError("expected an npm package name such as js-yaml or @scope/name")
     if not _NPM_VERSION.fullmatch(version):
@@ -290,7 +304,7 @@ def add_npm(lock: dict, root: Path, package: str, version: str, path: str, dest:
         raise ValueError(f"invalid name: {name!r}")
     if not license_ok(license, strict=True) and not allow_license:
         raise LicenseNotAllowed(f"license {license!r} is not in the allow list; review it and pass --allow-license")
-    meta, tarball, data = _npm_fetch(package, version, path, fetch)
+    meta, tarball, data = _npm_fetch(package, version, path, fetch, cache=cache)
     declared = meta.get("license")
     if isinstance(declared, str) and declared != license and not allow_license:
         raise ValueError(f"stated license {license!r} differs from the package's {declared!r}")
@@ -464,6 +478,7 @@ def main(argv=None) -> int:
     n.add_argument("--name", help="short name for tag/oneliners (default: package name)")
     n.add_argument("--as", dest="file_name", help="file name to write (default: the file's own name)")
     n.add_argument("--allow-license", action="store_true", help="record a reviewed license outside the allow list")
+    n.add_argument("--npm-cache-provider", type=Path, help="trusted pinned CCCC source; retain verified tarballs under --root/.js-adopt-cache")
     c = sub.add_parser("check", help="verify local bytes, SRI and licenses")
     c.add_argument("--remote", action="store_true", help="also re-download to detect a moved ref")
     t = sub.add_parser("tag", help="print a <script> tag with integrity")
@@ -482,8 +497,12 @@ def main(argv=None) -> int:
                             name=args.name, allow_license=args.allow_license)
                 origin = f"{entry['repository']}@{entry['ref']}"
             else:
+                cache = None
+                if args.npm_cache_provider is not None:
+                    provider = _cli_args.load_vendored("js_adopt_cacherecycle", args.npm_cache_provider)
+                    cache = provider.BinaryCache(root / ".js-adopt-cache", max_bytes=MAX_BYTES)
                 entry = add_npm(lock, root, args.package, args.version, args.path, args.dest, license=args.license,
-                                name=args.name, file_name=args.file_name, allow_license=args.allow_license)
+                                name=args.name, file_name=args.file_name, allow_license=args.allow_license, cache=cache)
                 origin = f"npm:{entry['package']}@{entry['version']}"
             if args.allow_license and not license_ok(entry["license"]):
                 entry["license_reviewed"] = True
