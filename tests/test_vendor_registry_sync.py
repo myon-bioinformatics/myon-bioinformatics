@@ -243,10 +243,12 @@ def test_ironmate_screenshot_receipt_uses_canonical_btk_registration():
                 and row["source"] == "btk.py")["action"] == "registered"
 
 
-def test_unadopted_portfolio_office_placements_are_not_registered():
+def test_adopted_portfolio_office_placements_are_registered():
     entries = vendor_consumers.get_consumer(
         load_registry(), "myon-bioinformatics/myon-bioinformatics.github.io"
     )["entries"]
-    unadopted = {"vendor/ironlib/page_ooxml.py", "vendor/ironlib/xlsx_ooxml.py",
-                 "vendor/ironlib/xlsx_spec.py"}
-    assert unadopted.isdisjoint(entry["destination"] for entry in entries)
+    sources = {"ironlib/page_ooxml.py", "ironlib/xlsx_ooxml.py", "ironlib/xlsx_spec.py"}
+    actual = {(entry["repository"], entry["source"], entry["destination"])
+              for entry in entries if entry["destination"] in {"vendor/" + path for path in sources}}
+    assert actual == {("myon-bioinformatics/Ironmate", path, "vendor/" + path)
+                      for path in sources}
