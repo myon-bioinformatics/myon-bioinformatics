@@ -1,6 +1,7 @@
 """Offline regression tests for scripts/follow_main_guard.py (unittest, no deps)."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -175,6 +176,48 @@ class FollowMainGuardTests(unittest.TestCase):
         self.assertEqual(sum(row["elapsed_ms"] for row in totals.values()), audit["check_elapsed_ms"])
         self.assertEqual({key: row["check_runs"] for key, row in totals.items()},
                          {key: counts.get(key, 0) for key in totals})
+
+    def test_final_vendor_adoption_requires_exact_admitted_rows(self):
+        repository = "myon-bioinformatics/PythDRagoras"
+        def row(commit, content):
+            data = content.encode()
+            return {"repository": repository, "ref": "main", "commit": commit,
+                    "source": "pythlib/conditions.py", "destination": "vendor/tool.py",
+                    "blob_sha": hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest(),
+                    "sha256": hashlib.sha256(data).hexdigest()}
+        old = row("1" * 40, "old\n")
+        new = row("2" * 40, "new\n")
+        def place(entry, content):
+            self.add("vendor/tool.py", content)
+            self.add("vendor.lock.json", json.dumps({"schema": "vendor-lock/1", "files": [entry]}))
+        place(old, "old\n")
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-qm", "locked baseline")
+        git(self.repo, "push", "-q", "origin", "HEAD:main")
+        self.initial = self.remote_head()
+        proof = {"repository": repository, "head_sha": new["commit"], "event": "push",
+                 "state": "success", "run_id": 7, "attempt": 1, "required_jobs": ["regression"]}
+        receipt = {"repository": repository, "head_sha": new["commit"], "decision": "admitted",
+                   "verification": proof, "files": [new]}
+        for case in ("missing", "different_blob", "bad_bytes", "exact"):
+            with self.subTest(case=case):
+                git(self.repo, "reset", "--hard", self.initial)
+                place(new, "bad\n" if case == "bad_bytes" else "new\n")
+                evidence = [] if case == "missing" else [receipt]
+                if case == "different_blob":
+                    evidence = [dict(receipt, files=[dict(new, sha256="0" * 64)])]
+                (self.root / "follow.json").write_text(json.dumps({"upstream_ci": evidence}))
+                p, audit = self.run_gate()
+                if case == "exact":
+                    self.assertEqual(p.returncode, 0, p.stderr)
+                    self.assertEqual(audit["vendor_adoptions"], ["vendor/tool.py"])
+                    self.assertEqual(audit["vendor_adoptions_base_sha"], self.initial)
+                    self.assertEqual(self.remote_head(), audit["final_commit_sha"])
+                else:
+                    self.assertNotEqual(p.returncode, 0)
+                    self.assertEqual(audit["status"], "failed")
+                    self.assertIn("vendor publication gate:", audit["error"])
+                    self.assertEqual(self.remote_head(), self.initial)
 
     def test_normal_push_checks_once_and_records_tree(self):
         self.add()

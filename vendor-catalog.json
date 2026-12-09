@@ -605,6 +605,18 @@
           "reason": "reviewed_consumer_use"
         }
       }
+    },
+    {
+      "repository": "myon-bioinformatics/CaChereCyCle",
+      "commit": "7aa6b58e0a7e5db02e34f8e4fd6c10a8f01e75b1",
+      "source": "cacherecycle.py",
+      "reason": "Reviewed CCCC #73 merged DigestReader; all upstream main workflows succeeded (48163787815, 48163787822, 48163787771). Explicit SakAnalytics #122 consumer for compressed skill-plan replay with exact EOF digest.",
+      "consumers": {
+        "myon-bioinformatics/SakAnalytics": {
+          "enrollment": "enrolled",
+          "reason": "reviewed_consumer_use"
+        }
+      }
     }
   ]
 }

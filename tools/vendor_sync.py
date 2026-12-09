@@ -638,6 +638,54 @@ def evidence(manifest, root, *, runtime=None):
     return {"schema": "vendor-evidence/1", "locked": locked, "runtime": runtime_paths}
 
 
+def _provider_ci_admits(proof, repository, commit):
+    return (isinstance(proof, dict)
+            and proof.get("repository") == repository
+            and proof.get("head_sha") == commit
+            and proof.get("event") == "push"
+            and proof.get("state") == "success"
+            and type(proof.get("run_id")) is int and proof["run_id"] > 0
+            and type(proof.get("attempt")) is int and proof["attempt"] > 0
+            and isinstance(proof.get("required_jobs"), list) and bool(proof["required_jobs"]))
+
+
+def verify_follow_main_adoptions(root, baseline, reports, manifest="vendor.lock.json"):
+    """Offline publication check over the actual lock and exact admitted rows.
+
+    Previous attempts may authorize only the same complete row, never a new
+    SHA/source/digest. Merely changing the ref of an already locked row does
+    not adopt new bytes. Non-own rows remain outside automatic follow-main.
+    """
+    root = Path(root).resolve()
+    target = _target(root, manifest)
+    if not target.exists():
+        return []
+    candidate = validate(json.loads(target.read_bytes()))
+    previous = validate(baseline)["files"] if baseline is not None else []
+    old = {tuple(sorted((k, v) for k, v in row.items() if k != "ref"))
+           for row in previous}
+    owner = PARENT_REPOSITORY.split("/")[0].casefold()
+    required = {tuple(sorted(row.items())) for row in candidate["files"]
+                if row["repository"].split("/")[0].casefold() == owner
+                and tuple(sorted((k, v) for k, v in row.items() if k != "ref")) not in old}
+    approved = set()
+    for report in reports:
+        for receipt in report.get("upstream_ci", []):
+            repo, commit = receipt.get("repository"), receipt.get("head_sha")
+            if receipt.get("decision") != "admitted" or not _provider_ci_admits(
+                    receipt.get("verification"), repo, commit):
+                continue
+            rows = validate({"schema": SCHEMA, "files": receipt.get("files", [])})["files"]
+            approved.update(tuple(sorted(row.items())) for row in rows
+                            if (row["repository"], row["commit"]) == (repo, commit))
+    missing = required - approved
+    if missing:
+        raise ValueError("unverified automatic vendor adoption: " +
+                         ", ".join(sorted(dict(row)["destination"] for row in missing)))
+    synchronize(manifest, root, "check")
+    return sorted(dict(row)["destination"] for row in required)
+
+
 def synchronize(manifest, root, mode, *, get=_get, only=None, to_ref=None, verify_main=None):
     """Check offline, place locked bytes, or resolve an upstream update candidate.
 
@@ -751,14 +799,7 @@ def synchronize(manifest, root, mode, *, get=_get, only=None, to_ref=None, verif
                     else:
                         proof = verify_main(key[0], commits[key])
                         receipt["verification"] = proof if isinstance(proof, dict) else None
-                        if (isinstance(proof, dict)
-                                and proof.get("repository") == key[0]
-                                and proof.get("head_sha") == commits[key]
-                                and proof.get("event") == "push"
-                                and proof.get("state") == "success"
-                                and type(proof.get("run_id")) is int and proof["run_id"] > 0
-                                and type(proof.get("attempt")) is int and proof["attempt"] > 0
-                                and isinstance(proof.get("required_jobs"), list) and proof["required_jobs"]):
+                        if _provider_ci_admits(proof, key[0], commits[key]):
                             receipt["decision"] = "admitted"
                         else:
                             held.add(key)
@@ -841,6 +882,11 @@ def synchronize(manifest, root, mode, *, get=_get, only=None, to_ref=None, verif
                 candidate["files"][index] = copy.deepcopy(a)
     if mode == "update":
         validate(candidate)
+        if automatic:
+            for item in candidate["files"]:
+                receipt = receipts.get((item["repository"], item["ref"]))
+                if receipt is not None and receipt["decision"] == "admitted":
+                    receipt.setdefault("files", []).append(dict(item))
         encoded = (json.dumps(candidate, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
         if candidate != lock:
             pending.append((manifest, encoded))

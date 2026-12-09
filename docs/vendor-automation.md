@@ -353,6 +353,7 @@ credentials. Shared-tool pin changes remain explicit infrastructure changes.
 - `vendor_sync.py follow-main` が上をまとめて書き換え、`uv_upgrade`（`uv lock --upgrade-package` に渡す名前）を JSON で返す。
 - `update --to-ref main`（`--only` なし）は全行の ref を main にする。バイトが同じなら commit は動かさない。
 - 🔒 lockの自動採用は二段階: `ci_status.verify_provider_main` が提供元の `main` / exact SHA / push / 最新attempt / 明示された必須回帰ジョブの成功を既存 `gh_identity` と `verify_workflow` で確認し、その候補だけを `vendor_sync` に渡す。提供元ごとにSHA解決・CI判定は一回。承認後は同じSHAから取得し、blobとSHA-256を照合する。既存の利用側check/pushは別の必須段階として残す。
+- push直前にも最新のmainを基準として、実際のroot vendor lockの新規採用行と承認済みのrepository/SHA/source/destination/blob/SHA-256を完全照合する。rebase前の証跡は同一行だけに再利用し、生成処理による未承認の差し替えは拒否する。既存のoffline lock検査も実行する。
 - 提供元のCI未実行・失敗・取消・必須ジョブskip・別SHA・途中の観測・未登録のCI条件は採用不可。他の正常な提供元の更新は続ける。既存の `follow.json` に `upstream_ci`（repository、head_sha、decision、run/attempt/必須ジョブの検証結果）を残す。すでに採用済みの同一SHAは再取得・再判定しない。
 - 🧊 解決済み提供元SHAでsourceが消えている場合は、同じ提供元グループ全体の旧lockと配置済みバイトを保持し、`stuck` に出す（人が source を付け替える）。部分的なvendor採用は行わない。
 - 提供元CIの必須ジョブ名は親の `ci_status.py` に宣言する。未登録時は保留する。既存の定期laneは同じ親ツールSHAのobserverとlocked gh_identity/cli_argsを一時領域へ配置する。新しい更新ワークフローは作らない。

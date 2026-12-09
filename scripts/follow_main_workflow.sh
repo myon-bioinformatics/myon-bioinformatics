@@ -61,7 +61,8 @@ gate() {
     --regenerate "$RUNNER_TEMP/follow-main-regenerate.sh" \
     --source-sha "$(cat "$RUNNER_TEMP/follow-main-source.txt")" \
     --tool-sha "$(cat "$RUNNER_TEMP/follow-main-tool-sha.txt")" \
-    --follow-json "$RUNNER_TEMP/follow.json"
+    --follow-json "$RUNNER_TEMP/follow.json" \
+    --vendor-sync "$RUNNER_TEMP/follow-main-tools/tools/vendor_sync.py"
 }
 
 evidence() {
