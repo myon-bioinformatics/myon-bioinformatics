@@ -14,6 +14,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
+import vendor_consumers as consumers  # noqa: E402
 import vendor_fleet_plan as fleet  # noqa: E402
 
 
@@ -114,7 +115,7 @@ class FleetFixture(unittest.TestCase):
             f"{OWNER}/hub": {"sha": self.hub, "repository_id": 3}}}
         catalog = {"schema": "vendor-catalog/1", "tools": [
             {"repository": f"{OWNER}/tool", "source": "tool.py", "commit": self.tool_v1, "reason": "reviewed"}]}
-        commit(self.parent, {"vendor-consumers.json": json.dumps(registry), "child-heads.json": json.dumps(heads),
+        commit(self.parent, {consumers.REGISTRY_PATH: consumers.dumps_jsonl(registry), "child-heads.json": json.dumps(heads),
                              "vendor-catalog.json": json.dumps(catalog),
                              ".github/workflows/ci.yml": "name: CI\non: [push]\njobs:\n  a:\n    runs-on: x\n    steps: []\n"})
 
