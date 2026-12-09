@@ -197,6 +197,22 @@ def test_checked_in_registry_and_parent_lock():
     assert comparison["matches"]
 
 
+def test_every_repository_agents_opens_with_the_parent_head():
+    """📜 The parent writes all 30 AGENTS.md: its own (the common head, then 🎯) and each child's
+    templates/agents/<Repo>.md, which that child locks (follows main). A child's own rules are its 🎯 section."""
+    root = Path(__file__).resolve().parents[1]
+    own = (root / "AGENTS.md").read_text(encoding="utf-8")
+    head = own[: own.index("\n## 🎯 ") + 1]
+    assert own[len(head):].startswith("## 🎯 myon-bioinformatics: ")
+    heads = json.loads((root / "child-heads.json").read_text(encoding="utf-8"))["heads"]
+    children = {name.split("/", 1)[1] for name in heads} - {"myon-bioinformatics"}
+    written = {path.stem: path.read_text(encoding="utf-8") for path in (root / "templates/agents").glob("*.md")}
+    assert set(written) == children
+    for name, text in written.items():
+        assert text.startswith(head + f"## 🎯 {name}: "), f"{name}: open with the parent AGENTS.md head"
+        assert text.count("\n## 🎯 ") == 1, name
+
+
 def test_cli_validate_compare_and_errors(tmp_path):
     root = Path(__file__).resolve().parents[1]
     registry_path = tmp_path / "registry.json"
