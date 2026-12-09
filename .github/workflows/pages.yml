@@ -68,7 +68,7 @@ jobs:
           save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           prune-cache: true
       - name: Test audit producer and publication failure boundaries
-        # 📦 The pages-check group adds pinned BlueProbe only to audit validation, not deployment.
+        # 📦 The pages group: the pinned PySaiyanWeBoo the audit pages render through (pyproject.toml).
         run: bash scripts/pages_workflow.sh parent-tests
   live-smoke:
     needs: validate

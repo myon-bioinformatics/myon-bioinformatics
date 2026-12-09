@@ -692,19 +692,18 @@ def test_dev_group_matches_requirements_lower_bounds():
     assert project["project"]["dependencies"] == []
     assert project["tool"]["uv"]["package"] is False
     assert project["dependency-groups"]["pytest-only"] == ["pytest>=8"]
-    assert project["dependency-groups"]["dev"] == [{"include-group": "pytest-only"},
-                                                   "PyYAML>=6", "coverage>=7", "pip>=23", {"include-group": "pages-check"}]
-    assert project["dependency-groups"]["pages-check"] == [
-        {"include-group": "pages"}, "blueprobe @ git+https://github.com/myon-bioinformatics/BlueProbe@main"]
-    assert not any("blueprobe" in item for item in project["dependency-groups"]["pages"])
+    assert project["dependency-groups"]["dev"] == [{"include-group": "pytest-only"}, "PyYAML>=6", "coverage>=7", "pip>=23",
+                                                   {"include-group": "pages"}, {"include-group": "observe"}]
     assert not list((ROOT / "tests").glob("*requirements*.txt"))
     assert "uv.lock" not in (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
     lock = (ROOT / "uv.lock").read_text(encoding="utf-8")
     assert lock.startswith("version = ")
-    packages = tomllib.loads(lock)["package"]
-    parent = next(package for package in packages if package["name"] == "myon-bioinformatics")
-    assert {item["name"] for item in parent["dev-dependencies"]["pages-check"]} == {"blueprobe", "pysaiyanweboo"}
-    assert {item["name"] for item in parent["dev-dependencies"]["pages"]} == {"pysaiyanweboo"}
+    parent = next(package for package in tomllib.loads(lock)["package"]
+                  if package["name"] == "myon-bioinformatics")
+    groups = parent["dev-dependencies"]
+    assert {item["name"] for item in groups["observe"]} == {"blueprobe", "browsertestkit"}
+    assert {item["name"] for item in groups["pages"]} == {"pysaiyanweboo"}
+    assert "pages-check" not in groups and "browser" not in groups
     ini = (ROOT / "pytest.ini").read_text(encoding="utf-8")
     assert "pythonpath = ." in ini
 
@@ -1859,8 +1858,10 @@ def test_pages_moved_stages_are_direct_commands_and_cache_identity_includes_them
     assert "bash scripts/pages_workflow.sh parent-tests" in caller
     assert "bash scripts/pages_workflow.sh parent-smoke" in caller
     validation = PAGES_RUNNER.read_text().split("# BEGIN parent-tests\n", 1)[1].split("# END parent-tests", 1)[0]
-    assert validation.count("uv run --locked --only-group pages-check python -m unittest discover") == 3
-    assert all(f"-p test_{name}.py" in validation for name in ("ci_status", "audit_pages", "unified_operations"))
+    assert "uv run --locked --only-group pages --only-group observe python -m unittest discover -s tests -p test_audit_pages.py" in validation
+    assert all(f"uv run --locked --only-group pages python -m unittest discover -s tests -p test_{name}.py" in validation
+               for name in ("ci_status", "unified_operations"))
+    assert "pages-check" not in validation
     receipt = next(step for step in deploy["steps"] if step.get("id") == "receipt")
     assert "steps.receipt_tools.outcome == 'success'" in receipt["if"]
     checkout = next(step for step in deploy["steps"] if step.get("id") == "receipt_tools")

@@ -147,22 +147,20 @@ version = "0.0.0"
 source = { virtual = "." }
 
 [package.dev-dependencies]
-browser = [
-    { name = "browsertestkit" },
-]
 dev = [
     { name = "blueprobe" },
+    { name = "browsertestkit" },
     { name = "coverage" },
     { name = "pip" },
     { name = "pysaiyanweboo" },
     { name = "pytest" },
     { name = "pyyaml" },
 ]
-pages = [
-    { name = "pysaiyanweboo" },
-]
-pages-check = [
+observe = [
     { name = "blueprobe" },
+    { name = "browsertestkit" },
+]
+pages = [
     { name = "pysaiyanweboo" },
 ]
 pytest-only = [
@@ -172,20 +170,20 @@ pytest-only = [
 [package.metadata]
 
 [package.metadata.requires-dev]
-browser = [{ name = "browsertestkit", git = "https://github.com/myon-bioinformatics/BrowserTestKit?rev=main" }]
 dev = [
     { name = "blueprobe", git = "https://github.com/myon-bioinformatics/BlueProbe?rev=main" },
+    { name = "browsertestkit", git = "https://github.com/myon-bioinformatics/BrowserTestKit?rev=main" },
     { name = "coverage", specifier = ">=7" },
     { name = "pip", specifier = ">=23" },
     { name = "pysaiyanweboo", git = "https://github.com/myon-bioinformatics/PySaiyanWeBoo?rev=main" },
     { name = "pytest", specifier = ">=8" },
     { name = "pyyaml", specifier = ">=6" },
 ]
-pages = [{ name = "pysaiyanweboo", git = "https://github.com/myon-bioinformatics/PySaiyanWeBoo?rev=main" }]
-pages-check = [
+observe = [
     { name = "blueprobe", git = "https://github.com/myon-bioinformatics/BlueProbe?rev=main" },
-    { name = "pysaiyanweboo", git = "https://github.com/myon-bioinformatics/PySaiyanWeBoo?rev=main" },
+    { name = "browsertestkit", git = "https://github.com/myon-bioinformatics/BrowserTestKit?rev=main" },
 ]
+pages = [{ name = "pysaiyanweboo", git = "https://github.com/myon-bioinformatics/PySaiyanWeBoo?rev=main" }]
 pytest-only = [{ name = "pytest", specifier = ">=8" }]
 
 [[package]]
