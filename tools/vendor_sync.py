@@ -1588,7 +1588,7 @@ def run_child_ci(root, parent_ref_path, consumer, *, token=None,
         raise ValueError("executed parent SHA mismatch")
     # The workflow verifies PR/repository identity before running this code.
     # Never resolve a mutable open PR a second time or read data from another SHA.
-    registry = json.loads((parent_root / "vendor-consumers.json").read_text(encoding="utf-8"))
+    registry = vendor_consumers.load_registry(parent_root / vendor_consumers.REGISTRY_PATH)
     catalog = json.loads((parent_root / "vendor-catalog.json").read_text(encoding="utf-8"))
     template = (parent_root / CHILD_CI_TEMPLATE).read_bytes()
     copied_path = _target(root, CHILD_CI_WORKFLOW_PATH)
@@ -3119,7 +3119,7 @@ def promote(manifest, root, *, get=_get):
 # in the existing checked subprocess helper. Only the event's exact base SHA
 # is accepted, not a moving branch name or a user-supplied Git expression.
 _PARENT_CI_PATHS = frozenset({
-    "child-heads.json", "vendor-consumers.json",
+    "child-heads.json", "vendor-consumers.json", "tools/vendor_consumers.py",
     "vendor-catalog.json", "vendor_sync.py", "vendor.lock.json",
     "templates/vendor-child-ci.workflow.yml", "templates/parent-pr.ref.json",
     "tests/test_parent_ci_api_recovery.py", "tests/test_vendor_public_fetch_retry.py",
@@ -3145,7 +3145,8 @@ def parent_child_ci_scope(root, sha):
 
 def parent_ci_base_registry(root, sha):
     argv, sha = _parent_ci_base(root, sha)
-    return json.loads(_git_run(argv + ["show", sha + ":vendor-consumers.json"]))
+    import vendor_consumers
+    return vendor_consumers.parse_registry(_git_run(argv + ["show", sha + ":" + vendor_consumers.REGISTRY_PATH]))
 
 
 def main(argv=None, *, get=_get):
@@ -3173,7 +3174,7 @@ def main(argv=None, *, get=_get):
     parser.add_argument("--manifest", default="vendor.lock.json",help="vendor-lock/1 file (default: %(default)s)")
     parser.add_argument("--root", default=".",help="checkout (default: .)")
     parser.add_argument("--runtime-evidence", action="append", default=[],help="runtime evidence file to include (repeatable)")
-    parser.add_argument("--registry", default="vendor-consumers.json",help="vendor consumer registry JSON (default: %(default)s)")
+    parser.add_argument("--registry", help="vendor consumer registry (default: parent canonical path)")
     parser.add_argument("--ref", default="main", help="consumer default branch ref to audit")
     parser.add_argument("--parent", default=PARENT_REPOSITORY,help="parent repository, OWNER/REPO (default: %(default)s)")
     parser.add_argument("--consumer", action="append", default=[], help="limit audit to selected consumers")
@@ -3203,6 +3204,10 @@ def main(argv=None, *, get=_get):
                         help="consumer repository for run-child-ci (default: derive from --root)")
     args = parser.parse_args(argv)
     try:
+        if args.mode in ("run-parent-child-ci", "refresh-child-heads", "check-child-heads", "audit-merged-pins"):
+            import vendor_consumers
+            if args.registry is None:
+                args.registry = vendor_consumers.REGISTRY_PATH
         if args.mode == "follow-main":
             fetch = _public_http_get if get is _get else get
             print(json.dumps(follow_main(args.root, args.manifest, get=fetch), ensure_ascii=False))
@@ -3246,7 +3251,7 @@ def main(argv=None, *, get=_get):
         if args.mode == "run-parent-child-ci":
             if args.pr_base_sha and (not args.pr_validation or args.base_registry):
                 raise ValueError("--pr-base-sha requires PR validation and no separate --base-registry")
-            registry = json.loads(Path(args.registry).read_text(encoding="utf-8"))
+            registry = vendor_consumers.load_registry(args.registry)
             document = json.loads(Path(args.heads).read_text(encoding="utf-8"))
             token = None
             if args.autofix:
@@ -3262,7 +3267,7 @@ def main(argv=None, *, get=_get):
                 pr_validation=args.pr_validation,
                 base_registry=(parent_ci_base_registry(args.root, args.pr_base_sha)
                                if args.pr_base_sha else
-                               json.loads(Path(args.base_registry).read_text(encoding="utf-8"))
+                               vendor_consumers.load_registry(args.base_registry)
                                if args.base_registry else None),
             )
             if args.summary:
@@ -3270,13 +3275,13 @@ def main(argv=None, *, get=_get):
             print(json.dumps(result, ensure_ascii=False))
             return 1 if result["failure_count"] else 0
         if args.mode == "refresh-child-heads":
-            registry = json.loads(Path(args.registry).read_text(encoding="utf-8"))
+            registry = vendor_consumers.load_registry(args.registry)
             token = _api_token(None)
             result = refresh_child_heads(registry, args.heads, ref=args.ref, token=token)
             print(json.dumps(result, ensure_ascii=False))
             return 0
         if args.mode == "check-child-heads":
-            registry = json.loads(Path(args.registry).read_text(encoding="utf-8"))
+            registry = vendor_consumers.load_registry(args.registry)
             document = json.loads(Path(args.heads).read_text(encoding="utf-8"))
             local_consumers = {}
             for value in args.local_consumer:
@@ -3318,7 +3323,7 @@ def main(argv=None, *, get=_get):
             print(json.dumps(result, ensure_ascii=False))
             return 0
         if args.mode == "audit-merged-pins":
-            registry = json.loads(Path(args.registry).read_text(encoding="utf-8"))
+            registry = vendor_consumers.load_registry(args.registry)
             local_consumers = {}
             for value in args.local_consumer:
                 name, sep, root = value.partition("=")
