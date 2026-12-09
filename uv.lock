@@ -3,6 +3,11 @@ revision = 5
 requires-python = ">=3.12"
 
 [[package]]
+name = "blueprobe"
+version = "0.1.0"
+source = { git = "https://github.com/myon-bioinformatics/BlueProbe?rev=main#8af8c9c3f2eae3e32028b6adaac8bb1afa88867f" }
+
+[[package]]
 name = "browsertestkit"
 version = "0.1.0"
 source = { git = "https://github.com/myon-bioinformatics/BrowserTestKit?rev=main#d67588cb45d138a73cd235c378f2f2e4aec2a2cd" }
@@ -146,6 +151,7 @@ browser = [
     { name = "browsertestkit" },
 ]
 dev = [
+    { name = "blueprobe" },
     { name = "coverage" },
     { name = "pip" },
     { name = "pysaiyanweboo" },
@@ -164,6 +170,7 @@ pytest-only = [
 [package.metadata.requires-dev]
 browser = [{ name = "browsertestkit", git = "https://github.com/myon-bioinformatics/BrowserTestKit?rev=main" }]
 dev = [
+    { name = "blueprobe", git = "https://github.com/myon-bioinformatics/BlueProbe?rev=main" },
     { name = "coverage", specifier = ">=7" },
     { name = "pip", specifier = ">=23" },
     { name = "pysaiyanweboo", git = "https://github.com/myon-bioinformatics/PySaiyanWeBoo?rev=main" },

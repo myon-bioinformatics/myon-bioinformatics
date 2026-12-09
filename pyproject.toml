@@ -14,6 +14,8 @@ package = false
 pytest-only = ["pytest>=8"]
 dev = [
   { include-group = "pytest-only" },
+  # 🔎 BlueProbe reads the built pages' DOM without a browser (tests/test_audit_pages.py).
+  "blueprobe @ git+https://github.com/myon-bioinformatics/BlueProbe@main",
   "PyYAML>=6",
   "coverage>=7",
   "pip>=23",

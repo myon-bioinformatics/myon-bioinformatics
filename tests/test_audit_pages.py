@@ -113,12 +113,25 @@ class PublicationTests(unittest.TestCase):
             html=(out/'index.html').read_text()
             self.assertIn('<title>継続監査</title>', html)
             self.assertIn('<section id="overview" data-ui-view', html)
-            # 🧰 The site's pages; how PySaiyanWeBoo draws their shared header, door and tables is its own contract,
-            # and BrowserTestKit walks the built pages in a phone browser (below).
+            # 🧰 The site's pages. 🔎 BlueProbe reads each built page's DOM (no browser, so every run): the shared header and
+            # 🚪 once, the 🚪 leading to every page of the site from where it is with this one marked, and each of the ledger's
+            # wide tables in its own scroll box. BrowserTestKit walks them in a phone browser (below).
+            import blueprobe
             from scripts.unified_operations import SITE_PAGES
             self.assertEqual([name for _, name in SITE_PAGES], ['index.html', 'report.html', 'tools/format-lab/index.html', 'compaction.html',
                                                                'nano-environment-benchmarks.html'])
-            self.assertTrue(all((out / name).is_file() for _, name in SITE_PAGES))
+            for _, name in SITE_PAGES:
+                tree = blueprobe.HtmlTree((out / name).read_text(encoding='utf-8'))
+                self.assertEqual((len(tree.css('[data-ui-chrome]')), len(tree.css('.ui-door-foot'))), (1, 1), name)
+                ways = [o.attributes.get('value') or '' for o in tree.css('.ui-door-foot option')]
+                pages = [way for way in ways if way.endswith('.html')]                                # 🏠 🐙 lead off the site
+                self.assertEqual(sorted((out / name).parent.joinpath(way).resolve() for way in pages),
+                                 sorted((out / other).resolve() for _, other in SITE_PAGES), name)
+                here = [o.attributes.get('value') for o in tree.css('.ui-door-foot option[selected]')]
+                self.assertEqual(here, ['./' + name.rsplit('/', 1)[-1]], name)
+            ledger_dom = blueprobe.HtmlTree((out / 'nano-environment-benchmarks.html').read_text(encoding='utf-8'))
+            self.assertGreaterEqual(len(ledger_dom.css('table')), 2)
+            self.assertEqual(len(ledger_dom.css('table')), len(ledger_dom.css('[data-ui-scroll=table] > table')))
             self.assertNotIn('🗃️ フォーマットラボ</a>', html)                                        # the dashboard's own footer links are gone
             ledger = (out / 'nano-environment-benchmarks.html').read_text()
             source = build.ROOT / 'site/nano-environment-benchmarks.md'
