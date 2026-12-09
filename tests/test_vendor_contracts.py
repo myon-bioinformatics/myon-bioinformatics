@@ -890,3 +890,45 @@ def test_canonical_registry_reader_preserves_raw_topology_and_rejects_duplicate_
         consumers.load_registry(bad)
     with pytest.raises(UnicodeError):
         consumers.parse_registry(b"\xff")
+
+
+def test_parent_observation_uses_only_one_immutable_revision(monkeypatch, capsys):
+    sha = "b" * 40
+    paths = (consumers.REGISTRY_PATH, "vendor-catalog.json", "child-heads.json")
+    reads = []
+
+    def git(argv):
+        reads.append(argv)
+        revision, path = argv[-1].split(":", 1)
+        assert revision == sha and path in paths
+        assert argv[0] == "git" and argv[-2] == "show"
+        return (ROOT / path).read_bytes()
+
+    monkeypatch.setattr(sync, "_git_run", git)
+    result = consumers.parent_observation(ROOT, sha)
+    assert result["schema"] == "vendor-parent-observation/1"
+    assert result["repository"] == sync.PARENT_REPOSITORY
+    assert result["ref"] == result["commit"] == sha and not result["errors"]
+    registry = consumers.validate(consumers.load_registry(ROOT / consumers.REGISTRY_PATH))
+    expected = {(entry["repository"], entry["source"], consumers.REGISTRY_PATH)
+                for row in registry["consumers"] for entry in row["entries"]}
+    assert {tuple(row) for row in result["consumed"]} == expected
+    assert len(result["consumed"]) == len(expected)
+    assert [args[-1] for args in reads] == [sha + ":" + path for path in paths]
+    assert consumers.main(["observe", "--root", str(ROOT), "--commit", sha]) == 0
+    assert json.loads(capsys.readouterr().out) == result
+    before = len(reads)
+    with pytest.raises(ValueError):
+        consumers.parent_observation(ROOT, "main")
+    assert len(reads) == before
+
+
+def test_parent_observation_invalid_source_fails_without_partial_evidence(monkeypatch, capsys):
+    def git(argv):
+        path = argv[-1].split(":", 1)[1]
+        return b"{}" if path == "vendor-catalog.json" else (ROOT / path).read_bytes()
+
+    monkeypatch.setattr(sync, "_git_run", git)
+    assert consumers.main(["observe", "--root", str(ROOT), "--commit", "c" * 40]) == 2
+    output = capsys.readouterr()
+    assert not output.out and "vendor-consumers:" in output.err
