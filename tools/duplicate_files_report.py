@@ -2,9 +2,11 @@
 
 GitHub reads go through the pinned gh_identity (``--identity``): its public listing, Git tree
 inventory and contents API, inside one bounded operation. Each repository's locks are checked
-with this repository's ``vendor_sync.validate``. The JSON report is written even when the scan
-is incomplete; a Markdown summary goes beside it and to ``$GITHUB_STEP_SUMMARY``. Exit 0 only
-for a complete scan.
+with this repository's ``vendor_sync.validate``; a root ``child-heads.json`` with ``subtree_prefix``
+(Aoi's subtrees) is provenance too. The JSON report is written even when the scan is incomplete;
+a Markdown summary goes beside it and to ``$GITHUB_STEP_SUMMARY``. Exit 0 only for a complete scan
+with no 📎 untracked copy (bytes another repository also holds, with no lock row or subtree) and no
+🧊 stuck lock row (its source is gone from the scanned upstream).
 """
 
 import argparse, base64, fnmatch, importlib.util, json, os, sys
@@ -17,7 +19,9 @@ IGNORE = ("README.md", "LICENSE", "LICENSE.md", "LICENSE.txt", "__init__.py", "c
           "pyproject.toml", ".gitignore", ".gitattributes", "requirements.txt", "uv.lock",
           "package.json", "package-lock.json", "index.html", "index.md", "CHANGELOG.md",
           "*.png", "*.webp", "*.jpg", "*.svg", "*.ico", "*-LICENSE", ".github/*", "ci.yml",
-          "actionlint.yml", "claude.yml", "pages.yml", "vendor.lock.json")
+          "actionlint.yml", "claude.yml", "pages.yml", "vendor.lock.json",
+          # Per-repository instructions and version pins, and test snapshots of siblings frozen on purpose.
+          "AGENTS.md", "CLAUDE.md", ".python-version", "fixtures/repos/sources/*", "tests/fixtures/siblings/*")
 LOCK_PATHS = ("vendor.lock.json", "tool/python/vendor.lock.json", "python/vendor.lock.json")
 
 
@@ -36,18 +40,45 @@ def _files(ghi, full, branch, timeout):
     return inventory["commit_sha"], {e["path"]: e["sha"] for e in inventory["entries"] if e["kind"] == "file"}
 
 
+def _json(ghi, full, ref, path, timeout, what):
+    meta = ghi.request("GET", f"repos/{full}/contents/{path}?ref={ref}", timeout=timeout)
+    if not isinstance(meta, dict) or meta.get("encoding") != "base64" or not isinstance(meta.get("content"), str):
+        raise ghi.Error(f"invalid_{what}_response")
+    try:
+        return json.loads(base64.b64decode("".join(meta["content"].split()), validate=True))
+    except (ValueError, TypeError, UnicodeDecodeError) as exc:
+        raise ghi.Error(f"invalid_{what}") from exc
+
+
+def _subtrees(ghi, full, ref, paths, timeout):
+    """{prefix: child} from a root child-heads.json's ``subtree_prefix``; a bad record fails the repository."""
+    if "child-heads.json" not in paths:
+        return {}
+    record = _json(ghi, full, ref, "child-heads.json", timeout, "child_heads")
+    heads = record.get("heads") if isinstance(record, dict) else None
+    if not isinstance(heads, dict):
+        raise ghi.Error("invalid_child_heads")
+    found = {}
+    for child, row in heads.items():
+        optional = row.get("optional") if isinstance(row, dict) else None
+        prefix = optional.get("subtree_prefix") if isinstance(optional, dict) else None
+        if prefix is None:
+            continue
+        if not isinstance(prefix, str) or not prefix or "/" in prefix or prefix in found or child.count("/") != 1:
+            raise ghi.Error("invalid_child_heads")
+        found[prefix] = child
+    return found
+
+
 def _locks(ghi, full, ref, paths, lock_paths, timeout):
     """Every present lock merged by destination; a bad read or a conflicting destination fails the repository."""
     found, entries, folded = [], {}, {}
     for lp in dict.fromkeys(lock_paths):
         if lp not in paths:
             continue
-        meta = ghi.request("GET", f"repos/{full}/contents/{lp}?ref={ref}", timeout=timeout)
-        if not isinstance(meta, dict) or meta.get("encoding") != "base64" or not isinstance(meta.get("content"), str):
-            raise ghi.Error("invalid_vendor_lock_response")
         try:
-            lock = vendor_sync.validate(json.loads(base64.b64decode("".join(meta["content"].split()), validate=True)))
-        except (ValueError, TypeError, KeyError, UnicodeDecodeError) as exc:
+            lock = vendor_sync.validate(_json(ghi, full, ref, lp, timeout, "vendor_lock"))
+        except (ValueError, TypeError, KeyError) as exc:
             raise ghi.Error("invalid_vendor_lock") from exc
         for entry in lock["files"]:
             dest = entry["destination"]
@@ -63,33 +94,59 @@ def _locks(ghi, full, ref, paths, lock_paths, timeout):
 def collect(ghi, owner, *, ignore=IGNORE, min_repos=2, lock_paths=LOCK_PATHS, timeout=30):
     """Duplicate basenames across the owner's public, non-archived, non-fork repositories.
 
-    ``provenance`` is the lock row whose destination is the file; a copy is ``origin`` when some
-    scanned lock points to it, and ``stale`` when its pinned blob differs from the scanned upstream.
+    ``provenance`` is the lock row whose destination is the file, or the subtree that mirrors it; a copy
+    is ``origin`` when some scanned lock or subtree points to it, ``stale`` when its pin (or mirror) differs
+    from the scanned upstream, and ``untracked`` when it has neither but another repository holds the same
+    bytes under the same name. ``stuck`` lists lock rows whose source is gone from the scanned upstream.
     Failed repositories are listed in ``errors`` and left out of every count.
     """
     listing = ghi.list_owner_repositories(owner, timeout=timeout)
     errors = [] if listing["complete"] else [{"repository": owner, "detail": "repository_listing_truncated"}]
-    scanned, locks, copies = {}, {}, {}
+    scanned, locks, subtrees, copies, blobs = {}, {}, {}, {}, {}
     for target in listing["repositories"]:
         full = target["full_name"]
         try:
             sha, files = _files(ghi, full, target["default_branch"] or "HEAD", timeout)
             found, entries = _locks(ghi, full, sha, files, lock_paths, timeout)
+            mirrors = _subtrees(ghi, full, sha, files, timeout)
         except (ghi.Error, ValueError, json.JSONDecodeError) as exc:
             errors.append({"repository": full, "detail": getattr(exc, "code", str(exc))})
             continue
         scanned[full] = {"commit": sha, "files": len(files), "lock_paths": found}
-        locks[full] = entries
+        locks[full], subtrees[full] = entries, mirrors
         for path, blob in files.items():
+            blobs[(full, path)] = blob
             base = path.rsplit("/", 1)[-1]
             if any(fnmatch.fnmatchcase(base, p) or fnmatch.fnmatchcase(path, p) for p in ignore):
                 continue
             copies.setdefault(base, []).append({"repository": full, "path": path, "blob_sha": blob})
-    blobs = {(r["repository"], r["path"]): r["blob_sha"] for rows in copies.values() for r in rows}
+    named = {full.casefold(): full for full in scanned}
+
+    def upstream(repository, source):
+        """(scanned repository, source) or None when the upstream was not scanned."""
+        full = named.get(repository.casefold())
+        return None if full is None else (full, source)
+
+    def mirror(full, path):
+        prefix, _, rest = path.partition("/")
+        child = subtrees.get(full, {}).get(prefix) if rest else None
+        return None if child is None else (child, rest, prefix)
+
     pointed = {}
     for consumer, entries in locks.items():
         for row in entries.values():
-            pointed.setdefault((row["repository"], row["source"]), []).append(consumer)
+            pointed.setdefault(upstream(row["repository"], row["source"]) or (row["repository"], row["source"]), []).append(consumer)
+    for full, path in blobs:
+        found = mirror(full, path)
+        if found:
+            pointed.setdefault(upstream(*found[:2]) or found[:2], []).append(full)
+    def lost(row):
+        source = upstream(row["repository"], row["source"])
+        return source is not None and source not in blobs
+
+    stuck = [{"repository": consumer, "destination": dest, "source": f"{row['repository']}:{row['source']}"}
+             for consumer, entries in sorted(locks.items()) for dest, row in sorted(entries.items()) if lost(row)]
+    gone = {(s["repository"], s["destination"]) for s in stuck}
     groups = []
     for base, rows in sorted(copies.items()):
         repos_in = {r["repository"] for r in rows}
@@ -97,17 +154,28 @@ def collect(ghi, owner, *, ignore=IGNORE, min_repos=2, lock_paths=LOCK_PATHS, ti
             continue
         for r in rows:
             row = locks.get(r["repository"], {}).get(r["path"])
-            r["provenance"] = None if row is None else {"repository": row["repository"], "source": row["source"],
-                                                        "commit": row["commit"], "lock_blob_sha": row["blob_sha"]}
+            sub = None if row else mirror(r["repository"], r["path"])
+            if row:
+                r["provenance"] = {"repository": row["repository"], "source": row["source"],
+                                   "commit": row["commit"], "lock_blob_sha": row["blob_sha"]}
+                source, pinned = upstream(row["repository"], row["source"]), row["blob_sha"]
+            elif sub:
+                r["provenance"] = {"repository": sub[0], "source": sub[1], "subtree": sub[2]}
+                source, pinned = upstream(sub[0], sub[1]), r["blob_sha"]
+            else:
+                r["provenance"], source, pinned = None, None, None
             r["origin"] = (r["repository"], r["path"]) in pointed
-            r["consumers"] = sorted(pointed.get((r["repository"], r["path"]), []))
-            current = None if row is None else blobs.get((row["repository"], row["source"]))
-            r["stale"] = None if current is None else current != row["blob_sha"]
+            r["consumers"] = sorted(set(pointed.get((r["repository"], r["path"]), [])))
+            current = None if source is None else blobs.get(source)
+            r["stale"] = None if current is None else current != pinned
             r["matches_lock"] = None if row is None else r["blob_sha"] == row["blob_sha"]
+            r["untracked"] = r["provenance"] is None and not r["origin"] and any(
+                o["blob_sha"] == r["blob_sha"] and o["repository"] != r["repository"] for o in rows)
         distinct = len({r["blob_sha"] for r in rows})
         warnings = [name for name, hit in (
             ("content_differs", distinct > 1),
-            ("unknown_provenance", any(r["provenance"] is None and not r["origin"] for r in rows)),
+            ("untracked_copy", any(r["untracked"] for r in rows)),
+            ("stuck_source", any((r["repository"], r["path"]) in gone for r in rows)),
             ("stale_pin", any(r["stale"] for r in rows)),
             ("modified_after_lock", any(r["matches_lock"] is False for r in rows))) if hit]
         groups.append({"basename": base, "repositories": len(repos_in), "copies": len(rows),
@@ -116,10 +184,13 @@ def collect(ghi, owner, *, ignore=IGNORE, min_repos=2, lock_paths=LOCK_PATHS, ti
     groups.sort(key=lambda g: (-g["repositories"], g["basename"]))
     every = [r for g in groups for r in g["files"]]
     return {"schema": "duplicate-files/1", "owner": owner, "scanned": scanned, "errors": errors,
-            "complete": not errors, "ignore": list(ignore), "groups": groups,
+            "complete": not errors, "ignore": list(ignore), "groups": groups, "stuck": stuck,
             "counts": {"groups": len(groups), "copies": len(every),
                        "null_provenance": sum(r["provenance"] is None for r in every),
                        "null_provenance_non_origin": sum(r["provenance"] is None and not r["origin"] for r in every),
+                       "subtree": sum(bool(r["provenance"] and "subtree" in r["provenance"]) for r in every),
+                       "untracked_copies": sum(r["untracked"] for r in every),
+                       "stuck": len(stuck),
                        "stale": sum(bool(r["stale"]) for r in every),
                        "groups_with_warnings": sum(bool(g["warnings"]) for g in groups)}}
 
@@ -127,18 +198,27 @@ def collect(ghi, owner, *, ignore=IGNORE, min_repos=2, lock_paths=LOCK_PATHS, ti
 def render_markdown(report, top=30):
     c = report["counts"]
     lines = [f"### 📑 Duplicate files ({report['owner']}): {len(report['scanned'])} repositories", "",
-             f"groups {c['groups']}, copies {c['copies']}, null provenance {c['null_provenance']} "
-             f"(non-origin {c['null_provenance_non_origin']}), stale pins {c['stale']}, "
+             f"groups {c['groups']}, copies {c['copies']}, 📎 untracked copies {c['untracked_copies']}, "
+             f"🧊 stuck lock rows {c['stuck']}, ⏳ stale pins {c['stale']}, 🌳 subtree mirrors {c['subtree']}, "
+             f"null provenance {c['null_provenance']} (non-origin {c['null_provenance_non_origin']}), "
              f"groups with warnings {c['groups_with_warnings']}", ""]
     if report["errors"]:
         lines += [f"**INCOMPLETE: {len(report['errors'])} failed. Counts cover complete repositories only; "
                   "no duplicates or stale pins here is not an all-repository result.**", "",
                   "errors: " + ", ".join(f"{e['repository']} ({e['detail']})" for e in report["errors"]), ""]
-    lines += ["| basename | repos | versions | null provenance | stale | origin | warnings |", "|---|---|---|---|---|---|---|"]
+    for row in report["stuck"][:max(0, top)]:
+        lines.append(f"- 🧊 {row['repository']} `{row['destination']}` ← {row['source']} (gone from upstream main)")
+    for group in report["groups"]:
+        untracked = [f"{f['repository']}:{f['path']}" for f in group["files"] if f["untracked"]]
+        if untracked:
+            lines.append(f"- 📎 {group['basename']}: " + ", ".join(f"`{x}`" for x in untracked))
+    if lines[-1] != "":
+        lines.append("")
+    lines += ["| basename | repos | versions | untracked | stale | origin | warnings |", "|---|---|---|---|---|---|---|"]
     for group in report["groups"][:max(0, top)]:
         origin = ", ".join(sorted({f["repository"].split("/", 1)[1] for f in group["files"] if f["origin"]}))
         cells = [group["basename"], group["repositories"], group["distinct_contents"],
-                 sum(f["provenance"] is None for f in group["files"]), sum(bool(f["stale"]) for f in group["files"]),
+                 sum(f["untracked"] for f in group["files"]), sum(bool(f["stale"]) for f in group["files"]),
                  origin, " ".join(group["warnings"])]
         lines.append("| " + " | ".join(str(x).replace("|", "\\|") for x in cells) + " |")
     return "\n".join(lines) + "\n"
@@ -153,14 +233,16 @@ def run(identity, output, summary=None, owner="myon-bioinformatics", timeout=900
             report = collect(ghi, owner, timeout=timeout)
     except (ghi.Error, ValueError, OSError) as exc:
         # The whole scan failed (listing, budget): the report says so instead of counting nothing as clean.
-        report = {"schema": "duplicate-files/1", "owner": owner, "scanned": {}, "groups": [], "complete": False,
-                  "errors": [{"repository": owner, "detail": getattr(exc, "code", str(exc))}], "ignore": list(IGNORE),
-                  "counts": dict.fromkeys(("groups", "copies", "null_provenance", "null_provenance_non_origin",
-                                           "stale", "groups_with_warnings"), 0)}
+        report = {"schema": "duplicate-files/1", "owner": owner, "scanned": {}, "groups": [], "stuck": [],
+                  "complete": False, "errors": [{"repository": owner, "detail": getattr(exc, "code", str(exc))}],
+                  "ignore": list(IGNORE),
+                  "counts": dict.fromkeys(("groups", "copies", "null_provenance", "null_provenance_non_origin", "subtree",
+                                           "untracked_copies", "stuck", "stale", "groups_with_warnings"), 0)}
     output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     markdown = render_markdown(report)
     output.with_suffix(".md").write_text(markdown, encoding="utf-8")
-    failed = not report["complete"]
+    # Red until every copy is tracked (a lock row or a subtree) and every lock row still has its source.
+    failed = not report["complete"] or bool(report["counts"]["untracked_copies"] or report["counts"]["stuck"])
     if summary:
         try:
             with Path(summary).open("a", encoding="utf-8") as destination:

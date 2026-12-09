@@ -352,7 +352,8 @@ credentials. Shared-tool pin changes remain explicit infrastructure changes.
 
 - `vendor_sync.py follow-main` が上をまとめて書き換え、`uv_upgrade`（`uv lock --upgrade-package` に渡す名前）を JSON で返す。
 - `update --to-ref main`（`--only` なし）は全行の ref を main にする。バイトが同じなら commit は動かさない。
-- 🧊 提供元の main からファイルが消えた行（移動・統合）は固定 commit のまま残し、`stuck` に出す（人が source を付け替える）。
+- 🚚 提供元の main からファイルが消えた行は、固定した blob を持つ main 上のパス、なければ同名ファイルが1つだけならそこへ source を付け替えて追う（`repointed`）。
+- 🧊 行き先が決まらない行は固定 commit のまま残して `stuck` に出し、ほかの更新を push したうえで実行を赤にする（人が source を付け替える）。
 - 📌 workflow の行に `📌` を書いた固定（データのスナップショットなど、わざと固定するもの）は書き換えない。
 - `.github/workflows/reusable-follow-main.yml`: ⏰ schedule（自動）だけで follow-main（手動実行はしない） → `uv lock` → `after` → commit → `check` → 最新mainへrebase → 必要時のみ再生成・再check → 非強制push。PRではpreview/checkのみ。
 - `check` 未指定で差分がある場合は **push禁止**。変更がなければcheck・pushとも省略。`after` は生成物を更新する呼び出し側の責務で、rebase時は `uv lock` と `after` を再実行する。

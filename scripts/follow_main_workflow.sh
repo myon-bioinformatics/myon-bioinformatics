@@ -55,6 +55,12 @@ gate() {
     --source-sha "$(cat "$RUNNER_TEMP/follow-main-source.txt")" \
     --tool-sha "$(cat "$RUNNER_TEMP/follow-main-tool-sha.txt")" \
     --follow-json "$RUNNER_TEMP/follow.json"
+  # 🧊 A source gone from main with no single successor stays pinned: the rest still lands, the run goes red.
+  python -S - "$RUNNER_TEMP/follow.json" <<'PY'
+import json, sys
+stuck = json.load(open(sys.argv[1], encoding="utf-8")).get("stuck", [])
+sys.exit("🧊 source gone from main, re-point it: " + ", ".join(stuck) if stuck else 0)
+PY
 }
 
 evidence() {

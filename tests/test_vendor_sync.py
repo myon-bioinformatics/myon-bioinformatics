@@ -1028,15 +1028,34 @@ def test_follow_main_moves_own_sources_onto_main_and_keeps_other_pins(tmp_path):
     assert result["pyproject"] and result["uv_upgrade"] == ["pysaiyanweboo", "xprobe"]
     again = sync.follow_main(tmp_path, get=get)                               # already on main: nothing moves
     assert again == {"lock": [], "workflows": [], "pyproject": False, "uv_upgrade": ["pysaiyanweboo", "xprobe"],
-                     "stuck": []}
+                     "repointed": [], "stuck": []}
 
-    def gone(url):  # 🧊 the source left main: the row goes back to its pin and is reported, nothing fails
-        if "/contents/" in url and "ref=main" in url:
-            raise sync.PublicGitNotFound("not found")
-        return get(url)
-    stuck = sync.follow_main(tmp_path, get=gone)
-    assert stuck["stuck"] == ["vendor/adapter.py"] and stuck["lock"] == [path.name]
+    def gone(*tree):  # the source left main; main's tree decides where it went
+        def fetch(url):
+            if "/contents/" in url and "ref=main" in url and "/adapter.py?" in url:
+                raise sync.PublicGitNotFound("not found")
+            if "/git/trees/main?recursive=1" in url:
+                return json.dumps({"tree": [dict(e, type="blob") for e in tree], "truncated": False}).encode()
+            return get(url)
+        return fetch
+    new_blob = sync.git_blob(b"new\n")
+    namesakes = [{"path": "lib/adapter.py", "sha": "1" * 40}, {"path": "old/adapter.py", "sha": "2" * 40}]
+    stuck = sync.follow_main(tmp_path, get=gone(*namesakes))   # 🧊 two namesakes, no pinned blob: keep the pin
+    assert stuck["stuck"] == ["vendor/adapter.py"] and stuck["repointed"] == [] and stuck["lock"] == [path.name]
     assert [(row["ref"], row["commit"]) for row in json.loads(path.read_text(encoding="utf-8"))["files"]] == [(NEW, NEW), (OLD, OLD)]
+    assert sync.follow_main(tmp_path, get=gone())["stuck"] == ["vendor/adapter.py"]   # nothing left on main
+    # 🚚 the pinned blob moved: the row follows it even when namesakes remain
+    moved = sync.follow_main(tmp_path, get=gone({"path": "lib/sub/renamed.py", "sha": new_blob}, *namesakes))
+    assert moved["stuck"] == [] and moved["repointed"] == [{"destination": "vendor/adapter.py", "from": "scripts/adapter.py",
+                                                            "to": "lib/sub/renamed.py"}]
+    rows = json.loads(path.read_text(encoding="utf-8"))["files"]
+    assert (rows[0]["source"], rows[0]["ref"]) == ("lib/sub/renamed.py", "main")
+    sync.synchronize(path.name, tmp_path, "check")
+    # 🚚 changed and moved: the only namesake on main is taken
+    rows[0]["source"] = "scripts/adapter.py"
+    lock(tmp_path, rows)
+    namesake = sync.follow_main(tmp_path, get=gone({"path": "pkg/adapter.py", "sha": "3" * 40}))
+    assert namesake["repointed"] == [{"destination": "vendor/adapter.py", "from": "scripts/adapter.py", "to": "pkg/adapter.py"}]
     out = run_cli(Path(sync.__file__), "follow-main", "--root", tmp_path, "--manifest", "missing.json", python_options=("-S",))
     assert out.returncode == 0 and json.loads(out.stdout)["lock"] == []        # no lock: workflows and pyproject only
 

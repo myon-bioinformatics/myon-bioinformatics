@@ -2790,15 +2790,31 @@ def follow_main(root, manifest="vendor.lock.json", *, get=_public_http_get):
       The same inline ``📌`` pin marker protects TOML declarations and excludes
       them from ``uv_upgrade`` (put the marker on the actual requirement/source line).
 
-    Other owners keep their pins. 🧊 A row whose source is no longer on main (moved or merged upstream)
-    keeps (or goes back to) its pinned commit and is listed in ``stuck`` for a person to re-point.
+    Other owners keep their pins. 🚚 A row whose source left main follows the move: the path on main
+    holding the pinned blob, else the only path with the same file name (listed in ``repointed``).
+    🧊 Otherwise it keeps (or goes back to) its pinned commit and is listed in ``stuck``.
     Returns what moved and ``uv_upgrade``: the packages taken from own git
     sources, for ``uv lock --upgrade-package`` (this stdlib tool never runs uv). Nothing is committed.
     The default getter sends ``GH_TOKEN``/``GITHUB_TOKEN`` to api.github.com when set (CI rate limits).
     """
     root = Path(root).resolve()
     owner = PARENT_REPOSITORY.split("/")[0]
-    result = {"lock": [], "workflows": [], "pyproject": False, "uv_upgrade": [], "stuck": []}
+    result = {"lock": [], "workflows": [], "pyproject": False, "uv_upgrade": [], "repointed": [], "stuck": []}
+    trees = {}
+
+    def moved_to(item):
+        """Where a source that left main went: its pinned blob on main, else its only namesake."""
+        if item["repository"] not in trees:
+            tree = json.loads(get("https://api.github.com/repos/{}/git/trees/main?recursive=1".format(item["repository"])))
+            trees[item["repository"]] = [] if tree.get("truncated") else [
+                e for e in tree.get("tree", []) if isinstance(e, dict) and e.get("type") == "blob"]
+        blobs = trees[item["repository"]]
+        name = item["source"].rsplit("/", 1)[-1]
+        for found in ([e["path"] for e in blobs if e.get("sha") == item["blob_sha"]],
+                      [e["path"] for e in blobs if str(e.get("path", "")).rsplit("/", 1)[-1] == name]):
+            if len(found) == 1:
+                return found[0]
+        return None
     manifest_path = root / manifest
     if manifest_path.is_file():
         lock = validate(json.loads(manifest_path.read_text(encoding="utf-8")))
@@ -2810,9 +2826,14 @@ def follow_main(root, manifest="vendor.lock.json", *, get=_public_http_get):
                 item["repository"], quote(item["source"], safe="/"))
             try:
                 get(url)
-            except (PublicGitNotFound, HTTPError) as error:  # 🧊 gone from main (moved or merged): keep the pin
+            except (PublicGitNotFound, HTTPError) as error:  # gone from main: follow the move, else 🧊 keep the pin
                 if isinstance(error, HTTPError) and error.code != 404:
                     raise
+                target = moved_to(item)
+                if target:
+                    result["repointed"].append({"destination": item["destination"], "from": item["source"], "to": target})
+                    item["source"], item["ref"], moved = target, "main", True
+                    continue
                 result["stuck"].append(item["destination"])
                 if item["ref"] != item["commit"]:
                     item["ref"], moved = item["commit"], True

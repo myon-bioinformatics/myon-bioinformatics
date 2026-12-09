@@ -80,7 +80,7 @@ def test_groups_provenance_origin_and_stale():
     assert [x["basename"] for x in out["groups"]] == ["tool.py"]           # README.md / LICENSE ignored, only.py single
     group = out["groups"][0]
     assert group["repositories"] == 3 and group["distinct_contents"] == 3 and not group["identical"]
-    assert set(group["warnings"]) == {"content_differs", "unknown_provenance", "stale_pin"}
+    assert set(group["warnings"]) == {"content_differs", "stale_pin"}   # a namesake with other bytes is no copy
     files = {f["repository"]: f for f in group["files"]}
     up, consumer, drifted = files["me/up"], files["me/consumer"], files["me/drifted"]
     assert consumer["provenance"] == {"repository": "me/up", "source": "tool.py", "commit": OLD,
@@ -88,8 +88,10 @@ def test_groups_provenance_origin_and_stale():
     assert consumer["stale"] is True and consumer["matches_lock"] is True
     assert up["origin"] is True and up["consumers"] == ["me/consumer"] and up["provenance"] is None
     assert drifted["provenance"] is None and drifted["origin"] is False and drifted["stale"] is None
+    assert not any(f["untracked"] for f in group["files"]) and out["stuck"] == []
     c = out["counts"]
     assert c["null_provenance"] == 2 and c["null_provenance_non_origin"] == 1 and c["stale"] == 1
+    assert c["untracked_copies"] == c["stuck"] == c["subtree"] == 0
 
 
 def test_ignore_and_identical_copies():
@@ -212,13 +214,91 @@ def test_modified_copy_is_reported_beside_its_provenance():
     row = next(f for f in group["files"] if f["repository"] == "me/consumer")
     assert row["provenance"]["lock_blob_sha"] == g.git_blob_sha(UP_NEW)
     assert row["matches_lock"] is False and row["stale"] is False
-    assert {"modified_after_lock", "unknown_provenance"} <= set(group["warnings"])
+    assert "modified_after_lock" in group["warnings"]
+
+
+def test_untracked_copy_is_identical_bytes_with_no_lock_row_or_origin():
+    # 📎 drifted holds the upstream's current bytes with no lock row: a copy nobody tracks (both sides flagged)
+    with patch.dict(TREES, {CD: [blob("scripts/tool.py", UP_NEW)]}):
+        report = scan()
+    files = {f["repository"]: f for f in report["groups"][0]["files"]}
+    assert files["me/drifted"]["untracked"] is True
+    assert files["me/up"]["untracked"] is False                     # the upstream is origin: the consumer's lock points at it
+    assert files["me/consumer"]["untracked"] is False               # locked, even though stale
+    assert "untracked_copy" in report["groups"][0]["warnings"] and report["counts"]["untracked_copies"] == 1
+    md = dup.render_markdown(report)
+    assert "- 📎 tool.py: `me/drifted:scripts/tool.py`" in md
+    # two unlocked repositories with the same bytes, and nobody pointing at either: both are untracked
+    with patch.dict(TREES, {CD: [blob("scripts/tool.py", UP_OLD)], CC: [blob("tool.py", UP_OLD)]}):
+        files = scan()["groups"][0]["files"]
+    assert {f["repository"]: f["untracked"] for f in files} == {"me/consumer": True, "me/drifted": True, "me/up": False}
+
+
+def test_lock_row_whose_source_left_the_upstream_is_stuck():
+    # 🧊 the upstream moved tool.py away: the consumer's row has nothing to follow
+    with patch.dict(TREES, {CU: [blob("lib/tool.py", UP_NEW), blob("README.md", b"r")]}):
+        report = scan()
+    assert report["stuck"] == [{"repository": "me/consumer", "destination": "vendor/tool.py", "source": "me/up:tool.py"}]
+    group = report["groups"][0]
+    assert "stuck_source" in group["warnings"] and report["counts"]["stuck"] == 1
+    consumer = next(f for f in group["files"] if f["repository"] == "me/consumer")
+    assert consumer["stale"] is None and not consumer["untracked"]
+    assert "- 🧊 me/consumer `vendor/tool.py` ← me/up:tool.py" in dup.render_markdown(report)
+    # an upstream outside the scan (someone else's repository) is never reported stuck
+    def foreign(method, path, **kw):
+        if path == f"repos/me/consumer/contents/vendor.lock.json?ref={CC}":
+            return lock([entry("vendor/tool.py", UP_OLD, repository="other/up")])
+        return fake(method, path, **kw)
+    assert scan(foreign)["stuck"] == []
+
+
+def heads(mapping):
+    data = json.dumps({"schema": "child-heads/1", "ref": "main", "heads": mapping}).encode()
+    return {"encoding": "base64", "content": base64.b64encode(data).decode()}
+
+
+def test_subtree_mirror_is_provenance_and_its_child_is_origin():
+    # 🌳 consumer mirrors me/drifted under drifted/ (Aoi's subtrees): tracked by the holder, not untracked
+    trees = TREES[CC] + [blob("child-heads.json", b"h"), blob("drifted/scripts/tool.py", OTHER)]
+    record = {"me/drifted": {"repository_id": 1, "optional": {"subtree_prefix": "drifted"}},
+              "me/up": {"repository_id": 2}}                      # no prefix: an ordinary head, not a subtree
+    def transport(method, path, **kw):
+        if path == f"repos/me/consumer/contents/child-heads.json?ref={CC}":
+            return heads(record)
+        return fake(method, path, **kw)
+    with patch.dict(TREES, {CC: trees}):
+        report = scan(transport)
+    files = {(f["repository"], f["path"]): f for f in report["groups"][0]["files"]}
+    mirror, child = files[("me/consumer", "drifted/scripts/tool.py")], files[("me/drifted", "scripts/tool.py")]
+    assert mirror["provenance"] == {"repository": "me/drifted", "source": "scripts/tool.py", "subtree": "drifted"}
+    assert mirror["stale"] is False and mirror["matches_lock"] is None and not mirror["untracked"]
+    assert child["origin"] is True and child["consumers"] == ["me/consumer"] and not child["untracked"]
+    assert report["counts"]["subtree"] == 1 and report["counts"]["untracked_copies"] == 0
+    with patch.dict(TREES, {CD: [blob("scripts/tool.py", UP_NEW)], CC: trees}):   # the child moved on: the mirror lags
+        lagging = scan(transport)
+    assert next(f for f in lagging["groups"][0]["files"] if f["path"] == "drifted/scripts/tool.py")["stale"] is True
+
+
+@pytest.mark.parametrize("record", [
+    [], {"me/drifted": {"optional": {"subtree_prefix": "a/b"}}}, {"me/drifted": {"optional": {"subtree_prefix": ""}}},
+    {"drifted": {"optional": {"subtree_prefix": "d"}}},
+    {"me/a": {"optional": {"subtree_prefix": "d"}}, "me/b": {"optional": {"subtree_prefix": "d"}}}])
+def test_malformed_child_heads_fails_the_repository(record):
+    trees = TREES[CC] + [blob("child-heads.json", b"h")]
+    def transport(method, path, **kw):
+        if path == f"repos/me/consumer/contents/child-heads.json?ref={CC}":
+            return heads(record) if isinstance(record, dict) else {"encoding": "base64",
+                                                                   "content": base64.b64encode(b"[]").decode()}
+        return fake(method, path, **kw)
+    with patch.dict(TREES, {CC: trees}):
+        report = scan(transport)
+    assert report["complete"] is False and report["errors"] == [{"repository": "me/consumer", "detail": "invalid_child_heads"}]
 
 
 def test_markdown_table():
     md = dup.render_markdown(scan(), top=5)
     assert md.startswith("### 📑 Duplicate files (me): 3 repositories")
-    assert "| tool.py | 3 | 3 | 2 | 1 | up | content_differs unknown_provenance stale_pin |" in md
+    assert "| tool.py | 3 | 3 | 0 | 1 | up | content_differs stale_pin |" in md
 
 
 @pytest.mark.parametrize("complete", [True, False])
@@ -231,6 +311,9 @@ def test_run_writes_json_markdown_and_summary_and_exits_by_completeness(tmp_path
     with patch.object(dup, "load_identity", return_value=g), \
          patch.object(g, "list_owner_repositories", return_value=LISTING), patch.object(g, "request", side_effect=transport):
         assert dup.run(IDENTITY, output, summary, "me", 60) == (0 if complete else 1)
+    with patch.object(dup, "load_identity", return_value=g), patch.dict(TREES, {CD: [blob("scripts/tool.py", UP_NEW)]}), \
+         patch.object(g, "list_owner_repositories", return_value=LISTING), patch.object(g, "request", side_effect=fake):
+        assert dup.run(IDENTITY, tmp_path / "untracked.json", None, "me", 60) == 1   # 📎 complete but red
     assert json.loads(output.read_text())["complete"] is complete
     assert output.with_suffix(".md").read_text() == summary.read_text().removesuffix("\n")
     assert ("INCOMPLETE" in summary.read_text()) is not complete
