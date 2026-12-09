@@ -34,6 +34,52 @@ already receives the public non-archived inventory; no new workflow or registry
 is needed for this review. Use actual consumer inputs, tests and fixed pins
 before migrating or retiring a caller.
 
+### Repository metabolism: four quadrants and nine regions
+
+`vendor_fleet_plan.py report --metabolism-map FILE --sak-revision SHA` is an
+explicit, local advisory analysis. It does not re-run workloads, infer runtime
+calls from delivery, publish an issue, or change the normal Pages build.
+Use a reviewed, successful SakAnalytics revision that exports
+`paired_band_summary` (for example #149, `818b20d1549e276614eb9cce0cd59fa3facadd9f`).
+The optional JSONL input has one window row followed by one repository row for
+each member of the comparable cohort. For example, **synthetic only**:
+
+```jsonl
+{"kind":"window","schema":"fleet-metabolism-map/1","start":"2026-12-01","end":"2026-12-08","update_scope":"merged_prs","usage_scope":"same declared workload and complete ordinary frame-entry coverage","usage_cuts":[1,5],"update_cuts":[1,5]}
+{"kind":"repository","repository":"ONTO","merged_prs":6,"merged_prs_evidence":"synthetic update receipt","function_entries":0,"function_entries_evidence":"synthetic trace receipt","eligible_opportunities":2,"eligible_opportunities_evidence":"synthetic applicability receipt"}
+```
+
+The window is UTC, start inclusive and end exclusive. Counts are nonnegative
+integers; null or omitted is unobserved, including missing or partial
+coverage. Known counts (including zero) require a reference. Before supplying
+rows, the caller must reconcile authentic run/attempt/revision/artifact
+evidence, deduplicate repeated observations, and ensure comparable workload,
+coverage and time windows. This local adapter checks shape and active inventory
+membership, not the authenticity of supplied references. It uses ordinary
+Python frame entries only, not native calls, resumes or GitHub tool calls.
+Merged PRs exclude direct pushes. The cohort is the explicitly supplied rows,
+not the entire fleet; report the number outside it. Update and usage counts
+cover the same period. The opportunity count is a separate applicability
+measure, not a denominator for frame entries.
+
+SakAnalytics computes the two independent bands and matrix; omitted cuts use
+inclusive sample terciles of complete pairs with at least three observations.
+Explicit cuts preserve a reference for comparisons. Equal boundaries and
+ties stay in the middle. No artificial separation, imputation or loss
+estimation. DRAgoWing consumes the existing series figure recipe (six guides,
+dashed central axes; coincident guides collapse), and the report's Markdown
+can use the existing rich figure fence. PythDRagoras evaluates the named
+low-usage, zero-usage and applicability predicates. The parent assigns
+NW/N/NE, W/C/E, SW/S/SE advisory policies. Missing axes remain unclassified.
+Low or observed-zero use with positive eligible opportunities requests
+investigation; missing applicability requests verification; zero eligible
+opportunities does not request adoption. The review is not an automatic
+deletion, issue, or CI-failure decision. A changed cohort/cuts can change a
+relative region without any individual activity change, so use fixed cuts
+and comparable evidence for transitions. Physical loss is not inferred from
+these counts or their ratio; retain separately measured costs or explicit
+FFSS what-if parameters.
+
 ## 1. Identifiers
 
 | Class | Node string | Identity |
