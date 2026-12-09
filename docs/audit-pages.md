@@ -26,7 +26,7 @@ PRではPython標準unittestを実行します（Nodeは使いません）。同
 
 ![継続監査の優先確認：🕰️・⚠️・📍 で絞り、📍 を変えて ↓ JSON（392×800、Chromium）](audit-dashboard-queue.gif)
 
-`scripts/unified_operations.py` の `dashboard_page()` がビルド時に PySaiyanWeBoo の部品だけで描きます。独自の JS・CSS・テンプレートはありません。
+`scripts/unified_operations.py` の `dashboard_page()` がビルド時に PySaiyanWeBoo の部品だけで描きます。独自の JS・CSS・テンプレートはありません。`prepare_queue()` は既存の `summarize()` を観測ごとに一度だけ実行し、従来画面と `unified-data.json` の `queue`（順序・優先度・状態・次アクション・判定根拠）へ共有します。Portfolio側で判定を再計算する必要はありません。作業状態の手入力はGitHub状態とは別です。
 
 - 🧰 `add_site_chrome`（`site_chrome()`）：サイトの 5 ページ（🛰️ 継続監査・📄 レポート・🗃️ フォーマットラボ・🗜️ 圧縮・📏 ベンチ）に、ほかのサイトと同じ共通ヘッダー（戻り道の 🏠 ポートフォリオ・🐙 GitHub リポジトリ、⭐ ⚙️ 🌐、☰ そのページの見出し）と、フッターの 🚪（5 ページの一覧。いまのページに印。続いて 🏠 🐙）。ページの一覧は `SITE_PAGES` に 1 回だけ書き、どのページも独自のリンク列を持ちません。
   📱 `PublicationTests.test_the_sites_pages_share_one_header_and_door_in_a_phone_browser`：392×800 で 5 ページを巡り、🚪 で行き来できること・🏠 がポートフォリオへ向くこと・各ページが「いまのページ」と出ること・横はみ出しがないことを確かめる。`PSWB_GIFS=フォルダ` で GIF を残す。

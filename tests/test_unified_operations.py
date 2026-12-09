@@ -635,13 +635,32 @@ class DashboardTests(unittest.TestCase):
             self.assertIn(f'>{name}</a><br><small>部分取得</small></td><td>未取得</td><td>未取得</td>', html)
         self.assertIn('🔀 open PR 未取得（取得分のみ 0/2） · 📝 純Issue 未取得', render(counts[3:]))
 
+    def test_public_queue_uses_existing_verdicts_and_order(self):
+        from scripts.unified_operations import prepare_queue, summarize, _state
+        snap, ev = self.values()
+        data = view_data(snap, ev, {}, [])
+        verdicts = prepare_queue(data)
+        self.assertEqual([row['id'] for row in data['queue']], ['demo#1', 'Aoi#2'])
+        for row in data['queue']:
+            record = next(r for r in data['records'] if r['id'] == row['id'])
+            expected = summarize(record)
+            self.assertEqual(verdicts[row['id']], expected)
+            self.assertEqual(row['state'], _state(record, expected))
+            self.assertEqual(row['next'], expected['next'])
+            for key in ('priority', 'flags', 'gaps', 'ci', 'open', 'approved', 'changes_requested'):
+                self.assertEqual(row[key], expected[key])
+            self.assertNotIn('effective', row)
+        self.assertEqual(data['queue'][0]['ci'], '失敗')
+        self.assertEqual(data['queue'][0]['state'], 'ブロッカー')
+
     def page(self):
-        from scripts.unified_operations import dashboard_page
+        from scripts.unified_operations import dashboard_page, prepare_queue
         snap, ev = self.values()
         operations = json.loads((Path(__file__).resolve().parents[1] / 'site/ui/operations-data.json').read_text(encoding='utf-8'))
         data = view_data(snap, ev, {'weeks': [{'week': '2026-W47', 'at': '2026-11-20T00:00:00Z'}]}, operations)
         data['research'] = json.loads((Path(__file__).resolve().parents[1] / 'site/ui/research-audit.json').read_text(encoding='utf-8'))
-        return data, dashboard_page(pswb, data)
+        verdicts = prepare_queue(data)
+        return data, dashboard_page(pswb, data, verdicts=verdicts)
 
     def values(self):
         snap = {'generated_at': '2026-11-13T00:00:00Z', 'owner': 'demo', 'records': [{'id': 'demo#1'}, {'id': 'Aoi#2'}], 'integrations': [{'repository': 'demo', 'head_sha': self.head}]}
