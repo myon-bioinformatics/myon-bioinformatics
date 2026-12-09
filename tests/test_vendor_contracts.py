@@ -359,12 +359,17 @@ def test_parent_ci_scope_and_base_registry_are_exact(monkeypatch, tmp_path):
     calls = []
     def git(argv, **kwargs):
         calls.append(argv)
-        return b'{"consumers":[]}' if "show" in argv else b'docs/a.md\0vendor/x.py\0'
+        if "ls-tree" in argv:
+            return (consumers.REGISTRY_PATH + "\0").encode()
+        if "show" in argv:
+            return consumers.dumps_jsonl(_registry()).encode()
+        return b'docs/a.md\0vendor/x.py\0'
     monkeypatch.setattr(sync, "_git_run", git)
     assert sync.parent_child_ci_scope(tmp_path, sha)
-    assert sync.parent_ci_base_registry(tmp_path, sha) == {"consumers": []}
+    assert sync.parent_ci_base_registry(tmp_path, sha) == _registry()
     assert sha + "...HEAD" in calls[0] and "--no-renames" in calls[0]
-    assert sha + ":" + consumers.REGISTRY_PATH in calls[1]
+    assert "ls-tree" in calls[1] and sha in calls[1]
+    assert sha + ":" + consumers.REGISTRY_PATH in calls[2]
     with pytest.raises(ValueError):
         sync.parent_child_ci_scope(tmp_path, "main")
     monkeypatch.setattr(sync, "_git_run", lambda *a, **k: b"docs/readme.md\0")
@@ -881,11 +886,11 @@ if __name__ == "__main__":
 
 def test_canonical_registry_reader_preserves_raw_topology_and_rejects_duplicate_keys(tmp_path):
     source = ROOT / consumers.REGISTRY_PATH
-    original = json.loads(source.read_text(encoding="utf-8"))
+    original = consumers.loads_jsonl(source.read_text(encoding="utf-8"))
     assert consumers.load_registry(source) == original
     assert consumers.parse_registry(source.read_bytes()) == original
-    bad = tmp_path / "registry.json"
-    bad.write_text('{"schema":"vendor-consumers/1","consumers":[],"consumers":[]}', encoding="utf-8")
+    bad = tmp_path / "registry.jsonl"
+    bad.write_text('{"schema":"vendor-consumers-jsonl/1","schema":"vendor-consumers-jsonl/1"}\n', encoding="utf-8")
     with pytest.raises(ValueError, match="duplicate JSON field"):
         consumers.load_registry(bad)
     with pytest.raises(UnicodeError):
@@ -899,6 +904,9 @@ def test_parent_observation_uses_only_one_immutable_revision(monkeypatch, capsys
 
     def git(argv):
         reads.append(argv)
+        if "ls-tree" in argv:
+            assert sha in argv
+            return (consumers.REGISTRY_PATH + "\0").encode()
         revision, path = argv[-1].split(":", 1)
         assert revision == sha and path in paths
         assert argv[0] == "git" and argv[-2] == "show"
@@ -914,7 +922,8 @@ def test_parent_observation_uses_only_one_immutable_revision(monkeypatch, capsys
                 for row in registry["consumers"] for entry in row["entries"]}
     assert {tuple(row) for row in result["consumed"]} == expected
     assert len(result["consumed"]) == len(expected)
-    assert [args[-1] for args in reads] == [sha + ":" + path for path in paths]
+    assert [args[-1] for args in reads if "show" in args] == [sha + ":" + path for path in paths]
+    assert len([args for args in reads if "ls-tree" in args]) == 1
     assert consumers.main(["observe", "--root", str(ROOT), "--commit", sha]) == 0
     assert json.loads(capsys.readouterr().out) == result
     before = len(reads)
@@ -925,6 +934,8 @@ def test_parent_observation_uses_only_one_immutable_revision(monkeypatch, capsys
 
 def test_parent_observation_invalid_source_fails_without_partial_evidence(monkeypatch, capsys):
     def git(argv):
+        if "ls-tree" in argv:
+            return (consumers.REGISTRY_PATH + "\0").encode()
         path = argv[-1].split(":", 1)[1]
         return b"{}" if path == "vendor-catalog.json" else (ROOT / path).read_bytes()
 
