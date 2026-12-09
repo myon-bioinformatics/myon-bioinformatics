@@ -28,7 +28,8 @@
 ## Validation and delivery
 
 - Run the smallest relevant checks already supported by the repository.
-- Work on a feature branch and open a pull request; do not merge without explicit approval.
+- Push to `main`, or merge your pull request, once its checks pass; no separate approval is needed.
+- Keep one open pull request toward `main` per repository: merge the others into its branch, then merge it once.
 - In each PR, summarize the change, verification performed, and any known limitations.
 
 ## Fleet rules
