@@ -52,8 +52,15 @@ def pswb_migration(snapshot, fetch):
     parent_sha = integrations[ci.OWNER].get('head_sha')
     result['registry_main'] = parent_sha
     try:
-        content = fetch(f'/repos/{ci.OWNER}/{ci.OWNER}/contents/{vendor_consumers.REGISTRY_PATH}?ref={parent_sha}')
-        registry = vendor_consumers.parse_registry(base64.b64decode(content['content']))['consumers']
+        root = f'/repos/{ci.OWNER}/{ci.OWNER}/contents'
+        listing = fetch(f'{root}?ref={parent_sha}')
+        if not isinstance(listing, list):
+            raise ValueError('invalid parent root listing')
+        registry_path = vendor_consumers.revision_registry_path(
+            {item['path'] for item in listing if item['type'] == 'file'})
+        content = fetch(f'{root}/{registry_path}?ref={parent_sha}')
+        registry = vendor_consumers.parse_revision_registry(
+            base64.b64decode(content['content']), registry_path)['consumers']
         result['registry_blob'] = content['sha']
     except (ValueError, KeyError, RuntimeError, OSError, TypeError):
         registry = None
