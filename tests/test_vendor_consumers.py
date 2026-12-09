@@ -211,6 +211,12 @@ def test_every_repository_agents_opens_with_the_parent_head():
     for name, text in written.items():
         assert text.startswith(head + f"## 🎯 {name}: "), f"{name}: open with the parent AGENTS.md head"
         assert text.count("\n## 🎯 ") == 1, name
+    registry = consumers.validate(json.loads((root / "vendor-consumers.json").read_text(encoding="utf-8")))
+    for row in registry["consumers"]:
+        name = row["repository"].split("/", 1)[1]
+        agents = [(e["repository"], e["source"]) for e in row["entries"] if e["destination"] == "AGENTS.md"]
+        assert agents == ([] if name == "myon-bioinformatics" else
+                          [("myon-bioinformatics/myon-bioinformatics", f"templates/agents/{name}.md")]), name
 
 
 def test_cli_validate_compare_and_errors(tmp_path):
