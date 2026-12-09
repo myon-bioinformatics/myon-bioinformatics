@@ -137,26 +137,10 @@ def capture_and_verify_directory(
     ready: str | None = "#queue-list > article:not([hidden])",
 ) -> dict:
     """Serve site_dir on localhost, capture a screenshot with engine, and verify evidence.json matches record()."""
-    import functools
-    from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-    import threading
+    from btk import serve_static
 
-    class _QuietHandler(SimpleHTTPRequestHandler):
-        def log_message(self, format, *args):
-            return
-
-    bound = functools.partial(_QuietHandler, directory=str(Path(site_dir).resolve()))
-    server = ThreadingHTTPServer(("127.0.0.1", 0), bound)
-    port = server.server_address[1]
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        url = f"http://127.0.0.1:{port}{path_fragment}"
-        capture(engine, url, root, run_id=run_id, ready=ready, head_sha=expected_sha)
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=5)
+    with serve_static(site_dir) as origin:
+        capture(engine, origin + path_fragment, root, run_id=run_id, ready=ready, head_sha=expected_sha)
     out = Path(root) / engine
     manifest = json.loads((out / "evidence.json").read_text(encoding="utf-8"))
     expected = record(engine, out / "screenshot.png", out, run_id=run_id, head_sha=expected_sha)

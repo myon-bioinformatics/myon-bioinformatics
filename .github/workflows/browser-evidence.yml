@@ -64,7 +64,7 @@ jobs:
         run: uv run --locked --only-group pages python scripts/browser_evidence_site.py render-dashboard --observations site/evidence/observations.json.gz --site evidence-site --repo-root .
       - name: Capture and verify screenshot from this checkout
         run: >-
-          uv run --locked --only-group pages --with "${{ matrix.package }}"
+          uv run --locked --only-group pages --only-group observe --with "${{ matrix.package }}"
           python tools/browser_evidence.py capture-site
           --engine "${{ matrix.engine }}"
           --site evidence-site
