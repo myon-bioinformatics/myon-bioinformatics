@@ -1131,6 +1131,63 @@ def test_verified_follow_main_discards_earlier_staged_bytes_if_sibling_disappear
         assert (tmp_path / item["destination"]).read_bytes() == b"old\n"
 
 
+@pytest.mark.parametrize("reason", ["provider_run_missing", "run_not_completed", "run_did_not_pass",
+                                    "provider_run_ambiguous", "provider_observation_error"])
+def test_follow_main_direct_parent_selection_binds_exact_adoption(tmp_path, monkeypatch, reason):
+    import ci_status
+
+    rows = [entry(), entry(source="LICENSE", destination="vendor/LICENSE")]
+    path, original = lock(tmp_path, rows)
+    sync.synchronize(path.name, tmp_path, "materialize", get=lambda url: b"old\n")
+    head, parent = "5" * 40, NEW
+    repository = rows[0]["repository"]
+    calls, verified = [], []
+
+    def get(url):
+        calls.append(url)
+        if "/commits?" in url:
+            return json.dumps([{"sha": head}]).encode()
+        assert parent in url and head not in url, "read from unverified head"
+        data = b"new\n"
+        return json.dumps({"type": "file", "sha": sync.git_blob(data)}).encode() if "/contents/" in url else data
+
+    def verify(repo, sha):
+        verified.append((repo, sha))
+        if sha == head:
+            return upstream_proof(repo, sha, state="unknown", reason=reason)
+        assert sha == parent
+        return upstream_proof(repo, sha)
+
+    def read(method, url):
+        assert (method, url) == ("GET", f"repos/{repository}/commits/{head}")
+        return {"sha": head, "parents": [{"sha": parent}]}
+
+    def compare(repo, old, candidate, **kwargs):
+        assert (repo, old, candidate) == (repository, OLD, parent)
+        return {"schema": "gh-identity-compare/1", "repository": repo,
+                "base": old, "head": candidate, "base_sha": old, "merge_base_sha": old,
+                "status": "ahead", "ahead_by": 1, "behind_by": 0}
+
+    monkeypatch.setattr(ci_status.ghi, "request", read)
+    monkeypatch.setattr(ci_status.ghi, "compare_refs", compare)
+    result = sync.follow_main(tmp_path, get=get, verify_main=verify)
+    receipt = result["upstream_ci"][0]
+    if reason == "provider_run_missing":
+        assert verified == [(repository, head), (repository, parent)]
+        assert receipt["requested_head_sha"] == head
+        assert receipt["head_sha"] == parent
+        assert receipt["decision"] == "admitted"
+        assert receipt["parent_selection"]["state"] == "success"
+        assert {row["commit"] for row in json.loads(path.read_text())["files"]} == {parent}
+        assert sync.verify_follow_main_adoptions(tmp_path, original, [result]) == [
+            "vendor/LICENSE", "vendor/adapter.py"]
+    else:
+        assert verified == [(repository, head)]
+        assert len(calls) == 1
+        assert receipt["decision"] == "held" and "parent_selection" not in receipt
+        assert json.loads(path.read_text()) == original
+
+
 @pytest.mark.parametrize("kind", ["same_blob", "namesake", "ambiguous", "truncated", "unverified"])
 def test_verified_follow_main_relocation_uses_only_admitted_tree(tmp_path, kind):
     original = entry()

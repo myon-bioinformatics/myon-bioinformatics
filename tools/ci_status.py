@@ -1065,6 +1065,66 @@ def verify_provider_main(name, head_sha):
         return unknown("provider_observation_error")
 
 
+def verify_provider_parent(name, head_sha, locked_commits, *, verify=verify_provider_main):
+    """Try just the direct parent of a main head with no observed push run.
+
+    The caller establishes that the head's push run is absent. Never search
+    past a failed, pending or ambiguous run, and never move an existing lock
+    backwards. The chosen parent must independently pass the exact CI gate.
+    """
+    name = repository(name)
+    report = {"repository": name, "requested_head_sha": head_sha, "parent_sha": None,
+              "ancestry": [], "verification": None, "state": "unknown", "reason": None}
+
+    def hold(reason):
+        return dict(report, reason=reason)
+
+    if (not isinstance(head_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", head_sha)
+            or not locked_commits or any(not isinstance(sha, str)
+                or not re.fullmatch(r"[0-9a-f]{40}", sha) for sha in locked_commits)):
+        return hold("parent_selection_identity_invalid")
+    if ghi is None:
+        return hold("observer_unavailable")
+    try:
+        with ghi.operation(max_pages=10, max_items=1000, max_bytes=5000000, timeout=30):
+            commit = ghi.request("GET", f"repos/{name}/commits/{head_sha}")
+            parents = commit.get("parents")
+            if (commit.get("sha") != head_sha or not isinstance(parents, list)
+                    or len(parents) != 1 or not isinstance(parents[0], dict)):
+                return hold("direct_parent_unverified")
+            parent = parents[0].get("sha")
+            if not isinstance(parent, str) or not re.fullmatch(r"[0-9a-f]{40}", parent) or parent == head_sha:
+                return hold("direct_parent_unverified")
+            report["parent_sha"] = parent
+            if all(sha == parent for sha in locked_commits):
+                return hold("parent_already_locked")
+            for locked in sorted(set(locked_commits)):
+                if locked == parent:
+                    continue
+                comparison = ghi.compare_refs(name, locked, parent, max_items=1)
+                evidence = {key: comparison.get(key) for key in
+                            ("schema", "repository", "base", "head", "status",
+                             "base_sha", "merge_base_sha", "ahead_by", "behind_by")}
+                report["ancestry"].append(evidence)
+                if (evidence["schema"] != "gh-identity-compare/1"
+                        or (evidence["repository"], evidence["base"], evidence["head"]) != (name, locked, parent)
+                        or evidence["base_sha"] != locked or evidence["merge_base_sha"] != locked
+                        or evidence["status"] != "ahead"
+                        or type(evidence["behind_by"]) is not int or evidence["behind_by"] != 0
+                        or type(evidence["ahead_by"]) is not int or evidence["ahead_by"] < 1):
+                    return hold("parent_would_rollback_or_ancestry_unknown")
+        # Separate bounded observation scope; verify_provider_main owns its budget.
+        proof = verify(name, parent)
+        report["verification"] = proof
+        if (not isinstance(proof, dict) or
+                (proof.get("repository"), proof.get("head_sha"), proof.get("event"), proof.get("state"))
+                != (name, parent, "push", "success")):
+            return hold("parent_ci_unverified")
+        return dict(report, state="success", reason="verified_direct_parent")
+    except (RuntimeError, ValueError, OSError, KeyError, AttributeError, TypeError):
+        return hold("parent_observation_error")
+
+
 def _verify_workflow_cli(argv):
     p = argparse.ArgumentParser(prog="ci_status.py --verify-workflow",
                                 description="Verify one exact Actions attempt. Exit 0 success, 1 failed, 2 unknown or invalid.")

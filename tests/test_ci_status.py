@@ -725,6 +725,50 @@ class ProviderMainVerificationTests(unittest.TestCase):
                 report, _, _ = self.observe(discovery, workflow, run, jobs)
                 self.assertNotEqual(report["state"], "success")
 
+    def test_verified_parent_is_exact_and_never_rolls_back(self):
+        parent, old = "b" * 40, "c" * 40
+        commit = {"sha": self.sha, "parents": [{"sha": parent}]}
+        comparison = {"schema": "gh-identity-compare/1", "repository": self.provider,
+                      "base": old, "head": parent, "base_sha": old,
+                      "merge_base_sha": old, "status": "ahead", "ahead_by": 3, "behind_by": 0}
+        proof = {"repository": self.provider, "head_sha": parent, "event": "push",
+                 "state": "success", "run_id": 8, "attempt": 1, "required_jobs": ["test"]}
+        for case in ("verified", "rollback", "diverged", "merge_head", "wrong_head",
+                     "already_locked", "parent_failed", "wrong_proof_sha", "empty_locks"):
+            with self.subTest(case=case):
+                observed = dict(commit)
+                relation = dict(comparison)
+                verified = dict(proof)
+                locks = [old, old]
+                if case == "rollback":
+                    relation.update(status="behind", ahead_by=0, behind_by=1)
+                elif case == "diverged":
+                    relation.update(status="diverged", behind_by=1, merge_base_sha="d" * 40)
+                elif case == "merge_head":
+                    observed["parents"] = [{"sha": parent}, {"sha": old}]
+                elif case == "wrong_head":
+                    observed["sha"] = old
+                elif case == "already_locked":
+                    locks = [parent]
+                elif case == "parent_failed":
+                    verified["state"] = "failed"
+                elif case == "wrong_proof_sha":
+                    verified["head_sha"] = self.sha
+                elif case == "empty_locks":
+                    locks = []
+                with patch.object(ci.ghi, "request", return_value=observed) as read, \
+                     patch.object(ci.ghi, "compare_refs", return_value=relation) as compare:
+                    from unittest.mock import Mock
+                    verify = Mock(return_value=verified)
+                    result = ci.verify_provider_parent(self.provider, self.sha, locks, verify=verify)
+                self.assertEqual(result["state"], "success" if case == "verified" else "unknown")
+                if case in ("verified", "parent_failed", "wrong_proof_sha"):
+                    read.assert_called_once_with("GET", f"repos/{self.provider}/commits/{self.sha}")
+                    compare.assert_called_once_with(self.provider, old, parent, max_items=1)
+                    verify.assert_called_once_with(self.provider, parent)
+                else:
+                    verify.assert_not_called()
+
     def test_unconfigured_provider_and_transport_failure_hold(self):
         with patch.object(ci.ghi, "workflow_run_discovery") as query:
             report = ci.verify_provider_main("myon-bioinformatics/unknown-provider", self.sha)
