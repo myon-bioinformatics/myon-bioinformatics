@@ -107,7 +107,7 @@ __all__ = ["plan", "Fleet", "load_records", "discover", "build_graph", "parse_no
            "discover_tests", "test_jobs", "execute", "apply_plan", "report", "remaining", "diff_reports", "render",
            "node_class", "check_shapes", "compress_rows", "expand_facts", "kept_identifiers", "to_jsonld", "load_graph",
            "query", "query_deps", "query_who", "query_facts", "query_why", "query_reverify", "render_query", "unittest_worker",
-           "impact_view", "why", "collect_evidence", "EVIDENCE_KINDS", "repository_metabolism", "metabolism_scenario", "observe_reuse", "metabolism_regions", "main"]
+           "impact_view", "why", "collect_evidence", "EVIDENCE_KINDS", "repository_metabolism", "metabolism_scenario", "observe_reuse", "metabolism_regions", "metabolism_history", "metabolism_activity", "main"]
 
 
 def _sibling(name):
@@ -1994,6 +1994,125 @@ def metabolism_regions(fleet, metabolism, records, *, revision, timeout=60):
     return dict(result, status="success", summary=summary, figure_recipe=figure)
 
 
+def metabolism_history(regions, previous=None):
+    """Continue a bounded local history only under a fixed comparable reference.
+
+    Reuse the existing --previous report; no separate history store. The
+    original inputs remain the caller's evidence, identified by their digest.
+    A changed reference, gap or conflicting replay starts a new segment.
+    """
+    def frame(report):
+        return {"window": report["window"], "input_sha256": report["input_sha256"],
+                "samples": [[r["id"], r["x"], r["y"], r["region"]]
+                            for r in sorted(report["summary"]["rows"], key=lambda r: r["id"])]}
+
+    def reference(report):
+        summary = report["summary"]
+        return {"provider_revision": report["provider_revision"], "update_scope": report["update_scope"],
+                "usage_scope": report["usage_scope"], "x_axis": summary["x_axis"], "y_axis": summary["y_axis"],
+                "cohort": [r[0] for r in frame(report)["samples"]]}
+
+    def duration(item):
+        window = item["window"]
+        return (datetime.date.fromisoformat(window["end"]) -
+                datetime.date.fromisoformat(window["start"])).days
+
+    current = frame(regions)
+    basis = reference(regions)
+    frames = [current]
+    state, reason = "initial", None
+    if previous and previous.get("status") == "success":
+        prior = frame(previous)
+        prior_basis = reference(previous)
+        fixed = all(basis[key] and basis[key]["basis"] == "fixed" for key in ("x_axis", "y_axis"))
+        if basis != prior_basis or not fixed:
+            state, reason = "incomparable", "fixed reference, cohort or scope changed"
+        elif duration(current) != duration(prior):
+            state, reason = "incomparable", "window duration changed"
+        else:
+            saved = previous.get("history")
+            if saved is not None and (saved.get("reference") != prior_basis or
+                                      not isinstance(saved.get("frames"), list) or
+                                      not 1 <= len(saved["frames"]) <= 32 or saved["frames"][-1] != prior):
+                raise ValueError("previous metabolism history does not match its last report")
+            old = saved["frames"] if saved is not None else [prior]
+            for index, item in enumerate(old):
+                if (duration(item) != duration(current) or
+                        item["window"].get("timezone") != "UTC" or
+                        not re.fullmatch(r"[0-9a-f]{64}", item["input_sha256"]) or
+                        [r[0] for r in item["samples"]] != basis["cohort"] or
+                        any(len(r) != 4 or any(v is not None and (type(v) is not int or not 0 <= v <= 2**53 - 1)
+                                              for v in r[1:3]) or r[3] not in
+                            (None, "NW", "N", "NE", "W", "C", "E", "SW", "S", "SE")
+                            for r in item["samples"]) or
+                        (index and old[index - 1]["window"]["end"] != item["window"]["start"])):
+                    raise ValueError("invalid previous metabolism history frame")
+            if current == prior:
+                frames, state = old, "replayed"
+            elif prior["window"]["end"] == current["window"]["start"]:
+                frames, state = (old + [current])[-32:], "continued"
+            else:
+                state, reason = "incomparable", "nonadjacent, overlapping or conflicting window"
+    transitions = []
+    if len(frames) >= 2:
+        for a, b in zip(frames[-2]["samples"], frames[-1]["samples"]):
+            transitions.append({"repository": b[0], "from": a[3], "to": b[3],
+                                "state": "unknown" if None in (a[3], b[3]) else
+                                "unchanged" if a[3] == b[3] else "moved"})
+    return {"state": state, "reason": reason, "reference": basis, "frames": frames,
+            "window_days": duration(current), "transitions": transitions}
+
+
+def metabolism_activity(fleet, history, *, revision, timeout=60):
+    """Delegate complete equally spaced count sequences to SSIS signal APIs.
+
+    No missing-value fill, FFT padding, physical energy or loss inference.
+    A spectrum is a descriptive DFT, not proof of periodicity.
+    """
+    if not re.fullmatch(r"[0-9a-f]{40}", revision or ""):
+        raise ValueError("activity requires a full SSIS commit SHA")
+    repo = "SciSeqInfSuites"
+    result = {"basis": "discrete_count_signal", "provider_revision": revision,
+              "window_days": history["window_days"], "windows": len(history["frames"]),
+              "energy_unit": "count_squared", "spectrum_unit": "cycles_per_window"}
+    series = [{"repository": name,
+               "usage": [frame["samples"][i][1] for frame in history["frames"]],
+               "updates": [frame["samples"][i][2] for frame in history["frames"]]}
+              for i, name in enumerate(history["reference"]["cohort"])]
+    if fleet.revision(repo, at=revision) != revision or fleet.on_main(repo, revision) is not True:
+        return dict(result, status="unavailable", reason="SSIS revision not verified")
+    # Keep the numerical computation at the provider; only select the
+    # comparable complete sequences and attach observation-scope metadata.
+    with tempfile.TemporaryDirectory(prefix="fleet-activity-") as directory:
+        path, out = (Path(directory) / name for name in ("series.json", "activity.json"))
+        path.write_text(json.dumps(series, allow_nan=False), encoding="utf-8")
+        script = (
+            "import json, sys\nfrom pathlib import Path\n"
+            "from ssislib.signal import signal_energy, rms_amplitude, magnitude_spectrum\n"
+            "def analyze(values):\n"
+            "    n = len(values)\n"
+            "    if any(v is None for v in values):\n"
+            "        return {'state': 'unobserved', 'energy': None, 'rms': None, 'spectrum': None}\n"
+            "    if n < 2:\n"
+            "        return {'state': 'insufficient_windows', 'energy': None, 'rms': None, 'spectrum': None}\n"
+            "    return {'state': 'observed', 'energy': signal_energy([values]), "
+            "'rms': rms_amplitude([values]), 'spectrum': "
+            "magnitude_spectrum([values])[0] if n >= 4 and n & (n - 1) == 0 else None}\n"
+            "rows = json.loads(Path(sys.argv[1]).read_text(encoding='utf-8'))\n"
+            "out = [{'repository': row['repository'], 'usage': analyze(row['usage']), "
+            "'updates': analyze(row['updates'])} for row in rows]\n"
+            "Path(sys.argv[2]).write_text(json.dumps(out, allow_nan=False), encoding='utf-8')\n"
+        )
+        ran = _isolated(fleet, repo, revision, [["{python}", "-S", "-c", script, str(path), str(out)]],
+                        timeout=timeout)[0]
+        if ran.get("exit") != 0 or ran.get("head_changed") is not False or not out.is_file():
+            return dict(result, status="unavailable", reason="SSIS activity execution not verified")
+        rows = json.loads(out.read_text(encoding="utf-8"))
+    if not isinstance(rows, list) or [r["repository"] for r in rows] != [r["repository"] for r in series]:
+        return dict(result, status="unavailable", reason="SSIS activity rows do not match the cohort")
+    return dict(result, status="success", rows=rows)
+
+
 def report(fleet, *, previous=None, changed=None, tests=None, listing=None, snapshot=None, evidence=True):
     """targets + graph + plan (+ test rows) with counts, staleness, the diff to previous and what remains.
 
@@ -2356,6 +2475,23 @@ def render(result, fmt="text", *, sections=SECTIONS["report"]):
                 table(("repository", "usage", "updates", "region", "review request"),
                       [(r["id"], r["x"], r["y"], r["region"] or "unknown", r["review_request"] or r["recommendation"])
                        for r in summary["rows"]])
+                history = regions.get("history")
+                if history:
+                    head(f"Region history · {history['state']} · {len(history['frames'])} windows")
+                    if history["reason"]:
+                        lines.append(history["reason"])
+                    table(("repository", "from", "to", "transition"),
+                          [(r["repository"], r["from"] or "unknown", r["to"] or "unknown", r["state"])
+                           for r in history["transitions"]])
+                activity = regions.get("activity")
+                if activity:
+                    head(f"SSIS discrete activity (not physical loss) · {activity['status']}")
+                    if activity["status"] == "success":
+                        table(("repository", "usage energy", "usage RMS", "update energy", "update RMS"),
+                              [(r["repository"], r["usage"]["energy"], r["usage"]["rms"],
+                                r["updates"]["energy"], r["updates"]["rms"]) for r in activity["rows"]])
+                    else:
+                        lines.append(activity["reason"])
                 if md and regions["figure_recipe"] is not None:
                     lines.extend(["", "```dragowing-figure", json.dumps(regions["figure_recipe"], ensure_ascii=False), "```"])
             else:
@@ -2735,6 +2871,7 @@ def _fleet_parser():
             p.add_argument("--xprobe-revision", metavar="SHA", help="full verified xprobe SHA for --observe-reuse")
             p.add_argument("--metabolism-map", metavar="JSONL", help="explicit comparable counts and evidence references")
             p.add_argument("--sak-revision", metavar="SHA", help="full verified SakAnalytics SHA for --metabolism-map")
+            p.add_argument("--ssis-revision", metavar="SHA", help="optional full verified SSIS SHA for activity history")
             p.add_argument("--previous", metavar="FILE", help="previous report JSON (diff, carried test rows)")
             p.add_argument("--changed", action="append", default=[], metavar="REPO:PATH",help="limit to these changed sources, REPO:PATH (repeatable)")
     p = sub.add_parser("query", help="🔎 ask the published graph: deps REPO · who NAME|ID · facts [TEXT]; no checkouts needed",
@@ -2785,6 +2922,8 @@ def main(argv=None):
                 raise ValueError("--observe-reuse and --xprobe-revision must be supplied together")
             if bool(args.metabolism_map) != bool(args.sak_revision):
                 raise ValueError("--metabolism-map and --sak-revision must be supplied together")
+            if args.ssis_revision and not args.metabolism_map:
+                raise ValueError("--ssis-revision requires --metabolism-map")
             previous = json.loads(Path(args.previous).read_text(encoding="utf-8")) if args.previous else None
             tests = None
             if args.with_tests:
@@ -2817,6 +2956,14 @@ def main(argv=None):
                     records = [json.loads(line) for line in stream if line.strip()]
                 regions = metabolism_regions(fleet, result["metabolism"], records,
                                              revision=args.sak_revision, timeout=args.timeout)
+                if regions["status"] == "success":
+                    prior = (previous or {}).get("metabolism", {}).get("regions")
+                    regions["history"] = metabolism_history(regions, prior)
+                    if args.ssis_revision:
+                        regions["activity"] = metabolism_activity(fleet, regions["history"],
+                                                                  revision=args.ssis_revision, timeout=args.timeout)
+                        if regions["activity"]["status"] != "success":
+                            code = 1
                 result["metabolism"]["regions"] = regions
                 result["cache"] = dict(fleet.stats)
                 result["unavailable"] = dict(sorted(fleet.unavailable.items()))
