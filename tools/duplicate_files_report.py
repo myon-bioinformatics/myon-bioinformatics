@@ -20,8 +20,9 @@ IGNORE = ("README.md", "LICENSE", "LICENSE.md", "LICENSE.txt", "__init__.py", "c
           "package.json", "package-lock.json", "index.html", "index.md", "CHANGELOG.md",
           "*.png", "*.webp", "*.jpg", "*.svg", "*.ico", "*-LICENSE", ".github/*", "ci.yml",
           "actionlint.yml", "claude.yml", "pages.yml", "vendor.lock.json",
-          # Per-repository instructions and version pins, and test snapshots of siblings frozen on purpose.
-          "AGENTS.md", "CLAUDE.md", ".python-version", "fixtures/repos/sources/*", "tests/fixtures/siblings/*")
+          # The one-line CLAUDE.md, version pins, and test snapshots of siblings frozen on purpose (AGENTS.md is locked
+          # to the parent's template, or a repository's own).
+          "CLAUDE.md", ".python-version", "fixtures/repos/sources/*", "tests/fixtures/siblings/*")
 LOCK_PATHS = ("vendor.lock.json", "tool/python/vendor.lock.json", "python/vendor.lock.json")
 
 
