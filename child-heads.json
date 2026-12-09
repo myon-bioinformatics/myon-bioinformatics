@@ -25,6 +25,20 @@
       "repository_id": 1384313653,
       "sha": "1af2a9bb099f07c71e02d6865feb8d7a40283198"
     },
+    "myon-bioinformatics/CaChereCyCle": {
+      "optional": {
+        "repository_created_at": "2026-11-24T05:05:20Z"
+      },
+      "repository_id": 1469676116,
+      "sha": "dde8c238294b2cd43aa5e6ef2ebd5e0069a8820e"
+    },
+    "myon-bioinformatics/DRAgoWing": {
+      "optional": {
+        "repository_created_at": "2026-10-17T21:45:31Z"
+      },
+      "repository_id": 1423772286,
+      "sha": "981da3919cfaf908ce4161ebfedc80b4dfd3f7a5"
+    },
     "myon-bioinformatics/Err-o-RoadRunner": {
       "optional": {
         "repository_created_at": "2026-10-11T12:46:05Z"
@@ -65,12 +79,26 @@
       "repository_id": 1423491480,
       "sha": "dad5a12c45111c2682aedd03b8ea48929dc374e1"
     },
+    "myon-bioinformatics/ONTO": {
+      "optional": {
+        "repository_created_at": "2026-11-19T14:09:56Z"
+      },
+      "repository_id": 1464231773,
+      "sha": "43b3afd6a2c2f708b4838bba83e32b49c08aacdf"
+    },
     "myon-bioinformatics/OnTautoLogy": {
       "optional": {
         "repository_created_at": "2026-11-14T15:41:46Z"
       },
       "repository_id": 1457900495,
       "sha": "54bc39f0352425b29a8927a522b724248951143e"
+    },
+    "myon-bioinformatics/OneLaunchNumerousModules": {
+      "optional": {
+        "repository_created_at": "2026-11-09T14:48:04Z"
+      },
+      "repository_id": 1451493921,
+      "sha": "7d085fc3252fd9c413541105d135e5ce375a10ae"
     },
     "myon-bioinformatics/PySaiyanWeBoo": {
       "optional": {
@@ -90,6 +118,13 @@
       "repository_id": 1423045231,
       "sha": "a47d985bab443db8061c56cf6cb40440e75b2731"
     },
+    "myon-bioinformatics/QueRyu": {
+      "optional": {
+        "repository_created_at": "2026-10-17T07:05:47Z"
+      },
+      "repository_id": 1423051557,
+      "sha": "842d36c5df2bde0a4753f0c7a0c997280c33002f"
+    },
     "myon-bioinformatics/SakAnalytics": {
       "optional": {
         "repository_created_at": "2026-10-17T15:50:27Z"
@@ -108,6 +143,13 @@
       "pull_number": 179,
       "repository_id": 537015703,
       "sha": "a08b338609c2ee8ea337006349622c4e89c98747"
+    },
+    "myon-bioinformatics/TalkCompress": {
+      "optional": {
+        "repository_created_at": "2026-10-26T06:48:13Z"
+      },
+      "repository_id": 1434007693,
+      "sha": "2b7f49ae522fbef6d5a84d98bf5233650b3c7653"
     },
     "myon-bioinformatics/TaxOntOy": {
       "optional": {
