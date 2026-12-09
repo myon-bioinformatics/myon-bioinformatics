@@ -355,7 +355,8 @@ credentials. Shared-tool pin changes remain explicit infrastructure changes.
 - 🔒 lockの自動採用は二段階: `ci_status.verify_provider_main` が提供元の `main` / exact SHA / push / 最新attempt / 明示された必須回帰ジョブの成功を既存 `gh_identity` と `verify_workflow` で確認し、その候補だけを `vendor_sync` に渡す。提供元ごとにSHA解決・CI判定は一回。承認後は同じSHAから取得し、blobとSHA-256を照合する。既存の利用側check/pushは別の必須段階として残す。
 - push直前にも最新のmainを基準として、実際のroot vendor lockの新規採用行と承認済みのrepository/SHA/source/destination/blob/SHA-256を完全照合する。rebase前の証跡は同一行だけに再利用し、生成処理による未承認の差し替えは拒否する。既存のoffline lock検査も実行する。
 - 提供元のCI未実行・失敗・取消・必須ジョブskip・別SHA・途中の観測・未登録のCI条件は採用不可。他の正常な提供元の更新は続ける。既存の `follow.json` に `upstream_ci`（repository、head_sha、decision、run/attempt/必須ジョブの検証結果）を残す。すでに採用済みの同一SHAは再取得・再判定しない。
-- 🧊 解決済み提供元SHAでsourceが消えている場合は、同じ提供元グループ全体の旧lockと配置済みバイトを保持し、`stuck` に出す（人が source を付け替える）。部分的なvendor採用は行わない。
+- 🚚 CI承認済みの固定SHAでsourceが消えた場合は、同じSHAの完全なtreeで一意の同一blob、次に一意の同名通常ファイルを移設候補にする（`repointed`）。同名は意味的同一性の証明ではない。候補のblob・SHA-256を照合し、利用側の回帰検査と最終承認行照合を通す。sourceが変わる場合はバイトが同一でも新SHAを記録する。
+- 🧊 行き先が決まらない場合は提供元グループ全体の旧lockとバイトを維持し、`stuck` に記録する。ほかの検証済み更新をpushした後、従来どおり実行を赤にする。部分的なvendor採用は行わない。
 - 提供元CIの必須ジョブ名は親の `ci_status.py` に宣言する。未登録時は保留する。既存の定期laneは同じ親ツールSHAのobserverとlocked gh_identity/cli_argsを一時領域へ配置する。新しい更新ワークフローは作らない。
 - このゲートは `follow-main` の自動vendor lock採用が対象。独立したpush CIが発生しないGITHUB_TOKEN更新、docs-onlyで回帰ジョブがskipされたSHA、観測権限不足も次の検証済みmainまで保留する。明示的な候補作成用update/promoteや、既存のworkflow/uvのlive `@main` 参照はこのゲートの対象外。
 - 📌 workflow の行に `📌` を書いた固定（データのスナップショットなど、わざと固定するもの）は書き換えない。

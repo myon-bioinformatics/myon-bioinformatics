@@ -145,6 +145,21 @@ class FollowMainGuardTests(unittest.TestCase):
             self.assertEqual((self.root / "follow-main-tools" / source).read_bytes(),
                              (self.repo / source).read_bytes())
 
+    def test_gate_goes_red_after_the_guard_while_a_source_is_stuck(self):
+        (self.root / "follow-main-source.txt").write_text(self.initial + "\n")
+        (self.root / "follow-main-tool-sha.txt").write_text("a" * 40 + "\n")
+        (self.root / "follow_main_guard.py").write_text("open(__file__ + '.ran', 'w').close()\n")
+        def gate(follow):
+            (self.root / "follow.json").write_text(json.dumps(follow))
+            return subprocess.run(["bash", str(SCRIPT.with_name("follow_main_workflow.sh")), "gate"], cwd=self.repo,
+                                  env=dict(os.environ, RUNNER_TEMP=str(self.root)), capture_output=True, text=True)
+        for follow in ({"uv_upgrade": []}, {"uv_upgrade": [], "stuck": []}):
+            self.assertEqual(gate(follow).returncode, 0)
+        p = gate({"uv_upgrade": [], "stuck": ["vendor/a.py", "vendor/b.py"]})
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("re-point it: vendor/a.py, vendor/b.py", p.stderr)
+        self.assertTrue((self.root / "follow_main_guard.py.ran").exists())   # the guard (and its push) ran first
+
     def test_staging_tools_are_prepared_before_candidate_check(self):
         p = self.prepare_staging()
         self.assertEqual(p.returncode, 0, p.stderr)

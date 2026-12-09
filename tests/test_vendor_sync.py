@@ -1035,7 +1035,7 @@ def test_follow_main_moves_own_sources_onto_main_and_keeps_other_pins(tmp_path):
     again = sync.follow_main(tmp_path, get=get,
                             verify_main=lambda *args: pytest.fail("already locked must not reacquire CI"))
     assert again == {"lock": [], "workflows": [], "pyproject": False,
-                     "uv_upgrade": ["pysaiyanweboo", "xprobe"], "stuck": [],
+                     "uv_upgrade": ["pysaiyanweboo", "xprobe"], "repointed": [], "stuck": [],
                      "upstream_ci": [{"repository": rows[0]["repository"], "head_sha": NEW,
                                       "decision": "already_locked", "verification": None}]}
 
@@ -1045,6 +1045,8 @@ def test_follow_main_moves_own_sources_onto_main_and_keeps_other_pins(tmp_path):
             return json.dumps([{"sha": third}]).encode()
         if "/contents/" in url and "ref=" + third in url:
             raise sync.PublicGitNotFound("not found")
+        if "/git/trees/" + third + "?recursive=1" in url:
+            return json.dumps({"tree": [], "truncated": False}).encode()
         return get(url)
     before = path.read_bytes()
     stuck = sync.follow_main(tmp_path, get=gone, verify_main=upstream_proof)
@@ -1111,6 +1113,8 @@ def test_verified_follow_main_discards_earlier_staged_bytes_if_sibling_disappear
         assert NEW in url
         if "/LICENSE?" in url:
             raise sync.PublicGitNotFound("missing")
+        if "/git/trees/" in url:
+            return json.dumps({"tree": [], "truncated": False}).encode()
         data = b"new\n"
         return json.dumps({"type": "file", "sha": sync.git_blob(data)}).encode() if "/contents/" in url else data
     def verify(repository, sha):
@@ -1125,6 +1129,60 @@ def test_verified_follow_main_discards_earlier_staged_bytes_if_sibling_disappear
     assert path.read_bytes() == before
     for item in rows:
         assert (tmp_path / item["destination"]).read_bytes() == b"old\n"
+
+
+@pytest.mark.parametrize("kind", ["same_blob", "namesake", "ambiguous", "truncated", "unverified"])
+def test_verified_follow_main_relocation_uses_only_admitted_tree(tmp_path, kind):
+    original = entry()
+    license_row = entry(source="LICENSE", destination="vendor/LICENSE")
+    path, _ = lock(tmp_path, [original, license_row])
+    sync.synchronize(path.name, tmp_path, "materialize", get=lambda url: b"old\n")
+    before = path.read_bytes()
+    replacement = "lib/renamed.py" if kind == "same_blob" else "lib/adapter.py"
+    data = b"old\n" if kind == "same_blob" else b"new\n"
+    trees = [{"path": replacement, "sha": sync.git_blob(data), "mode": "100644", "type": "blob"}]
+    if kind in ("ambiguous", "same_blob"):
+        trees.append({"path": "other/adapter.py", "sha": sync.git_blob(b"other\n"),
+                      "mode": "100644", "type": "blob"})
+    calls = []
+
+    def get(url):
+        calls.append(url)
+        if "/commits?" in url:
+            assert "sha=main&" in url
+            return json.dumps([{"sha": NEW}]).encode()
+        assert NEW in url, "mutable relocation lookup"
+        if "/git/trees/" in url:
+            return json.dumps({"tree": trees, "truncated": kind == "truncated"}).encode()
+        if "/contents/scripts/adapter.py?" in url:
+            raise sync.PublicGitNotFound("moved")
+        content = b"old\n" if "/LICENSE" in url else data
+        return json.dumps({"type": "file", "sha": sync.git_blob(content)}).encode() if "/contents/" in url else content
+
+    def observe(repository, sha):
+        return upstream_proof(repository, sha, state="unknown" if kind == "unverified" else "success")
+
+    result = sync.follow_main(tmp_path, get=get, verify_main=observe)
+    if kind in ("same_blob", "namesake"):
+        assert result["repointed"] == [{"destination": original["destination"],
+                                       "from": original["source"], "to": replacement}]
+        assert result["stuck"] == []
+        rows = json.loads(path.read_text())["files"]
+        assert rows[0]["source"] == replacement
+        assert {row["commit"] for row in rows} == {NEW}
+        assert result["upstream_ci"][0]["files"] == rows
+        assert sync.verify_follow_main_adoptions(
+            tmp_path, json.loads(before), [result]) == ["vendor/LICENSE", "vendor/adapter.py"]
+    else:
+        assert result["repointed"] == [] and result["lock"] == []
+        assert path.read_bytes() == before
+        assert (tmp_path / original["destination"]).read_bytes() == b"old\n"
+        if kind == "unverified":
+            assert len(calls) == 1
+        else:
+            assert result["stuck"] == [original["destination"]]
+    assert sum("/commits?" in url for url in calls) == 1
+    assert sum("/git/trees/" in url for url in calls) == (0 if kind == "unverified" else 1)
 
 
 def test_follow_main_keeps_marked_toml_requirements_and_sources(tmp_path):

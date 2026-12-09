@@ -63,6 +63,12 @@ gate() {
     --tool-sha "$(cat "$RUNNER_TEMP/follow-main-tool-sha.txt")" \
     --follow-json "$RUNNER_TEMP/follow.json" \
     --vendor-sync "$RUNNER_TEMP/follow-main-tools/tools/vendor_sync.py"
+  # A missing successor remains pinned; other verified updates may land first.
+  python -S - "$RUNNER_TEMP/follow.json" <<'PY'
+import json, sys
+stuck = json.load(open(sys.argv[1], encoding="utf-8")).get("stuck", [])
+sys.exit("🧊 source gone from main, re-point it: " + ", ".join(stuck) if stuck else 0)
+PY
 }
 
 evidence() {
