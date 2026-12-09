@@ -4,6 +4,8 @@
 
 The figure is plotly's own JSON, so `to_dict` / `to_json` / `write_html` feed plotly.js unchanged. Static export is the difference. In plotly.py, `write_image` needs Kaleido 1.x, which drives a Chrome install. Here `to_image` / `write_image` draw SVG with the standard library, in plotly's default look (colorway, `#E5ECF6` plot area, white grid, U+2212 minus on tick labels).
 
+When inserting multiple SVGs inline into one HTML document, give each figure a distinct stable `id_prefix` (`fig.to_image(id_prefix="distance")` or `fig.write_image(path, id_prefix="kinds")`). It scopes clip definitions and their references together without changing geometry. Standalone exports remain deterministic with the empty default; the embedding caller owns uniqueness.
+
 ## Scope
 
 | Category | API |

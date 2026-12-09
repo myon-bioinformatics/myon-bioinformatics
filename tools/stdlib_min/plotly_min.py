@@ -177,15 +177,19 @@ class Figure:
     def write_html(self, file, **kwargs) -> None:
         Path(file).write_text(self.to_html(**kwargs), encoding='utf-8')
 
-    def to_image(self, format: str = 'svg', width: int | None = None, height: int | None = None) -> bytes:
+    def to_image(self, format: str = 'svg', width: int | None = None, height: int | None = None,
+                 *, id_prefix: str = '') -> bytes:
+        """Give each inline SVG in a shared document a distinct, stable ID prefix."""
         if format != 'svg':
             raise ValueError('plotly_min draws SVG only (plotly needs Kaleido and Chrome for other formats)')
-        return _svg(self, width, height).encode('utf-8')
+        if not isinstance(id_prefix, str) or (id_prefix and not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_-]*', id_prefix)):
+            raise ValueError('id_prefix must be an empty string or an ASCII identifier')
+        return _svg(self, width, height, id_prefix=id_prefix).encode('utf-8')
 
     def write_image(self, file, format: str | None = None, width: int | None = None,
-                    height: int | None = None) -> None:
+                    height: int | None = None, *, id_prefix: str = '') -> None:
         fmt = format or Path(file).suffix.lstrip('.').lower() or 'svg'
-        Path(file).write_bytes(self.to_image(fmt, width, height))
+        Path(file).write_bytes(self.to_image(fmt, width, height, id_prefix=id_prefix))
 
 
 graph_objects = SimpleNamespace(Figure=Figure, Scatter=Scatter, Bar=Bar, Waterfall=Waterfall, Sankey=Sankey,
@@ -264,8 +268,9 @@ def _rgb(color: str) -> tuple[int, int, int]:
 
 
 class _Svg:
-    def __init__(self, width: int, height: int, font: dict, ink: str):
+    def __init__(self, width: int, height: int, font: dict, ink: str, *, id_prefix=''):
         self.w, self.h, self.out = width, height, []
+        self.id_prefix = id_prefix + '-' if id_prefix else ''
         self.family = font.get('family', FONT)
         self.size = font.get('size', 12)
         self.ink = font.get('color', ink)
@@ -411,11 +416,11 @@ def _pie(svg: _Svg, trace: dict, box, parts: list) -> None:
         start = end
 
 
-def _svg(fig: Figure, width=None, height=None) -> str:
+def _svg(fig: Figure, width=None, height=None, *, id_prefix='') -> str:
     lay = fig.layout
     theme = _theme(lay)
     w, h = int(width or lay.get('width', 700)), int(height or lay.get('height', 500))
-    svg = _Svg(w, h, {**{'family': FONT}, **lay.get('font', {})}, theme['ink'])
+    svg = _Svg(w, h, {**{'family': FONT}, **lay.get('font', {})}, theme['ink'], id_prefix=id_prefix)
     m = {'l': 80, 'r': 80, 't': 100, 'b': 80, **lay.get('margin', {})}
     pies = [t for t in fig.data if t['type'] == 'pie']
     if pies and len(fig.data) != 1:
@@ -632,7 +637,7 @@ def _cartesian(svg: _Svg, fig: Figure, box, theme: dict) -> None:
             if axis.spec.get('zeroline', True) and axis.categories is None and min(axis.range) < 0 < max(axis.range):
                 p, color = axis.pos(0), axis.spec.get('zerolinecolor', theme['zero'])
                 svg.line(left, p, right, p, color, 2) if horizontal else svg.line(p, top, p, bottom, color, 2)
-        clip = f'plot-area-{n}'
+        clip = f'{svg.id_prefix}plot-area-{n}'
         svg.raw(f'<clipPath id="{clip}"><rect x="{_n(left)}" y="{_n(top)}" width="{_n(right - left)}" '
                 f'height="{_n(bottom - top)}"/></clipPath>')
         clip_group = f'<g clip-path="url(#{clip})">'
