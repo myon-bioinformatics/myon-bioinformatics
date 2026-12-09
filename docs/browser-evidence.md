@@ -13,6 +13,18 @@ uv run --locked --only-group pages --with stagehand==4.2.0 python tools/browser_
   --url 'http://localhost:8000/index.html#queue' --root build/browser --run-id run-123 --ready '#queue-list > article:not([hidden])'
 ```
 
+For a local static site, the existing `capture-site` command uses BrowserTestKit's
+`serve_static()` from the locked `observe` dependency group, rather than its
+own HTTP server. Use the same groups as the browser evidence workflow:
+
+```sh
+uv run --locked --only-group pages --only-group observe --with playwright==1.64.0 \
+  python tools/browser_evidence.py capture-site --engine playwright --site evidence-site \
+  --root build/browser --run-id 123 --head-sha "$GITHUB_SHA"
+```
+
+The `record` command still works without site packages.
+
 Use a new output directory per run. `--ready` waits for a page-specific selector.
 Each engine publishes its subdirectory only after the PNG and the manifest
 validate. The manifest records the actual local checkout SHA (`--head-sha` overrides it).

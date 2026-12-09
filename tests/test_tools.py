@@ -328,6 +328,44 @@ class BrowserEvidenceTests(unittest.TestCase):
                 "--output", str(output)]), 0)
             self.assertEqual(json.loads(output.read_text())["run_id"], "7")
 
+    def test_capture_site_reuses_loopback_and_preserves_receipt(self):
+        import hashlib
+        from urllib.parse import urlsplit
+        from urllib.request import ProxyHandler, build_opener
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            site = root / "site"
+            site.mkdir()
+            page = site / "index.html"
+            page.write_bytes(b"<main>fixture</main>")
+            evidence = root / "evidence"
+            seen = []
+
+            async def shoot(engine, url, png, ready):
+                address = urlsplit(url)
+                self.assertEqual((address.hostname, address.path, address.fragment),
+                                 ("127.0.0.1", "/index.html", "queue"))
+                self.assertEqual(ready, "main")
+                with build_opener(ProxyHandler({})).open(url, timeout=5) as response:
+                    self.assertEqual(response.read(), page.read_bytes())
+                seen.append(engine)
+                png.write_bytes(PNG)
+
+            with patch.object(browser_evidence, "_shoot", shoot):
+                result = browser_evidence.capture_and_verify_directory(
+                    "playwright", site, evidence, run_id="9", expected_sha=SHA, ready="main")
+                with self.assertRaises(FileNotFoundError):
+                    browser_evidence.capture_and_verify_directory(
+                        "stagehand", root / "missing", evidence, run_id="9", expected_sha=SHA)
+            self.assertEqual(seen, ["playwright"])
+            self.assertEqual(result, {"schema": "browser-screenshot-evidence/1",
+                                      "engine": "playwright", "run_id": "9", "head_sha": SHA,
+                                      "screenshot": "screenshot.png", "size_bytes": len(PNG),
+                                      "sha256": hashlib.sha256(PNG).hexdigest()})
+            self.assertEqual([p.name for p in evidence.iterdir()], ["playwright"])
+            self.assertEqual(page.read_bytes(), b"<main>fixture</main>")
+
     def test_capture_publishes_only_a_valid_pair(self):
         """📸 ROOT/ENGINE/ appears only once screenshot.png and evidence.json both validate; a bad shot leaves nothing behind."""
         async def shoot(engine, url, png, ready):
