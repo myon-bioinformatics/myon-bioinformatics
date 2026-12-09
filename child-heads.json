@@ -43,7 +43,7 @@
         "repository_created_at": "2026-03-14T22:48:38Z"
       },
       "repository_id": 1181998414,
-      "sha": "a6ed896fe997a13e7a42c6fc51f3dcce4d3d4778"
+      "sha": "72f02470ec236d80d41aac1e8e3a5ee2db0efc51"
     },
     "myon-bioinformatics/MAKIMONO": {
       "optional": {
@@ -84,17 +84,17 @@
       "optional": {
         "repository_created_at": "2026-10-17T06:58:25Z"
       },
-      "pull_number": 133,
+      "pull_number": 135,
       "repository_id": 1423045231,
-      "sha": "017e6679c511b6e87cf010bab830ef23d633d3ae"
+      "sha": "a47d985bab443db8061c56cf6cb40440e75b2731"
     },
     "myon-bioinformatics/SakAnalytics": {
       "optional": {
         "repository_created_at": "2026-10-17T15:50:27Z"
       },
-      "pull_number": 121,
+      "pull_number": 126,
       "repository_id": 1423489570,
-      "sha": "18586d389c1952ce74600189336460d613325dc2"
+      "sha": "b7bece813b8c76a0db1f4c6106fc44cf6ca42ffb"
     },
     "myon-bioinformatics/SciSeqInfSuites": {
       "optional": {
@@ -104,7 +104,7 @@
         "repository_created_at": "2022-09-15T12:26:43Z"
       },
       "repository_id": 537015703,
-      "sha": "86e891225d453d448b58abc31f5a92b9de960ed6"
+      "sha": "53b191f574428a9bfa87af872184845b639501e7"
     },
     "myon-bioinformatics/TaxOntOy": {
       "optional": {
@@ -140,7 +140,7 @@
         "repository_created_at": "2026-10-07T03:40:02Z"
       },
       "repository_id": 1408200646,
-      "sha": "35c39f4282df07825803e771fbac27f46a2660d0"
+      "sha": "abc89de7346e1a0c017921beca031dee3337dee3"
     },
     "myon-bioinformatics/markdown": {
       "optional": {
@@ -154,14 +154,14 @@
         "repository_created_at": "2023-05-10T06:18:54Z"
       },
       "repository_id": 638801160,
-      "sha": "ea7d6b635377f66c43c230bb35b98af4269549c9"
+      "sha": "db4fdb2d0f5c89d8fb504af7c218ebbbefd9962c"
     },
     "myon-bioinformatics/myon-bioinformatics.github.io": {
       "optional": {
         "repository_created_at": "2023-05-10T05:58:52Z"
       },
       "repository_id": 638795008,
-      "sha": "821da49ca0d85a16b18fdfd090b77203c615c10e"
+      "sha": "974a586528f647937fdee36a633fe7b7367e982b"
     },
     "myon-bioinformatics/nvd_nist_known_vulns": {
       "optional": {

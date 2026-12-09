@@ -844,6 +844,17 @@
           "license": "vendor/queryu-LICENSE"
         },
         {
+          "repository": "myon-bioinformatics/Ironmate",
+          "source": "ironlib/music_xml.py",
+          "destination": "vendor/ironlib/music_xml.py",
+          "license": "vendor/ironmate-LICENSE"
+        },
+        {
+          "repository": "myon-bioinformatics/Ironmate",
+          "source": "ironlib/xml_structure.py",
+          "destination": "vendor/ironlib/xml_structure.py"
+        },
+        {
           "repository": "myon-bioinformatics/MAKIMONO",
           "source": "makimonolib/mcp_inprocess.py",
           "destination": "tools/vendor/lab/mcp_inprocess.py"
