@@ -914,6 +914,21 @@
           "destination": "vendor/ironlib/xml_structure.py"
         },
         {
+          "repository": "myon-bioinformatics/Ironmate",
+          "source": "ironlib/page_ooxml.py",
+          "destination": "vendor/ironlib/page_ooxml.py"
+        },
+        {
+          "repository": "myon-bioinformatics/Ironmate",
+          "source": "ironlib/xlsx_ooxml.py",
+          "destination": "vendor/ironlib/xlsx_ooxml.py"
+        },
+        {
+          "repository": "myon-bioinformatics/Ironmate",
+          "source": "ironlib/xlsx_spec.py",
+          "destination": "vendor/ironlib/xlsx_spec.py"
+        },
+        {
           "repository": "myon-bioinformatics/MAKIMONO",
           "source": "makimonolib/mcp_inprocess.py",
           "destination": "tools/vendor/lab/mcp_inprocess.py"
