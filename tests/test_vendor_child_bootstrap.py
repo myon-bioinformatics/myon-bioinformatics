@@ -4,6 +4,7 @@ from pathlib import Path; from types import SimpleNamespace; from urllib.error i
 
 import pytest
 import yaml
+import vendor_consumers as consumers
 import vendor_sync as sync
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -99,7 +100,7 @@ def child_fixture(tmp_path, monkeypatch):
         registry['consumers'][0]['entries'].append({k: item[k] for k in ('repository', 'source', 'destination')})
         target = child / item['destination']; target.parent.mkdir(exist_ok=True); target.write_bytes(data)
     (child / 'vendor.lock.json').write_text(json.dumps(lock))
-    (parent / 'vendor-consumers.json').write_text(json.dumps(registry))
+    (parent / consumers.REGISTRY_PATH).write_text(consumers.dumps_jsonl(registry), encoding="utf-8")
     (parent / 'vendor-catalog.json').write_text(json.dumps({
         'schema': 'vendor-catalog/1',
         'tools': [{
@@ -149,11 +150,11 @@ def test_child_ci_reports_all_source_failures(tmp_path, monkeypatch):
         'sha256': hashlib.sha256(other_data).hexdigest(),
     }
     lock['files'].append(other_item)
-    registry = json.loads((parent / 'vendor-consumers.json').read_text())
+    registry = consumers.load_registry(parent / consumers.REGISTRY_PATH)
     registry['consumers'][0]['entries'].append({
         'repository': 'owner/other', 'source': 'other.py', 'destination': 'vendor/other.py',
     })
-    (parent / 'vendor-consumers.json').write_text(json.dumps(registry))
+    (parent / consumers.REGISTRY_PATH).write_text(consumers.dumps_jsonl(registry), encoding="utf-8")
     (child / 'vendor/other.py').write_bytes(other_data)
     (child / 'vendor.lock.json').write_text(json.dumps(lock))
     monkeypatch.setattr(sync, 'commit_merged_into_default', lambda *a, **k:
@@ -214,8 +215,8 @@ def test_child_rejects_modified_or_unavailable_baseline(tmp_path, monkeypatch, f
         ref = json.loads((child / 'ref.json').read_text()); ref['commit'] = 'b' * 40
         (child / 'ref.json').write_text(json.dumps(ref))
     elif fault == 'topology':
-        doc = json.loads((parent / 'vendor-consumers.json').read_text()); doc['consumers'][0]['entries'].pop()
-        (parent / 'vendor-consumers.json').write_text(json.dumps(doc))
+        doc = consumers.load_registry(parent / consumers.REGISTRY_PATH); doc['consumers'][0]['entries'].pop()
+        (parent / consumers.REGISTRY_PATH).write_text(consumers.dumps_jsonl(doc), encoding="utf-8")
     elif fault == 'private_source':
         monkeypatch.setattr(sync, '_ensure_public_source_repository', lambda *a, **k: (_ for _ in ()).throw(ValueError('source repository is not public')))
     with pytest.raises((ValueError, OSError)):
