@@ -211,7 +211,8 @@ def ensure_complete(snapshot):
     if snapshot.get('schema') != 'parent-audit/1' or not snapshot.get('repositories'):
         raise ValueError('invalid or empty audit scope')
     if snapshot.get('errors') or snapshot.get('truncated'):
-        raise ValueError('incomplete audit; current deployment will be retained')
+        raise ValueError(f"incomplete audit: {len(snapshot.get('errors', []))} observation errors, "
+                         f"{len(snapshot.get('truncated', []))} truncated inventories")
     if len({r['id'] for r in snapshot['records']}) != len(snapshot['records']):
         raise ValueError('duplicate audit identities')
     for r in snapshot['records']:
@@ -540,7 +541,9 @@ def main(argv=None):
                          fleet=None if args.no_fleet else produce, observe_details=True,
                          pages_links_manifest=args.pages_links_manifest)
     except (OSError, ValueError, RuntimeError, KeyError) as exc:
-        print(f'audit build failed: {type(exc).__name__}; deployment retained', file=sys.stderr)
+        # Reuse the public audit's bounded, token-redacted error detail; keep the
+        # failure boundary and existing deployment unchanged.
+        print(f'audit build failed: {type(exc).__name__}: {ci._detail(exc)}; deployment retained', file=sys.stderr)
         return 2
     print(json.dumps({'generated_at': snapshot['generated_at'], 'summary': snapshot['summary'], 'output': args.out}))
     return 0
