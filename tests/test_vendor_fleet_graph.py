@@ -340,11 +340,114 @@ class CrossRepositoryTests(FleetFixture):
         self.assertEqual(rows["test:app:tests"]["status"], "success", rows["test:app:tests"])
 
 
+class RepositoryMetabolism(unittest.TestCase):
+    def setUp(self):
+        self.discovery = {"repositories": [
+            {"repository": name, "category": "target", "revision": "a" * 40,
+             "roles": ["source"], "previous_names": ["old-tool"] if name == "tool" else []}
+            for name in ("tool", "app", "hub", "child", "unused")
+        ] + [{"repository": "outside", "category": "excluded", "revision": None}]}
+        self.graph = {"edges": [
+            {"kind": "vendor", "source": "tool:tool.py", "target": "app:vendor/tool.py"},
+            {"kind": "vendor", "source": "old-tool:other.py", "target": "app:vendor/other.py"},
+            {"kind": "workflow-pin", "source": "tool:ci.yml", "target": "app:.github/workflows/ci.yml"},
+            {"kind": "subtree", "source": "hub:child/", "target": "child:"},
+            {"kind": "vendor", "source": "tool:tool.py", "target": "hub:child/vendor/tool.py"},
+            {"kind": "vendor", "source": "tool:tool.py", "target": "child:vendor/tool.py"},
+            {"kind": "vendor", "source": "tool:tool.py", "target": "tool:copy.py"},
+            {"kind": "vendor", "source": "tool:tool.py", "target": "outside:copy.py"},
+            {"kind": "vendor", "source": "unused:README.md", "target": "app:README.md"},
+            {"kind": "license", "source": "unused:LICENSE", "target": "app:LICENSE"},
+            {"kind": "heads", "source": "unused:", "target": "hub:child-heads.json"},
+            {"kind": "catalog", "source": "unused:unused.py", "target": "hub:vendor-catalog.json"},
+        ], "findings": []}
+
+    def test_distinct_delivery_pairs_and_runtime_unknown(self):
+        before = json.dumps([self.discovery, self.graph], sort_keys=True)
+        report = fleet.repository_metabolism(self.discovery, self.graph, full_inventory=True)
+        rows = {row["repository"]: row for row in report["rows"]}
+        self.assertEqual(report["readable_repositories"], 5)
+        self.assertTrue(report["declared_inventory_complete"])
+        self.assertEqual(rows["tool"]["declared_consumers"], ["app", "child"])
+        self.assertEqual(rows["tool"]["declared_consumer_count"], 2)
+        self.assertEqual(rows["child"]["declared_consumers"], ["hub"])
+        self.assertEqual(rows["hub"]["declared_providers"], ["child"])
+        self.assertEqual(rows["unused"]["declared_consumer_count"], 0)
+        self.assertEqual(rows["unused"]["adoption_review"], "verify_reuse_opportunities")
+        self.assertNotIn("outside", rows)
+        for row in rows.values():
+            self.assertIsNone(row["runtime_calls"])
+            self.assertIsNone(row["activity_energy_eu"])
+            self.assertEqual(row["runtime_state"], "not_collected")
+        self.assertEqual(json.dumps([self.discovery, self.graph], sort_keys=True), before)
+
+    def test_partial_inventory_is_not_nonuse(self):
+        for full_inventory in (False, True):
+            with self.subTest(full_inventory=full_inventory):
+                self.discovery["repositories"][0]["category"] = "insufficient"
+                self.discovery["repositories"][0]["revision"] = None
+                report = fleet.repository_metabolism(self.discovery, self.graph, full_inventory=full_inventory)
+                rows = {row["repository"]: row for row in report["rows"]}
+                self.assertFalse(report["declared_inventory_complete"])
+                self.assertEqual(report["readable_repositories"], 4)
+                self.assertEqual(rows["unused"]["adoption_review"], "insufficient_inventory")
+                self.assertIsNone(rows["unused"]["runtime_calls"])
+
+    def test_graph_findings_prevent_complete_static_review(self):
+        self.graph["findings"].append({"kind": "lock-unreadable"})
+        report = fleet.repository_metabolism(self.discovery, self.graph, full_inventory=True)
+        self.assertFalse(report["declared_inventory_complete"])
+        self.assertNotIn("verify_reuse_opportunities", {row["adoption_review"] for row in report["rows"]})
+
+
+class MetabolismScenario(unittest.TestCase):
+    def test_delegates_to_exact_revision_and_keeps_hypothesis_separate(self):
+        # Stub only the external API boundary, not the FFSS solver. Its actual
+        # allocation/conservation regression belongs to FFSS.
+        with tempfile.TemporaryDirectory() as directory:
+            checkouts = Path(directory)
+            ffss = checkouts / "FluidFullSpeedSimulation"
+            spec = {"dt": 1, "t_end": 10, "tanks": [{"name": "opportunities", "area": 1, "volume": 20}],
+                    "links": []}
+            native = {"steps": 10, "total_q": "20", "conservation_error_q": 0,
+                      "volumes_q": {"opportunities": "20"}}
+            sha = commit(ffss, {
+                "fluidlib/__init__.py": "",
+                "fluidlib/moniac_engine.py": (
+                    "def simulate(spec):\n"
+                    f"    assert spec == {spec!r}\n"
+                    f"    return {native!r}\n"),
+                "fluidlib/fixedq.py": "def from_q(value):\n    assert value == 20\n    return 20.0\n",
+            })
+            dirty = ffss / "fluidlib/moniac_engine.py"
+            dirty.write_text("raise AssertionError('dirty checkout must not run')\n", encoding="utf-8")
+            f = fleet.Fleet(checkouts=checkouts)
+            result = fleet.metabolism_scenario(f, spec, revision=sha)
+            self.assertEqual(result["status"], "success", result)
+            self.assertEqual(result["basis"], "hypothetical_scenario")
+            self.assertEqual(result["revision"], sha)
+            self.assertEqual(result["result"], {**native, "stocks": {"opportunities": 20.0}})
+            self.assertNotIn("runtime_calls", result)
+            self.assertIn("dirty checkout must not run", dirty.read_text(encoding="utf-8"))
+            # Unavailable commit never falls back to a different revision.
+            missing = fleet.metabolism_scenario(f, spec, revision="f" * 40)
+            self.assertEqual(missing["status"], "unavailable")
+            self.assertNotIn("result", missing)
+            with self.assertRaises(ValueError):
+                fleet.metabolism_scenario(f, spec, revision="main")
+            with self.assertRaises(ValueError):
+                fleet.metabolism_scenario(f, {"dt": float("nan")}, revision=sha)
+
+
 class Reports(FleetFixture):
     def test_report_rows_staleness_diff_and_no_machine_paths(self):
         f = self.fleet()
         first = fleet.report(f, tests=fleet.execute(f, fleet.test_jobs(f, fleet.discover(f), repos=["relay"], checks=False)))
         self.assertEqual(first["schema"], fleet.REPORT_SCHEMA)
+        self.assertEqual(first["metabolism"]["basis"], "static_dependency_graph")
+        self.assertFalse(first["metabolism"]["full_inventory"])
+        self.assertTrue(all(row["runtime_calls"] is None for row in first["metabolism"]["rows"]))
+        self.assertIn("Repository metabolism: declared delivery (not runtime calls)", fleet.render(first, "markdown"))
         self.assertEqual(set(first["counts"]), set(fleet.STATUSES))
         self.assertTrue(any(r["id"] == "test:relay:tests" and r["status"] == "success" for r in first["rows"]))
         text = json.dumps(first)
