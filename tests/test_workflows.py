@@ -693,12 +693,18 @@ def test_dev_group_matches_requirements_lower_bounds():
     assert project["tool"]["uv"]["package"] is False
     assert project["dependency-groups"]["pytest-only"] == ["pytest>=8"]
     assert project["dependency-groups"]["dev"] == [{"include-group": "pytest-only"},
-                                                   "blueprobe @ git+https://github.com/myon-bioinformatics/BlueProbe@main",
-                                                   "PyYAML>=6", "coverage>=7", "pip>=23", {"include-group": "pages"}]
+                                                   "PyYAML>=6", "coverage>=7", "pip>=23", {"include-group": "pages-check"}]
+    assert project["dependency-groups"]["pages-check"] == [
+        {"include-group": "pages"}, "blueprobe @ git+https://github.com/myon-bioinformatics/BlueProbe@main"]
+    assert not any("blueprobe" in item for item in project["dependency-groups"]["pages"])
     assert not list((ROOT / "tests").glob("*requirements*.txt"))
     assert "uv.lock" not in (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
     lock = (ROOT / "uv.lock").read_text(encoding="utf-8")
     assert lock.startswith("version = ")
+    packages = tomllib.loads(lock)["package"]
+    parent = next(package for package in packages if package["name"] == "myon-bioinformatics")
+    assert {item["name"] for item in parent["dev-dependencies"]["pages-check"]} == {"blueprobe", "pysaiyanweboo"}
+    assert {item["name"] for item in parent["dev-dependencies"]["pages"]} == {"pysaiyanweboo"}
     ini = (ROOT / "pytest.ini").read_text(encoding="utf-8")
     assert "pythonpath = ." in ini
 
@@ -1852,6 +1858,9 @@ def test_pages_moved_stages_are_direct_commands_and_cache_identity_includes_them
     assert caller.count("- scripts/pages_workflow.sh") == 2
     assert "bash scripts/pages_workflow.sh parent-tests" in caller
     assert "bash scripts/pages_workflow.sh parent-smoke" in caller
+    validation = PAGES_RUNNER.read_text().split("# BEGIN parent-tests\n", 1)[1].split("# END parent-tests", 1)[0]
+    assert validation.count("uv run --locked --only-group pages-check python -m unittest discover") == 3
+    assert all(f"-p test_{name}.py" in validation for name in ("ci_status", "audit_pages", "unified_operations"))
     receipt = next(step for step in deploy["steps"] if step.get("id") == "receipt")
     assert "steps.receipt_tools.outcome == 'success'" in receipt["if"]
     checkout = next(step for step in deploy["steps"] if step.get("id") == "receipt_tools")

@@ -161,6 +161,10 @@ dev = [
 pages = [
     { name = "pysaiyanweboo" },
 ]
+pages-check = [
+    { name = "blueprobe" },
+    { name = "pysaiyanweboo" },
+]
 pytest-only = [
     { name = "pytest" },
 ]
@@ -178,6 +182,10 @@ dev = [
     { name = "pyyaml", specifier = ">=6" },
 ]
 pages = [{ name = "pysaiyanweboo", git = "https://github.com/myon-bioinformatics/PySaiyanWeBoo?rev=main" }]
+pages-check = [
+    { name = "blueprobe", git = "https://github.com/myon-bioinformatics/BlueProbe?rev=main" },
+    { name = "pysaiyanweboo", git = "https://github.com/myon-bioinformatics/PySaiyanWeBoo?rev=main" },
+]
 pytest-only = [{ name = "pytest", specifier = ">=8" }]
 
 [[package]]

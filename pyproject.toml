@@ -14,17 +14,20 @@ package = false
 pytest-only = ["pytest>=8"]
 dev = [
   { include-group = "pytest-only" },
-  # 🔎 BlueProbe reads the built pages' DOM without a browser (tests/test_audit_pages.py).
-  "blueprobe @ git+https://github.com/myon-bioinformatics/BlueProbe@main",
   "PyYAML>=6",
   "coverage>=7",
   "pip>=23",
-  { include-group = "pages" },
+  { include-group = "pages-check" },
 ]
 # PSWB (PySaiyanWeBoo) renders the audit pages (ci_status.py, scripts/build_audit_pages.py). It follows main with the
 # same string as PSWB in .github/workflows/reusable-pages-static.yml (tests/test_workflows.py); uv.lock holds the commit.
 pages = [
   "pysaiyanweboo @ git+https://github.com/myon-bioinformatics/PySaiyanWeBoo@main",
+]
+# 🔎 Static DOM inspection belongs only to the audit test environment, not the renderer.
+pages-check = [
+  { include-group = "pages" },
+  "blueprobe @ git+https://github.com/myon-bioinformatics/BlueProbe@main",
 ]
 # 📱 BrowserTestKit walks the built site in a phone browser (tests/test_audit_pages.py); Playwright comes with --with.
 browser = [
