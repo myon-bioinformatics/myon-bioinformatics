@@ -239,7 +239,7 @@ printf '%s\n' "$BUNDLE" > "$RUNNER_TEMP/guide-publication"
 # BEGIN parent-tests
 # tools/ holds the parent tools these tests import (pytest.ini declares the same pythonpath)
 PYTHONPATH=tools uv run --locked --only-group pages python -m unittest discover -s tests -p test_ci_status.py
-PYTHONPATH=tools uv run --locked --only-group pages python -m unittest discover -s tests -p test_audit_pages.py
+PYTHONPATH=tools uv run --locked --only-group pages --only-group observe python -m unittest discover -s tests -p test_audit_pages.py
 PYTHONPATH=tools uv run --locked --only-group pages python -m unittest discover -s tests -p test_unified_operations.py
 # END parent-tests
     ;;

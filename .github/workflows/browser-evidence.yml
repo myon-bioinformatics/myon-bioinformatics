@@ -58,7 +58,7 @@ jobs:
         run: sudo python3 -S .nano-apt/ci/nano_apt.py --list ci/apt-fonts.txt --install --strict
       - name: Exercise the five-page phone navigation contract
         if: matrix.engine == 'playwright'
-        run: uv run --locked --only-group pages --only-group browser --with "${{ matrix.package }}" python scripts/browser_evidence_site.py phone-contract
+        run: uv run --locked --only-group pages --only-group observe --with "${{ matrix.package }}" python scripts/browser_evidence_site.py phone-contract
       - name: Draw the 🛰️ dashboard from the checked-in observations
         # The same dashboard_page the Pages build draws (scripts/unified_operations.py), with the pinned PySaiyanWeBoo.
         run: uv run --locked --only-group pages python scripts/browser_evidence_site.py render-dashboard --observations site/evidence/observations.json.gz --site evidence-site --repo-root .
