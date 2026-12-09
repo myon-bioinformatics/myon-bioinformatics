@@ -400,6 +400,45 @@ class RepositoryMetabolism(unittest.TestCase):
         self.assertNotIn("verify_reuse_opportunities", {row["adoption_review"] for row in report["rows"]})
 
 
+class MetabolismScenario(unittest.TestCase):
+    def test_delegates_to_exact_revision_and_keeps_hypothesis_separate(self):
+        # Stub only the external API boundary, not the FFSS solver. Its actual
+        # allocation/conservation regression belongs to FFSS.
+        with tempfile.TemporaryDirectory() as directory:
+            checkouts = Path(directory)
+            ffss = checkouts / "FluidFullSpeedSimulation"
+            spec = {"dt": 1, "t_end": 10, "tanks": [{"name": "opportunities", "area": 1, "volume": 20}],
+                    "links": []}
+            native = {"steps": 10, "total_q": "20", "conservation_error_q": 0,
+                      "volumes_q": {"opportunities": "20"}}
+            sha = commit(ffss, {
+                "fluidlib/__init__.py": "",
+                "fluidlib/moniac_engine.py": (
+                    "def simulate(spec):\n"
+                    f"    assert spec == {spec!r}\n"
+                    f"    return {native!r}\n"),
+                "fluidlib/fixedq.py": "def from_q(value):\n    assert value == 20\n    return 20.0\n",
+            })
+            dirty = ffss / "fluidlib/moniac_engine.py"
+            dirty.write_text("raise AssertionError('dirty checkout must not run')\n", encoding="utf-8")
+            f = fleet.Fleet(checkouts=checkouts)
+            result = fleet.metabolism_scenario(f, spec, revision=sha)
+            self.assertEqual(result["status"], "success", result)
+            self.assertEqual(result["basis"], "hypothetical_scenario")
+            self.assertEqual(result["revision"], sha)
+            self.assertEqual(result["result"], {**native, "stocks": {"opportunities": 20.0}})
+            self.assertNotIn("runtime_calls", result)
+            self.assertIn("dirty checkout must not run", dirty.read_text(encoding="utf-8"))
+            # Unavailable commit never falls back to a different revision.
+            missing = fleet.metabolism_scenario(f, spec, revision="f" * 40)
+            self.assertEqual(missing["status"], "unavailable")
+            self.assertNotIn("result", missing)
+            with self.assertRaises(ValueError):
+                fleet.metabolism_scenario(f, spec, revision="main")
+            with self.assertRaises(ValueError):
+                fleet.metabolism_scenario(f, {"dt": float("nan")}, revision=sha)
+
+
 class Reports(FleetFixture):
     def test_report_rows_staleness_diff_and_no_machine_paths(self):
         f = self.fleet()
