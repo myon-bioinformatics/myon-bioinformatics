@@ -97,5 +97,9 @@ The stated `--license` must equal the package's `license` field (or be reviewed 
 `--allow-license`). `check --remote` re-reads the metadata and tarball and compares the file.
 `tag --cdn` and `oneliners` use jsDelivr's npm mirror of the same file
 (`https://cdn.jsdelivr.net/npm/PACKAGE@VERSION/PATH`), so the SRI value is unchanged. Unpacking
-is bounded (200,000,000 bytes) as well as the download.
+is bounded (200,000,000 bytes) as well as the download. The verified compressed
+archive may be reused through the caller-pinned CCCC cache; unpacking uses a
+private temporary file with at most 1 MiB per read instead of retaining the
+whole expanded TAR in memory. It validates through gzip EOF before extracting
+an individual member. The staging file is closed on success or failure.
 
