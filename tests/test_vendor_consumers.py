@@ -296,3 +296,8 @@ def test_license_cannot_chain_another_license():
     doc['consumers'][0]['entries'][1]['license'] = 'vendor/extra-LICENSE'
     with pytest.raises(ValueError, match='another license'):
         consumers.validate(doc)
+
+
+def test_parent_agent_guidance_is_the_canonical_template():
+    root = Path(__file__).resolve().parents[1]
+    assert (root / "AGENTS.md").read_bytes() == (root / "templates/AGENTS.md").read_bytes()

@@ -5,7 +5,7 @@ This directory is the canonical source for repository-level agent guidance share
 - `AGENTS.md`: common repository guidance for coding agents.
 - `CLAUDE.md`: imports `AGENTS.md` for Claude Code.
 
-Repository-local copies may add project-specific requirements, but shared rules should be changed here first to avoid drift. If a local rule intentionally conflicts with a shared rule, document the reason next to the local override so the deviation is explicit and reviewable.
+Every public non-archived repository uses the identical `AGENTS.md`, including the parent root. Change this template first; the parent root must match it byte-for-byte and children adopt it through the existing verified vendor/follow-main route. Repository-specific boundaries are assigned centrally in [fleet-records.md](../docs/fleet-records.md#repository-specific-boundaries), not as local agent-policy overrides. During rollout, report unenrolled or stale copies explicitly rather than claiming fleet-wide enforcement.
 
 Reusable GitHub Actions live in `.github/workflows/`:
 
