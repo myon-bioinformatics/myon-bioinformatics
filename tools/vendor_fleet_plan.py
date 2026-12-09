@@ -107,7 +107,7 @@ __all__ = ["plan", "Fleet", "load_records", "discover", "build_graph", "parse_no
            "discover_tests", "test_jobs", "execute", "apply_plan", "report", "remaining", "diff_reports", "render",
            "node_class", "check_shapes", "compress_rows", "expand_facts", "kept_identifiers", "to_jsonld", "load_graph",
            "query", "query_deps", "query_who", "query_facts", "query_why", "query_reverify", "render_query", "unittest_worker",
-           "impact_view", "why", "collect_evidence", "EVIDENCE_KINDS", "repository_metabolism", "metabolism_scenario", "main"]
+           "impact_view", "why", "collect_evidence", "EVIDENCE_KINDS", "repository_metabolism", "metabolism_scenario", "observe_reuse", "main"]
 
 
 def _sibling(name):
@@ -1389,7 +1389,7 @@ def discover_tests(fleet, repo, rev, *, pattern="test*.py", related=(), runner="
             "config": [p for p in ("pyproject.toml", "pytest.ini", "setup.cfg", "tox.ini", "conftest.py", "uv.lock") if p in files]}
 
 
-def _isolated(fleet, repo, rev, commands, *, timeout):
+def _isolated(fleet, repo, rev, commands, *, timeout, capture=None):
     """Run argv lists in a disposable detached worktree of repo at rev; per-command exit and output tails."""
     location = fleet.location(repo)
     rows = []
@@ -1422,6 +1422,8 @@ def _isolated(fleet, repo, rev, commands, *, timeout):
                 if rev != WORKTREE:
                     row["head_changed"] = fleet.run(checkout, "rev-parse", "HEAD").stdout.decode().strip() != rev
                 rows.append(row)
+            if capture is not None and rows:
+                rows[-1]["capture"] = capture(checkout, rows[-1])
         finally:
             if rev != WORKTREE:
                 fleet.run(location, "worktree", "remove", "--force", str(checkout))
@@ -1769,6 +1771,111 @@ def metabolism_scenario(fleet, spec, *, revision, timeout=60):
     return dict(result, status="success", result=native)
 
 
+def observe_reuse(fleet, discovery, graph, consumer, script, *, observer_revision, timeout=60):
+    """Measure one explicit workload with xprobe, attributing only matched vendor files.
+
+    This is Python frame-entry evidence, not external API invocation counts,
+    complete fleet coverage or GitHub agent telemetry. No extra run by default.
+    """
+    if not re.fullmatch(r"[0-9a-f]{40}", observer_revision or ""):
+        raise ValueError("observation requires a full xprobe commit SHA")
+    active = {r["repository"]: r for r in discovery["repositories"] if r["category"] != "excluded"}
+    revision = active.get(consumer, {}).get("revision")
+    result = {"basis": "cpython_trace_call_events", "scope": "one_workload_current_thread",
+              "consumer": consumer, "revision": revision, "script": script, "observer": "xprobe",
+              "observer_revision": observer_revision}
+    if not re.fullmatch(r"[0-9a-f]{40}", revision or "") or fleet.on_main(consumer, revision) is not True:
+        return dict(result, status="unavailable", reason="consumer revision not verified")
+    files = fleet.files(consumer, revision)
+    if script not in files or PurePosixPath(script).suffix != ".py":
+        raise ValueError("observation script must be a tracked Python file in the consumer")
+    names = _sibling("fleet_records").canonical_names({"repositories": list(active.values())})
+    subtrees = {e["source"]: e["target"] for e in graph["edges"] if e["kind"] == "subtree"}
+    subtrees = dict(sorted(subtrees.items(), key=lambda pair: (-len(pair[0]), pair[0])))
+    candidates = {}
+    for edge in graph["edges"]:
+        provider, source = split(edge["source"])
+        target_repo, destination = split(edge["target"])
+        if (edge["kind"] != "vendor" or target_repo != consumer or
+                PurePosixPath(destination).suffix != ".py" or
+                _consumer_of(edge["target"], subtrees) != consumer or
+                _consumer_of(edge["source"], subtrees) != provider):
+            continue
+        provider = names.get(provider, provider)
+        if provider == consumer or provider not in active:
+            continue
+        candidates.setdefault(destination, set()).add(
+            (provider, source, edge.get("pin"), edge.get("blob"), edge.get("sha256")))
+    matched = {}
+    for destination, choices in sorted(candidates.items()):
+        if len(choices) != 1 or destination not in files:
+            continue
+        provider, source, pin, blob, digest = next(iter(choices))
+        if (not re.fullmatch(r"[0-9a-f]{40}", pin or "") or not blob or not digest or
+                fleet.blob(consumer, revision, destination) != blob or
+                fleet.blob_at(provider, pin, source) != blob):
+            continue
+        data = fleet.read(consumer, revision, destination)
+        if data is not None and hashlib.sha256(data).hexdigest() == digest:
+            matched[destination] = (provider, source, pin, digest)
+    result["candidate_files"] = len(candidates)
+    result["matched_files"] = len(matched)
+    if not matched:
+        return dict(result, status="unavailable", reason="no uniquely attributed vendor files")
+    observer = "xprobe"
+    if (fleet.revision(observer, at=observer_revision) != observer_revision or
+            fleet.on_main(observer, observer_revision) is not True):
+        return dict(result, status="unavailable", reason="xprobe revision not verified on default branch")
+    observer_source = fleet.read(observer, observer_revision, "scripts/branch_trace.py")
+    if observer_source is None:
+        return dict(result, status="unavailable", reason="xprobe branch trace unavailable")
+    with tempfile.TemporaryDirectory(prefix="fleet-observe-") as directory:
+        root = Path(directory)
+        tracer, branch_receipt, entry_receipt = (root / name for name in ("branch_trace.py", "branches.json", "entries.json"))
+        tracer.write_bytes(observer_source)
+        command = ["{python}", "-S", str(tracer), f"--entry-counts={entry_receipt}",
+                   str(branch_receipt), json.dumps(sorted(matched)), script]
+
+        def capture(checkout, run):
+            if run.get("exit") != 0 or run.get("head_changed") is not False or not entry_receipt.is_file():
+                return None
+            receipt = json.loads(entry_receipt.read_text(encoding="utf-8"))
+            if (not isinstance(receipt, dict) or receipt.get("basis") != "cpython_trace_call_events" or
+                    receipt.get("scope") != "current_thread" or receipt.get("outcome") != "returned"):
+                return None
+            entries = receipt.get("entries")
+            targets = {os.path.realpath(checkout / p): p for p in matched}
+            if not isinstance(entries, dict) or entries.keys() != targets.keys():
+                return None
+            rows = {}
+            for absolute, counts in entries.items():
+                destination = targets[absolute]
+                provider, source, pin, digest = matched[destination]
+                target = checkout / destination
+                if not target.is_file() or hashlib.sha256(target.read_bytes()).hexdigest() != digest:
+                    return None
+                if not isinstance(counts, dict) or counts.keys() != {"function", "resumable"}:
+                    return None
+                if any(not isinstance(group, dict) or
+                       any(type(n) is not int or n < 0 for n in group.values()) for group in counts.values()):
+                    return None
+                row = rows.setdefault(provider, {"repository": provider, "function_entries": 0,
+                                                "resumable_entries": 0, "files": []})
+                row["function_entries"] += sum(counts["function"].values())
+                row["resumable_entries"] += sum(counts["resumable"].values())
+                row["files"].append({"path": destination, "source": source, "pin": pin, "sha256": digest})
+            return [dict(row, files=sorted(row["files"], key=lambda f: f["path"]))
+                    for _, row in sorted(rows.items())]
+
+        try:
+            ran = _isolated(fleet, consumer, revision, [command], timeout=timeout, capture=capture)[0]
+        except (ValueError, OSError):
+            return dict(result, status="unavailable", reason="invalid or unreadable local trace receipt")
+    if ran.get("capture") is None:
+        return dict(result, status="unavailable", reason="trace incomplete or source bytes changed")
+    return dict(result, status="success", rows=ran["capture"])
+
+
 def report(fleet, *, previous=None, changed=None, tests=None, listing=None, snapshot=None, evidence=True):
     """targets + graph + plan (+ test rows) with counts, staleness, the diff to previous and what remains.
 
@@ -2112,6 +2219,15 @@ def render(result, fmt="text", *, sections=SECTIONS["report"]):
               [(r["repository"], r["declared_consumer_count"], r["declared_provider_count"],
                 "unknown", r["adoption_review"]) for r in sorted(m["rows"],
                     key=lambda row: (row["declared_consumer_count"], row["repository"]))])
+        observation = m.get("observation")
+        if observation:
+            head(f"Observed Python frame entries · {observation['status']} · one workload/current thread")
+            if observation["status"] == "success":
+                table(("provider", "ordinary entries", "resumable entries", "matched files"),
+                      [(r["repository"], r["function_entries"], r["resumable_entries"], len(r["files"]))
+                       for r in observation["rows"]])
+            else:
+                lines.append(observation["reason"])
         scenario = m.get("scenario")
         if scenario:
             head(f"FFSS what-if (not observation) · {scenario['status']} · {scenario['revision'][:12]}")
@@ -2483,6 +2599,8 @@ def _fleet_parser():
             p.add_argument("--with-tests", action="store_true", help="also run the selected tests")
             p.add_argument("--reuse-scenario", metavar="FILE", help="explicit hypothetical FFSS tank/link JSON spec (local report only)")
             p.add_argument("--ffss-revision", metavar="SHA", help="full verified FFSS default-branch SHA for --reuse-scenario")
+            p.add_argument("--observe-reuse", metavar="REPO:SCRIPT", help="run one explicit tracked Python script with xprobe")
+            p.add_argument("--xprobe-revision", metavar="SHA", help="full verified xprobe SHA for --observe-reuse")
             p.add_argument("--previous", metavar="FILE", help="previous report JSON (diff, carried test rows)")
             p.add_argument("--changed", action="append", default=[], metavar="REPO:PATH",help="limit to these changed sources, REPO:PATH (repeatable)")
     p = sub.add_parser("query", help="🔎 ask the published graph: deps REPO · who NAME|ID · facts [TEXT]; no checkouts needed",
@@ -2529,6 +2647,8 @@ def main(argv=None):
         if args.command == "report":
             if bool(args.reuse_scenario) != bool(args.ffss_revision):
                 raise ValueError("--reuse-scenario and --ffss-revision must be supplied together")
+            if bool(args.observe_reuse) != bool(args.xprobe_revision):
+                raise ValueError("--observe-reuse and --xprobe-revision must be supplied together")
             previous = json.loads(Path(args.previous).read_text(encoding="utf-8")) if args.previous else None
             tests = None
             if args.with_tests:
@@ -2546,6 +2666,15 @@ def main(argv=None):
                 result["cache"] = dict(fleet.stats)
                 result["unavailable"] = dict(sorted(fleet.unavailable.items()))
                 if scenario["status"] != "success":
+                    code = 1
+            if args.observe_reuse:
+                consumer, script = split(args.observe_reuse)
+                observed = observe_reuse(fleet, result["targets"], result["graph"], consumer, script,
+                                         observer_revision=args.xprobe_revision, timeout=args.timeout)
+                result["metabolism"]["observation"] = observed
+                result["cache"] = dict(fleet.stats)
+                result["unavailable"] = dict(sorted(fleet.unavailable.items()))
+                if observed["status"] != "success":
                     code = 1
         else:
             discovery = discover(fleet, records)

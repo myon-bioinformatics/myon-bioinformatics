@@ -440,6 +440,63 @@ class MetabolismScenario(unittest.TestCase):
                 fleet.metabolism_scenario(f, {"dt": float("nan")}, revision=sha)
 
 
+class MetabolismObservation(FleetFixture):
+    def setUp(self):
+        super().setUp()
+        # Mock the upstream receipt boundary only. xprobe owns the actual
+        # trace-event regression; these tests exercise attribution and isolation.
+        tracer = (
+            "import json, os, runpy, sys\n"
+            "from pathlib import Path\n"
+            "option, branches, targets, script = sys.argv[1:]\n"
+            "assert option.startswith('--entry-counts=')\n"
+            "assert json.loads(targets) == ['vendor/tool.py']\n"
+            "runpy.run_path(script, run_name='__main__')\n"
+            "Path(branches).write_text('{}')\n"
+            "receipt = {'basis':'cpython_trace_call_events', 'scope':'current_thread', "
+            "'outcome':'returned', 'entries':{os.path.realpath('vendor/tool.py'):"
+            "{'function':{'1:f':3}, 'resumable':{'2:g':2}}}}\n"
+            "Path(option.split('=',1)[1]).write_text(json.dumps(receipt), encoding='utf-8')\n"
+        )
+        self.observer = commit(self.checkouts / "xprobe", {"scripts/branch_trace.py": tracer})
+        self.app_revision = commit(self.checkouts / "app", {
+            "probe.py": "from pathlib import Path\nassert Path('vendor/tool.py').read_bytes() == b'VALUE = 1\\n'\n",
+            "mutate.py": "from pathlib import Path\nPath('vendor/tool.py').write_bytes(b'changed')\n",
+        })
+
+    def observe(self, script="probe.py"):
+        f, discovery, graph = self.analysed()
+        return fleet.observe_reuse(f, discovery, graph, "app", script, observer_revision=self.observer)
+
+    def test_attribution_and_scope(self):
+        dirty = self.checkouts / "app" / "probe.py"
+        dirty.write_text("raise AssertionError('dirty checkout')\n", encoding="utf-8")
+        result = self.observe()
+        self.assertEqual(result["status"], "success", result)
+        self.assertEqual(result["scope"], "one_workload_current_thread")
+        self.assertEqual(result["revision"], self.app_revision)
+        self.assertEqual(result["observer_revision"], self.observer)
+        self.assertEqual(result["matched_files"], 1)
+        self.assertEqual(result["rows"], [{
+            "repository": "tool", "function_entries": 3, "resumable_entries": 2,
+            "files": [{"path": "vendor/tool.py", "source": "tool.py", "pin": self.tool_v1,
+                       "sha256": hashlib.sha256(b"VALUE = 1\n").hexdigest()}],
+        }])
+        self.assertNotIn(str(self.checkouts), json.dumps(result))
+        self.assertNotIn("runtime_calls", result)
+        self.assertIn("dirty checkout", dirty.read_text(encoding="utf-8"))
+
+    def test_changed_source_and_missing_receipt_do_not_earn_credit(self):
+        changed = self.observe("mutate.py")
+        self.assertEqual(changed["status"], "unavailable")
+        self.assertNotIn("rows", changed)
+        commit(self.checkouts / "app", {"vendor/tool.py": "VALUE = 2\n"})
+        unmatched = self.observe()
+        self.assertEqual(unmatched["status"], "unavailable")
+        self.assertEqual(unmatched["matched_files"], 0)
+        self.assertNotIn("rows", unmatched)
+
+
 class Reports(FleetFixture):
     def test_report_rows_staleness_diff_and_no_machine_paths(self):
         f = self.fleet()
