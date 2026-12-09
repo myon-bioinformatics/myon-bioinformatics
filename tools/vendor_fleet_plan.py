@@ -107,7 +107,7 @@ __all__ = ["plan", "Fleet", "load_records", "discover", "build_graph", "parse_no
            "discover_tests", "test_jobs", "execute", "apply_plan", "report", "remaining", "diff_reports", "render",
            "node_class", "check_shapes", "compress_rows", "expand_facts", "kept_identifiers", "to_jsonld", "load_graph",
            "query", "query_deps", "query_who", "query_facts", "query_why", "query_reverify", "render_query", "unittest_worker",
-           "impact_view", "why", "collect_evidence", "EVIDENCE_KINDS", "main"]
+           "impact_view", "why", "collect_evidence", "EVIDENCE_KINDS", "repository_metabolism", "main"]
 
 
 def _sibling(name):
@@ -1664,6 +1664,61 @@ def unittest_worker(argv=None):
 
 # ---------------------------------------------------------------- 5. one result for CLI, JSON, Markdown and Pages
 
+def repository_metabolism(discovery, graph, *, full_inventory=False):
+    """Static supply/consumption reach from the existing fleet graph, not runtime energy.
+
+    One declared external consumer contributes once regardless of files, pins or
+    delivery channels. A subtree edge is oriented hub -> child for sync, but
+    represents child -> hub for delivery. Counts are lower bounds: graph
+    acquisition and static dependency coverage are not invocation coverage.
+    """
+    active = {r["repository"]: r for r in discovery["repositories"] if r["category"] != "excluded"}
+    names = _sibling("fleet_records").canonical_names({"repositories": list(active.values())})
+    edges = graph["edges"]
+    subtrees = {e["source"]: e["target"] for e in edges if e["kind"] == "subtree"}
+    subtrees = dict(sorted(subtrees.items(), key=lambda pair: (-len(pair[0]), pair[0])))
+    consumers = {repo: set() for repo in active}
+    providers = {repo: set() for repo in active}
+    for edge in edges:
+        kind = edge["kind"]
+        if kind == "subtree":
+            provider, consumer = split(edge["target"])[0], split(edge["source"])[0]
+        elif kind in ("vendor", "launcher", "workflow-pin", "uv-git"):
+            path = PurePosixPath(split(edge["source"])[1])
+            if kind == "vendor" and (path.suffix.lower() in (".md", ".rst", ".txt")
+                                     or path.name.upper().startswith(("LICENSE", "COPYING", "NOTICE", "README"))):
+                continue
+            provider = _consumer_of(edge["source"], subtrees)
+            consumer = _consumer_of(edge["target"], subtrees)
+        else:
+            continue  # governance, recommendations and evidence links are not delivery
+        provider, consumer = names.get(provider, provider), names.get(consumer, consumer)
+        if provider == consumer or provider not in active or consumer not in active:
+            continue
+        consumers[provider].add(consumer)
+        providers[consumer].add(provider)
+    readable = sum(bool(row.get("revision")) for row in active.values())
+    complete = (bool(full_inventory) and bool(active) and readable == len(active)
+                and all(row["category"] == "target" for row in active.values()) and not graph.get("findings"))
+    rows = []
+    for repo, row in sorted(active.items()):
+        reach = len(consumers[repo])
+        candidate = ("source" in row.get("roles", ()) or "catalog" in row.get("roles", ())
+                     or bool(row.get("entry_points", {}).get("candidates")))
+        review = ("verify_reuse_opportunities" if reach <= 1 and complete and candidate
+                  else "insufficient_inventory" if reach <= 1 and not complete and candidate
+                  else "not_requested")
+        rows.append({"repository": repo, "declared_consumer_count": reach,
+                     "declared_consumers": sorted(consumers[repo]),
+                     "declared_provider_count": len(providers[repo]),
+                     "declared_providers": sorted(providers[repo]),
+                     "runtime_calls": None, "activity_energy_eu": None,
+                     "runtime_state": "not_collected", "adoption_review": review})
+    return {"basis": "static_dependency_graph", "full_inventory": bool(full_inventory),
+            "declared_inventory_complete": complete, "repositories": len(active),
+            "readable_repositories": readable, "rows": rows}
+
+
 def report(fleet, *, previous=None, changed=None, tests=None, listing=None, snapshot=None, evidence=True):
     """targets + graph + plan (+ test rows) with counts, staleness, the diff to previous and what remains.
 
@@ -1695,6 +1750,7 @@ def report(fleet, *, previous=None, changed=None, tests=None, listing=None, snap
         "counts": {s: sum(r["status"] == s for r in current) for s in STATUSES},
         "cache": dict(fleet.stats), "unavailable": dict(sorted(fleet.unavailable.items())),
     }
+    result["metabolism"] = repository_metabolism(discovery, graph, full_inventory=listing is not None and not fleet.only)
     facts = compress_rows(current)
     result["facts"] = facts
     result["remaining"] = remaining(result, previous)
@@ -1999,6 +2055,13 @@ def render(result, fmt="text", *, sections=SECTIONS["report"]):
                for m in g["mutual"] if m["kind"] == "code" or sections == SECTIONS["graph"]])
         table(("", "execution cycle"), [("⭕", " → ".join(c)) for c in g["cycles"]])
         table(("", "repository", "finding", "detail"), [("❔", f["repository"], f["kind"], f["detail"]) for f in g["findings"]])
+    if "graph" in sections and "metabolism" in result:
+        m = result["metabolism"]
+        head(f"Repository metabolism: declared delivery (not runtime calls) · {m['readable_repositories']}/{m['repositories']} readable")
+        table(("repository", "declared consumers", "declared providers", "activity EU", "review"),
+              [(r["repository"], r["declared_consumer_count"], r["declared_provider_count"],
+                "unknown", r["adoption_review"]) for r in sorted(m["rows"],
+                    key=lambda row: (row["declared_consumer_count"], row["repository"]))])
     if "impact" in sections and "impact" in result:
         i = result["impact"]
         direct = sorted(k for k, v in i["repositories"].items() if v["direct"])
