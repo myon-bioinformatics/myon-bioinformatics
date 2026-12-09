@@ -3,6 +3,7 @@ from pathlib import Path; from urllib.error import HTTPError
 
 import pytest
 
+import vendor_consumers as consumers
 import vendor_sync as sync
 
 
@@ -887,12 +888,12 @@ def test_split_extra_heads_omits_private_names(monkeypatch):
 def test_cli_refresh_child_heads(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(sync, "monitored_repositories", lambda *a, **k: ["owner/child"])
     registry = _registry("owner/child")
-    (tmp_path / "registry.json").write_text(json.dumps(registry), encoding="utf-8")
+    (tmp_path / "registry.jsonl").write_text(consumers.dumps_jsonl(registry), encoding="utf-8")
     monkeypatch.setattr(sync, "fetch_child_head_record", lambda *args, **kwargs: _head("3" * 40, 9))
     heads = tmp_path / "heads.json"
     assert sync.main([
         "refresh-child-heads",
-        "--registry", str(tmp_path / "registry.json"),
+        "--registry", str(tmp_path / "registry.jsonl"),
         "--heads", str(heads),
     ]) == 0
     assert json.loads(heads.read_text())["heads"]["owner/child"]["sha"] == "3" * 40
