@@ -101,13 +101,13 @@ UPDATE_KINDS = tuple(k for k, r in RELATIONS.items() if r[5] == "vendor")
 CODE_KINDS = {k for k, r in RELATIONS.items() if r[4] == "code"}
 ICON_OF = {k: r[1] for k, r in RELATIONS.items()}
 RECORD_NAMES = {"child-heads.json", "vendor-catalog.json", *LOCK_NAMES}
-PARENT_REFRESH = ["python", "-S", "tools/vendor_sync.py", "refresh-child-heads", "--registry", "vendor-consumers.json",
+PARENT_REFRESH = ["python", "-S", "tools/vendor_sync.py", "refresh-child-heads",
                   "--heads", "child-heads.json"]
 __all__ = ["plan", "Fleet", "load_records", "discover", "build_graph", "parse_node", "impact", "plan_updates",
            "discover_tests", "test_jobs", "execute", "apply_plan", "report", "remaining", "diff_reports", "render",
            "node_class", "check_shapes", "compress_rows", "expand_facts", "kept_identifiers", "to_jsonld", "load_graph",
            "query", "query_deps", "query_who", "query_facts", "query_why", "query_reverify", "render_query", "unittest_worker",
-           "impact_view", "why", "collect_evidence", "EVIDENCE_KINDS", "main"]
+           "impact_view", "why", "collect_evidence", "EVIDENCE_KINDS", "repository_metabolism", "metabolism_scenario", "main"]
 
 
 def _sibling(name):
@@ -446,13 +446,17 @@ class Fleet:
 def load_records(fleet):
     """The parent's records at the analysed revision, validated by their own modules."""
     rev = fleet.revision(PARENT)
+    registry_api = _sibling("vendor_consumers")
+    raw_registry = fleet.read(PARENT, rev, registry_api.REGISTRY_PATH)
+    if raw_registry is None:
+        raise ValueError("parent record missing: " + registry_api.REGISTRY_PATH)
     documents = {}
-    for name in ("vendor-consumers.json", "child-heads.json", "vendor-catalog.json"):
+    for name in ("child-heads.json", "vendor-catalog.json"):
         documents[name] = fleet.json(PARENT, rev, name)
         if documents[name] is None:
             raise ValueError("parent record missing: " + name)
     records = {
-        "registry": _sibling("vendor_consumers").validate(documents["vendor-consumers.json"]),
+        "registry": registry_api.validate(registry_api.parse_registry(raw_registry)),
         "heads": _sibling("vendor_sync").validate_child_heads(documents["child-heads.json"]),
         "catalog": _sibling("vendor_catalog").validate(documents["vendor-catalog.json"]),
         "revision": rev,
@@ -1664,6 +1668,102 @@ def unittest_worker(argv=None):
 
 # ---------------------------------------------------------------- 5. one result for CLI, JSON, Markdown and Pages
 
+def repository_metabolism(discovery, graph, *, full_inventory=False):
+    """Static supply/consumption reach from the existing fleet graph, not runtime energy.
+
+    One declared external consumer contributes once regardless of files, pins or
+    delivery channels. A subtree edge is oriented hub -> child for sync, but
+    represents child -> hub for delivery. Counts are lower bounds: graph
+    acquisition and static dependency coverage are not invocation coverage.
+    """
+    active = {r["repository"]: r for r in discovery["repositories"] if r["category"] != "excluded"}
+    names = _sibling("fleet_records").canonical_names({"repositories": list(active.values())})
+    edges = graph["edges"]
+    subtrees = {e["source"]: e["target"] for e in edges if e["kind"] == "subtree"}
+    subtrees = dict(sorted(subtrees.items(), key=lambda pair: (-len(pair[0]), pair[0])))
+    consumers = {repo: set() for repo in active}
+    providers = {repo: set() for repo in active}
+    for edge in edges:
+        kind = edge["kind"]
+        if kind == "subtree":
+            provider, consumer = split(edge["target"])[0], split(edge["source"])[0]
+        elif kind in ("vendor", "launcher", "workflow-pin", "uv-git"):
+            path = PurePosixPath(split(edge["source"])[1])
+            if kind == "vendor" and (path.suffix.lower() in (".md", ".rst", ".txt")
+                                     or path.name.upper().startswith(("LICENSE", "COPYING", "NOTICE", "README"))):
+                continue
+            provider = _consumer_of(edge["source"], subtrees)
+            consumer = _consumer_of(edge["target"], subtrees)
+        else:
+            continue  # governance, recommendations and evidence links are not delivery
+        provider, consumer = names.get(provider, provider), names.get(consumer, consumer)
+        if provider == consumer or provider not in active or consumer not in active:
+            continue
+        consumers[provider].add(consumer)
+        providers[consumer].add(provider)
+    readable = sum(bool(row.get("revision")) for row in active.values())
+    complete = (bool(full_inventory) and bool(active) and readable == len(active)
+                and all(row["category"] == "target" for row in active.values()) and not graph.get("findings"))
+    rows = []
+    for repo, row in sorted(active.items()):
+        reach = len(consumers[repo])
+        candidate = ("source" in row.get("roles", ()) or "catalog" in row.get("roles", ())
+                     or bool(row.get("entry_points", {}).get("candidates")))
+        review = ("verify_reuse_opportunities" if reach <= 1 and complete and candidate
+                  else "insufficient_inventory" if reach <= 1 and not complete and candidate
+                  else "not_requested")
+        rows.append({"repository": repo, "declared_consumer_count": reach,
+                     "declared_consumers": sorted(consumers[repo]),
+                     "declared_provider_count": len(providers[repo]),
+                     "declared_providers": sorted(providers[repo]),
+                     "runtime_calls": None, "activity_energy_eu": None,
+                     "runtime_state": "not_collected", "adoption_review": review})
+    return {"basis": "static_dependency_graph", "full_inventory": bool(full_inventory),
+            "declared_inventory_complete": complete, "repositories": len(active),
+            "readable_repositories": readable, "rows": rows}
+
+
+def metabolism_scenario(fleet, spec, *, revision, timeout=60):
+    """Explicit what-if only: delegate integration to the pinned FFSS simulator.
+
+    Use the existing detached-worktree executor, never the caller's dirty
+    FFSS checkout. The input is an FFSS tank/link spec, not observed calls.
+    Keep the native fixed-point result and its unit interpretation separate.
+    """
+    repo = "FluidFullSpeedSimulation"
+    if not isinstance(spec, dict):
+        raise ValueError("scenario must be an FFSS JSON object")
+    if not re.fullmatch(r"[0-9a-f]{40}", revision or ""):
+        raise ValueError("scenario requires a full FFSS commit SHA")
+    data = json.dumps(spec, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
+    result = {"basis": "hypothetical_scenario", "unit": "model_quantity",
+              "provider": repo, "revision": revision, "input_sha256": hashlib.sha256(data).hexdigest()}
+    if fleet.revision(repo, at=revision) != revision or fleet.on_main(repo, revision) is not True:
+        return dict(result, status="unavailable", reason="FFSS revision not verified on default branch")
+    # Pass the input as a file to avoid command-line length and quoting limits.
+    # Only retain the native conservation/stock summary, not large traces.
+    with tempfile.TemporaryDirectory(prefix="fleet-scenario-") as directory:
+        path = Path(directory) / "spec.json"
+        path.write_bytes(data)
+        command = ["{python}", "-S", "-c",
+                   "import json, sys; from fluidlib.moniac_engine import simulate; "
+                   "from fluidlib.fixedq import from_q; "
+                   "r = simulate(json.load(open(sys.argv[1], encoding='utf-8'))); "
+                   "out = {k: r[k] for k in ('steps', 'total_q', 'conservation_error_q', 'volumes_q')}; "
+                   "out['stocks'] = {k: from_q(int(v)) for k, v in r['volumes_q'].items()}; "
+                   "print(json.dumps(out, allow_nan=False))", str(path)]
+        ran = _isolated(fleet, repo, revision, [command], timeout=timeout)[0]
+    if ran.get("exit") != 0 or ran.get("head_changed"):
+        return dict(result, status="unavailable", reason="FFSS scenario execution not verified")
+    try:
+        native = json.loads(ran["stdout"])
+    except (KeyError, ValueError):
+        return dict(result, status="unavailable", reason="FFSS scenario summary missing or truncated")
+    if not isinstance(native, dict) or not {"steps", "total_q", "conservation_error_q", "volumes_q", "stocks"} <= native.keys():
+        return dict(result, status="unavailable", reason="FFSS scenario summary incomplete")
+    return dict(result, status="success", result=native)
+
+
 def report(fleet, *, previous=None, changed=None, tests=None, listing=None, snapshot=None, evidence=True):
     """targets + graph + plan (+ test rows) with counts, staleness, the diff to previous and what remains.
 
@@ -1695,6 +1795,7 @@ def report(fleet, *, previous=None, changed=None, tests=None, listing=None, snap
         "counts": {s: sum(r["status"] == s for r in current) for s in STATUSES},
         "cache": dict(fleet.stats), "unavailable": dict(sorted(fleet.unavailable.items())),
     }
+    result["metabolism"] = repository_metabolism(discovery, graph, full_inventory=listing is not None and not fleet.only)
     facts = compress_rows(current)
     result["facts"] = facts
     result["remaining"] = remaining(result, previous)
@@ -1999,6 +2100,22 @@ def render(result, fmt="text", *, sections=SECTIONS["report"]):
                for m in g["mutual"] if m["kind"] == "code" or sections == SECTIONS["graph"]])
         table(("", "execution cycle"), [("⭕", " → ".join(c)) for c in g["cycles"]])
         table(("", "repository", "finding", "detail"), [("❔", f["repository"], f["kind"], f["detail"]) for f in g["findings"]])
+    if "graph" in sections and "metabolism" in result:
+        m = result["metabolism"]
+        head(f"Repository metabolism: declared delivery (not runtime calls) · {m['readable_repositories']}/{m['repositories']} readable")
+        table(("repository", "declared consumers", "declared providers", "activity EU", "review"),
+              [(r["repository"], r["declared_consumer_count"], r["declared_provider_count"],
+                "unknown", r["adoption_review"]) for r in sorted(m["rows"],
+                    key=lambda row: (row["declared_consumer_count"], row["repository"]))])
+        scenario = m.get("scenario")
+        if scenario:
+            head(f"FFSS what-if (not observation) · {scenario['status']} · {scenario['revision'][:12]}")
+            if scenario["status"] == "success":
+                native = scenario["result"]
+                table(("stock", "model quantity"), sorted(native["stocks"].items()))
+                lines.append(f"Conservation error (native fixed point): {native['conservation_error_q']}")
+            else:
+                lines.append(scenario["reason"])
     if "impact" in sections and "impact" in result:
         i = result["impact"]
         direct = sorted(k for k, v in i["repositories"].items() if v["direct"])
@@ -2287,7 +2404,8 @@ def _registration_main(argv=None):
     parser = argparse.ArgumentParser(description="Read-only vendor fleet registration plan "
                                      f"(fleet commands: {', '.join(COMMANDS)}; see --help of each).")
     parser.add_argument("--catalog", default="vendor-catalog.json",help="parent vendor catalog JSON (default: %(default)s)")
-    parser.add_argument("--registry", default="vendor-consumers.json",help="vendor consumer registry JSON (default: %(default)s)")
+    registry_api = _sibling("vendor_consumers")
+    parser.add_argument("--registry", default=registry_api.REGISTRY_PATH,help="vendor consumer registry (default: %(default)s)")
     parser.add_argument("--consumer", action="append", default=[],help="limit the plan to this consumer repository (repeatable)")
     parser.add_argument("--fail-on-missing", action="store_true",
                         help="exit 1 for unregistered non-skipped source candidates")
@@ -2296,7 +2414,7 @@ def _registration_main(argv=None):
     args = parser.parse_args(argv)
     try:
         cat = json.loads(Path(args.catalog).read_text(encoding="utf-8"))
-        reg = json.loads(Path(args.registry).read_text(encoding="utf-8"))
+        reg = registry_api.load_registry(args.registry)
         result = plan(cat, reg, active_consumers=args.consumer or None)
         encoded = json.dumps(result, indent=2, ensure_ascii=False)
         if args.out:
@@ -2358,6 +2476,8 @@ def _fleet_parser():
         jobs(p, 4)
         if name == "report":
             p.add_argument("--with-tests", action="store_true", help="also run the selected tests")
+            p.add_argument("--reuse-scenario", metavar="FILE", help="explicit hypothetical FFSS tank/link JSON spec (local report only)")
+            p.add_argument("--ffss-revision", metavar="SHA", help="full verified FFSS default-branch SHA for --reuse-scenario")
             p.add_argument("--previous", metavar="FILE", help="previous report JSON (diff, carried test rows)")
             p.add_argument("--changed", action="append", default=[], metavar="REPO:PATH",help="limit to these changed sources, REPO:PATH (repeatable)")
     p = sub.add_parser("query", help="🔎 ask the published graph: deps REPO · who NAME|ID · facts [TEXT]; no checkouts needed",
@@ -2402,6 +2522,8 @@ def main(argv=None):
         if snapshot is not None and snapshot.get("schema") != "parent-audit/1":
             raise ValueError("--audit expects a parent-audit/1 snapshot (ci_status data.json)")
         if args.command == "report":
+            if bool(args.reuse_scenario) != bool(args.ffss_revision):
+                raise ValueError("--reuse-scenario and --ffss-revision must be supplied together")
             previous = json.loads(Path(args.previous).read_text(encoding="utf-8")) if args.previous else None
             tests = None
             if args.with_tests:
@@ -2412,6 +2534,14 @@ def main(argv=None):
             result = report(fleet, previous=previous, changed=args.changed or None, tests=tests, snapshot=snapshot,
                             evidence=not args.no_evidence)
             code = 1 if args.check and result["remaining"] else 0
+            if args.reuse_scenario:
+                spec = json.loads(Path(args.reuse_scenario).read_text(encoding="utf-8"))
+                scenario = metabolism_scenario(fleet, spec, revision=args.ffss_revision, timeout=args.timeout)
+                result["metabolism"]["scenario"] = scenario
+                result["cache"] = dict(fleet.stats)
+                result["unavailable"] = dict(sorted(fleet.unavailable.items()))
+                if scenario["status"] != "success":
+                    code = 1
         else:
             discovery = discover(fleet, records)
             result = {"schema": REPORT_SCHEMA, "generated_at": now(), "command": args.command, "targets": discovery}

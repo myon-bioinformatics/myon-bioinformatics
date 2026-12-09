@@ -2,10 +2,11 @@
 
 This directory is the canonical source for repository-level agent guidance shared across `myon-bioinformatics` projects.
 
-- `AGENTS.md`: common repository guidance for coding agents.
+- `agents/<Repo>.md`: each child's whole AGENTS.md, written here: the parent AGENTS.md's common head, then the
+  child's own 🎯 role and boundaries. The child locks it (`vendor.lock.json`, follows main).
 - `CLAUDE.md`: imports `AGENTS.md` for Claude Code.
 
-Repository-local copies may add project-specific requirements, but shared rules should be changed here first to avoid drift. If a local rule intentionally conflicts with a shared rule, document the reason next to the local override so the deviation is explicit and reviewable.
+A child's own requirements are its 🎯 section in `agents/<Repo>.md`, written here like the shared head; a child never keeps a local override. Change the head in the parent's `AGENTS.md` and every `agents/*.md` together (`tests/test_vendor_consumers.py` checks that each opens with it).
 
 Reusable GitHub Actions live in `.github/workflows/`:
 

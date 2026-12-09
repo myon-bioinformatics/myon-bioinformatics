@@ -1849,6 +1849,36 @@ def test_plotly_min_svg_is_deterministic_and_meiryo(tmp_path):
     assert {t.get("font-family") for t in _svg_tree(fig).iter(_SVG + "text")} == {"serif"}
 
 
+def test_plotly_min_inline_svg_clip_ids_are_scoped_to_each_figure(tmp_path):
+    import xml.etree.ElementTree as ET
+
+    pm = _plotly_min()
+    # Two inline plots of different heights: a duplicate clip ID can clip the
+    # lower bars of the taller plot to the first plot's shorter rectangle.
+    first = pm.Figure(pm.Bar(x=["A", "B"], y=[1, 2]), {"width": 480, "height": 320})
+    second = pm.Figure(pm.Bar(x=[1] * 7, y=list("abcdefg"), orientation="h"),
+                       {"width": 480, "height": 376})
+    images = [first.to_image(id_prefix="distance"), second.to_image(id_prefix="kinds")]
+    root = ET.fromstring(b"<div>" + b"".join(images) + b"</div>")
+    clips = {node.get("id"): node.find(_SVG + "rect") for node in root.iter(_SVG + "clipPath")}
+    assert list(clips) == ["distance-plot-area-0", "kinds-plot-area-0"]
+    assert float(clips["distance-plot-area-0"].get("height")) < float(clips["kinds-plot-area-0"].get("height"))
+    for fig, prefix, data, element in zip((first, second), ("distance", "kinds"), images, root):
+        assert data == fig.to_image(id_prefix=prefix)
+        assert data.replace((prefix + "-plot-area-").encode(), b"plot-area-") == fig.to_image()
+        refs = {node.get("clip-path") for node in element.iter() if node.get("clip-path")}
+        assert refs == {"url(#" + prefix + "-plot-area-0)"}
+        clip = clips[prefix + "-plot-area-0"]
+        bottom = float(clip.get("y")) + float(clip.get("height"))
+        points = [node for node in element.iter(_SVG + "rect") if node.get("class") == "point"]
+        assert points and all(float(node.get("y")) + float(node.get("height")) <= bottom + .02 for node in points)
+    for invalid in ("a b", 'a"b', "1bad", "#x", "a)", None):
+        with pytest.raises(ValueError, match="id_prefix"):
+            second.to_image(id_prefix=invalid)
+    second.write_image(tmp_path / "scoped.svg", id_prefix="kinds")
+    assert (tmp_path / "scoped.svg").read_bytes() == images[1]
+
+
 def test_plotly_min_pie_and_donut_geometry():
     pm = _plotly_min()
     layout = {"width": 400, "height": 400, "margin": {"l": 0, "r": 0, "t": 0, "b": 0},

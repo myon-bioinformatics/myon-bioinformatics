@@ -170,7 +170,7 @@ def fetch_lock(repository, path, *, ref):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--catalog", default="vendor-catalog.json",help="parent vendor catalog JSON (default: %(default)s)")
-    parser.add_argument("--registry", default="vendor-consumers.json",help="vendor consumer registry JSON (default: %(default)s)")
+    parser.add_argument("--registry", default=vendor_consumers.REGISTRY_PATH,help="vendor consumer registry (default: %(default)s)")
     parser.add_argument("--review", help="review evidence JSON; stale/unpinned reviews never approve enrollment")
     parser.add_argument("--consumer", action="append", required=True,help="consumer repository to reconcile, OWNER/REPO (repeatable)")
     inputs = parser.add_mutually_exclusive_group()
@@ -185,7 +185,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         catalog = json.loads(Path(args.catalog).read_text(encoding="utf-8"))
-        registry = json.loads(Path(args.registry).read_text(encoding="utf-8"))
+        registry = vendor_consumers.load_registry(args.registry)
         evidence = (json.loads(Path(args.review).read_text(encoding="utf-8"))
                     if args.review else None)
         validated = vendor_consumers.validate(registry)
