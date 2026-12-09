@@ -725,6 +725,31 @@ class ProviderMainVerificationTests(unittest.TestCase):
                 report, _, _ = self.observe(discovery, workflow, run, jobs)
                 self.assertNotEqual(report["state"], "success")
 
+    def test_forward_ancestry_uses_each_distinct_locked_sha_once(self):
+        old, other = "b" * 40, "c" * 40
+        locked = [old, other, old, self.sha]
+        calls = []
+
+        def compare(repo, base, head, **kwargs):
+            calls.append((repo, base, head))
+            return {"schema": "gh-identity-compare/1", "repository": repo,
+                    "base": base, "head": head, "base_sha": base, "merge_base_sha": base,
+                    "status": "ahead", "ahead_by": 1, "behind_by": 0}
+
+        with patch.object(ci.ghi, "compare_refs", side_effect=compare):
+            report = ci.verify_provider_advance(self.provider, self.sha, locked)
+        self.assertEqual(report["state"], "success")
+        self.assertEqual(set(report["verified_ancestors"]), set(locked))
+        self.assertEqual(calls, [(self.provider, sha, self.sha) for sha in (old, other)])
+        for status in ("behind", "diverged", "identical"):
+            with self.subTest(status=status), patch.object(ci.ghi, "compare_refs",
+                    return_value={"schema": "gh-identity-compare/1", "repository": self.provider,
+                                  "base": old, "head": self.sha, "base_sha": old,
+                                  "merge_base_sha": old, "status": status, "ahead_by": 0, "behind_by": 1}):
+                report = ci.verify_provider_advance(self.provider, self.sha, [old])
+                self.assertNotEqual(report["state"], "success")
+                self.assertEqual(report["verified_ancestors"], [])
+
     def test_verified_parent_is_exact_and_never_rolls_back(self):
         parent, old = "b" * 40, "c" * 40
         commit = {"sha": self.sha, "parents": [{"sha": parent}]}

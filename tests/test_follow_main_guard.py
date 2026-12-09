@@ -212,15 +212,19 @@ class FollowMainGuardTests(unittest.TestCase):
         self.initial = self.remote_head()
         proof = {"repository": repository, "head_sha": new["commit"], "event": "push",
                  "state": "success", "run_id": 7, "attempt": 1, "required_jobs": ["regression"]}
+        advance = {"repository": repository, "head_sha": new["commit"], "state": "success",
+                   "verified_ancestors": [old["commit"]]}
         receipt = {"repository": repository, "head_sha": new["commit"], "decision": "admitted",
-                   "verification": proof, "files": [new]}
-        for case in ("missing", "different_blob", "bad_bytes", "exact"):
+                   "verification": proof, "advance": advance, "files": [new]}
+        for case in ("missing", "different_blob", "bad_bytes", "stale_ancestry", "exact"):
             with self.subTest(case=case):
                 git(self.repo, "reset", "--hard", self.initial)
                 place(new, "bad\n" if case == "bad_bytes" else "new\n")
                 evidence = [] if case == "missing" else [receipt]
                 if case == "different_blob":
                     evidence = [dict(receipt, files=[dict(new, sha256="0" * 64)])]
+                if case == "stale_ancestry":
+                    evidence = [dict(receipt, advance=dict(advance, verified_ancestors=["3" * 40]))]
                 (self.root / "follow.json").write_text(json.dumps({"upstream_ci": evidence}))
                 p, audit = self.run_gate()
                 if case == "exact":
