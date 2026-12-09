@@ -63,9 +63,9 @@ can import them), and extra command names on one entry:
 ```sh
 python tools/uv_tool_build.py nagoyaction.py --out out \
   --module local_forge.py --module localci.py
-python tools/uv_tool_build.py sakanalytics.py --out out \
-  --script sakanalytics-boundary=sakanalytics
 ```
+
+SakAnalytics now ships its public entry and `sakalib` through its own `pyproject.toml`; use `uv tool install .` from its checkout, not the single-file builder.
 
 Passing a second file as an entry still gives it its own command (`local_forge.py` →
 `local_forge`). `--script` can also point at a `--module` file when a second command

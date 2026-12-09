@@ -50,6 +50,6 @@ For every feature PR, include a concise **RFP / responsibility placement** note:
 
 ## 🎯 SakAnalytics: own role and boundaries
 
-- 🎯 Role: statistics of one declared population: success rates, unobserved counts, time (`sakanalytics.py`: `observed_proportion`, `weighted_observed_proportion`, `observed_density`, `describe`; specialists in `sakalib/`).
+- 🎯 Role: statistics of one declared population: success rates, unobserved counts, time (`sakanalytics.py`: public API/CLI; `sakalib/metrics.py`: `observed_proportion`, `weighted_observed_proportion`, `observed_density`, `describe`; specialists in `sakalib/`).
 - ✅ Required when: results are aggregated. Weights and pass/fail policy are declared by the caller.
 - 🚫 Not here: raw observation and mutation probes (xprobe), proposition verdicts (PythDRagoras).
