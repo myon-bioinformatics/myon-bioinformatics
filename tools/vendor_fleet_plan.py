@@ -107,7 +107,7 @@ __all__ = ["plan", "Fleet", "load_records", "discover", "build_graph", "parse_no
            "discover_tests", "test_jobs", "execute", "apply_plan", "report", "remaining", "diff_reports", "render",
            "node_class", "check_shapes", "compress_rows", "expand_facts", "kept_identifiers", "to_jsonld", "load_graph",
            "query", "query_deps", "query_who", "query_facts", "query_why", "query_reverify", "render_query", "unittest_worker",
-           "impact_view", "why", "collect_evidence", "EVIDENCE_KINDS", "repository_metabolism", "metabolism_scenario", "observe_reuse", "main"]
+           "impact_view", "why", "collect_evidence", "EVIDENCE_KINDS", "repository_metabolism", "metabolism_scenario", "observe_reuse", "metabolism_regions", "main"]
 
 
 def _sibling(name):
@@ -1876,6 +1876,124 @@ def observe_reuse(fleet, discovery, graph, consumer, script, *, observer_revisio
     return dict(result, status="success", rows=ran["capture"])
 
 
+def metabolism_regions(fleet, metabolism, records, *, revision, timeout=60):
+    """Local advisory 3x3 map of caller-reconciled comparable observation counts.
+
+    One window record followed by one row per declared cohort member. Null
+    means unobserved; references are required for known counts but are not
+    authenticated here. No automatic issue creation or loss inference.
+    """
+    if not re.fullmatch(r"[0-9a-f]{40}", revision or ""):
+        raise ValueError("map requires a full SakAnalytics commit SHA")
+    if not records or not isinstance(records[0], dict):
+        raise ValueError("map requires a window record")
+    window, *observations = records
+    if (window.get("kind") != "window" or window.get("schema") != "fleet-metabolism-map/1"
+            or window.get("update_scope") != "merged_prs"
+            or not isinstance(window.get("usage_scope"), str) or not window["usage_scope"].strip()):
+        raise ValueError("map requires declared merged-PR and comparable usage scopes")
+    start, end = (datetime.date.fromisoformat(window[key]) for key in ("start", "end"))
+    if start >= end or start.isoformat() != window["start"] or end.isoformat() != window["end"]:
+        raise ValueError("map requires an increasing UTC date window [start,end)")
+    allowed = {r["repository"] for r in metabolism["rows"]}
+    cohort = {}
+    counts = ("merged_prs", "function_entries", "eligible_opportunities")
+    for row in observations:
+        if not isinstance(row, dict) or row.get("kind") != "repository":
+            raise ValueError("map requires repository records")
+        name = row.get("repository")
+        if not isinstance(name, str) or name not in allowed or name in cohort:
+            raise ValueError("map requires unique repositories in the active inventory")
+        for key in counts:
+            value = row.get(key)
+            if value is not None:
+                if type(value) is not int or not 0 <= value <= 2**53 - 1:
+                    raise ValueError("map counts must be nonnegative exact integers or null")
+                evidence = row.get(key + "_evidence")
+                if not isinstance(evidence, str) or not evidence.strip():
+                    raise ValueError("known count requires an evidence reference")
+        cohort[name] = {key: row.get(key) for key in counts}
+        cohort[name]["evidence"] = {key: row[key + "_evidence"] for key in counts if row.get(key) is not None}
+    if not cohort:
+        raise ValueError("map requires a nonempty declared cohort")
+    request = {"pairs": [[name, row["function_entries"], row["merged_prs"]]
+                         for name, row in sorted(cohort.items())],
+               "x_cuts": window.get("usage_cuts"), "y_cuts": window.get("update_cuts")}
+    result = {"basis": "caller_reconciled_comparable_counts", "scope": "local_advisory",
+              "window": {"start": start.isoformat(), "end": end.isoformat(), "timezone": "UTC"},
+              "update_scope": "merged_prs", "usage_scope": window["usage_scope"],
+              "provider_revision": revision, "cohort_size": len(cohort), "outside_cohort": len(allowed - cohort.keys()),
+              "input_sha256": hashlib.sha256(json.dumps(records, sort_keys=True, separators=(",", ":"),
+                                                         allow_nan=False).encode("utf-8")).hexdigest()}
+    repo = "SakAnalytics"
+    if fleet.revision(repo, at=revision) != revision or fleet.on_main(repo, revision) is not True:
+        return dict(result, status="unavailable", reason="SakAnalytics revision not verified")
+    with tempfile.TemporaryDirectory(prefix="fleet-regions-") as directory:
+        path, out = (Path(directory) / name for name in ("request.json", "summary.json"))
+        path.write_text(json.dumps(request, allow_nan=False), encoding="utf-8")
+        command = ["{python}", "-S", "-c",
+                   "import json, sys; from pathlib import Path; from sakanalytics import paired_band_summary; "
+                   "r = paired_band_summary(**json.loads(Path(sys.argv[1]).read_text(encoding='utf-8'))); "
+                   "Path(sys.argv[2]).write_text(json.dumps(r, allow_nan=False), encoding='utf-8')", str(path), str(out)]
+        ran = _isolated(fleet, repo, revision, [command], timeout=timeout)[0]
+        if ran.get("exit") != 0 or ran.get("head_changed") is not False or not out.is_file():
+            return dict(result, status="unavailable", reason="SakAnalytics map execution not verified")
+        summary = json.loads(out.read_text(encoding="utf-8"))
+    if not isinstance(summary, dict) or not isinstance(summary.get("rows"), list):
+        return dict(result, status="unavailable", reason="SakAnalytics map summary incomplete")
+    if sorted((r["id"], r["x"], r["y"]) for r in summary["rows"]) != [tuple(p) for p in request["pairs"]]:
+        return dict(result, status="unavailable", reason="SakAnalytics map rows do not match the cohort")
+    compare = _sibling("repo_cli").load_cli_args().load_vendored(
+        "fleet_pythdragoras_conditions", ROOT / "vendor/pythdragoras_conditions.py").compare_conditions
+    # Policy belongs here, not in the statistics or drawing providers.
+    regions = {
+        ("low", "high"): ("NW", "review_investment_and_adoption"),
+        ("middle", "high"): ("N", "expand_applicable_adoption"),
+        ("high", "high"): ("NE", "monitor_change_impact"),
+        ("low", "middle"): ("W", "review_role_and_api"),
+        ("middle", "middle"): ("C", "monitor"),
+        ("high", "middle"): ("E", "maintain_supply"),
+        ("low", "low"): ("SW", "review_dormancy_and_need"),
+        ("middle", "low"): ("S", "maintain_mature_capability"),
+        ("high", "low"): ("SE", "protect_stable_infrastructure"),
+    }
+    classified = []
+    for row in summary["rows"]:
+        name = row["id"]
+        facts = dict(row, **cohort[name])
+        region, advice = regions.get((row["x_band"], row["y_band"]), (None, "collect_comparable_evidence"))
+        if row["state"] != "classified":
+            region, advice = None, "collect_comparable_evidence"
+        verdicts = compare(facts, {
+            "low_usage": {"col": "x_band", "op": "==", "value": "low"},
+            "zero_usage": {"col": "function_entries", "op": "==", "value": 0},
+            "applicable_opportunities": {"col": "eligible_opportunities", "op": ">", "value": 0},
+        })
+        request_code = None
+        if region and (verdicts["low_usage"] is True or verdicts["zero_usage"] is True):
+            if verdicts["applicable_opportunities"] is True:
+                request_code = "investigate_reuse_gap"
+            elif verdicts["applicable_opportunities"] is None:
+                request_code = "verify_reuse_opportunities"
+            else:
+                request_code = "no_applicable_opportunities"
+        classified.append(dict(facts, region=region, recommendation=advice, predicates=verdicts,
+                               review_request=request_code))
+    summary["rows"] = classified
+    points = [r for r in classified if r["region"] is not None]
+    figure = None
+    if points:
+        figure = {"kind": "series", "args": {
+            "x": [r["x"] for r in points], "y": [r["y"] for r in points],
+            "point_labels": [r["id"] for r in points], "mode": "markers",
+            "x_title": "Observed ordinary frame entries", "y_title": "Merged PRs",
+            "title": "Repository metabolism (declared cohort)",
+            "x_guides": [summary["x_axis"][k] for k in ("lower", "center", "upper")],
+            "y_guides": [summary["y_axis"][k] for k in ("lower", "center", "upper")],
+        }}
+    return dict(result, status="success", summary=summary, figure_recipe=figure)
+
+
 def report(fleet, *, previous=None, changed=None, tests=None, listing=None, snapshot=None, evidence=True):
     """targets + graph + plan (+ test rows) with counts, staleness, the diff to previous and what remains.
 
@@ -2228,6 +2346,20 @@ def render(result, fmt="text", *, sections=SECTIONS["report"]):
                        for r in observation["rows"]])
             else:
                 lines.append(observation["reason"])
+        regions = m.get("regions")
+        if regions:
+            head(f"Nine regions (local advisory, caller-reconciled) · {regions['status']}")
+            if regions["status"] == "success":
+                summary = regions["summary"]
+                table(("updates / usage", *summary["bands"]),
+                      [(label, *counts) for label, counts in reversed(list(zip(summary["bands"], summary["matrix"])))])
+                table(("repository", "usage", "updates", "region", "review request"),
+                      [(r["id"], r["x"], r["y"], r["region"] or "unknown", r["review_request"] or r["recommendation"])
+                       for r in summary["rows"]])
+                if md and regions["figure_recipe"] is not None:
+                    lines.extend(["", "```dragowing-figure", json.dumps(regions["figure_recipe"], ensure_ascii=False), "```"])
+            else:
+                lines.append(regions["reason"])
         scenario = m.get("scenario")
         if scenario:
             head(f"FFSS what-if (not observation) · {scenario['status']} · {scenario['revision'][:12]}")
@@ -2601,6 +2733,8 @@ def _fleet_parser():
             p.add_argument("--ffss-revision", metavar="SHA", help="full verified FFSS default-branch SHA for --reuse-scenario")
             p.add_argument("--observe-reuse", metavar="REPO:SCRIPT", help="run one explicit tracked Python script with xprobe")
             p.add_argument("--xprobe-revision", metavar="SHA", help="full verified xprobe SHA for --observe-reuse")
+            p.add_argument("--metabolism-map", metavar="JSONL", help="explicit comparable counts and evidence references")
+            p.add_argument("--sak-revision", metavar="SHA", help="full verified SakAnalytics SHA for --metabolism-map")
             p.add_argument("--previous", metavar="FILE", help="previous report JSON (diff, carried test rows)")
             p.add_argument("--changed", action="append", default=[], metavar="REPO:PATH",help="limit to these changed sources, REPO:PATH (repeatable)")
     p = sub.add_parser("query", help="🔎 ask the published graph: deps REPO · who NAME|ID · facts [TEXT]; no checkouts needed",
@@ -2649,6 +2783,8 @@ def main(argv=None):
                 raise ValueError("--reuse-scenario and --ffss-revision must be supplied together")
             if bool(args.observe_reuse) != bool(args.xprobe_revision):
                 raise ValueError("--observe-reuse and --xprobe-revision must be supplied together")
+            if bool(args.metabolism_map) != bool(args.sak_revision):
+                raise ValueError("--metabolism-map and --sak-revision must be supplied together")
             previous = json.loads(Path(args.previous).read_text(encoding="utf-8")) if args.previous else None
             tests = None
             if args.with_tests:
@@ -2675,6 +2811,16 @@ def main(argv=None):
                 result["cache"] = dict(fleet.stats)
                 result["unavailable"] = dict(sorted(fleet.unavailable.items()))
                 if observed["status"] != "success":
+                    code = 1
+            if args.metabolism_map:
+                with Path(args.metabolism_map).open(encoding="utf-8") as stream:
+                    records = [json.loads(line) for line in stream if line.strip()]
+                regions = metabolism_regions(fleet, result["metabolism"], records,
+                                             revision=args.sak_revision, timeout=args.timeout)
+                result["metabolism"]["regions"] = regions
+                result["cache"] = dict(fleet.stats)
+                result["unavailable"] = dict(sorted(fleet.unavailable.items()))
+                if regions["status"] != "success":
                     code = 1
         else:
             discovery = discover(fleet, records)
