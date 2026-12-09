@@ -52,8 +52,15 @@ def pswb_migration(snapshot, fetch):
     parent_sha = integrations[ci.OWNER].get('head_sha')
     result['registry_main'] = parent_sha
     try:
-        content = fetch(f'/repos/{ci.OWNER}/{ci.OWNER}/contents/{vendor_consumers.REGISTRY_PATH}?ref={parent_sha}')
-        registry = vendor_consumers.parse_registry(base64.b64decode(content['content']))['consumers']
+        root = f'/repos/{ci.OWNER}/{ci.OWNER}/contents'
+        listing = fetch(f'{root}?ref={parent_sha}')
+        if not isinstance(listing, list):
+            raise ValueError('invalid parent root listing')
+        registry_path = vendor_consumers.revision_registry_path(
+            {item['path'] for item in listing if item['type'] == 'file'})
+        content = fetch(f'{root}/{registry_path}?ref={parent_sha}')
+        registry = vendor_consumers.parse_revision_registry(
+            base64.b64decode(content['content']), registry_path)['consumers']
         result['registry_blob'] = content['sha']
     except (ValueError, KeyError, RuntimeError, OSError, TypeError):
         registry = None
@@ -204,7 +211,8 @@ def ensure_complete(snapshot):
     if snapshot.get('schema') != 'parent-audit/1' or not snapshot.get('repositories'):
         raise ValueError('invalid or empty audit scope')
     if snapshot.get('errors') or snapshot.get('truncated'):
-        raise ValueError('incomplete audit; current deployment will be retained')
+        raise ValueError(f"incomplete audit: {len(snapshot.get('errors', []))} observation errors, "
+                         f"{len(snapshot.get('truncated', []))} truncated inventories")
     if len({r['id'] for r in snapshot['records']}) != len(snapshot['records']):
         raise ValueError('duplicate audit identities')
     for r in snapshot['records']:
@@ -533,7 +541,9 @@ def main(argv=None):
                          fleet=None if args.no_fleet else produce, observe_details=True,
                          pages_links_manifest=args.pages_links_manifest)
     except (OSError, ValueError, RuntimeError, KeyError) as exc:
-        print(f'audit build failed: {type(exc).__name__}; deployment retained', file=sys.stderr)
+        # Reuse the public audit's bounded, token-redacted error detail; keep the
+        # failure boundary and existing deployment unchanged.
+        print(f'audit build failed: {type(exc).__name__}: {ci._detail(exc)}; deployment retained', file=sys.stderr)
         return 2
     print(json.dumps({'generated_at': snapshot['generated_at'], 'summary': snapshot['summary'], 'output': args.out}))
     return 0

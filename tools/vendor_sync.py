@@ -3119,7 +3119,7 @@ def promote(manifest, root, *, get=_get):
 # in the existing checked subprocess helper. Only the event's exact base SHA
 # is accepted, not a moving branch name or a user-supplied Git expression.
 _PARENT_CI_PATHS = frozenset({
-    "child-heads.json", "vendor-consumers.json", "tools/vendor_consumers.py",
+    "child-heads.json", "vendor-consumers.jsonl", "tools/vendor_consumers.py",
     "vendor-catalog.json", "vendor_sync.py", "vendor.lock.json",
     "templates/vendor-child-ci.workflow.yml", "templates/parent-pr.ref.json",
     "tests/test_parent_ci_api_recovery.py", "tests/test_vendor_public_fetch_retry.py",
@@ -3144,9 +3144,8 @@ def parent_child_ci_scope(root, sha):
 
 
 def parent_ci_base_registry(root, sha):
-    argv, sha = _parent_ci_base(root, sha)
     import vendor_consumers
-    return vendor_consumers.parse_registry(_git_run(argv + ["show", sha + ":" + vendor_consumers.REGISTRY_PATH]))
+    return vendor_consumers.read_git_registry(root, sha)[1]
 
 
 def main(argv=None, *, get=_get):
@@ -3194,7 +3193,7 @@ def main(argv=None, *, get=_get):
     parser.add_argument("--pr-base-sha", help="Exact PR event base commit for scope and registry")
     parser.add_argument("--scope-output", help="GitHub step output for parent-child-ci-scope")
     parser.add_argument("--base-registry",
-                        help="PR base vendor-consumers.json; entries this PR only adds to an "
+                        help="PR base registry; entries this PR only adds to an "
                              "existing locked child are reported as pending enrollment")
     parser.add_argument("--only", action="append", default=[], metavar="DESTINATION",
                         help="update: resolve only these locked destinations (repeatable)")

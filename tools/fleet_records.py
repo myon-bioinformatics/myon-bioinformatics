@@ -577,7 +577,7 @@ def _generated(rel, fleet, repo, rev, files):
     return produced
 
 
-def collect(fleet, discovery, edges, *, registry=None, snapshot=None, limit=LIMIT):
+def collect(fleet, discovery, edges, *, registry=None, registry_path=None, snapshot=None, limit=LIMIT):
     """All relations the readable repositories' own records support, plus tested_by for the files they reach."""
     rel = Relations(limit)
     names = canonical_names(discovery)
@@ -673,6 +673,9 @@ def collect(fleet, discovery, edges, *, registry=None, snapshot=None, limit=LIMI
         if "BrowserTestKit" in {split(e["source"])[0] for e in edges if split(e["target"])[0] == repo} \
                 and not any(k.startswith("receipt:") for k in rel.coverage.get(repo, {})):
             rel.cover(repo, "receipt", "not_collected")  # uses the browser kit, keeps no receipt: never a success
+    if registry_path is None:
+        from vendor_consumers import REGISTRY_PATH
+        registry_path = REGISTRY_PATH
     for consumer in (registry or {}).get("consumers", []):
         ci = consumer.get("locked_ci")
         repo = short(consumer["repository"])
@@ -682,7 +685,7 @@ def collect(fleet, discovery, edges, *, registry=None, snapshot=None, limit=LIMI
         data = fleet.read(repo, readable[repo]["revision"], ci["workflow"]) if ci["workflow"] in files else None
         compare = "unknown" if data is None else "match" if sha256(data) == ci["sha256"] else "different"
         for path in sorted(copies.get(repo, ())):
-            rel.add("tested_by", f"{repo}:{path}", f"{repo}:{ci['workflow']}", f"{PARENT}:vendor-consumers.json",
+            rel.add("tested_by", f"{repo}:{path}", f"{repo}:{ci['workflow']}", f"{PARENT}:{registry_path}",
                     method="locked_ci", compare=compare)
     if snapshot:
         pr_relations(rel, snapshot, names)

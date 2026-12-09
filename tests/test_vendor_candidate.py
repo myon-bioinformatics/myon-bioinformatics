@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 import vendor_candidate as candidate
+import vendor_consumers as consumers
 import vendor_sync as sync
 
 OLD = '1' * 40
@@ -148,8 +149,8 @@ def test_topology_skip_missing_enrollment_and_no_tests(fixture):
 
 def test_cli_reserves_output_and_writes_unverified_receipt(fixture, tmp_path):
     root, catalog, registry = fixture
-    cp, rp = tmp_path / 'catalog.json', tmp_path / 'registry.json'
-    cp.write_text(json.dumps(catalog)); rp.write_text(json.dumps(registry))
+    cp, rp = tmp_path / 'catalog.json', tmp_path / 'registry.jsonl'
+    cp.write_text(json.dumps(catalog)); rp.write_text(consumers.dumps_jsonl(registry), encoding="utf-8")
     args = ['--root', str(root), '--catalog', str(cp), '--registry', str(rp),
             '--consumer', 'owner/consumer', '--repository', 'owner/example', '--source', 'example.py',
             '--output', str(tmp_path / 'result')]

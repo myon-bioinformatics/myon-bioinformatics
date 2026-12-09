@@ -8,7 +8,7 @@ on:
       - "tools/vendor_consumers.py"
       - "tools/vendor_sync.py"
       - "vendor-catalog.json"
-      - "vendor-consumers.json"
+      - "vendor-consumers.jsonl"
       - "vendor.lock.json"
       - "vendor/**"
       - "tools/gh_ops.py"

@@ -2,6 +2,7 @@
 import copy
 import io
 import json
+import os
 from pathlib import Path
 import tarfile
 import tempfile
@@ -46,6 +47,25 @@ class IntegrationSummaryTests(unittest.TestCase):
 
 
 class PublicationTests(unittest.TestCase):
+    def test_cli_failure_retains_deployment_and_reports_redacted_detail(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / 'dist'
+            out.mkdir()
+            (out / 'index.html').write_text('old')
+            err = io.StringIO()
+            failure = ci.ghi.Error('permission_or_rate_limit')
+            with patch.object(build, 'build', side_effect=failure), patch('sys.stderr', err):
+                self.assertEqual(build.main(['--out', str(out)]), 2)
+            self.assertIn('Error: permission_or_rate_limit; deployment retained', err.getvalue())
+            err = io.StringIO()
+            with patch.dict(os.environ, {'GH_TOKEN': 'gh-secret-test', 'GITHUB_TOKEN': 'github-secret-test'}), \
+                    patch.object(build, 'build', side_effect=ValueError('gh-secret-test\ngithub-secret-test')), \
+                    patch('sys.stderr', err):
+                self.assertEqual(build.main(['--out', str(out)]), 2)
+            self.assertNotIn('secret-test', err.getvalue())
+            self.assertIn('ValueError: *** ***; deployment retained', err.getvalue())
+            self.assertEqual((out / 'index.html').read_text(), 'old')
+
     def test_404_only_is_optional_and_other_http_errors_stop_build(self):
         for code in (404,403,429,503):
             with self.subTest(code=code), patch.object(build.urllib.request,'urlopen',side_effect=urllib.error.HTTPError('https://example.test',code,'error',None,None)):
@@ -317,10 +337,17 @@ class PswbMigrationTests(unittest.TestCase):
             return {'sha': 'b' * 40, 'content': base64.b64encode(json.dumps(value).encode()).decode()}
         def fetch(path):
             calls.append(path)
-            if '/contents/vendor-consumers.json' in path:
+            if '/contents?ref=' in path:
+                return [{'path': build.vendor_consumers.REGISTRY_PATH, 'type': 'file'}]
+            if f'/contents/{build.vendor_consumers.REGISTRY_PATH}' in path:
                 if registry_error:
                     raise RuntimeError('unavailable')
-                return encoded({'consumers': []})
+                doc = {'schema': 'vendor-consumers/1', 'consumers': [{
+                    'repository': 'owner/consumer', 'lock': 'vendor.lock.json',
+                    'entries': [{'repository': 'owner/tool', 'source': 'tool.py',
+                                 'destination': 'vendor/tool.py'}]}]}
+                return {'sha': 'b' * 40, 'content': base64.b64encode(
+                    build.vendor_consumers.dumps_jsonl(doc).encode()).decode()}
             if '/pulls/' in path:
                 return {'state': 'closed', 'draft': False, 'mergeable': False,
                         'merged_at': '2026-11-13T07:30:47Z', 'merge_commit_sha': 'c' * 40,

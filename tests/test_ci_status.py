@@ -1,6 +1,7 @@
 import hashlib, io, json, unittest
 from contextlib import redirect_stderr, redirect_stdout; from datetime import datetime, timezone; from pathlib import Path; from unittest.mock import patch
 import ci_status as ci
+import vendor_consumers
 
 class StatusTests(unittest.TestCase):
     def test_vendor_lock_provenance(self):
@@ -713,7 +714,7 @@ class ProviderMainVerificationTests(unittest.TestCase):
 
     def test_all_registered_providers_have_nonempty_ci_policy(self):
         root = Path(ci.__file__).resolve().parents[1]
-        registry = json.loads((root / "vendor-consumers.json").read_text(encoding="utf-8"))
+        registry = vendor_consumers.load_registry(root / vendor_consumers.REGISTRY_PATH)
         providers = {row["repository"].split("/", 1)[1].casefold()
                      for consumer in registry["consumers"] for row in consumer["entries"]
                      if row["repository"].split("/", 1)[0].casefold() == ci.OWNER.casefold()}

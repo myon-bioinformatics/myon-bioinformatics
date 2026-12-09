@@ -17,7 +17,7 @@ dependency graph and aggregates the results::
     python -S tools/vendor_fleet_plan.py query who web-ui               # name, previous name or repository_id → identity
     python -S tools/vendor_fleet_plan.py query facts xprobe --severity updated
 
-Inputs, none of them new: the parent's ``vendor-consumers.json``, ``child-heads.json``,
+Inputs, none of them new: the parent's ``vendor-consumers.jsonl``, ``child-heads.json``,
 ``vendor-catalog.json`` and ``vendor.lock.json``; every repository's ``vendor.lock.json``, a hub's own
 ``child-heads.json`` (Aoi), workflow pins to the parent, the test layout, and each ``uv.lock``'s git
 sources of this owner (📦 ``uv-git``: ✅ the parent's own ``uv.lock`` commit, else the source's main;
@@ -447,16 +447,20 @@ def load_records(fleet):
     """The parent's records at the analysed revision, validated by their own modules."""
     rev = fleet.revision(PARENT)
     registry_api = _sibling("vendor_consumers")
-    raw_registry = fleet.read(PARENT, rev, registry_api.REGISTRY_PATH)
+    registry_path = (registry_api.REGISTRY_PATH if rev == WORKTREE else
+                     registry_api.revision_registry_path(fleet.files(PARENT, rev)))
+    raw_registry = fleet.read(PARENT, rev, registry_path)
     if raw_registry is None:
-        raise ValueError("parent record missing: " + registry_api.REGISTRY_PATH)
+        raise ValueError("parent record missing: " + registry_path)
     documents = {}
     for name in ("child-heads.json", "vendor-catalog.json"):
         documents[name] = fleet.json(PARENT, rev, name)
         if documents[name] is None:
             raise ValueError("parent record missing: " + name)
     records = {
-        "registry": registry_api.validate(registry_api.parse_registry(raw_registry)),
+        "registry": registry_api.validate(registry_api.parse_registry(raw_registry) if rev == WORKTREE
+                                          else registry_api.parse_revision_registry(raw_registry, registry_path)),
+        "registry_path": registry_path,
         "heads": _sibling("vendor_sync").validate_child_heads(documents["child-heads.json"]),
         "catalog": _sibling("vendor_catalog").validate(documents["vendor-catalog.json"]),
         "revision": rev,
@@ -807,7 +811,7 @@ def build_graph(fleet, discovery, records=None, *, evidence=True, snapshot=None)
     subtrees = {e["source"]: e["target"] for e in edges if e["kind"] == "subtree"}
     registered = {(short(c["repository"]), x) for c in records["registry"]["consumers"] for entry in c["entries"]
                   for x in (entry.get("destination"), entry.get("license")) if x}
-    for e in edges:  # which copies the parent's vendor-consumers.json also registers (the basis besides the lock)
+    for e in edges:  # which copies the parent's vendor-consumers.jsonl also registers (the basis besides the lock)
         if e["kind"] in UPDATE_KINDS:
             consumer = _consumer_of(e["target"], subtrees)
             path = split(e["target"])[1]
@@ -849,7 +853,8 @@ def build_graph(fleet, discovery, records=None, *, evidence=True, snapshot=None)
 def collect_evidence(fleet, discovery, edges, records, *, snapshot=None):
     """fleet_records.collect, limited to the public inventory: a relation naming any other repository is dropped
     and only counted (a corpus may name a repository that has since become private or been archived)."""
-    found = _sibling("fleet_records").collect(fleet, discovery, edges, registry=records["registry"], snapshot=snapshot)
+    found = _sibling("fleet_records").collect(fleet, discovery, edges, registry=records["registry"],
+                                       registry_path=records.get("registry_path"), snapshot=snapshot)
     known = {r["repository"] for r in discovery["repositories"] if r["category"] != "excluded"}
     kept, outside = [], {}
     for e in found["relations"]:

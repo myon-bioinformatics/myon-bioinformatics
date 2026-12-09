@@ -174,7 +174,7 @@ def test_compare_reports_topology_only():
 def test_checked_in_registry_and_parent_lock():
     root = Path(__file__).resolve().parents[1]
     doc = consumers.validate(
-        json.loads((root / "vendor-consumers.json").read_text(encoding="utf-8"))
+        consumers.load_registry(root / consumers.REGISTRY_PATH)
     )
     by_repo = {row["repository"]: row for row in doc["consumers"]}
     # The independently observed child-heads inventory is the exact locked scope.
@@ -211,7 +211,7 @@ def test_every_repository_agents_opens_with_the_parent_head():
     for name, text in written.items():
         assert text.startswith(head + f"## 🎯 {name}: "), f"{name}: open with the parent AGENTS.md head"
         assert text.count("\n## 🎯 ") == 1, name
-    registry = consumers.validate(json.loads((root / "vendor-consumers.json").read_text(encoding="utf-8")))
+    registry = consumers.validate(consumers.load_registry(root / consumers.REGISTRY_PATH))
     for row in registry["consumers"]:
         name = row["repository"].split("/", 1)[1]
         agents = [(e["repository"], e["source"]) for e in row["entries"] if e["destination"] == "AGENTS.md"]
@@ -221,9 +221,9 @@ def test_every_repository_agents_opens_with_the_parent_head():
 
 def test_cli_validate_compare_and_errors(tmp_path):
     root = Path(__file__).resolve().parents[1]
-    registry_path = tmp_path / "registry.json"
+    registry_path = tmp_path / "registry.jsonl"
     lock_path = tmp_path / "vendor.lock.json"
-    registry_path.write_text(json.dumps(registry()), encoding="utf-8")
+    registry_path.write_text(consumers.dumps_jsonl(registry()), encoding="utf-8")
     lock_path.write_text(json.dumps(lock()), encoding="utf-8")
 
     assert consumers.main(["validate", "--registry", str(registry_path)]) == 0
@@ -247,9 +247,9 @@ def test_cli_validate_compare_and_errors(tmp_path):
 
 @pytest.mark.parametrize("drift", ["missing", "unexpected"])
 def test_compare_cli_fails_closed_with_json_evidence(tmp_path, drift):
-    registry_path = tmp_path / "registry.json"
+    registry_path = tmp_path / "registry.jsonl"
     lock_path = tmp_path / "vendor.lock.json"
-    registry_path.write_text(json.dumps(registry()), encoding="utf-8")
+    registry_path.write_text(consumers.dumps_jsonl(registry()), encoding="utf-8")
     value = lock()
     if drift == "missing":
         value["files"].pop()
@@ -288,13 +288,17 @@ def test_non_dict_entry_containing_license_rejects_without_traceback(entry, tmp_
     doc["consumers"][0]["entries"].insert(0, entry)
     with pytest.raises(ValueError, match="invalid consumer entry fields"):
         consumers.validate(doc)
-    registry_path = tmp_path / "registry.json"
-    registry_path.write_text(json.dumps(doc), encoding="utf-8")
+    registry_path = tmp_path / "registry.jsonl"
+    rows = [json.loads(line) for line in consumers.dumps_jsonl(registry()).splitlines()]
+    key = consumers._placement_id(entry)
+    rows.insert(1, {"kind": "placement", "id": key, "entry": entry})
+    rows[-1]["placements"].insert(0, key)
+    registry_path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
     result = run_cli(Path(consumers.__file__), "validate", "--registry", registry_path,
                      python_options=("-S",), cwd=tmp_path)
     assert result.returncode == 2
     assert result.stdout == ""
-    assert result.stderr.splitlines(keepends=True) == ["vendor-consumers: invalid consumer entry fields" + os.linesep]
+    assert result.stderr.splitlines(keepends=True) == ["vendor-consumers: invalid placement identity" + os.linesep]
     assert "Traceback" not in result.stderr
 
 
@@ -376,8 +380,9 @@ def test_jsonl_rejects_invalid_registry(failure):
 
 
 def test_jsonl_current_registry_round_trip_and_definition_count():
-    source = Path(__file__).resolve().parents[1] / "vendor-consumers.json"
-    doc = json.loads(source.read_text(encoding="utf-8"))
+    source = Path(__file__).resolve().parents[1] / consumers.REGISTRY_PATH
+    doc = consumers.load_registry(source)
+    assert not source.with_suffix(".json").exists()
     encoded = consumers.dumps_jsonl(doc)
     restored = consumers.loads_jsonl(encoded)
     assert restored == doc
@@ -389,13 +394,13 @@ def test_jsonl_current_registry_round_trip_and_definition_count():
     assert len(definitions) == len(unique)
     assert len(definitions) < len(entries)
     assert sum(len(row["placements"]) for row in rows if row.get("kind") == "consumer") == len(entries)
-    assert len(encoded.encode("utf-8")) < source.stat().st_size
+    assert encoded == source.read_text(encoding="utf-8")
 
 
 def test_normalize_cli_emits_only_reversible_jsonl(tmp_path, capsys):
-    source = tmp_path / "registry.json"
+    source = tmp_path / "registry.jsonl"
     doc = registry()
-    source.write_text(json.dumps(doc), encoding="utf-8")
+    source.write_text(consumers.dumps_jsonl(doc), encoding="utf-8")
     before = source.read_bytes()
     assert consumers.main(["normalize", "--registry", str(source)]) == 0
     captured = capsys.readouterr()
