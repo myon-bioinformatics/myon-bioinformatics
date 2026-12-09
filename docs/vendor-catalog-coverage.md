@@ -78,6 +78,8 @@ requested from other consumers.
 
 2026-12-07 rename: mcp-toolcall-lab became MAKIMONO (`src/mcp_toolcall_lab` became `src/makimono`). The two entries above now name MAKIMONO `src/makimono/github_public_resolver.py` and `src/makimono/adapters/html_snapshot.py`, both pinned at `fcbabd06a3aff4f2294574fbebcccfbbe8442e6e` (the rename merge, #294); the 2026-10-17 text above is kept as the record of that gap fill.
 
+2026-12-09 move: MAKIMONO moved `src/makimono/` to `makimonolib/`. Both entries now name `makimonolib/github_public_resolver.py` and `makimonolib/adapters/html_snapshot.py` at the commits their consumers lock; the consumers' rows were stuck on the old path until follow-main learned to follow moves.
+
 2026-10-17 btk ownership (parent registry): `image_diff.py` and
 `scripts/interaction.mjs` are catalogued under browser-test-kit with explicit
 sources (image_diff: `skipped(requires_external_package)`, flutter only;
