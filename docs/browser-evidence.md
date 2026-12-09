@@ -5,11 +5,11 @@ The `Browser capture evidence` workflow draws the 🛰️ dashboard from the che
 captures it with each SDK, waits for its open records to render and publishes separate PNG
 and manifest pairs. Both engines are Python SDKs (`playwright`, `stagehand`), imported only by
 `browser_evidence.capture`; the Stagehand lane uses a local SDK browser session and
-requires no model credentials. Run either engine locally with its SDK over the pages group,
+requires no model credentials. Run either engine locally with its SDK over the existing pages and observe groups,
 after starting the page you want to capture (`CHROME_BIN` picks the browser binary):
 
 ```sh
-uv run --locked --only-group pages --with stagehand==4.2.0 python tools/browser_evidence.py capture --engine stagehand \
+uv run --locked --only-group pages --only-group observe --with stagehand==4.2.0 python tools/browser_evidence.py capture --engine stagehand \
   --url 'http://localhost:8000/index.html#queue' --root build/browser --run-id run-123 --ready '#queue-list > article:not([hidden])'
 ```
 
@@ -23,16 +23,17 @@ uv run --locked --only-group pages --only-group observe --with playwright==1.64.
   --root build/browser --run-id 123 --head-sha "$GITHUB_SHA"
 ```
 
-The `record` command still works without site packages.
+The `record` command delegates to the existing locked BrowserTestKit `record_screenshot()` API.
+It needs the `observe` group, not the `pages` group or either browser SDK.
 
 Use a new output directory per run. `--ready` waits for a page-specific selector.
 Each engine publishes its subdirectory only after the PNG and the manifest
 validate. The manifest records the actual local checkout SHA (`--head-sha` overrides it).
 
-- 🧾 `record` (and the `record()` function) is stdlib-only, accepts one existing PNG screenshot
+- 🧾 `record` uses BrowserTestKit’s stdlib-only receipt API, accepts one existing PNG screenshot
   produced by either engine, and records engine, run ID, checkout SHA, relative
   path, size and SHA-256 in `browser-screenshot-evidence/1`.
-- 📸 `capture` (and `capture()`) shoots with the engine's own SDK and calls `record`; Node callers reach it through `py_launch.cjs`.
+- 📸 `capture` (and `capture()`) shoots with the engine's own SDK and calls the same BTK receipt API; Node callers reach it through `py_launch.cjs`.
 - Playwright and Stagehand run **independently**. Neither is a prerequisite for
   the other; no paired screenshots, visual equivalence or double-pass gate.
 - Engine-specific dependencies, prompts and launch options remain separate.
@@ -45,7 +46,7 @@ validate. The manifest records the actual local checkout SHA (`--head-sha` overr
 Example (after an engine produced `build/browser/shot.png`):
 
 ```sh
-python -S tools/browser_evidence.py record --engine playwright --root build/browser \
+uv run --locked --only-group observe python tools/browser_evidence.py record --engine playwright --root build/browser \
   --screenshot build/browser/shot.png --run-id 123 --head-sha "$GITHUB_SHA" \
   --output build/browser/evidence.json
 ```
