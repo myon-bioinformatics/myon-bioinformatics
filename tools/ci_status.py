@@ -932,6 +932,8 @@ def verify_workflow(name, workflow, head_sha, event, run_id, attempt, required_j
         if any((job.get("run_id"), job.get("attempt"), job.get("head_sha")) !=
                (run_id, attempt, sha) for job in rows):
             return finish("unknown", "job_identity_mismatch")
+        report["jobs"] = [{key: job.get(key) for key in ("job_id", "name", "status", "conclusion", "url")}
+                          for job in rows]
         selected = []
         step_evidence = []
         if steps_by_job:
@@ -941,6 +943,7 @@ def verify_workflow(name, workflow, head_sha, event, run_id, attempt, required_j
         for job_name in dict.fromkeys([*required_jobs, *steps_by_job]):
             matches = [job for job in rows if job.get("name") == job_name]
             if len(matches) != 1:
+                report["unverified_job"] = {"name": job_name, "matches": len(matches)}
                 return finish("unknown", "required_job_missing_or_ambiguous")
             job = matches[0]
             selected.append(job)
@@ -951,8 +954,6 @@ def verify_workflow(name, workflow, head_sha, event, run_id, attempt, required_j
                 step = matches[0]
                 url = ghi.step_url_from_jobs(jobs, job["job_id"], step.get("number"))
                 step_evidence.append(dict(step, job=job_name, job_id=job["job_id"], url=url))
-        report["jobs"] = [{key: job.get(key) for key in ("job_id", "name", "status", "conclusion", "url")}
-                          for job in rows]
         if observed.get("status") != "completed":
             return finish("unknown", "run_not_completed")
         conclusion = observed.get("conclusion")
@@ -986,10 +987,10 @@ def verify_workflow(name, workflow, head_sha, event, run_id, attempt, required_j
 # verifier and follow-main updater never infer success from a job-name pattern.
 _PROVIDER_MAIN_JOBS = {
     "aoi": ("pytest (Python 3.15)",),
-    "ascii_artist": ("test",),
+    "ascii_artist": ("test (3.12)", "test (3.15)", "Python result parity"),
     "blueprobe": ("test (3.12)", "test (3.15)"),
     "browsertestkit": ("Stdlib and base package / Python 3.12",
-                       "Stdlib and base package / Python 3.15",
+                       "Images and development / Python 3.12", "python", "Python result parity",
                        "Python browser integration (Chromium)",
                        "Python browser integration (Firefox and WebKit)"),
     "cacherecycle": ("unittest (ubuntu-latest, Python 3.x)", "Python result parity"),
@@ -999,7 +1000,7 @@ _PROVIDER_MAIN_JOBS = {
     "gh_identity": ("test", "Python result parity"),
     "ironmate": ("test",),
     "makimono": ("test (3.12.15, 26.13.1)", "test (3.15, 26.13.1)"),
-    "markdown": ("test",),
+    "markdown": ("test (3.15)", "Python result parity"),
     "myon-bioinformatics": ("pytest (3.15)", "Stdlib floor (Python 3.12)"),
     "nagoyaction": ("pytest (Python 3.12)", "pytest (Python 3.15)"),
     "ontautology": ("test (3.15)",),
