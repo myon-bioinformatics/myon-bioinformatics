@@ -213,13 +213,14 @@ def test_retired_empty_pkgmin_sources_are_not_distributed():
     assert not any((ROOT / path).exists() for path in retired)
 
 
-def test_yourself_retired_gh_identity_is_not_reenrolled():
-    consumer = "myon-bioinformatics/yourself"
-    registry = load("vendor-consumers.json")
-    entries = vendor_consumers.get_consumer(registry, consumer)["entries"]
-    assert not any(entry["repository"] == "myon-bioinformatics/gh_identity" for entry in entries)
-    result = vendor_fleet_plan.plan(load("vendor-catalog.json"), registry,
-                                   active_consumers=[consumer])
-    rows = [row for row in result["rows"] if row["tool_repository"] == "myon-bioinformatics/gh_identity"]
-    assert len(rows) == 1 and rows[0]["action"] == "skipped"
-    assert rows[0]["destination"] is None
+def test_retired_gh_identity_is_not_reenrolled():
+    registry, catalog = load("vendor-consumers.json"), load("vendor-catalog.json")
+    consumers = ["myon-bioinformatics/yourself", "myon-bioinformatics/nvd_nist_known_vulns"]
+    result = vendor_fleet_plan.plan(catalog, registry, active_consumers=consumers)
+    for consumer in consumers:
+        entries = vendor_consumers.get_consumer(registry, consumer)["entries"]
+        assert not any(entry["repository"] == "myon-bioinformatics/gh_identity" for entry in entries)
+        rows = [row for row in result["rows"]
+                if row["consumer"] == consumer and row["tool_repository"] == "myon-bioinformatics/gh_identity"]
+        assert len(rows) == 1 and rows[0]["action"] == "skipped"
+        assert rows[0]["destination"] is None
