@@ -1402,8 +1402,129 @@ def _parallel_review_cli(argv):
     return 0 if out["complete_supplied_reports"] else 2
 
 
+def observe_subtree_publication(head_sha, run_id, attempt=1):
+    """Read one existing scheduled Aoi artifact; no re-run or new ledger."""
+    from fleet_records import subtree_publication
+    from hashlib import sha256
+    from io import BytesIO
+    from zipfile import BadZipFile, ZipFile
+
+    name = OWNER + "/Aoi"
+    result = {"schema": "fleet-subtree-publication/1", "repository": name,
+              "head_sha": head_sha, "run_id": run_id, "attempt": attempt,
+              "state": "unverifiable", "reason": None}
+
+    def fail(reason):
+        return dict(result, reason=reason)
+
+    if (not isinstance(head_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", head_sha)
+            or type(run_id) is not int or run_id < 1 or type(attempt) is not int or attempt < 1):
+        raise ValueError("invalid scheduled run identity")
+    # The existing evidence archive is not attempt-named. Do not attribute an
+    # overwritten artifact to any attempt of a retried run.
+    if attempt != 1 or ghi is None:
+        return fail("artifact_attempt_unverified" if attempt != 1 else "observer_unavailable")
+    job = "follow-main / follow-main"
+    try:
+        proof = verify_workflow(name, "shared-tools-lock.yml", head_sha, "schedule", run_id, attempt,
+                                (job,), latest_attempt=True, required_steps=(
+                                    (job, "✅ Check final candidate and push (if safe)"),
+                                    (job, "📦 Upload follow-main evidence")))
+        if proof.get("state") != "success":
+            return fail("scheduled_producer_unverified")
+        listing = ghi.artifacts(name, run_id)
+        if (listing.get("schema") != "gh-identity-artifacts/1" or listing.get("complete") is not True
+                or (listing.get("repository"), listing.get("run_id")) != (name, run_id)
+                or listing.get("count") != len(listing["artifacts"])):
+            return fail("artifact_listing_incomplete")
+        evidence = [a for a in listing["artifacts"] if a.get("name") == "follow-main-evidence"]
+        if len(evidence) != 1:
+            return fail("artifact_missing_or_ambiguous")
+        meta = evidence[0]
+        if (meta.get("expired") is not False or meta.get("head_sha") != head_sha
+                or type(meta.get("artifact_id")) is not int or meta["artifact_id"] < 1):
+            return fail("artifact_identity_unverified")
+        archive = ghi.artifact_archive(name, run_id, meta["artifact_id"], max_bytes=2_000_000)
+        digest = sha256(archive["data"]).hexdigest()
+        if ((archive.get("repository"), archive.get("run_id"), archive.get("artifact_id"),
+             archive.get("head_sha"), archive.get("name"), archive.get("sha256"))
+                != (name, run_id, meta["artifact_id"], head_sha, meta["name"], digest)
+                or meta.get("digest") != "sha256:" + digest):
+            return fail("artifact_digest_or_identity_mismatch")
+        result.update(artifact_id=meta["artifact_id"], zip_sha256=digest)
+        with ZipFile(BytesIO(archive["data"])) as z:
+            def read(member):
+                entries = [i for i in z.infolist() if i.filename == member]
+                if len(entries) != 1 or entries[0].file_size > 1_000_000:
+                    raise ValueError("receipt_member_missing_ambiguous_or_too_large")
+                with z.open(entries[0]) as stream:
+                    data = stream.read(1_000_001)
+                if len(data) > 1_000_000:
+                    raise ValueError("receipt_member_too_large")
+                return json.loads(data)
+            audit = read("follow-main-audit.json")
+            if audit.get("schema") != "follow-main/1" or audit.get("source_sha") != head_sha:
+                return fail("run_receipt_identity_mismatch")
+            if audit.get("status") == "unchanged" and audit.get("pushed") is False:
+                return dict(result, state="not_published", reason="unchanged_candidate")
+            if audit.get("status") != "pushed" or audit.get("pushed") is not True:
+                return fail("publication_not_verified")
+            prepared = read("follow-main-before.json")
+        base, final = audit["base_sha"], audit["final_commit_sha"]
+        if not all(isinstance(s, str) and re.fullmatch(r"[0-9a-f]{40}", s) for s in (base, final)):
+            return fail("invalid_commit_identity")
+        # Bind the original candidate JUnit metadata, not the collector's attempt.
+        junit = [a for a in listing["artifacts"] if a.get("name") == "junit-follow-main-1"]
+        if len(junit) != 1 or junit[0].get("head_sha") != head_sha or junit[0].get("expired") is not False:
+            return fail("candidate_junit_unverified")
+        result["junit_artifact_id"] = junit[0]["artifact_id"]
+        if base != head_sha and verify_provider_advance(name, base, [head_sha])["state"] != "success":
+            return fail("replanned_base_unverified")
+        current = ghi.tree(name, "main", depth=1)
+        if current["commit_sha"] != final and verify_provider_advance(name, current["commit_sha"], [final])["state"] != "success":
+            return fail("publication_not_on_observed_main")
+        published = current if current["commit_sha"] == final else ghi.tree(name, final, depth=1)
+        previous = ghi.tree(name, base, depth=1)
+        registry_file = ghi.remote_file(name, "child-heads.json", base)
+        if (registry_file.get("repository"), registry_file.get("commit"), registry_file.get("path")) != (name, base, "child-heads.json"):
+            return fail("registry_identity_mismatch")
+        registry = json.loads(registry_file["text"])
+        comparison = ghi.compare_refs(name, base, final, max_items=250)
+        # Both the source commit and each native merge are immutable Git objects;
+        # deduplicate lookups even if two receipt rows reference one object.
+        shas = {r["commit_sha"] for r in prepared["children"]} | {
+            r["merge_sha"] for r in prepared["children"] if r.get("status") == "merged"}
+        if len(shas) > 2 * len(registry["heads"]) or any(not isinstance(s, str) or not re.fullmatch(r"[0-9a-f]{40}", s) for s in shas):
+            return fail("invalid_child_commit_identity")
+        commits = {sha: ghi.request("GET", f"repos/{name}/git/commits/{sha}") for sha in sorted(shas)}
+        try:
+            judgement = subtree_publication(audit, prepared, registry, previous, published, current, comparison, commits)
+        except ValueError as exc:
+            return fail(str(exc))
+        return dict(result, **judgement)
+    except (RuntimeError, ValueError, OSError, KeyError, AttributeError, TypeError, BadZipFile) as exc:
+        return fail("observation_or_receipt_error:" + type(exc).__name__)
+
+
+def _subtree_publication_cli(argv):
+    p = argparse.ArgumentParser(prog="ci_status.py --subtree-publication",
+                                description="Verify one scheduled Aoi subtree publication from existing receipts.")
+    p.add_argument("--head-sha", required=True)
+    p.add_argument("--run-id", required=True, type=int)
+    p.add_argument("--attempt", required=True, type=int)
+    a = p.parse_args(argv)
+    try:
+        out = observe_subtree_publication(a.head_sha, a.run_id, a.attempt)
+    except ValueError as exc:
+        p.error(str(exc))
+    print(json.dumps(out, ensure_ascii=False))
+    return 0 if out["state"] in ("verified", "not_published") else 2
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] == "--subtree-publication":
+        return _subtree_publication_cli(argv[1:])
     if argv and argv[0] == "--verify-workflow":
         return _verify_workflow_cli(argv[1:])
     if argv and argv[0] == "--heartbeat":

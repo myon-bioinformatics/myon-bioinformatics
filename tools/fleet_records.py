@@ -1376,3 +1376,115 @@ def ci_heartbeat(repository, workflow_id, head_sha, discovery, *,
         return dict(result, reason="successful_verification_unverified")
     return dict(result, state=state, reason="main_run_observed",
                 priority="urgent" if state == "failure" else None)
+
+
+def subtree_publication(audit, prepared, registry, previous, published, current,
+                        comparison, commits):
+    """Classify an already authenticated Aoi follow-main receipt against Git objects.
+
+    The caller binds the ZIP to a successful scheduled producer and establishes
+    that the published commit is on the observed main. No live provider tip or
+    independent push-CI success is inferred from this historical receipt.
+    """
+    name = OWNER + "/Aoi"
+
+    def require(condition, reason):
+        if not condition:
+            raise ValueError(reason)
+
+    def valid_sha(value):
+        return isinstance(value, str) and HEX40.fullmatch(value) is not None
+
+    def prefixes(observation, commit):
+        require(valid_sha(commit) and observation.get("schema") == "gh-identity-tree/1"
+                and observation.get("repository") == name
+                and observation.get("commit_sha") == commit
+                and observation.get("depth") == 1 and observation.get("complete") is True
+                and observation.get("excluded_entries") == 0
+                and valid_sha(observation.get("tree_sha")), "incomplete_root_tree")
+        rows = observation["entries"]
+        require(isinstance(rows, list) and observation.get("count") == len(rows)
+                and len({r["path"] for r in rows}) == len(rows), "invalid_root_entries")
+        return {r["path"]: r["sha"] for r in rows if r.get("kind") == "directory"}
+
+    base, final = audit.get("base_sha"), audit.get("final_commit_sha")
+    target = prepared.get("prepared_sha")
+    require(all(valid_sha(s) for s in (base, final, target)), "invalid_commit_identity")
+    require(follow_main_tree_matches(final, published.get("tree_sha"), audit)
+            and audit.get("validated_commit_sha") == audit.get("last_check_commit_sha")
+            == audit.get("junit_commit_sha") == final
+            and audit.get("last_check_tree_sha") == published.get("tree_sha")
+            and type(audit.get("last_check_exit_code")) is int and audit["last_check_exit_code"] == 0
+            and audit.get("preserve_history") is True, "publication_not_verified")
+    require(prepared.get("schema") == "aoi-subtree-sync/1" and prepared.get("status") == "ready"
+            and prepared.get("provider_ci_policy") == "required"
+            and prepared.get("source_sha") == base
+            and audit.get("prepared_commit_sha") == target, "preparation_identity_mismatch")
+    require(registry.get("schema") == "child-heads/1" and registry.get("ref") == "main"
+            and isinstance(registry.get("heads"), dict) and bool(registry["heads"]), "invalid_registry")
+    children = prepared["children"]
+    require(isinstance(children, list) and [r["repository"] for r in children] == sorted(registry["heads"]),
+            "incomplete_child_receipt")
+    require(comparison.get("schema") == "gh-identity-compare/1"
+            and (comparison.get("repository"), comparison.get("base"), comparison.get("head"),
+                 comparison.get("base_sha"), comparison.get("merge_base_sha"), comparison.get("status"),
+                 comparison.get("behind_by")) == (name, base, final, base, base, "ahead", 0)
+            and comparison.get("commits_complete") is True
+            and comparison.get("head_sha") == final
+            and type(comparison.get("behind_by")) is int, "publication_diff_unverified")
+    history = {c["sha"] for c in comparison["commits"]}
+    require(len(history) == comparison.get("commits_count") == len(comparison["commits"])
+            and all(valid_sha(s) for s in history) and final in history
+            and (target == base or target in history), "prepared_history_missing")
+    old, new, live = prefixes(previous, base), prefixes(published, final), prefixes(current, current["commit_sha"])
+    chain, rows, seen = base, [], set()
+    for row in children:
+        repo, prefix, sha, tree, status = (row[k] for k in ("repository", "prefix", "commit_sha", "tree_sha", "status"))
+        entry = registry["heads"][repo]
+        require(repo.startswith(OWNER + "/") and prefix not in seen
+                and isinstance(prefix, str) and re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_-]*", prefix)
+                and entry["optional"]["subtree_prefix"] == prefix
+                and type(entry["repository_id"]) is int and entry["repository_id"] > 0
+                and entry["repository_id"] == row.get("repository_id"), "child_identity_mismatch")
+        seen.add(prefix)
+        require(valid_sha(sha) and valid_sha(tree) and old.get(prefix) == row.get("previous_tree_sha")
+                and valid_sha(old.get(prefix)) and new.get(prefix) == tree, "subtree_tree_mismatch")
+        child = commits[sha]
+        require(child.get("sha") == sha and child.get("tree", {}).get("sha") == tree, "provider_tree_mismatch")
+        proof = row.get("upstream_ci") or {}
+        if status == "merged":
+            merged = row["merge_sha"]
+            commit = commits[merged]
+            require(merged in history and commit.get("sha") == merged
+                    and [p["sha"] for p in commit["parents"]] == [chain, sha], "non_squash_history_mismatch")
+            require((proof.get("repository"), proof.get("head_sha"), proof.get("event"), proof.get("state"))
+                    == (repo, sha, "push", "success")
+                    and type(proof.get("run_id")) is int and proof["run_id"] > 0
+                    and type(proof.get("attempt")) is int and proof["attempt"] > 0
+                    and isinstance(proof.get("required_jobs"), list) and bool(proof["required_jobs"]),
+                    "provider_ci_unverified")
+            chain = merged
+        else:
+            require(status in ("held", "unchanged") and row.get("merge_sha") is None
+                    and old[prefix] == tree, "invalid_retained_tree")
+            if status == "held":
+                require(valid_sha(row.get("requested_head_sha")) and row["requested_head_sha"] != sha
+                        and (proof.get("repository"), proof.get("head_sha"), proof.get("event"))
+                        == (repo, row["requested_head_sha"], "push")
+                        and proof.get("state") != "success", "invalid_held_receipt")
+            else:
+                require(not proof, "invalid_unchanged_receipt")
+        rows.append({"repository": repo, "prefix": prefix, "status": status,
+                     "commit_sha": sha, "tree_sha": tree, "previous_tree_sha": old[prefix],
+                     "current_tree_sha": live.get(prefix), "current_match": live.get(prefix) == tree,
+                     "requested_head_sha": row.get("requested_head_sha") or
+                         (row.get("parent_selection") or {}).get("requested_head_sha") or sha,
+                     "merge_sha": row.get("merge_sha"), "provider_run_id": proof.get("run_id"),
+                     "provider_attempt": proof.get("attempt"), "reason": proof.get("reason")})
+    require(chain == target, "prepared_merge_chain_mismatch")
+    files = comparison.get("files")
+    return {"state": "verified", "published_sha": final, "published_tree_sha": published["tree_sha"],
+            "current_sha": current["commit_sha"], "children": rows,
+            "counts": {k: sum(r["status"] == k for r in rows) for k in ("merged", "held", "unchanged")},
+            "current_matches": sum(r["current_match"] for r in rows),
+            "changed_paths": len(files) if comparison.get("files_complete") is True and isinstance(files, list) else None}
