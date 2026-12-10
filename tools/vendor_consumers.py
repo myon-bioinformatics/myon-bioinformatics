@@ -113,6 +113,7 @@ def validate(registry):
 
 
 JSONL_SCHEMA = "vendor-consumers-jsonl/1"
+DEFAULT_LOCK = "vendor.lock.json"
 
 
 def _json_line(value):
@@ -130,6 +131,7 @@ def dumps_jsonl(registry):
     validate(registry)
     placements = {}
     consumers = []
+    shared_lock = sum(c["lock"] == DEFAULT_LOCK for c in registry["consumers"]) > 1
     for consumer in registry["consumers"]:
         refs = []
         for entry in consumer["entries"]:
@@ -139,8 +141,13 @@ def dumps_jsonl(registry):
             placements[key] = entry
             refs.append(key)
         row = {k: v for k, v in consumer.items() if k != "entries"}
+        if shared_lock and row["lock"] == DEFAULT_LOCK:
+            del row["lock"]
         consumers.append(dict(row, kind="consumer", placements=refs))
-    rows = [{"schema": JSONL_SCHEMA}]
+    header = {"schema": JSONL_SCHEMA}
+    if shared_lock:
+        header["default_lock"] = DEFAULT_LOCK
+    rows = [header]
     rows.extend({"kind": "placement", "id": key, "entry": placements[key]}
                 for key in sorted(placements))
     rows.extend(consumers)
@@ -176,8 +183,12 @@ def loads_jsonl(text):
     if not lines:
         raise ValueError("missing JSONL schema")
     rows = (json.loads(line, object_pairs_hook=_unique_json_object) for line in lines)
-    if next(rows) != {"schema": JSONL_SCHEMA}:
+    header = next(rows)
+    if (not isinstance(header, dict) or header.get("schema") != JSONL_SCHEMA
+            or header.keys() - {"schema", "default_lock"}):
         raise ValueError("expected " + JSONL_SCHEMA)
+    if "default_lock" in header:
+        vendor_sync._path(header["default_lock"])
     placements = {}
     consumers = []
     for row in rows:
@@ -194,8 +205,9 @@ def loads_jsonl(text):
                 raise ValueError("duplicate placement definition")
             placements[key] = row["entry"]
         elif kind == "consumer":
-            required = {"kind", "repository", "lock", "placements"}
-            if (not required <= row.keys() or row.keys() - required - {"locked_ci"}
+            required = {"kind", "repository", "placements"}
+            if (not required <= row.keys() or row.keys() - required - {"lock", "locked_ci"}
+                    or ("lock" not in row and "default_lock" not in header)
                     or not isinstance(row["placements"], list)
                     or not all(isinstance(key, str) for key in row["placements"])):
                 raise ValueError("invalid consumer record")
@@ -210,6 +222,8 @@ def loads_jsonl(text):
             raise ValueError("unknown placement reference")
         used.update(refs)
         consumer = {k: v for k, v in row.items() if k not in {"kind", "placements"}}
+        if "lock" not in consumer:
+            consumer["lock"] = header["default_lock"]
         consumer["entries"] = [dict(placements[key]) for key in refs]
         registry["consumers"].append(consumer)
     if used != placements.keys():
