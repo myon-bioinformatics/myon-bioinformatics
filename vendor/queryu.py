@@ -9,6 +9,7 @@
   🗃️ python queryu.py share --cache DIR query|export|verify|import  キャッシュの検索・共有・照合（--spell でじゅもんにも）
   😀 python queryu.py emoji --lookup TEXT [--names FILE] …          絵文字の名前（任意の queryulib.emoji が必要）
   🧹 python queryu.py post -i EXTRACTED.json [--sort …] [--filter …]  抽出結果の並べ替え・絞り込み
+     （Python から: sort_table / filter_table / arrange_table・arrange_text ＝ 名指しした順に行を並べる。曲のパートを曲順に、など）
   python queryu.py ask|suggest|graph-query ...                 専門機能（queryulib を必要時に読む）
 検証付き取得キャッシュと来歴付きbundleは queryu.py に含む。汎用tar・一時圧縮は CaChereCyCle が担当する。
 
@@ -129,13 +130,13 @@ class _Cache:
         if entry.get("format") == "binary":
             raise CacheIntegrityError("binary assets have no HTML snapshot; use body_bytes")
         provenance = copy.deepcopy(entry)
-        content = self.body_bytes(provenance)
-        html = content.decode("utf-8", errors="strict")
+        html = self.body_bytes(provenance).decode("utf-8", errors="strict")
+        # The verified original bytes round-trip exactly under strict UTF-8.
+        digest = provenance["sha256"]
         return {
             "schema": "html-snapshot/1", "html": html,
             "url": provenance.get("url"), "fetched_at": provenance.get("fetched_at"),
-            "response_sha256": hashlib.sha256(content).hexdigest(),
-            "content_sha256": hashlib.sha256(html.encode("utf-8")).hexdigest(),
+            "response_sha256": digest, "content_sha256": digest,
             "encoding": "utf-8", "cache_entry": provenance,
         }
 
@@ -148,7 +149,7 @@ class _Cache:
                   content: bytes, headers, *, media_type: str = "application/octet-stream") -> dict:
         """Store arbitrary raw bytes in the existing verified content-addressed cache.
 
-        The *.bin.gz namespace differs from legacy *.html.gz. Never decode or
+        The *.bin.gz namespace differs from the HTML page *.html.gz one. Never decode or
         normalize the original payload, and keep every acquisition receipt.
         """
         if type(content) is not bytes:
@@ -218,7 +219,7 @@ def _bundle_members(archive):
 
 
 class Cache(_Cache):
-    """Original acquisition API; retain checkout provenance and timestamp hooks."""
+    """The acquisition cache: checkout provenance and timestamp hooks on top of _Cache."""
 
     def _version(self) -> str | None:
         return self.source_version if self.source_version is not None else code_version()
@@ -280,7 +281,7 @@ class UrllibClient:
 
     def __init__(self, headers=None, timeout: float = 30, opener=None):
         self.headers, self.timeout = dict(headers or {}), timeout
-        # Keep standard environment proxies and redirect handling (legacy contract).
+        # Standard environment proxies and redirect handling.
         self.opener = opener or urllib.request.build_opener()
 
     def get(self, url: str, headers=None, *, max_bytes: int | None = None) -> Response:
@@ -330,7 +331,7 @@ class PoliteFetcher:
         return self._client
 
     def get(self, key: str, url: str, group: str, *, live: bool = False) -> str:
-        """Legacy HTML API: always return UTF-8 text, preserving existing storage."""
+        """HTML page API (queryu.build, BlueProbe snapshots): UTF-8 text, a 404 is an empty page; *.html.gz storage."""
         return self._get(key, url, group, live=live, binary=False).decode("utf-8")
 
     def get_bytes(self, key: str, url: str, group: str, *, live: bool = False,
@@ -1031,7 +1032,7 @@ def _share_main(argv=None) -> int:
 # ──── post ────────────────────────────────────────────────────────────────────────────────────────────────
 # 抽出が終わったあとの加工。
 #
-# 並べ替え（alphabetical / numeric）と、テキスト条件による絞り込みだけを持つ。
+# 並べ替え（alphabetical / numeric）、名指しの順への並べ直し（arrange）と、テキスト条件による絞り込みだけを持つ。
 # ページの読み取り、DOM パターン表、パターン検出、本文の抽出は BlueProbe が持つ。
 # パターンが要るときは ``from blueprobe import detect_pattern, get_pattern`` で読む。
 # blueprobe はパッケージではないので、``from blueprobe import ...`` のままにする。
@@ -1199,6 +1200,67 @@ def filter_table(
         return table
     kept = [row for row in body if all(_condition_holds(_post_cell(row, column), condition) for condition in conditions)]
     return [*head, *kept]
+
+
+def arrange_table(rows: list[list[Any]], order: list[Any], *, column: int = 0, header: bool = True) -> list[list[Any]]:
+    """データ行を、order が column の値で名指しした順に並べる。同じ行は何度でも並び、名指しされない行は並ばない。
+
+    column の値は行ごとに一意であること（同じ名前の行、表にない名前は ValueError）。header が真のときは先頭行を
+    ヘッダとして残す。行は写して返す（同じ行が 2 回並んでも別の配列）。
+    """
+    table = _post_copy_table(rows)
+    body_start = 1 if header else 0
+    head, named = table[:body_start], {}
+    for row in table[body_start:]:
+        name = _post_cell(row, column)
+        if name in named:
+            raise ValueError(f"同じ名前の行があります: {name}")
+        named[name] = row
+    arranged = []
+    for name in order:
+        name = _post_require_text(name, "order")
+        if name not in named:
+            raise ValueError(f"並び順の名前を確認してください: {name}")
+        arranged.append(list(named[name]))
+    return [*head, *arranged]
+
+
+def repeat_text(text: str, *, limit: int = 8192) -> str:
+    """``( … )*N`` を、中身を N 回（1〜64）空白区切りで並べた文字列に開く。入れ子は内側から開く。括弧のない文字列はそのまま返す。
+
+    開いた結果は limit 文字まで。回数のない括弧や閉じていない括弧は ValueError。
+    例: ``repeat_text("a (b c)*2")`` → ``"a b c b c"``、``repeat_text("((a)*2 b)*2")`` → ``"a a b a a b"``。
+    """
+    text = _post_require_text(text, "text")
+    while match := re.search(r"\(([^()]*)\)\s*\*\s*([0-9]+)", text):
+        if not 1 <= int(match[2]) <= 64:
+            raise ValueError(f"繰り返しは 1〜64 回です: {match[0]}")
+        pieces = (text[:match.start()].rstrip(" "), *[match[1].strip()] * int(match[2]), text[match.end():].lstrip(" "))
+        text = " ".join(piece for piece in pieces if piece)
+        if len(text) > limit:
+            raise ValueError(f"繰り返しを開くと {limit} 文字を超えます")
+    if "(" in text or ")" in text:
+        raise ValueError(f"「( … )*回数」の形で入力してください: {text.strip()[:40]}")
+    return text
+
+
+def arrange_text(definitions: str, order: str) -> list[list[str]]:
+    """``名前 = 値 値 …`` の行（1 行に 1 つ、空行は読み飛ばす）を、order（空白区切りの名前）の順に並べる。
+
+    返すのは ``[名前, 値, 値, …]`` の行（名前は = と空白を含まない、値は 1 つ以上で = を含まない）。並べ方は
+    :func:`arrange_table` と同じ。例: ``arrange_text("A = 1 2\\nB = 3", "B A B")`` → ``[["B","3"],["A","1","2"],["B","3"]]``。
+    値の並びと order は :func:`repeat_text` で開いてから読む（``"A = (1 2)*2"``、order ``"(A B)*2"``）。
+    """
+    rows = []
+    for line in _post_require_text(definitions, "definitions").split("\n"):
+        if not line.strip():
+            continue
+        match = re.fullmatch(r"\s*([^\s=]+)\s*=\s*([^=]+)", line)
+        values = repeat_text(match[2]).split() if match else []
+        if not values:
+            raise ValueError(f"「名前 = 値 …」の形で入力してください: {line.strip()}")
+        rows.append([match[1], *values])
+    return arrange_table(rows, repeat_text(_post_require_text(order, "order")).split(), header=False)
 
 
 def _post_process(

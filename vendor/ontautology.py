@@ -30,6 +30,7 @@ import argparse
 from copy import deepcopy
 import hashlib
 import itertools
+import io
 import json
 import math
 import sys
@@ -41,7 +42,8 @@ from pathlib import Path
 
 BASIS = ("hypothesis", "derived", "observed", "proof")
 __all__ = ["BASIS", "check", "reach", "why", "order", "ladder",
-           "entailment", "evaluate_facts", "prepare_fact_evaluator", "digest", "timestamp", "parse_evidence_json", "require_sha256", "define_concepts", "roundtrip_elements", "concept_edges", "read_concept_corpora", "GuessGame", "exchange", "main"]
+           "entailment", "evaluate_facts", "prepare_fact_evaluator", "digest", "timestamp", "parse_evidence_json", "require_sha256", "define_concepts", "roundtrip_elements", "concept_edges", "read_concept_corpora", "parse_concept_corpora",
+           "concept_view", "ConceptNames", "observed_elements", "distinguishing_element", "GuessGame", "exchange", "main"]
 
 
 def digest(value):
@@ -769,30 +771,160 @@ def concept_edges(corpus):
 
 # ---------------------------------------------------------------- command line
 
-def read_concept_corpora(path):
-    """Read a UTF-8 JSONL concept ledger, preserving each independent corpus.
-
-    One row is {"id": stable corpus ID, "document": original concept corpus}.
-    Validate the whole inventory before returning; never merge overlapping words.
-    """
+def _read_concept_lines(stream):
+    """Validate ledger envelopes without changing the independent documents."""
     corpora = {}
-    with Path(path).open(encoding="utf-8") as stream:
-        for number, line in enumerate(stream, 1):
-            row = parse_evidence_json(line)
-            if not isinstance(row, dict) or row.keys() != {"id", "document"}:
-                raise ValueError(f"concept ledger line {number}: expected id and document")
-            ident, document = row["id"], row["document"]
-            if (not isinstance(ident, str) or not ident or "#" in ident
-                    or any(c.isspace() for c in ident)):
-                raise ValueError(f"concept ledger line {number}: invalid corpus id")
-            if ident in corpora:
-                raise ValueError(f"concept ledger line {number}: duplicate corpus id {ident}")
-            if not isinstance(document, dict) or document.get("schema") != CONCEPT_SCHEMA:
-                raise ValueError(f"concept ledger line {number}: invalid concept schema")
-            corpora[ident] = document
+    for number, line in enumerate(stream, 1):
+        row = parse_evidence_json(line)
+        if not isinstance(row, dict) or row.keys() != {"id", "document"}:
+            raise ValueError(f"concept ledger line {number}: expected id and document")
+        ident, document = row["id"], row["document"]
+        if (not isinstance(ident, str) or not ident or "#" in ident
+                or any(c.isspace() for c in ident)):
+            raise ValueError(f"concept ledger line {number}: invalid corpus id")
+        if ident in corpora:
+            raise ValueError(f"concept ledger line {number}: duplicate corpus id {ident}")
+        if not isinstance(document, dict) or document.get("schema") != CONCEPT_SCHEMA:
+            raise ValueError(f"concept ledger line {number}: invalid concept schema")
+        corpora[ident] = document
     if not corpora:
         raise ValueError("empty concept ledger")
     return corpora
+
+
+def parse_concept_corpora(text):
+    """Parse an already-fetched JSONL ledger without writing a temporary file."""
+    return _read_concept_lines(io.StringIO(text, newline=None))
+
+
+def read_concept_corpora(path):
+    """Read a UTF-8 JSONL concept ledger, preserving each independent corpus."""
+    with Path(path).open(encoding="utf-8") as stream:
+        return _read_concept_lines(stream)
+
+
+def concept_view(corpora):
+    """Build an explicit, independent cross-corpus view for lookup and games.
+
+    Keep the originals (including sources and observations) intact. This is
+    not an identity merge: refuse overlapping concept names or conflicting
+    metadata rather than deciding that two independent observations agree.
+    """
+    view = {"schema": CONCEPT_SCHEMA, "concepts": {}, "similar": [],
+            "names": {}, "name_basis": {}, "maybe": {}, "broader": {}}
+    for ident, document in corpora.items():
+        if not isinstance(document, dict) or document.get("schema") != CONCEPT_SCHEMA:
+            raise ValueError(f"invalid concept schema in {ident}")
+        concepts = document.get("concepts")
+        if not isinstance(concepts, dict):
+            raise ValueError(f"concepts must be an object in {ident}")
+        if view["concepts"].keys() & concepts.keys():
+            raise ValueError(f"overlapping concept names in {ident}")
+        view["concepts"].update(concepts)
+        similar = document.get("similar", [])
+        if not isinstance(similar, list):
+            raise ValueError(f"similar must be a list in {ident}")
+        view["similar"].extend(similar)
+        for field in ("names", "name_basis", "maybe", "broader"):
+            values = document.get(field, {})
+            if not isinstance(values, dict):
+                raise ValueError(f"{field} must be an object in {ident}")
+            for name, value in values.items():
+                if not isinstance(value, list) or not all(isinstance(v, str) and v.strip() for v in value):
+                    raise ValueError(f"{field} must contain lists of nonempty strings in {ident}")
+                if field in ("names", "maybe") and name not in concepts:
+                    raise ValueError(f"{field} names an unknown concept in {ident}: {name}")
+                if name in view[field] and view[field][name] != value:
+                    raise ValueError(f"conflicting {field} for {name} in {ident}")
+                view[field][name] = value
+    normalized, _, _, _ = _normalize_corpus(view)
+    _beside(view, normalized, "names")
+    _beside(view, normalized, "maybe")
+    _broader(view)
+    return deepcopy(view)
+
+
+# Name lookup is separate from the concept's observed elements and relations.
+class ConceptNames:
+    """Index spellings/readings and ranked alias claims, not identity proofs.
+
+    A canonical name outranks aliases; equal-ranked claims remain ambiguous.
+    A basis is only a claim about a name, never a similarity or alliance edge.
+    """
+
+    @staticmethod
+    def key(word):
+        return word.replace("\ufe0f", "").strip().casefold()
+
+    def __init__(self, corpus):
+        self._names = corpus.get("names", {})
+        self.claims = {}
+        for name in corpus.get("concepts", {}):
+            self.claims.setdefault(self.key(name), []).append((name, "", -1))
+        own = set(self.claims)
+        for concept, names in self._names.items():
+            if concept not in corpus.get("concepts", {}):
+                continue
+            for full, _, alias in (name.partition(":") for name in names):
+                kind, _, basis = full.partition("/")
+                key = self.key(alias)
+                if not key or key in own or not (kind.endswith(("名", "称")) or kind == "読み"):
+                    continue
+                claims = self.claims.setdefault(key, [])
+                if any(c == concept for c, _, _ in claims):
+                    continue
+                order = corpus.get("name_basis", {}).get(kind, [])
+                rank = (order.index(basis) if basis in order else len(order)) if basis else -1
+                claims.append((concept, basis, rank))
+        for claims in self.claims.values():
+            claims.sort(key=lambda claim: claim[2])
+
+    def lookup(self, word):
+        return self.claims.get(self.key(word), [])
+
+    @staticmethod
+    def winner(claims):
+        """Return the sole strongest claimant, or None for no claim/a tie."""
+        if not claims:
+            return None
+        strongest = min(rank for _, _, rank in claims)
+        best = [name for name, _, rank in claims if rank == strongest]
+        return best[0] if len(best) == 1 else None
+
+    def preferred(self, concept, kind):
+        """Choose a label of the requested kind; prefer uniquely held labels."""
+        marks = []
+        for full, _, alias in (name.partition(":") for name in self._names.get(concept, [])):
+            if full.partition("/")[0] != kind:
+                continue
+            claims = self.lookup(alias)
+            for name, _, rank in claims:
+                if name == concept:
+                    marks.append((rank, alias.strip(), claims))
+                    break
+        marks.sort(key=lambda mark: mark[0])
+        return next((alias for _, alias, claims in marks if self.winner(claims) == concept),
+                    marks[0][1] if marks else "")
+
+
+def observed_elements(corpus):
+    """All directly observed elements (never aliases or inferred relations)."""
+    concepts, _, _, _ = _normalize_corpus(corpus)
+    return sorted({element for elements in concepts.values() for element in elements or ()})
+
+
+def distinguishing_element(corpus, names, asked=()):
+    """Choose the most balanced direct yes/no split, excluding asked elements."""
+    concepts, _, _, _ = _normalize_corpus(corpus)
+    selected = [set(concepts[name] or ()) for name in dict.fromkeys(names)]
+    counts = {}
+    for elements in selected:
+        for element in elements:
+            counts[element] = counts.get(element, 0) + 1
+    excluded = set(asked)
+    useful = [element for element, count in counts.items()
+              if 0 < count < len(selected) and element not in excluded]
+    return min(useful, key=lambda e: (abs(2 * counts[e] - len(selected)), e), default=None)
 
 
 def _read_json(path):
