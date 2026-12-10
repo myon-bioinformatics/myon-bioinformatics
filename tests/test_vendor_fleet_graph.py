@@ -3,6 +3,7 @@
 Standard library only (runs under ``python -S -m unittest``); no network: every
 repository is a local clone, and nothing is fetched.
 """
+import datetime
 import hashlib
 import json
 import os
@@ -495,6 +496,209 @@ class MetabolismObservation(FleetFixture):
         self.assertEqual(unmatched["status"], "unavailable")
         self.assertEqual(unmatched["matched_files"], 0)
         self.assertNotIn("rows", unmatched)
+
+
+class MetabolismRegions(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.checkouts = Path(self.temp.name)
+        self.window = {"kind": "window", "schema": "fleet-metabolism-map/1",
+                       "start": "2026-12-01", "end": "2026-12-08",
+                       "update_scope": "merged_prs", "usage_scope": "synthetic comparable workloads",
+                       "usage_cuts": [1, 5], "update_cuts": [1, 5]}
+        bands = ["low", "middle", "high"]
+        self.records = [self.window]
+        rows = []
+        for j, y in enumerate((0, 3, 6)):
+            for i, x in enumerate((0, 3, 6)):
+                name = f"repo-{j}-{i}"
+                opportunities = (0, None, 2)[j]
+                record = {"kind": "repository", "repository": name,
+                          "merged_prs": y, "merged_prs_evidence": "synthetic update receipt",
+                          "function_entries": x, "function_entries_evidence": "synthetic trace receipt",
+                          "eligible_opportunities": opportunities}
+                if opportunities is not None:
+                    record["eligible_opportunities_evidence"] = "synthetic eligibility receipt"
+                self.records.append(record)
+                rows.append({"id": name, "x": x, "y": y, "x_band": bands[i],
+                             "y_band": bands[j], "state": "classified"})
+        self.records.append({"kind": "repository", "repository": "unknown",
+                             "merged_prs": 0, "merged_prs_evidence": "synthetic update receipt"})
+        rows.append({"id": "unknown", "x": None, "y": 0, "x_band": None,
+                     "y_band": None, "state": "unobserved"})
+        self.metabolism = {"rows": [{"repository": r["repository"]} for r in self.records[1:]]
+                           + [{"repository": "outside-cohort"}]}
+        axis = {"lower": 1, "center": 3.0, "upper": 5, "basis": "fixed"}
+        self.summary = {"rows": rows, "bands": bands, "matrix": [[1, 1, 1]] * 3,
+                        "x_axis": axis, "y_axis": axis, "classified_pairs": 9, "matched_pairs": 9,
+                        "total_pairs": 10, "matrix_order": "y_ascending_x_ascending",
+                        "coverage": {"numerator": 9, "denominator": 10, "total": 10, "rate": 0.9}}
+        expected = {"pairs": [[r["id"], r["x"], r["y"]] for r in rows],
+                    "x_cuts": [1, 5], "y_cuts": [1, 5]}
+        self.revision = commit(self.checkouts / "SakAnalytics", {
+            "sakanalytics.py": ("def paired_band_summary(**request):\n"
+                                f"    assert request == {expected!r}\n"
+                                f"    return {self.summary!r}\n"),
+        })
+        self.fleet = fleet.Fleet(checkouts=self.checkouts)
+
+    def evaluate(self, records=None):
+        return fleet.metabolism_regions(self.fleet, self.metabolism,
+                                        self.records if records is None else records,
+                                        revision=self.revision)
+
+    def test_nine_regions_policy_and_figure_recipe(self):
+        dirty = self.checkouts / "SakAnalytics" / "sakanalytics.py"
+        dirty.write_text("raise AssertionError('dirty checkout')\n", encoding="utf-8")
+        report = self.evaluate()
+        self.assertEqual(report["status"], "success", report)
+        self.assertEqual(report["cohort_size"], 10)
+        self.assertEqual(report["outside_cohort"], 1)
+        summary = report["summary"]
+        self.assertEqual(summary["matrix"], [[1, 1, 1]] * 3)
+        self.assertEqual([row["region"] for row in summary["rows"]],
+                         ["SW", "S", "SE", "W", "C", "E", "NW", "N", "NE", None])
+        rows = {row["id"]: row for row in summary["rows"]}
+        self.assertEqual(rows["repo-2-0"]["review_request"], "investigate_reuse_gap")
+        self.assertEqual(rows["repo-1-0"]["review_request"], "verify_reuse_opportunities")
+        self.assertEqual(rows["repo-0-0"]["review_request"], "no_applicable_opportunities")
+        self.assertIsNone(rows["repo-0-2"]["review_request"])
+        self.assertIsNone(rows["unknown"]["region"])
+        self.assertIsNone(rows["unknown"]["predicates"]["zero_usage"])
+        self.assertEqual(rows["unknown"]["recommendation"], "collect_comparable_evidence")
+        args = report["figure_recipe"]["args"]
+        self.assertEqual(args["x_guides"], [1, 3.0, 5])
+        self.assertEqual(args["y_guides"], [1, 3.0, 5])
+        self.assertEqual(len(args["point_labels"]), 9)
+        self.assertNotIn("unknown", args["point_labels"])
+        self.assertIn("dirty checkout", dirty.read_text(encoding="utf-8"))
+        self.assertNotIn("runtime_calls", report)
+
+    def test_missing_and_invalid_evidence_is_not_classified_as_zero(self):
+        for change in (
+            {"function_entries_evidence": ""},
+            {"function_entries": -1},
+            {"function_entries": True},
+            {"repository": "not-in-inventory"},
+            {"repository": "repo-0-1"},
+        ):
+            with self.subTest(change=change):
+                records = [self.records[0], dict(self.records[1], **change), *self.records[2:]]
+                with self.assertRaises(ValueError):
+                    self.evaluate(records)
+        with self.assertRaises(ValueError):
+            self.evaluate([dict(self.window, end=self.window["start"]), *self.records[1:]])
+        unavailable = fleet.metabolism_regions(self.fleet, self.metabolism, self.records,
+                                               revision="f" * 40)
+        self.assertEqual(unavailable["status"], "unavailable")
+        self.assertNotIn("summary", unavailable)
+
+
+class MetabolismHistory(unittest.TestCase):
+    @staticmethod
+    def snapshot(day, usage, region, *, scope="same workload", fixed=True):
+        start = datetime.date(2026, 12, 1) + datetime.timedelta(days=day)
+        end = start + datetime.timedelta(days=1)
+        axis = {"lower": 1, "center": 2.0, "upper": 3,
+                "basis": "fixed" if fixed else "inclusive_terciles"}
+        return {"status": "success", "window": {"start": start.isoformat(),
+                "end": end.isoformat(), "timezone": "UTC"}, "provider_revision": "a" * 40,
+                "input_sha256": hashlib.sha256(f"{day}:{usage}:{region}".encode()).hexdigest(),
+                "update_scope": "merged_prs", "usage_scope": scope,
+                "summary": {"x_axis": axis, "y_axis": axis,
+                            "rows": [{"id": "a", "x": usage, "y": 1, "region": region},
+                                     {"id": "b", "x": None, "y": 0, "region": None}]}}
+
+    def append(self, day, usage, region, previous=None, **options):
+        current = self.snapshot(day, usage, region, **options)
+        current["history"] = fleet.metabolism_history(current, previous)
+        return current
+
+    def test_transitions_replay_and_missing_do_not_invent_movement(self):
+        first = self.append(0, 0, "W")
+        self.assertEqual(first["history"]["state"], "initial")
+        second = self.append(1, 2, "C", first)
+        history = second["history"]
+        self.assertEqual(history["state"], "continued")
+        self.assertEqual(history["window_days"], 1)
+        self.assertEqual(history["transitions"], [
+            {"repository": "a", "from": "W", "to": "C", "state": "moved"},
+            {"repository": "b", "from": None, "to": None, "state": "unknown"},
+        ])
+        replay = self.append(1, 2, "C", second)["history"]
+        self.assertEqual(replay["state"], "replayed")
+        self.assertEqual(replay["frames"], history["frames"])
+        third = self.append(2, 2, "C", second)
+        self.assertEqual(third["history"]["transitions"][0]["state"], "unchanged")
+
+    def test_changed_reference_gap_and_conflicting_replay_start_new_segment(self):
+        first = self.append(0, 0, "W")
+        for current in (
+            self.append(2, 2, "C", first),
+            self.append(0, 2, "C", first),
+            self.append(1, 2, "C", first, scope="other workload"),
+            self.append(1, 2, "C", first, fixed=False),
+        ):
+            history = current["history"]
+            self.assertEqual(history["state"], "incomparable")
+            self.assertEqual(len(history["frames"]), 1)
+            self.assertEqual(history["transitions"], [])
+        for invalid in ([], {"reference": {}, "frames": []}):
+            bad = dict(first, history=invalid)
+            with self.assertRaises(ValueError):
+                self.append(1, 2, "C", bad)
+
+    def test_history_retains_only_the_latest_32_adjacent_windows(self):
+        last = None
+        for day in range(34):
+            last = self.append(day, 2, "C", last)
+        self.assertEqual(len(last["history"]["frames"]), 32)
+        self.assertEqual(last["history"]["frames"][0]["window"]["start"], "2026-12-03")
+        self.assertEqual(last["history"]["frames"][-1]["window"]["end"], "2027-01-04")
+
+    def test_activity_delegates_complete_sequences_and_does_not_pad(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            checkouts = Path(temporary)
+            # The real SSIS numerical kernels have upstream regressions;
+            # this fixture verifies the exact adapter call/selection contract.
+            provider = (
+                "def signal_energy(samples):\n"
+                "    return {(0, 2): 4, (1, 1): 2, (0, 0): 0, "
+                "(0, 2, 0): 4, (1, 1, 1): 3, (0, 0, 0): 0, "
+                "(0, 2, 0, 2): 8, (1, 1, 1, 1): 4, (0, 0, 0, 0): 0}[tuple(samples[0])]\n"
+                "def rms_amplitude(samples):\n"
+                "    return {(0, 2): 1.4142135623730951, (1, 1): 1, (0, 0): 0, "
+                "(0, 2, 0): 1.1547005383792515, (1, 1, 1): 1, (0, 0, 0): 0, "
+                "(0, 2, 0, 2): 1.4142135623730951, (1, 1, 1, 1): 1, (0, 0, 0, 0): 0}[tuple(samples[0])]\n"
+                "def magnitude_spectrum(samples):\n"
+                "    return [{(0, 2, 0, 2): [4, 0, 4], (1, 1, 1, 1): [4, 0, 0], "
+                "(0, 0, 0, 0): [0, 0, 0]}[tuple(samples[0])]]\n"
+            )
+            revision = commit(checkouts / "SciSeqInfSuites", {
+                "ssislib/__init__.py": "", "ssislib/signal.py": provider,
+            })
+            f = fleet.Fleet(checkouts=checkouts)
+            last = None
+            for day, value in enumerate((0, 2, 0, 2)):
+                last = self.append(day, value, "C" if value else "W", last)
+                report = fleet.metabolism_activity(f, last["history"], revision=revision)
+                self.assertEqual(report["status"], "success", report)
+                self.assertEqual(report["windows"], day + 1)
+                a, b = report["rows"]
+                self.assertEqual(b["usage"]["state"], "unobserved")
+                self.assertIsNone(b["usage"]["energy"])
+                if day == 0:
+                    self.assertEqual(a["usage"]["state"], "insufficient_windows")
+                if day < 3:
+                    self.assertIsNone(a["usage"]["spectrum"])
+            self.assertEqual(a["usage"]["energy"], 8)
+            self.assertEqual(a["usage"]["spectrum"], [4, 0, 4])
+            self.assertEqual(a["updates"]["energy"], 4)
+            self.assertEqual(b["updates"]["energy"], 0)
+            missing = fleet.metabolism_activity(f, last["history"], revision="f" * 40)
+            self.assertEqual(missing["status"], "unavailable")
+            self.assertNotIn("rows", missing)
 
 
 class Reports(FleetFixture):

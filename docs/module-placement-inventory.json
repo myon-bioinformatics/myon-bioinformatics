@@ -110,11 +110,11 @@
         "sakanalytics.py"
       ],
       "specialists": [
-        "core",
+        "sakalib",
         "npb"
       ],
       "avoid_eager": [],
-      "reason": "Generic metric entry is separate from reusable computational components and NPB-specific source analysis."
+      "reason": "The public entry delegates generic metrics to sakalib/metrics.py; optional NPB analysis remains in sakalib."
     },
     {
       "name": "PythDRagoras",
