@@ -46,6 +46,127 @@ def receipt(image, **extra):
     return json.dumps(data)
 
 
+class OntoActivityEvidence(FleetFixture):
+    def setUp(self):
+        super().setUp()
+        from types import SimpleNamespace
+        self.SimpleNamespace = SimpleNamespace
+        source = b"def compare_condition(): return True\n"
+        self.pin = commit(self.checkouts / "PythDRagoras", {"pythlib/conditions.py": source})
+        blob = fleet.git_blob(source)
+        row = {"repository": "myon-bioinformatics/PythDRagoras", "ref": "main",
+               "commit": self.pin, "source": "pythlib/conditions.py",
+               "destination": "vendor/pythdragoras_conditions.py",
+               "blob_sha": blob, "sha256": sha(source)}
+        self.head = commit(self.checkouts / "ONTO", {
+            row["destination"]: source,
+            "vendor.lock.json": json.dumps({"schema": "vendor-lock/1", "files": [row]}),
+        })
+        self.local = fleet.Fleet(self.parent, self.checkouts)
+        self.repository = "myon-bioinformatics/ONTO"
+        self.run = {"schema": "gh-identity-run/1", "repository": self.repository,
+                    "run_id": 51, "attempt": 1, "head_sha": self.head,
+                    "event": "push", "status": "completed", "conclusion": "success"}
+        self.job = {"name": "consumer (3.15)", "job_id": 71, "run_id": 51, "attempt": 1,
+                    "head_sha": self.head, "status": "completed", "conclusion": "success",
+                    "steps": [{"name": name, "conclusion": "success"} for name in
+                              ("Test all API roles once and publish native JUnit",
+                               "Preserve raw JUnit (including failed tests)")]}
+        self.jobs = {"schema": "gh-identity-jobs/1", "repository": self.repository,
+                     "run_id": 51, "attempt": 1, "complete": True, "count": 1, "jobs": [self.job]}
+        self.activity = {"basis": "cpython_trace_call_events", "scope": "test_onto_path_current_thread",
+                         "consumer": self.repository, "provider": row["repository"],
+                         "source": row["source"], "destination": row["destination"],
+                         "provider_revision": self.pin, "blob_sha": blob, "sha256": row["sha256"],
+                         "function_entries": 7, "resumable_entries": 3}
+        self.doc = {"schema": "onto-resolver-coverage/1", "python": "3.15.2",
+                    "specialist_activity": self.activity}
+        self.selected = {"artifact_id": 91, "name": "junit-py3.15", "expired": False,
+                         "head_sha": self.head, "digest": "sha256:" + "a" * 64}
+        self.listing = {"schema": "gh-identity-artifacts/1", "repository": self.repository,
+                        "run_id": 51, "complete": True, "count": 1, "artifacts": [self.selected]}
+
+    def member(self):
+        content = json.dumps(self.doc)
+        return {"schema": "gh-identity-artifact-file/1", "repository": self.repository,
+                "run_id": 51, "head_sha": self.head, "artifact_id": 91, "name": "junit-py3.15",
+                "member": "onto-resolver-coverage.json", "complete": True, "text": content,
+                "sha256": sha(content), "zip_sha256": "a" * 64}
+
+    def verify(self, **overrides):
+        args = dict(fleet=self.local, run=self.run, jobs=self.jobs, listing=self.listing,
+                    artifact=self.member(), run_id=51, python="3.15")
+        return records.onto_activity_receipt(**dict(args, **overrides))
+
+    def test_real_historical_bytes_and_single_runtime_are_preserved(self):
+        # A later main update must not be substituted for the observed SHA.
+        commit(self.checkouts / "PythDRagoras", {"pythlib/conditions.py": "changed\n"})
+        outcome = self.verify()
+        self.assertEqual(outcome["status"], "success", outcome)
+        self.assertEqual(outcome["activity"], self.activity)
+        self.assertEqual(outcome["python"], "3.15.2")
+        self.assertEqual(outcome["artifact_id"], 91)
+        self.assertEqual(outcome["attempt"], 1)
+        self.assertNotIn("runtime_calls", outcome)
+
+    def test_reject_wrong_run_attempt_artifact_and_digest(self):
+        for changes in (
+            {"run": dict(self.run, attempt=2)},
+            {"run": dict(self.run, conclusion="failure")},
+            {"jobs": dict(self.jobs, jobs=[dict(self.job, attempt=2)])},
+            {"jobs": dict(self.jobs, jobs=[dict(self.job, steps=[])])},
+            {"listing": dict(self.listing, complete=False)},
+            {"listing": dict(self.listing, artifacts=[self.selected, self.selected], count=2)},
+            {"listing": dict(self.listing, artifacts=[dict(self.selected, expired=True)])},
+            {"artifact": dict(self.member(), head_sha="f" * 40)},
+            {"artifact": dict(self.member(), zip_sha256="b" * 64)},
+            {"artifact": dict(self.member(), sha256="b" * 64)},
+            {"python": "3.12"},
+        ):
+            with self.subTest(changes=changes):
+                result = self.verify(**changes)
+                self.assertEqual(result["status"], "unavailable", result)
+                self.assertNotIn("activity", result)
+
+    def test_invalid_or_unattributable_counts_do_not_become_zero(self):
+        for key, value in (("function_entries", True), ("resumable_entries", -1),
+                           ("provider_revision", "f" * 40), ("sha256", "f" * 64),
+                           ("destination", "other.py")):
+            old = self.activity[key]
+            self.activity[key] = value
+            try:
+                result = self.verify()
+                self.assertEqual(result["status"], "unavailable", result)
+                self.assertNotIn("activity", result)
+            finally:
+                self.activity[key] = old
+
+    def test_acquisition_delegates_and_checks_run_did_not_change(self):
+        from unittest.mock import Mock
+        class IdentityError(Exception):
+            pass
+        identity = self.SimpleNamespace(
+            Error=IdentityError, run=Mock(side_effect=[self.run, self.run]),
+            jobs=Mock(return_value=self.jobs), artifacts=Mock(return_value=self.listing),
+            artifact_file=Mock(return_value=self.member()),
+        )
+        # Local Git fixtures remain offline even when the acquisition flag is set.
+        self.assertEqual(fleet.collect_onto_activity(self.local, 51, python="3.15",
+                                                    identity=identity)["status"], "unavailable")
+        identity.run.assert_not_called()
+        from unittest.mock import patch
+        with patch.object(self.local, "fetch", True):
+            result = fleet.collect_onto_activity(self.local, 51, python="3.15", identity=identity)
+        self.assertEqual(result["status"], "success", result)
+        identity.artifact_file.assert_called_once_with(self.repository, 91, "onto-resolver-coverage.json",
+                                                       max_bytes=1_000_000, timeout=30)
+        identity.run.side_effect = [self.run, dict(self.run, attempt=2)]
+        with patch.object(self.local, "fetch", True):
+            result = fleet.collect_onto_activity(self.local, 51, python="3.15", identity=identity)
+        self.assertEqual(result["status"], "unavailable")
+        self.assertNotIn("activity", result)
+
+
 class CorpusIdentity(unittest.TestCase):
     def test_generic_implementations_are_not_exposed_locally(self):
         self.assertFalse(hasattr(records, "key_report"))
