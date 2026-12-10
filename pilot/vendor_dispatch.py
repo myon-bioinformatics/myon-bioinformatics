@@ -232,29 +232,24 @@ def classify(source, env, probe):
             import tomllib
             metadata = tomllib.loads(probe.pyproject)
             backend = metadata.get("build-system", {}).get("build-backend", "")
-            setuptools = metadata.get("tool", {}).get("setuptools", {})
-            modules = setuptools.get("py-modules")
-            package_dirs = setuptools.get("package-dir")
-            # A single explicit discovery root cannot install a source outside
-            # that root. Keep the original catalog path, not a guessed rename.
-            if (backend in ("setuptools.build_meta", "setuptools.build_meta:__legacy__")
-                    and isinstance(package_dirs, dict) and set(package_dirs) == {""}
-                    and isinstance(package_dirs[""], str)):
-                package_root = Path(package_dirs[""])
-                if (package_root.parts and not package_root.is_absolute()
-                        and ".." not in package_root.parts
-                        and not Path(source).is_relative_to(package_root)):
+            path = Path(source)
+            if backend in ("setuptools.build_meta", "setuptools.build_meta:__legacy__"):
+                setuptools = metadata.get("tool", {}).get("setuptools", {})
+                modules = setuptools.get("py-modules")
+                package_dirs = setuptools.get("package-dir", {})
+                root = package_dirs.get("", ".") if isinstance(package_dirs, dict) else None
+                if isinstance(root, str) and isinstance(modules, list):
+                    if path == Path(root) / path.name and path.stem in modules:
+                        return Decision("uv", "explicitly installed top-level setuptools module")
+                if root not in (".", "") or isinstance(modules, list):
                     return Decision(
-                        "fetch", "source is outside the setuptools package discovery root; "
-                        "fetch original source bytes instead of guessing a replacement",
+                        "fetch", "source does not match a declared top-level setuptools module; "
+                        "verify the original Git file",
                     )
-            if (backend in ("setuptools.build_meta", "setuptools.build_meta:__legacy__")
-                    and isinstance(modules, list)
-                    and all(isinstance(module, str) for module in modules)
-                    and Path(source).stem not in modules):
+            if path.parent != Path("."):
                 return Decision(
-                    "fetch", "source is not an explicitly installed setuptools py-module; "
-                    "fetch source bytes instead of claiming an installed import",
+                    "fetch", "nested Python source has no declared top-level import; "
+                    "verify the original Git file",
                 )
         return Decision("uv" if ok else "skip", reason)
     if suffix in NODE_SUFFIXES:

@@ -156,15 +156,30 @@ class ExplicitModules(unittest.TestCase):
             self.assertEqual(dispatch.classify("scripts/xprobe_pytest.py", env, dispatch.Probe(PROJECT, None)).action, "skip")
 
     def test_discovery_root_retains_original_source(self):
-        project = PROJECT.split("[tool.setuptools]")[0] + '[tool.setuptools]\npackage-dir = { "" = "tools" }\n'
+        project = PROJECT + 'package-dir = { "" = "tools" }\n'
         probe = dispatch.Probe(project, None)
-        self.assertEqual(dispatch.classify("scripts/check_png.py", ENV, probe).action, "fetch")
-        self.assertEqual(dispatch.classify("tools/btk.py", ENV, probe).action, "uv")
-        self.assertEqual(dispatch.classify("toolsmith/btk.py", ENV, probe).action, "fetch")
+        self.assertEqual(dispatch.classify("tools/xprobe.py", ENV, probe).action, "uv")
+        for source in ("scripts/xprobe.py", "tools/nested/xprobe.py", "tools/unlisted.py"):
+            with self.subTest(source=source):
+                self.assertEqual(dispatch.classify(source, ENV, probe).action, "fetch")
 
     def test_multiple_package_roots_do_not_guess(self):
         project = PROJECT.split("[tool.setuptools]")[0] + '[tool.setuptools]\npackage-dir = { "" = "tools", "other" = "scripts" }\n'
-        self.assertEqual(dispatch.classify("scripts/other.py", ENV, dispatch.Probe(project, None)).action, "uv")
+        self.assertEqual(dispatch.classify("scripts/other.py", ENV, dispatch.Probe(project, None)).action, "fetch")
+
+    def test_nested_package_sources_use_verified_fetch(self):
+        project = PROJECT.split("[tool.setuptools]")[0].replace("setuptools.build_meta", "hatchling.build")
+        sources = ["pkg/github_public_resolver.py", "pkg/adapters/html_snapshot.py"]
+        catalog = {"schema": dispatch.CATALOG_SCHEMA, "tools": [
+            {"repository": "example/toolkit", "source": source, "commit": "a" * 40}
+            for source in sources
+        ]}
+        with (patch.object(dispatch, "load_probe", return_value=dispatch.Probe(project, None)),
+              patch.object(dispatch, "fetch_digests", return_value=("b" * 40, "c" * 64, "d" * 40)) as fetch):
+            rows = dispatch.dispatch(catalog, ENV, "main", None, lambda *a: self.fail("must not install"))
+        self.assertEqual([call.args[2] for call in fetch.call_args_list], sources)
+        self.assertEqual([(row["action"], row["commit"], row["sha256"]) for row in rows],
+                         [("fetch", "b" * 40, "c" * 64)] * len(sources))
 
     def test_fetch_not_install_and_failure_not_hidden(self):
         catalog = {"schema": "vendor-catalog/1", "tools": [{"repository": "example/xprobe", "source": "scripts/xprobe_pytest.py", "commit": "a"*40}]}
