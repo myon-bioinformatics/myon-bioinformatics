@@ -379,6 +379,39 @@ def test_jsonl_rejects_invalid_registry(failure):
         consumers.loads_jsonl(encoded)
 
 
+def test_jsonl_lock_default_and_explicit_override():
+    doc = registry()
+    observed = doc["consumers"][0]
+    assert observed["lock"] == "vendor.lock.json"
+    doc["consumers"].extend([
+        dict(observed, repository="owner/other"),
+        dict(observed, repository="owner/custom", lock="subdir/vendor.lock.json"),
+    ])
+    encoded = consumers.dumps_jsonl(doc)
+    rows = list(map(json.loads, encoded.splitlines()))
+    assert rows[0]["default_lock"] == "vendor.lock.json"
+    assert [row.get("lock") for row in rows if row.get("kind") == "consumer"] == [
+        None, None, "subdir/vendor.lock.json",
+    ]
+    assert consumers.loads_jsonl(encoded) == doc
+
+    def serialize():
+        return "".join(json.dumps(row) + "\n" for row in rows)
+
+    rows[0].pop("default_lock")
+    with pytest.raises(ValueError, match="invalid consumer record"):
+        consumers.loads_jsonl(serialize())
+    rows[0]["default_lock"] = "../vendor.lock.json"
+    with pytest.raises(ValueError):
+        consumers.loads_jsonl(serialize())
+    # Immutable revisions recorded all lock paths explicitly without any default.
+    rows[0].pop("default_lock")
+    for row in rows:
+        if row.get("kind") == "consumer":
+            row.setdefault("lock", "vendor.lock.json")
+    assert consumers.loads_jsonl(serialize()) == doc
+
+
 def test_jsonl_current_registry_round_trip_and_definition_count():
     source = Path(__file__).resolve().parents[1] / consumers.REGISTRY_PATH
     doc = consumers.load_registry(source)
