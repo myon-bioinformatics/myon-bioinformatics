@@ -50,6 +50,6 @@ For every feature PR, include a concise **RFP / responsibility placement** note:
 
 ## 🎯 ONTO: own role and boundaries
 
-- 🎯 Role: the typed graph of roles, steps, prerequisites and evidence, and execution conformance (`onto.py`; `ontolib/typed_graph.py`: `Graph`, `execution_conformance`).
+- 🎯 Role: sole graph CLI entry and canonical typed graph structure/basic operations and execution conformance (`onto.py`: `Graph`, `execution_conformance`), and general read-only graph algorithms (`ontolib/graph_algorithms.py`).
 - ✅ Required when: a multi-step plan, or missing, duplicate or restored evidence, must be checked.
 - 🚫 Not here: vocabulary and classification (TaxOntOy), structural trends (TopOntoLogy), logical relations (OnTautoLogy).
