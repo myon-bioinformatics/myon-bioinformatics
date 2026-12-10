@@ -590,7 +590,7 @@
     },
     {
       "repository": "myon-bioinformatics/ONTO",
-      "commit": "50096b19e4064c30759e205984a6520cb6d0d1a0",
+      "commit": "274093cfb8b41735f99215bf20ee9db18057277b",
       "source": "onto.py",
       "reason": "Canonical standalone typed graph structure/basic operations and CLI entry (Graph, GraphError, aggregate, dependency_order, execution_conformance). The Graph API and help work with this file alone; specialized CLI commands require the ontolib package. Exact-byte adoption is selected by each consumer."
     },
