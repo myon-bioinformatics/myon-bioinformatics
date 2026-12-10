@@ -154,7 +154,7 @@ class _AgentArgumentParser(argparse.ArgumentParser):
     ``suggest_unknown`` offers the closest *long option* on unknown-argument
     errors (searching the chosen subcommand's options too), without accepting
     it. ``suggest_on_error`` offers the closest *choice or subcommand name*
-    exactly as Python 3.15's argparse does, also on 3.11-3.13. ``json_errors``
+    exactly as Python 3.15's argparse does, also on 3.12-3.13. ``json_errors``
     turns every ``error()`` into one ``write_error`` JSON record when the argv
     asked for ``--format json``; text mode keeps argparse's usage line and
     message. The exit code stays 2.

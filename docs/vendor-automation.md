@@ -113,7 +113,9 @@ The GitHub scanner does not need to fetch or interpret parent storage formats.
 ### Canonical JSONL normalization
 
 `python -S tools/vendor_consumers.py normalize` emits the canonical normalized JSONL to stdout without writing or updating the registry.
-The header declares `vendor-consumers-jsonl/1`; placement rows define one
+The header declares `vendor-consumers-jsonl/1` and may declare a shared
+`default_lock` path. A consumer may omit `lock` only when the header supplies
+that default; explicit paths still take precedence. Placement rows define one
 exact source/destination/license mapping, and consumer rows reference those
 definitions in their original order, retaining lock paths and locked CI
 metadata. The content-derived 96-bit placement key is an index, not a

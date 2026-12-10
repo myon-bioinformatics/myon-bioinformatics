@@ -247,7 +247,9 @@ def test_adopted_portfolio_office_placements_are_registered():
     entries = vendor_consumers.get_consumer(
         load_registry(), "myon-bioinformatics/myon-bioinformatics.github.io"
     )["entries"]
-    sources = {"ironlib/page_ooxml.py", "ironlib/xlsx_ooxml.py", "ironlib/xlsx_spec.py"}
+    # 2026-12-09: the portfolio's document tool also writes decks through the page writer (its lock: pptx_mapping, slide_shell).
+    sources = {"ironlib/page_ooxml.py", "ironlib/xlsx_ooxml.py", "ironlib/xlsx_spec.py",
+               "ironlib/pptx_mapping.py", "ironlib/slide_shell.json"}
     actual = {(entry["repository"], entry["source"], entry["destination"])
               for entry in entries if entry["destination"] in {"vendor/" + path for path in sources}}
     assert actual == {("myon-bioinformatics/Ironmate", path, "vendor/" + path)

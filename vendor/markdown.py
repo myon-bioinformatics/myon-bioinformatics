@@ -49,6 +49,8 @@ __all__ = [
     "dom_to_html",
     "dom_to_markdown",
     "markdown_to_dom",
+    "markdown_to_blocks",
+    "blocks_to_markdown",
     "markdown_to_kramdown",
     "kramdown_to_markdown",
     "ial",
@@ -4014,6 +4016,167 @@ def dom_to_markdown(node: HtmlNode) -> str:
 def markdown_to_dom(content: str) -> HtmlNode:
     """Convert the repository supported Markdown subset to HtmlNode."""
     return parse_html_dom(markdown_to_html(content))
+
+
+_BLOCK_STYLES = {"strong": "bold", "b": "bold", "em": "italic", "i": "italic", "del": "strike", "s": "strike", "code": "code"}
+
+
+def markdown_to_blocks(content: str) -> list[dict[str, Any]]:
+    """Markdown as a flat list of blocks, for a writer that knows no Markdown (a Word, slide or sheet file).
+
+    A block is ``{kind: heading, level, text, runs}``, ``{kind: text | quote, text, runs}``,
+    ``{kind: item, depth, mark, text, runs}`` (``mark`` is ``•``, ``1.``, ``☐`` or ``☑``),
+    ``{kind: table, rows}`` (cells are plain words), ``{kind: code, lang, text}`` or ``{kind: rule}``.
+    ``runs`` is the text in pieces, each ``{text}`` with ``bold``, ``italic``, ``strike``, ``code`` (true) and
+    ``href`` where they apply; ``text`` is the same words without them. What a block cannot say stays as the
+    Markdown that was typed, so :func:`blocks_to_markdown` gives it back: an image (``![alt](src)``), a footnote
+    (``[^1]``, ``[^1]: …``), an alert's ``[!NOTE]``, a ``:::details`` container's two lines; a fence of any language is a
+    ``code`` block with its ``lang``.
+    """
+    blocks: list[dict[str, Any]] = []
+
+    def runs_of(nodes: list[HtmlNode], style: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+        runs: list[dict[str, Any]] = []
+        for node in nodes:
+            if node.kind == "text":
+                runs.append({"text": node.text, **(style or {})})
+            elif node.tag == "br":
+                runs.append({"text": "\n", **(style or {})})
+            elif node.tag == "img":
+                runs.append({"text": make_image(node.attrs.get("alt", ""), node.attrs.get("src", ""), node.attrs.get("title") or None)})
+            elif node.tag == "sup" and "footnote-ref" in node.attrs.get("class", ""):
+                runs.append({"text": f"[^{html_text_content(node)}]"})
+            elif node.tag == "a" and "footnote-backref" in node.attrs.get("class", ""):
+                continue
+            elif node.tag == "input":
+                continue
+            else:
+                extra = {_BLOCK_STYLES[node.tag]: True} if node.tag in _BLOCK_STYLES else {}
+                if node.tag == "a" and node.attrs.get("href"):
+                    extra = {"href": node.attrs["href"]}
+                runs.extend(runs_of(node.children, {**(style or {}), **extra}))
+        merged: list[dict[str, Any]] = []
+        for run in runs:
+            if merged and {k: v for k, v in merged[-1].items() if k != "text"} == {k: v for k, v in run.items() if k != "text"}:
+                merged[-1]["text"] += run["text"]
+            elif run["text"]:
+                merged.append(run)
+        return merged
+
+    def said(kind: str, nodes: list[HtmlNode], **more: Any) -> None:
+        runs = runs_of(nodes)
+        while runs and not runs[0]["text"].lstrip():
+            runs.pop(0)
+        while runs and not runs[-1]["text"].rstrip():
+            runs.pop()
+        if runs:
+            runs[0]["text"] = runs[0]["text"].lstrip()
+            runs[-1]["text"] = runs[-1]["text"].rstrip()
+        if runs or kind == "item":
+            blocks.append({"kind": kind, **more, "text": "".join(run["text"] for run in runs), "runs": runs})
+
+    def listed(node: HtmlNode, depth: int) -> None:
+        for number, item in enumerate((child for child in node.children if child.tag == "li"), 1):
+            box = next((child for child in item.children if child.tag == "input"), None)
+            mark = ("☑" if "checked" in box.attrs else "☐") if box else f"{number}." if node.tag == "ol" else "•"
+            said("item", [child for child in item.children if child.tag not in ("ul", "ol")], depth=min(depth, 8), mark=mark)
+            for child in item.children:
+                if child.tag in ("ul", "ol"):
+                    listed(child, depth + 1)
+
+    def walk(nodes: list[HtmlNode], kind: str = "text") -> None:
+        for node in nodes:
+            if node.kind == "text":
+                if node.text.strip():
+                    said(kind, [node])
+            elif re.fullmatch(r"h[1-6]", node.tag):
+                said("heading", node.children, level=int(node.tag[1]))
+            elif node.tag in ("ul", "ol"):
+                if "footnotes" in kind:
+                    for item in node.children:
+                        if item.tag == "li":
+                            said("text", [HtmlNode("text", text=f"[^{item.attrs.get('id', '')[3:]}]: "), *item.children])
+                else:
+                    listed(node, 0)
+            elif node.tag == "table":
+                rows = [[html_text_content(cell).strip() for cell in row.children if cell.tag in ("th", "td")]
+                        for part in node.children for row in ([part] if part.tag == "tr" else part.children) if row.tag == "tr"]
+                blocks.append({"kind": "table", "rows": [row for row in rows if row]})
+            elif node.tag == "pre":
+                code = next((child for child in node.children if child.tag == "code"), node)
+                lang = next((name[9:] for name in code.attrs.get("class", "").split() if name.startswith("language-")), "")
+                text = html_text_content(code)
+                blocks.append({"kind": "code", "lang": lang, "text": text[:-1] if text.endswith("\n") else text})
+            elif node.tag == "hr":
+                blocks.append({"kind": "rule"})
+            elif node.tag == "blockquote":
+                walk(node.children, "quote")
+            elif node.tag == "aside" and node.attrs.get("data-alert"):
+                told = [child for child in node.children if child.tag == "p" and "markdown-alert-title" not in child.attrs.get("class", "")]
+                said("quote", [HtmlNode("text", text=f"[!{node.attrs['data-alert']}]"), *(
+                    part for child in told for part in (HtmlNode("element", tag="br"), *child.children))])
+            elif node.tag == "details":                      # a :::details container: its two lines as typed, its body as blocks
+                said("text", [HtmlNode("text", text=":::details " + " ".join(
+                    html_text_content(child) for child in node.children if child.tag == "summary").strip())])
+                walk([child for child in node.children if child.tag != "summary"], kind)
+                said("text", [HtmlNode("text", text=":::")])
+            elif node.tag == "section" and "footnotes" in node.attrs.get("class", ""):
+                walk(node.children, "footnotes")
+            elif node.tag == "p":
+                said("quote" if kind == "quote" else "text", node.children)
+            else:
+                walk(node.children, kind)
+
+    walk(markdown_to_dom(content).children)
+    return blocks
+
+
+def blocks_to_markdown(blocks: list[dict[str, Any]]) -> str:
+    """The Markdown of :func:`markdown_to_blocks`'s blocks (a block without ``runs`` is its ``text``).
+
+    Words are written as they are, not escaped: what was Markdown in a block's text is Markdown again, which is how
+    an image, a footnote or an alert comes back. Items follow one another; every other block stands apart.
+    """
+    def words(block: dict[str, Any]) -> str:
+        parts = []
+        for run in block.get("runs") or [{"text": block.get("text", "")}]:
+            text = run["text"]
+            if run.get("code"):
+                text = inline_code(text)
+            else:
+                lead, core, tail = re.fullmatch(r"(\s*)(.*?)(\s*)", text, re.S).groups()
+                for style, wrap in (("strike", strikethrough), ("italic", italic), ("bold", bold)):
+                    if run.get(style) and core:
+                        core = wrap(core)
+                text = lead + core + tail
+            parts.append(make_link(text, run["href"]) if run.get("href") else text)
+        return "".join(parts)
+
+    out: list[str] = []
+    for index, block in enumerate(blocks):
+        kind = block["kind"]
+        if kind == "heading":
+            text = heading(words(block).replace("\n", " "), block["level"]).rstrip("\n")
+        elif kind == "item":
+            mark = {"•": "-", "☐": "- [ ]", "☑": "- [x]"}.get(block.get("mark", "•"), block.get("mark", "•"))
+            text = "    " * block.get("depth", 0) + mark + " " + words(block).replace("\n", "  \n" + "    " * (block.get("depth", 0) + 1))
+        elif kind == "quote":
+            text = "\n".join("> " + line for line in words(block).split("\n"))
+        elif kind == "table":
+            rows = [[str(cell).replace("\n", " ") for cell in row] for row in block["rows"]]
+            text = table(rows[0], rows[1:]).rstrip("\n")
+        elif kind == "code":
+            text = code_block(block["text"], block.get("lang", "")).rstrip("\n")
+        elif kind == "rule":
+            text = "---"
+        else:
+            text = words(block).replace("\n", "  \n")
+        before = blocks[index - 1] if index else {}
+        joined = kind == "item" and before.get("kind") == "item" and bool(              # a bullet list, then a numbered one: two lists
+            block.get("depth", 0) or before.get("depth", 0)
+            or block.get("mark", "•").endswith(".") == before.get("mark", "•").endswith("."))
+        out.append(("\n" if joined else "\n\n" if out else "") + text)
+    return "".join(out) + ("\n" if out else "")
 
 
 class _HTMLToMarkdownParser(HTMLParser):
