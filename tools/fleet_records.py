@@ -65,7 +65,7 @@ COMMIT_KEY = re.compile(r"(?:^|_)(commit|revision|head|code_version)$")
 FAILED = {"failure", "cancelled", "timed_out", "action_required", "startup_failure", "stale"}
 PASSED = {"success", "skipped", "neutral"}
 __all__ = ["STATES", "COMPARE", "BASIS", "Relations", "collect", "tests_for", "receipt_layers", "ci_state",
-           "compare_runs", "ci_timing", "ci_junit_timing_receipt", "ci_heartbeat", "follow_main_tree_matches", "pr_relations", "canonical_names",
+           "compare_runs", "ci_timing", "ci_junit_timing_receipt", "onto_activity_receipt", "ci_heartbeat", "follow_main_tree_matches", "pr_relations", "canonical_names",
            "LIMIT"]
 
 
@@ -909,6 +909,113 @@ def ci_timing(repository, head_sha, event, run_id, attempt, run, observation):
                   complete_job_timing=full_jobs, complete_step_timing=actual > 0 and step_complete,
                   complete_created_to_start_timing=actual > 0 and created_complete)
     return report
+
+
+def onto_activity_receipt(fleet, run, jobs, listing, artifact, *, run_id, python):
+    """Verify ONTO's existing specialist evidence, not whole-repo utilization.
+
+    gh_identity owns acquisition. This adapter accepts only an unambiguous
+    first-attempt push run and one selected Python matrix environment.
+    The current receipt has no producer-attempt field; retries are excluded.
+    """
+    repository = OWNER + "/ONTO"
+    if type(run_id) is not int or run_id < 1 or python not in ("3.12", "3.15"):
+        raise ValueError("invalid specialist observation scope")
+    base = {"basis": "cpython_trace_call_events", "scope": "test_onto_path_current_thread",
+            "repository": repository, "run_id": run_id, "attempt": 1, "python_series": python}
+
+    def fail(reason):
+        return dict(base, status="unavailable", reason=reason)
+
+    if (not isinstance(run, dict) or run.get("schema") != "gh-identity-run/1"
+            or (run.get("repository"), run.get("run_id"), run.get("attempt"), run.get("event"),
+                run.get("status"), run.get("conclusion")) != (repository, run_id, 1, "push", "completed", "success")
+            or not isinstance(run.get("head_sha"), str) or not HEX40.fullmatch(run["head_sha"])):
+        return fail("successful first-attempt push run not verified")
+    head = run["head_sha"]
+    base["head_sha"] = head
+    if (not isinstance(jobs, dict) or jobs.get("schema") != "gh-identity-jobs/1"
+            or (jobs.get("repository"), jobs.get("run_id"), jobs.get("attempt"), jobs.get("complete"))
+            != (repository, run_id, 1, True) or not isinstance(jobs.get("jobs"), list)
+            or jobs.get("count") != len(jobs["jobs"])):
+        return fail("incomplete job observation")
+    producers = [j for j in jobs["jobs"] if j.get("name") == f"consumer ({python})"]
+    if len(producers) != 1:
+        return fail("ambiguous Python producer")
+    job = producers[0]
+    if ((job.get("head_sha"), job.get("run_id"), job.get("attempt"), job.get("status"), job.get("conclusion"))
+            != (head, run_id, 1, "completed", "success")
+            or type(job.get("job_id")) is not int or job["job_id"] < 1):
+        return fail("successful producer not verified")
+    for name in ("Test all API roles once and publish native JUnit", "Preserve raw JUnit (including failed tests)"):
+        steps = [s for s in job.get("steps", []) if s.get("name") == name]
+        if len(steps) != 1 or steps[0].get("conclusion") != "success":
+            return fail("producer test or artifact upload unverified")
+    if (not isinstance(listing, dict) or listing.get("schema") != "gh-identity-artifacts/1"
+            or (listing.get("repository"), listing.get("run_id"), listing.get("complete")) != (repository, run_id, True)
+            or not isinstance(listing.get("artifacts"), list) or listing.get("count") != len(listing["artifacts"])):
+        return fail("incomplete artifact listing")
+    candidates = [a for a in listing["artifacts"] if a.get("name") == f"junit-py{python}"]
+    if len(candidates) != 1:
+        return fail("ambiguous Python artifact")
+    selected = candidates[0]
+    artifact_id = selected.get("artifact_id")
+    if (type(artifact_id) is not int or artifact_id < 1 or selected.get("expired") is not False
+            or selected.get("head_sha") != head):
+        return fail("artifact identity or retention unverified")
+    if (not isinstance(artifact, dict) or artifact.get("schema") != "gh-identity-artifact-file/1"
+            or (artifact.get("repository"), artifact.get("run_id"), artifact.get("head_sha"),
+                artifact.get("artifact_id"), artifact.get("name"), artifact.get("member"), artifact.get("complete"))
+            != (repository, run_id, head, artifact_id, selected["name"], "onto-resolver-coverage.json", True)):
+        return fail("artifact member identity unverified")
+    digest = artifact.get("zip_sha256")
+    if (not isinstance(digest, str) or not HEX64.fullmatch(digest)
+            or selected.get("digest") != "sha256:" + digest):
+        return fail("artifact archive digest unverified")
+    content = artifact.get("text")
+    if (not isinstance(content, str) or len(content.encode("utf-8")) > 1_000_000
+            or sha256(content.encode("utf-8")) != artifact.get("sha256")):
+        return fail("receipt digest mismatch")
+    try:
+        doc = json.loads(content)
+    except ValueError:
+        return fail("invalid specialist receipt JSON")
+    if (not isinstance(doc, dict) or doc.get("schema") != "onto-resolver-coverage/1"
+            or not isinstance(doc.get("python"), str)
+            or not re.fullmatch(re.escape(python) + r"\.[0-9]+", doc["python"])):
+        return fail("receipt schema or Python version mismatch")
+    activity = doc.get("specialist_activity")
+    if (not isinstance(activity, dict)
+            or (activity.get("basis"), activity.get("scope"), activity.get("consumer"),
+                activity.get("provider"), activity.get("source"), activity.get("destination"))
+            != (base["basis"], base["scope"], repository, OWNER + "/PythDRagoras",
+                "pythlib/conditions.py", "vendor/pythdragoras_conditions.py")):
+        return fail("specialist scope mismatch")
+    pin, blob, source_sha = (activity.get(k) for k in ("provider_revision", "blob_sha", "sha256"))
+    if (not isinstance(pin, str) or not HEX40.fullmatch(pin)
+            or not isinstance(blob, str) or not HEX40.fullmatch(blob)
+            or not isinstance(source_sha, str) or not HEX64.fullmatch(source_sha)
+            or any(type(activity.get(k)) is not int or not 0 <= activity[k] <= 2**53 - 1
+                   for k in ("function_entries", "resumable_entries"))):
+        return fail("invalid source identity or frame counts")
+    if (fleet.revision("ONTO", at=head) != head or fleet.on_main("ONTO", head) is not True
+            or fleet.revision("PythDRagoras", at=pin) != pin or fleet.on_main("PythDRagoras", pin) is not True):
+        return fail("consumer or provider revision not verified")
+    lock_bytes = fleet.read("ONTO", head, "vendor.lock.json")
+    lock = json.loads(lock_bytes) if lock_bytes is not None else {}
+    matches = [r for r in lock.get("files", []) if r.get("destination") == activity["destination"]]
+    if len(matches) != 1 or any(matches[0].get(key) != activity[value] for key, value in
+            (("repository", "provider"), ("source", "source"), ("commit", "provider_revision"),
+             ("blob_sha", "blob_sha"), ("sha256", "sha256"))):
+        return fail("historical vendor lock does not match receipt")
+    for name, rev, path in (("ONTO", head, activity["destination"]),
+                            ("PythDRagoras", pin, activity["source"])):
+        data = fleet.read(name, rev, path)
+        if data is None or fleet.blob(name, rev, path) != blob or sha256(data) != source_sha:
+            return fail("historical provider/consumer bytes do not match receipt")
+    return dict(base, status="success", job_id=job["job_id"], artifact_id=artifact_id,
+                created_at=run.get("created_at"), python=doc["python"],
+                receipt_sha256=artifact["sha256"], zip_sha256=digest, activity=activity)
 
 
 def ci_junit_timing_receipt(artifact, *, repository, head_sha, run_id, attempt):
