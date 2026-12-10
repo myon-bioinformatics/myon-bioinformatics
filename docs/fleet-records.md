@@ -620,3 +620,27 @@ NVDのCIは、Linuxの2環境とWindows/macOSの3環境で重複していたunit
 - xprobeは変異・receipt照合を、ONTOはグラフ・実行照合を所有する。削除済みの率計算をxprobeへ戻したり、同じグラフ処理を親や利用側に再実装したりしない。DRAgoWing等に残る重複候補は、実callersと正規提供元の契約を確認してから置き換える。
 
 展開は、対象CIの役割・必須命題・前提・一意IDを既存の宣言場所に記録し、現在のnative観測へ照合するところから進める。改変した計画SHA、重複前提、欠測・blocked、必須重み0、独立分岐の複数失敗、未検証キャッシュ復元を負例として確認する。Python版間の比較は、同じ計画定義・入力・測定条件の対応を示し、attempt自体は分ける。役割・命題reportを実運用の合否に接続していない段階では、自動強制・全30導入・性能改善を達成したとは報告しない。
+
+## エージェント設計パターンの呼び名
+
+作業の記録に「どのパターンで進めたか」を書くための呼び名の一覧である。名前と1行の定義だけを置き、新しい記録形式・コード・判定は加えない。
+
+| 呼び名 | 定義 |
+| --- | --- |
+| プロンプトチェーン | 処理を順番に並んだ段階に分け、前の段階の出力を次の段階の入力にする |
+| ルーティング | 入力を分類し、種類に応じた処理先へ振り分ける |
+| 並列化 | 独立した作業を同時に進め、結果をあとでまとめる |
+| オーケストレーター | 中央の担当が作業を分解して複数の作業者に割り振り、戻った結果を統合する |
+| 評価ループ | 生成した結果を評価し、基準を満たすまで修正と評価を繰り返す |
+| ハンドオフ | 作業と必要な文脈を、別の担当へ引き渡す |
+| 人の確認 | 重要な判断や実行の前に、人が内容を確かめて続行の可否を決める |
+| フォールバック | 第一の経路が使えない、または確信が足りないとき、代わりの経路へ切り替える |
+| リトライ | 失敗した処理を、条件を確かめて再度実行する |
+| マップリデュース | 入力を分けて各部分を処理し（マップ）、部分結果を一つの結果にまとめる（リデュース） |
+| 多数決 | 複数の独立した判断を集め、多数を占めた結論を採る |
+| サブエージェント | 担当のエージェントが作業の一部を別のエージェントに任せ、その結果を受け取る |
+
+既存の対応:
+
+- ルーティングとフォールバック: MAKIMONO の Jev の [`jev_router`](https://github.com/myon-bioinformatics/MAKIMONO/blob/abe20889ac6273cc03330f52d6b697110c40d93a/makimonolib/jev_router.py) は、要求を道具の系統（`github`・`wikipedia`・`pokeapi`・`mock`・`none`）へ振り分けるルーティングを行う。確信度がしきい値未満、系統が不明、または「道具が必要」と「系統なし」が矛盾するときは `fallback_reason` を記録し、既存の LLM の経路へ戻すフォールバックになる（[Jev router contract の Fallback](https://github.com/myon-bioinformatics/MAKIMONO/blob/abe20889ac6273cc03330f52d6b697110c40d93a/docs/jev-router.md#fallback-and-confusion-matrix)）。直接呼んだ道具が失敗したときも、呼出側が渡した既存の LLM の流れを使う（[Jev-assisted GitHub routing の Execution failure behavior](https://github.com/myon-bioinformatics/MAKIMONO/blob/abe20889ac6273cc03330f52d6b697110c40d93a/docs/jev-github-routing.md#execution-failure-behavior)）。
+- guarded writes: gh_identity の書き込み（`comment`・`variable-set`・`labels` など）は `--write` を付けたときだけ実行し、付けないときは計画（`planned`）を出すだけで何も変えない。書き込みのあと読み戻して照合し、書き込みが成立したか判断できないときは `mutation_uncertain` として残し、自動で再実行しない（[gh_identity の Write receipts and CLI exit codes](https://github.com/myon-bioinformatics/gh_identity/blob/061779b9819b9652fc843d658b8861ca7f7f009f/README.md#write-receipts-and-cli-exit-codes)、[`git-switch` の planned unless `--write`](https://github.com/myon-bioinformatics/gh_identity/blob/061779b9819b9652fc843d658b8861ca7f7f009f/README.md#local-branch-switching-git-switch)）。
