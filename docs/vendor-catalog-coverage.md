@@ -14,15 +14,18 @@ than silently dropping them. The active source list was updated on 2026-12-04
 to remove the retired parent `git_inspector.py` shim; the historical verification
 receipt remains unchanged.
 
-ONTO's public offerings are the `onto.py` CLI with its `ontolib` package and
-the domain implementations `ontolib/ontology.py`, `ontolib/knowledgegraph.py`
-and `ontolib/graph.py`. Generic graph algorithms are in `ontolib/graph_algorithms.py` and require `ontolib/graph.py`; they are not a standalone single-file offering. The CLI requires its sibling modules; the three
-stdlib domain files can be adopted individually. `ontolib/onto_path.py` is
+ONTO's canonical `onto.py` combines the CLI entry with standalone typed Graph
+structure/basic operations and execution conformance. Its Graph API and help
+work with this file alone; specialized CLI routes require the `ontolib` package.
+The domain implementations `ontolib/ontology.py` and `ontolib/knowledgegraph.py`
+retain their independently used contracts. Generic graph algorithms in
+`ontolib/graph_algorithms.py` use `onto.py` and are not a standalone single-file
+offering. `ontolib/onto_path.py` is
 internal checkout wiring and is excluded from the public catalog and new
 enrollment recommendations. Existing TaxOntOy/TopOntoLogy lock and registry
 entries retain the provenance of copies already used internally. This
 distinction does not grant those copies a public API contract. Current graph
-adoptions use the canonical `ontolib/` source paths; historical verification
+structure adoptions use `onto.py`; historical verification
 receipts and fixed research snapshots retain their recorded paths and SHAs.
 
 Every catalog tool must declare `source` explicitly. Repository names normalize

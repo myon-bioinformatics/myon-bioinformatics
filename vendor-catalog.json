@@ -590,19 +590,9 @@
     },
     {
       "repository": "myon-bioinformatics/ONTO",
-      "commit": "4374127692f37a7d89275fe7b30c6ddd5445dd68",
+      "commit": "50096b19e4064c30759e205984a6520cb6d0d1a0",
       "source": "onto.py",
-      "reason": "Canonical ONTO CLI. Install the checkout/package with its ontolib domain implementations; onto.py is not a standalone single-file copy. Checkout discovery is internal wiring, not a public capability.",
-      "default_enrollment": {
-        "enrollment": "skipped",
-        "reason": "requires_sibling_module"
-      }
-    },
-    {
-      "repository": "myon-bioinformatics/ONTO",
-      "commit": "516381d0377da62bb8a34993eb35df54112ba873",
-      "source": "ontolib/graph.py",
-      "reason": "Canonical standalone typed directed graph API (Graph, GraphError, aggregate, dependency_order); exact-byte adoption is selected by each consumer. Checkout discovery is not part of this API."
+      "reason": "Canonical standalone typed graph structure/basic operations and CLI entry (Graph, GraphError, aggregate, dependency_order, execution_conformance). The Graph API and help work with this file alone; specialized CLI commands require the ontolib package. Exact-byte adoption is selected by each consumer."
     },
     {
       "repository": "myon-bioinformatics/NagoyAction",
