@@ -107,7 +107,7 @@ __all__ = ["plan", "Fleet", "load_records", "discover", "build_graph", "parse_no
            "discover_tests", "test_jobs", "execute", "apply_plan", "report", "remaining", "diff_reports", "render",
            "node_class", "check_shapes", "compress_rows", "expand_facts", "kept_identifiers", "to_jsonld", "load_graph",
            "query", "query_deps", "query_who", "query_facts", "query_why", "query_reverify", "render_query", "unittest_worker",
-           "impact_view", "why", "collect_evidence", "EVIDENCE_KINDS", "repository_metabolism", "metabolism_scenario", "observe_reuse", "collect_onto_activity", "metabolism_regions", "metabolism_history", "metabolism_activity", "main"]
+           "impact_view", "why", "collect_evidence", "EVIDENCE_KINDS", "repository_metabolism", "metabolism_scenario", "observe_reuse", "collect_onto_activity", "collect_onto_window", "metabolism_regions", "metabolism_history", "metabolism_activity", "main"]
 
 
 def _sibling(name):
@@ -1918,6 +1918,110 @@ def collect_onto_activity(fleet, run_id, *, python, timeout=30, identity=None):
         return fail("CI artifact or historical source verification failed")
 
 
+def collect_onto_window(fleet, start, end, *, python, timeout=30, identity=None, collect=None):
+    """Reconcile one closed UTC window of ONTO push-created workflow runs.
+
+    Counts describe only the declared resolver test workload, not repository
+    use outside CI. A complete run listing does not prove every run produced
+    usable evidence. Never sum parity environments or promote a partial sum.
+    """
+    start, end = datetime.date.fromisoformat(start), datetime.date.fromisoformat(end)
+    if start >= end or end > datetime.datetime.now(datetime.timezone.utc).date():
+        raise ValueError("reuse window must be a closed increasing UTC date interval")
+    if python not in ("3.12", "3.15"):
+        raise ValueError("select one Python environment")
+    repository = OWNER + "/ONTO"
+    first, last = (d.isoformat() + "T00:00:00Z" for d in (start, end))
+    base = {"basis": "onto_push_created_window", "scope": "test_onto_path_current_thread",
+            "repository": repository, "provider": OWNER + "/PythDRagoras",
+            "python_series": python, "window": {"start": start.isoformat(), "end": end.isoformat(),
+                                                 "timezone": "UTC"},
+            "listing_complete": False, "expected_runs": None, "observed_runs": 0,
+            "function_entries": None, "resumable_entries": None, "observations": []}
+
+    def fail(reason):
+        return dict(base, status="unavailable", reason=reason)
+
+    if not fleet.fetch:
+        return fail("CI artifact acquisition requires --fetch")
+    ghi = identity if identity is not None else _sibling("ci_status").ghi
+    if ghi is None:
+        return fail("locked gh_identity unavailable")
+    collect = collect or collect_onto_activity
+    options = {"branch": "main", "event": "push", "created_from": first, "created_before": last,
+               "max_items": 32, "max_pages": 2, "timeout": timeout}
+    try:
+        discovery = ghi.workflow_run_discovery(repository, "ci.yml", **options)
+        rows = discovery.get("runs")
+        filters = discovery.get("filters")
+        if (discovery.get("schema") != "gh-identity-workflow-runs/1"
+                or discovery.get("repository") != repository
+                or discovery.get("workflow_path") != ".github/workflows/ci.yml"
+                or discovery.get("complete") is not True or discovery.get("truncated") is not False
+                or not isinstance(rows, list) or discovery.get("count") != len(rows) or len(rows) > 32
+                or not isinstance(filters, dict)
+                or any(filters.get(k) != options[k] for k in ("branch", "event", "created_from", "created_before"))
+                or filters.get("head_sha") is not None
+                or type(discovery.get("workflow_id")) is not int or discovery["workflow_id"] < 1):
+            return fail("complete bounded workflow window not verified")
+        seen = set()
+        for row in rows:
+            rid = row.get("run_id")
+            created = datetime.datetime.fromisoformat(row["created_at"])
+            if (type(rid) is not int or rid < 1 or rid in seen
+                    or row.get("workflow_id") != discovery["workflow_id"] or row.get("head_branch") != "main"
+                    or row.get("event") != "push" or created.utcoffset() is None
+                    or not start <= created.astimezone(datetime.timezone.utc).date() < end
+                    or not isinstance(row.get("head_sha"), str) or not re.fullmatch(r"[0-9a-f]{40}", row["head_sha"])):
+                return fail("duplicate or out-of-scope workflow run")
+            seen.add(rid)
+        base.update(listing_complete=True, expected_runs=len(rows), workflow_id=discovery["workflow_id"])
+        observations, artifacts = [], set()
+        for row in sorted(rows, key=lambda item: item["run_id"]):
+            rid = row["run_id"]
+            if (row.get("attempt"), row.get("status"), row.get("conclusion")) != (1, "completed", "success"):
+                observations.append({"run_id": rid, "status": "unavailable",
+                                     "reason": "first successful attempt not verified"})
+                continue
+            receipt = collect(fleet, rid, python=python, timeout=timeout, identity=ghi)
+            if receipt.get("status") == "success":
+                activity = receipt.get("activity", {})
+                aid = receipt.get("artifact_id")
+                if ((receipt.get("repository"), receipt.get("run_id"), receipt.get("attempt"),
+                     receipt.get("head_sha"), receipt.get("python_series"), receipt.get("scope"),
+                     receipt.get("created_at")) !=
+                        (repository, rid, 1, row["head_sha"], python, base["scope"], row["created_at"])
+                        or activity.get("provider") != base["provider"]
+                        or type(aid) is not int or aid < 1 or aid in artifacts
+                        or any(type(activity.get(key)) is not int or not 0 <= activity[key] <= 2**53 - 1
+                               for key in ("function_entries", "resumable_entries"))):
+                    return fail("duplicate or mismatched acquired receipt")
+                artifacts.add(aid)
+            observations.append(receipt)
+        # Discovery can change during collection (a later rerun, or a newly
+        # indexed run). Revalidate the whole bounded window before counting.
+        again = ghi.workflow_run_discovery(repository, "ci.yml", **options)
+        if (again.get("complete") is not True or again.get("truncated") is not False
+                or any(again.get(key) != discovery.get(key) for key in
+                       ("schema", "repository", "workflow_id", "workflow_path", "filters", "count"))
+                or not isinstance(again.get("runs"), list)
+                or sorted(again["runs"], key=lambda r: r["run_id"]) != sorted(rows, key=lambda r: r["run_id"])):
+            return fail("workflow window changed during acquisition")
+    except (ghi.Error, ValueError, KeyError, TypeError, AttributeError, OSError):
+        return fail("CI window discovery or receipt verification failed")
+    verified = [r for r in observations if r.get("status") == "success"]
+    result = dict(base, observations=observations, observed_runs=len(verified))
+    if not rows:
+        return dict(result, status="empty", reason="no push-created runs; no activity observation")
+    if len(verified) != len(rows):
+        return dict(result, status="partial", reason="one or more run receipts unavailable")
+    counts = {key: sum(r["activity"][key] for r in verified)
+              for key in ("function_entries", "resumable_entries")}
+    if any(v > 2**53 - 1 for v in counts.values()):
+        return fail("window count exceeds exact JSON integer range")
+    return dict(result, **counts, status="success")
+
+
 def metabolism_regions(fleet, metabolism, records, *, revision, timeout=60):
     """Local advisory 3x3 map of caller-reconciled comparable observation counts.
 
@@ -2517,6 +2621,15 @@ def render(result, fmt="text", *, sections=SECTIONS["report"]):
                         ci_observation["run_id"], ci_observation["artifact_id"])])
             else:
                 lines.append(ci_observation["reason"])
+        ci_window = m.get("ci_window")
+        if ci_window:
+            head(f"ONTO CI reuse window · {ci_window['status']} · Python {ci_window['python_series']}")
+            table(("start (UTC)", "end (exclusive)", "observed runs", "expected runs", "ordinary entries", "resumable entries"),
+                  [(ci_window["window"]["start"], ci_window["window"]["end"],
+                    ci_window["observed_runs"], ci_window["expected_runs"],
+                    ci_window["function_entries"], ci_window["resumable_entries"])])
+            if ci_window.get("reason"):
+                lines.append(ci_window["reason"])
         regions = m.get("regions")
         if regions:
             head(f"Nine regions (local advisory, caller-reconciled) · {regions['status']}")
@@ -2921,7 +3034,10 @@ def _fleet_parser():
             p.add_argument("--ffss-revision", metavar="SHA", help="full verified FFSS default-branch SHA for --reuse-scenario")
             p.add_argument("--observe-reuse", metavar="REPO:SCRIPT", help="run one explicit tracked Python script with xprobe")
             p.add_argument("--xprobe-revision", metavar="SHA", help="full verified xprobe SHA for --observe-reuse")
-            p.add_argument("--onto-reuse-run", type=int, metavar="RUN_ID", help="reuse one successful ONTO CI run artifact (--fetch)")
+            reuse = p.add_mutually_exclusive_group()
+            reuse.add_argument("--onto-reuse-run", type=int, metavar="RUN_ID", help="reuse one successful ONTO CI run artifact (--fetch)")
+            reuse.add_argument("--onto-reuse-window", nargs=2, metavar=("START", "END"),
+                               help="closed UTC date window of ONTO push runs (--fetch)")
             p.add_argument("--reuse-python", choices=("3.12", "3.15"), help="select one Python environment, never sum matrix jobs")
             p.add_argument("--metabolism-map", metavar="JSONL", help="explicit comparable counts and evidence references")
             p.add_argument("--sak-revision", metavar="SHA", help="full verified SakAnalytics SHA for --metabolism-map")
@@ -2974,8 +3090,9 @@ def main(argv=None):
                 raise ValueError("--reuse-scenario and --ffss-revision must be supplied together")
             if bool(args.observe_reuse) != bool(args.xprobe_revision):
                 raise ValueError("--observe-reuse and --xprobe-revision must be supplied together")
-            if (args.onto_reuse_run is None) != (args.reuse_python is None):
-                raise ValueError("--onto-reuse-run and --reuse-python must be supplied together")
+            reuse_selected = args.onto_reuse_run is not None or args.onto_reuse_window is not None
+            if reuse_selected != (args.reuse_python is not None):
+                raise ValueError("select one ONTO reuse run/window together with --reuse-python")
             if bool(args.metabolism_map) != bool(args.sak_revision):
                 raise ValueError("--metabolism-map and --sak-revision must be supplied together")
             if args.ssis_revision and not args.metabolism_map:
@@ -3014,6 +3131,14 @@ def main(argv=None):
                 result["cache"] = dict(fleet.stats)
                 result["unavailable"] = dict(sorted(fleet.unavailable.items()))
                 if receipt["status"] != "success":
+                    code = 1
+            if args.onto_reuse_window is not None:
+                window = collect_onto_window(fleet, *args.onto_reuse_window, python=args.reuse_python,
+                                             timeout=min(args.timeout, 60))
+                result["metabolism"]["ci_window"] = window
+                result["cache"] = dict(fleet.stats)
+                result["unavailable"] = dict(sorted(fleet.unavailable.items()))
+                if window["status"] in ("unavailable", "partial"):
                     code = 1
             if args.metabolism_map:
                 with Path(args.metabolism_map).open(encoding="utf-8") as stream:
