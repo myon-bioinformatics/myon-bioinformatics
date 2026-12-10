@@ -66,6 +66,22 @@ class PublicationTests(unittest.TestCase):
             self.assertIn('ValueError: *** ***; deployment retained', err.getvalue())
             self.assertEqual((out / 'index.html').read_text(), 'old')
 
+    def test_incomplete_inventory_reports_bounded_redacted_reason_counts(self):
+        snap = snapshot()
+        snap['errors'] = [{'error': 'Error', 'detail': 'permission_or_rate_limit private-test-secret'}] * 22
+        snap['errors'].append({'error': 'ValueError', 'detail': 'bad head'})
+        with patch.dict(os.environ, {'GH_TOKEN': 'private-test-secret'}):
+            with self.assertRaises(ValueError) as caught:
+                build.ensure_complete(snap)
+        message = str(caught.exception)
+        self.assertIn('23 observation errors', message)
+        self.assertIn('22× Error: permission_or_rate_limit ***', message)
+        self.assertNotIn('private-test-secret', message)
+        snap['errors'] = []
+        snap['truncated'] = ['Demo']
+        with self.assertRaisesRegex(ValueError, '0 observation errors, 1 truncated inventories'):
+            build.ensure_complete(snap)
+
     def test_404_only_is_optional_and_other_http_errors_stop_build(self):
         for code in (404,403,429,503):
             with self.subTest(code=code), patch.object(build.urllib.request,'urlopen',side_effect=urllib.error.HTTPError('https://example.test',code,'error',None,None)):
