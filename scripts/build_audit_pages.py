@@ -6,6 +6,7 @@ No writes to GitHub. On any incomplete observation the deployed site is retained
 from __future__ import annotations
 import argparse
 import copy
+from collections import Counter
 from functools import partial
 import gzip
 import re
@@ -210,9 +211,18 @@ def public_repositories(requested=None):
 def ensure_complete(snapshot):
     if snapshot.get('schema') != 'parent-audit/1' or not snapshot.get('repositories'):
         raise ValueError('invalid or empty audit scope')
-    if snapshot.get('errors') or snapshot.get('truncated'):
-        raise ValueError(f"incomplete audit: {len(snapshot.get('errors', []))} observation errors, "
-                         f"{len(snapshot.get('truncated', []))} truncated inventories")
+    errors, truncated = snapshot.get('errors', []), snapshot.get('truncated', [])
+    if errors or truncated:
+        # Keep the existing fail-closed publication boundary, but preserve
+        # bounded, redacted reason counts instead of dropping the observations.
+        reasons = Counter((ci._detail(row.get('error') or 'unknown')[:40],
+                           ci._detail(row.get('detail') or '').replace('\r', ' ')[:70]) for row in errors)
+        summary = '; '.join(f'{count}× {kind}' + (f': {detail}' if detail else '')
+                            for (kind, detail), count in reasons.most_common(3))
+        if len(reasons) > 3:
+            summary += f'; {len(reasons) - 3} more reason groups'
+        raise ValueError(f"incomplete audit: {len(errors)} observation errors, "
+                         f"{len(truncated)} truncated inventories" + (f'; {summary}' if summary else ''))
     if len({r['id'] for r in snapshot['records']}) != len(snapshot['records']):
         raise ValueError('duplicate audit identities')
     for r in snapshot['records']:
