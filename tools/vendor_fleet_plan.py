@@ -107,7 +107,7 @@ __all__ = ["plan", "Fleet", "load_records", "discover", "build_graph", "parse_no
            "discover_tests", "test_jobs", "execute", "apply_plan", "report", "remaining", "diff_reports", "render",
            "node_class", "check_shapes", "compress_rows", "expand_facts", "kept_identifiers", "to_jsonld", "load_graph",
            "query", "query_deps", "query_who", "query_facts", "query_why", "query_reverify", "render_query", "unittest_worker",
-           "impact_view", "why", "collect_evidence", "EVIDENCE_KINDS", "repository_metabolism", "metabolism_scenario", "observe_reuse", "metabolism_regions", "metabolism_history", "metabolism_activity", "main"]
+           "impact_view", "why", "collect_evidence", "EVIDENCE_KINDS", "repository_metabolism", "metabolism_scenario", "observe_reuse", "collect_onto_activity", "metabolism_regions", "metabolism_history", "metabolism_activity", "main"]
 
 
 def _sibling(name):
@@ -1876,6 +1876,48 @@ def observe_reuse(fleet, discovery, graph, consumer, script, *, observer_revisio
     return dict(result, status="success", rows=ran["capture"])
 
 
+def collect_onto_activity(fleet, run_id, *, python, timeout=30, identity=None):
+    """Acquire one existing ONTO CI artifact through the locked gh_identity.
+
+    No test rerun, no fleet-wide total, and no network unless fetch is explicit.
+    The selected runtime is part of the observation identity.
+    """
+    if type(run_id) is not int or run_id < 1 or python not in ("3.12", "3.15"):
+        raise ValueError("invalid ONTO observation scope")
+    base = {"basis": "cpython_trace_call_events", "scope": "test_onto_path_current_thread",
+            "repository": OWNER + "/ONTO", "run_id": run_id, "attempt": 1, "python_series": python}
+
+    def fail(reason):
+        return dict(base, status="unavailable", reason=reason)
+
+    if not fleet.fetch:
+        return fail("CI artifact acquisition requires --fetch")
+    ghi = identity if identity is not None else _sibling("ci_status").ghi
+    if ghi is None:
+        return fail("locked gh_identity unavailable")
+    repo = base["repository"]
+    try:
+        run = ghi.run(repo, run_id, timeout=timeout)
+        if (run.get("attempt"), run.get("event"), run.get("status"), run.get("conclusion")) != (1, "push", "completed", "success"):
+            return fail("successful first-attempt push run not verified")
+        jobs = ghi.jobs(repo, run_id, attempt=1, timeout=timeout)
+        listing = ghi.artifacts(repo, run_id, timeout=timeout)
+        candidates = [row for row in listing["artifacts"] if row.get("name") == f"junit-py{python}"]
+        if (listing.get("complete") is not True or len(candidates) != 1
+                or candidates[0].get("expired") is not False):
+            return fail("unique live Python artifact not verified")
+        artifact = ghi.artifact_file(repo, candidates[0]["artifact_id"], "onto-resolver-coverage.json",
+                                     max_bytes=1_000_000, timeout=timeout)
+        current = ghi.run(repo, run_id, timeout=timeout)
+        keys = ("repository", "run_id", "head_sha", "attempt", "event", "status", "conclusion")
+        if any(current.get(k) != run.get(k) for k in keys):
+            return fail("run changed during artifact acquisition")
+        return _sibling("fleet_records").onto_activity_receipt(
+            fleet, run, jobs, listing, artifact, run_id=run_id, python=python)
+    except (ghi.Error, ValueError, KeyError, TypeError, AttributeError, OSError):
+        return fail("CI artifact or historical source verification failed")
+
+
 def metabolism_regions(fleet, metabolism, records, *, revision, timeout=60):
     """Local advisory 3x3 map of caller-reconciled comparable observation counts.
 
@@ -2465,6 +2507,16 @@ def render(result, fmt="text", *, sections=SECTIONS["report"]):
                        for r in observation["rows"]])
             else:
                 lines.append(observation["reason"])
+        ci_observation = m.get("ci_observation")
+        if ci_observation:
+            head(f"Existing CI reuse receipt · {ci_observation['status']} · selected Python {ci_observation['python_series']}")
+            if ci_observation["status"] == "success":
+                activity = ci_observation["activity"]
+                table(("provider", "ordinary entries", "resumable entries", "run", "artifact"),
+                      [(activity["provider"], activity["function_entries"], activity["resumable_entries"],
+                        ci_observation["run_id"], ci_observation["artifact_id"])])
+            else:
+                lines.append(ci_observation["reason"])
         regions = m.get("regions")
         if regions:
             head(f"Nine regions (local advisory, caller-reconciled) · {regions['status']}")
@@ -2869,6 +2921,8 @@ def _fleet_parser():
             p.add_argument("--ffss-revision", metavar="SHA", help="full verified FFSS default-branch SHA for --reuse-scenario")
             p.add_argument("--observe-reuse", metavar="REPO:SCRIPT", help="run one explicit tracked Python script with xprobe")
             p.add_argument("--xprobe-revision", metavar="SHA", help="full verified xprobe SHA for --observe-reuse")
+            p.add_argument("--onto-reuse-run", type=int, metavar="RUN_ID", help="reuse one successful ONTO CI run artifact (--fetch)")
+            p.add_argument("--reuse-python", choices=("3.12", "3.15"), help="select one Python environment, never sum matrix jobs")
             p.add_argument("--metabolism-map", metavar="JSONL", help="explicit comparable counts and evidence references")
             p.add_argument("--sak-revision", metavar="SHA", help="full verified SakAnalytics SHA for --metabolism-map")
             p.add_argument("--ssis-revision", metavar="SHA", help="optional full verified SSIS SHA for activity history")
@@ -2920,6 +2974,8 @@ def main(argv=None):
                 raise ValueError("--reuse-scenario and --ffss-revision must be supplied together")
             if bool(args.observe_reuse) != bool(args.xprobe_revision):
                 raise ValueError("--observe-reuse and --xprobe-revision must be supplied together")
+            if (args.onto_reuse_run is None) != (args.reuse_python is None):
+                raise ValueError("--onto-reuse-run and --reuse-python must be supplied together")
             if bool(args.metabolism_map) != bool(args.sak_revision):
                 raise ValueError("--metabolism-map and --sak-revision must be supplied together")
             if args.ssis_revision and not args.metabolism_map:
@@ -2950,6 +3006,14 @@ def main(argv=None):
                 result["cache"] = dict(fleet.stats)
                 result["unavailable"] = dict(sorted(fleet.unavailable.items()))
                 if observed["status"] != "success":
+                    code = 1
+            if args.onto_reuse_run is not None:
+                receipt = collect_onto_activity(fleet, args.onto_reuse_run, python=args.reuse_python,
+                                                timeout=min(args.timeout, 60))
+                result["metabolism"]["ci_observation"] = receipt
+                result["cache"] = dict(fleet.stats)
+                result["unavailable"] = dict(sorted(fleet.unavailable.items()))
+                if receipt["status"] != "success":
                     code = 1
             if args.metabolism_map:
                 with Path(args.metabolism_map).open(encoding="utf-8") as stream:
