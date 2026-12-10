@@ -204,6 +204,40 @@ def collect_main_runs(snapshot, fetch):
     return {'runs': results, 'errors': errors, 'scope': '各repoの既定ブランチ直近30 run内、workflow/eventの最新。失敗jobは現mainの最新attemptのみ。ログ本文・必須チェックは未取得。'}
 
 
+def collect_subtree_publication(snapshot, observe):
+    """Reuse the existing bounded schedule listing; do not discover runs again."""
+    result = {'schema': 'fleet-subtree-publication/1', 'repository': 'myon-bioinformatics/Aoi',
+              'scope': 'latest_visible_in_main_workflows', 'state': 'unverifiable'}
+    if snapshot.get('owner') != 'myon-bioinformatics' or 'Aoi' not in snapshot.get('repositories', []):
+        return dict(result, state='not_observed', reason='outside_audit_scope')
+    rows = [r for r in snapshot.get('main_workflows', {}).get('runs', [])
+            if (r.get('repository'), r.get('name'), r.get('event')) == ('Aoi', 'Shared tool lock', 'schedule')]
+    if len(rows) != 1:
+        return dict(result, reason='schedule_not_observed' if not rows else 'ambiguous_schedule')
+    row = rows[0]
+    head, run, attempt = (row.get(k) for k in ('head_sha', 'run_id', 'attempt'))
+    result.update(head_sha=head, run_id=run, attempt=attempt, schedule_status=row.get('status'),
+                  schedule_conclusion=row.get('conclusion'), snapshot_main_sha=row.get('main_sha'))
+    if (not _full_sha(head) or type(run) is not int or run < 1 or type(attempt) is not int or attempt < 1):
+        return dict(result, reason='invalid_schedule_identity')
+    if row.get('status') != 'completed':
+        return dict(result, state='pending', reason='schedule_not_completed')
+    if row.get('conclusion') != 'success':
+        return dict(result, reason='schedule_not_successful')
+    try:
+        report = observe(head, run, attempt)
+    except (ValueError, KeyError, RuntimeError, OSError, TypeError):
+        return dict(result, reason='publication_observation_error')
+    if (not isinstance(report, dict) or any(report.get(k) != result[k] for k in
+            ('schema', 'repository', 'head_sha', 'run_id', 'attempt'))
+            or report.get('state') not in ('verified', 'not_published', 'unverifiable')):
+        return dict(result, reason='publication_identity_mismatch')
+    # The scheduled event head can be older than main by design. Distinguish
+    # a historical verified publication from a later/moving main observation.
+    return dict(result | report, snapshot_main_match=(report.get('current_sha') == row.get('main_sha')
+                if _full_sha(report.get('current_sha')) and _full_sha(row.get('main_sha')) else None))
+
+
 # Only these reviewed revisions supply executable code. The observed corpus
 # revision is read as data and may advance independently.
 CORPUS_TOOLS = {
@@ -707,6 +741,7 @@ def view_data(snapshot, evidence, history, operations, previous=None):
             'pages_inspections': snapshot.get('pages_inspections', []),
             'pages_links': snapshot.get('pages_links'),
             'main_workflows': main_workflows,
+            'subtree_publication': snapshot.get('subtree_publication'),
             'ci_failure_evidence': snapshot.get('ci_failure_evidence'),
             'pswb_migration': migration, 'integrations': snapshot.get('integrations', []),
             'transfer_registry': snapshot.get('transfer_registry', {'status':'未取得'}),

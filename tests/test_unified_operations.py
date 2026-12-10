@@ -5,7 +5,7 @@ import unittest
 import pysaiyanweboo as pswb
 from scripts.unified_operations import view_data, write_workspace, collect_main_runs, snapshot_comparison, collect_repository_counts
 
-from scripts.unified_operations import refresh_evidence
+from scripts.unified_operations import refresh_evidence, collect_subtree_publication
 
 
 class CurrentRestObservationTests(unittest.TestCase):
@@ -771,3 +771,71 @@ class OperationsDataTests(unittest.TestCase):
         ops = json.loads((Path(__file__).resolve().parents[1] / 'site/ui/operations-data.json').read_text(encoding='utf-8'))
         self.assertEqual(len({x['id'] for x in ops}), len(ops))
         self.assertTrue(all(isinstance(x['execution'], str) and x['execution'] and re.fullmatch(r'[a-f0-9]{40}', x['source_sha']) for x in ops))
+
+
+class SubtreePublicationCollectionTests(unittest.TestCase):
+    def fixture(self):
+        from unittest.mock import Mock
+        row = {'repository': 'Aoi', 'name': 'Shared tool lock', 'event': 'schedule',
+               'head_sha': 'a' * 40, 'main_sha': 'b' * 40, 'run_id': 42, 'attempt': 1,
+               'status': 'completed', 'conclusion': 'success', 'current_main': False}
+        report = {'schema': 'fleet-subtree-publication/1', 'repository': 'myon-bioinformatics/Aoi',
+                  'head_sha': row['head_sha'], 'run_id': 42, 'attempt': 1, 'state': 'verified',
+                  'published_sha': 'b' * 40, 'current_sha': 'b' * 40,
+                  'counts': {'merged': 4, 'held': 2, 'unchanged': 0}}
+        snapshot = {'owner': 'myon-bioinformatics', 'repositories': ['Aoi'],
+                    'main_workflows': {'runs': [dict(row, event='push'), dict(row, repository='Other'), row]}}
+        return row, snapshot, Mock(return_value=report)
+
+    def test_subtree_reuses_one_visible_schedule_even_after_main_advanced(self):
+        row, snap, observe = self.fixture()
+        report = collect_subtree_publication(snap, observe)
+        observe.assert_called_once_with(row['head_sha'], 42, 1)
+        self.assertEqual(report['state'], 'verified')
+        self.assertEqual(report['counts'], {'merged': 4, 'held': 2, 'unchanged': 0})
+        self.assertTrue(report['snapshot_main_match'])
+        self.assertEqual(report['scope'], 'latest_visible_in_main_workflows')
+        observe.return_value['current_sha'] = 'c' * 40
+        self.assertFalse(collect_subtree_publication(snap, observe)['snapshot_main_match'])
+
+    def test_subtree_missing_ambiguous_pending_failed_or_invalid_never_collects(self):
+        for fault, reason in (('scope', 'outside_audit_scope'), ('missing', 'schedule_not_observed'),
+                              ('ambiguous', 'ambiguous_schedule'), ('pending', 'schedule_not_completed'),
+                              ('failure', 'schedule_not_successful'), ('invalid', 'invalid_schedule_identity')):
+            with self.subTest(fault=fault):
+                row, snap, observe = self.fixture()
+                if fault == 'scope':
+                    snap['repositories'] = []
+                elif fault == 'missing':
+                    snap['main_workflows']['runs'].pop()
+                elif fault == 'ambiguous':
+                    snap['main_workflows']['runs'].append(dict(row, run_id=43))
+                elif fault == 'pending':
+                    row.update(status='in_progress', conclusion=None)
+                elif fault == 'failure':
+                    row['conclusion'] = 'failure'
+                else:
+                    row['attempt'] = True
+                report = collect_subtree_publication(snap, observe)
+                self.assertEqual(report['reason'], reason)
+                self.assertNotIn('counts', report)
+                observe.assert_not_called()
+
+    def test_subtree_never_borrows_other_run_and_keeps_unavailable_explicit(self):
+        row, snap, observe = self.fixture()
+        observe.return_value['attempt'] = 2
+        self.assertEqual(collect_subtree_publication(snap, observe)['reason'], 'publication_identity_mismatch')
+        observe.side_effect = RuntimeError('unavailable')
+        self.assertEqual(collect_subtree_publication(snap, observe)['reason'], 'publication_observation_error')
+        observe.side_effect = None
+        observe.return_value.update(attempt=1, state='not_published', reason='unchanged_candidate')
+        del observe.return_value['current_sha']
+        self.assertIsNone(collect_subtree_publication(snap, observe)['snapshot_main_match'])
+
+    def test_existing_export_preserves_the_single_observation(self):
+        _, snapshot, observe = self.fixture()
+        snap, evidence = UnifiedOperationsTests().values()
+        snap['subtree_publication'] = collect_subtree_publication(snapshot, observe)
+        exported = view_data(snap, evidence, {'weeks': []}, [])
+        self.assertEqual(exported['subtree_publication'], snap['subtree_publication'])
+        observe.assert_called_once()
