@@ -107,6 +107,21 @@ thread. Artifact retention expires on 2026-12-23 UTC; the example is a
 historical receipt, not a permanent guarantee of availability. Complete
 cohort/window reconciliation remains necessary before map classification.
 
+For a closed UTC date interval, use `--onto-reuse-window 2026-12-09 2026-12-10 --reuse-python 3.15 --fetch` instead of `--onto-reuse-run`.
+The existing gh_identity workflow discovery enumerates ONTO's main push runs
+created in the half-open interval, with at most 32 runs and two pages.
+Revalidate the same discovery after acquisition. A complete window with every
+run verified supplies scoped totals; any missing, expired, failed or retried
+receipt leaves the totals null and the window partial. An empty listing is
+not an observed zero. Duplicate run/artifact identities, mismatched head or
+scope, truncated discovery and a changing listing are rejected. Only one
+Python environment is counted. Retain per-run evidence and the expected and
+observed run counts in the same report (`metabolism.ci_window`); no separate
+ledger or test execution. These are workload-specific CI counts, not total
+repository use. Changed test workloads still need comparability review
+before mapping to the nine regions. No automatic fleet-wide classification
+or issue creation is performed from this restricted window.
+
 #### Comparable regional history and activity
 
 Pass the previous report using the existing `--previous` option and retain the

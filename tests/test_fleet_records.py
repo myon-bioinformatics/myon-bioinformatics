@@ -167,6 +167,106 @@ class OntoActivityEvidence(FleetFixture):
         self.assertNotIn("activity", result)
 
 
+class OntoActivityWindow(unittest.TestCase):
+    def setUp(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        self.Mock = Mock
+        self.local = SimpleNamespace(fetch=True)
+        self.repository = "myon-bioinformatics/ONTO"
+        self.start, self.end = "2020-01-01", "2020-01-03"
+        self.rows = [{"run_id": rid, "attempt": 1, "workflow_id": 8,
+                      "head_sha": str(rid) * 40, "head_branch": "main", "event": "push",
+                      "status": "completed", "conclusion": "success",
+                      "created_at": f"2020-01-0{rid}T01:00:00Z"} for rid in (1, 2)]
+        self.discovery = {"schema": "gh-identity-workflow-runs/1", "repository": self.repository,
+                          "workflow_id": 8, "workflow_path": ".github/workflows/ci.yml",
+                          "complete": True, "truncated": False, "count": 2, "runs": self.rows,
+                          "filters": {"branch": "main", "event": "push", "head_sha": None,
+                                      "created_from": self.start + "T00:00:00Z",
+                                      "created_before": self.end + "T00:00:00Z"}}
+        class IdentityError(Exception):
+            pass
+        self.identity = SimpleNamespace(Error=IdentityError,
+                                       workflow_run_discovery=Mock(return_value=self.discovery))
+        self.receipts = [self.receipt(row) for row in self.rows]
+        self.collect = Mock(side_effect=self.receipts)
+
+    def receipt(self, row):
+        return {"status": "success", "repository": self.repository, "run_id": row["run_id"],
+                "head_sha": row["head_sha"], "attempt": 1, "python_series": "3.15",
+                "scope": "test_onto_path_current_thread", "artifact_id": row["run_id"] + 20,
+                "created_at": row["created_at"],
+                "activity": {"provider": "myon-bioinformatics/PythDRagoras",
+                             "function_entries": row["run_id"] * 7, "resumable_entries": 3}}
+
+    def evaluate(self, **options):
+        return fleet.collect_onto_window(self.local, self.start, self.end, python="3.15",
+                                         identity=self.identity, collect=self.collect, **options)
+
+    def test_complete_window_uses_each_run_once_in_selected_environment(self):
+        report = self.evaluate()
+        self.assertEqual(report["status"], "success", report)
+        self.assertEqual((report["expected_runs"], report["observed_runs"]), (2, 2))
+        self.assertEqual((report["function_entries"], report["resumable_entries"]), (21, 6))
+        self.assertEqual(report["observations"], self.receipts)
+        self.assertEqual(self.identity.workflow_run_discovery.call_count, 2)
+        self.assertEqual([call.args[1] for call in self.collect.call_args_list], [1, 2])
+        self.assertTrue(all(call.kwargs["python"] == "3.15" for call in self.collect.call_args_list))
+        self.assertNotIn("runtime_calls", report)
+
+    def test_incomplete_receipt_or_failed_attempt_never_yields_window_total(self):
+        self.collect.side_effect = [self.receipts[0], {"run_id": 2, "status": "unavailable"}]
+        result = self.evaluate()
+        self.assertEqual(result["status"], "partial")
+        self.assertEqual((result["expected_runs"], result["observed_runs"]), (2, 1))
+        self.assertIsNone(result["function_entries"])
+        self.rows[1]["attempt"] = 2
+        self.collect.reset_mock(side_effect=True)
+        self.collect.return_value = self.receipts[0]
+        result = self.evaluate()
+        self.assertEqual(result["status"], "partial")
+        self.assertIsNone(result["resumable_entries"])
+        self.collect.assert_called_once()
+
+    def test_incomplete_duplicate_or_out_of_window_listing_is_rejected(self):
+        for listing in (
+            dict(self.discovery, complete=False, truncated=True),
+            dict(self.discovery, runs=[self.rows[0], self.rows[0]]),
+            dict(self.discovery, runs=[self.rows[0], dict(self.rows[1], created_at=self.end + "T00:00:00Z")]),
+            dict(self.discovery, filters=dict(self.discovery["filters"], branch="other")),
+        ):
+            self.identity.workflow_run_discovery.return_value = listing
+            result = self.evaluate()
+            self.assertEqual(result["status"], "unavailable", result)
+            self.assertIsNone(result["function_entries"])
+        self.collect.assert_not_called()
+
+    def test_empty_window_is_not_observed_zero_and_offline_does_not_fetch(self):
+        self.identity.workflow_run_discovery.return_value = dict(self.discovery, runs=[], count=0)
+        report = self.evaluate()
+        self.assertEqual(report["status"], "empty")
+        self.assertEqual(report["expected_runs"], 0)
+        self.assertIsNone(report["function_entries"])
+        self.collect.assert_not_called()
+        self.identity.workflow_run_discovery.reset_mock()
+        self.local.fetch = False
+        self.assertEqual(self.evaluate()["status"], "unavailable")
+        self.identity.workflow_run_discovery.assert_not_called()
+
+    def test_duplicate_artifact_and_changed_listing_are_rejected(self):
+        self.collect.side_effect = [self.receipts[0], dict(self.receipts[1], artifact_id=21)]
+        result = self.evaluate()
+        self.assertEqual(result["status"], "unavailable")
+        self.assertIsNone(result["function_entries"])
+        self.collect.side_effect = self.receipts
+        changed = dict(self.discovery, runs=[self.rows[0], dict(self.rows[1], attempt=2)])
+        self.identity.workflow_run_discovery.side_effect = [self.discovery, changed]
+        result = self.evaluate()
+        self.assertEqual(result["status"], "unavailable")
+        self.assertIsNone(result["function_entries"])
+
+
 class CorpusIdentity(unittest.TestCase):
     def test_generic_implementations_are_not_exposed_locally(self):
         self.assertFalse(hasattr(records, "key_report"))
