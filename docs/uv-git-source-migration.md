@@ -27,15 +27,17 @@ repository. This pull request does not add those files.
 
 ## Classification
 
-**Now.** uv git install of the repository root works today. The source path is
-a file inside that project, not a subdirectory fragment.
+A catalog path names a Git source file. For a nested Python path, the pilot
+uses uv and a top-level import only when setuptools explicitly maps that
+file to a top-level module through `py-modules` and `package-dir`. Otherwise
+it verifies the original source at the resolved commit and records its SHA-256
+in the report. A failed fetch reports an error. The opt-in missing-source
+policy may retain a catalog pin after verifying the file at that pin.
+This source check does not assert that the wheel exposes the file as an import.
 
-| Repository | Source |
-| --- | --- |
-| browser-test-kit | `scripts/check_evidence.py` |
-| browser-test-kit | `scripts/check_png.py` |
-| browser-test-kit | `scripts/jsonl_digest.py` |
-| browser-test-kit | `scripts/image_diff.py` |
+An installable catalog entry uses uv against the repository root and verifies
+the top-level import in a temporary environment. The catalog source path
+is not passed to uv as a subdirectory.
 
 **Move later.** uv is the end state. This pilot does not install them. Former
 "cannot move" rows are in this class when the only blocker was the

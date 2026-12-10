@@ -40,6 +40,10 @@ requires-python = ">=3.9"
 
 [dependency-groups]
 dev = ["pytest>=9"]
+
+[tool.setuptools]
+package-dir = {"" = "scripts"}
+py-modules = ["check_evidence"]
 """
 PACKAGE_FALSE = """
 [project]
