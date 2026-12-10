@@ -1,6 +1,5 @@
 {"default_lock":"vendor.lock.json","schema":"vendor-consumers-jsonl/1"}
 {"entry":{"destination":"vendor/github_public_resolver.py","license":"vendor/MAKIMONO-LICENSE","repository":"myon-bioinformatics/MAKIMONO","source":"makimonolib/github_public_resolver.py"},"id":"000550109fbaa507511d40ed","kind":"placement"}
-{"entry":{"destination":"vendor/onto_typed_graph.py","repository":"myon-bioinformatics/ONTO","source":"ontolib/typed_graph.py"},"id":"00530ac7056c85cf2e7e9351","kind":"placement"}
 {"entry":{"destination":"AGENTS.md","repository":"myon-bioinformatics/myon-bioinformatics","source":"templates/agents/ascii_artist.md"},"id":"012859abc053b02055d0c1d5","kind":"placement"}
 {"entry":{"destination":"AGENTS.md","repository":"myon-bioinformatics/myon-bioinformatics","source":"templates/agents/NagoyAction.md"},"id":"01401fd2602052a4fda8a737","kind":"placement"}
 {"entry":{"destination":"shared/l3_templates/minicpm5_nonthinking.jinja","repository":"myon-bioinformatics/MAKIMONO","source":"fixtures/budget_compression/templates/minicpm5_nonthinking.jinja"},"id":"01bd28752325931bec7d938f","kind":"placement"}
@@ -135,6 +134,7 @@
 {"entry":{"destination":"vendor/dragowing/dragowing.py","repository":"myon-bioinformatics/DRAgoWing","source":"dragowing.py"},"id":"d94eed06ca7cf23d77fa2842","kind":"placement"}
 {"entry":{"destination":"vendor/gh_identity/LICENSE","repository":"myon-bioinformatics/gh_identity","source":"LICENSE"},"id":"daaefb98202823ca72ca8301","kind":"placement"}
 {"entry":{"destination":"tests/cases/emoji_corpus.txt","repository":"myon-bioinformatics/xprobe","source":"tests/fixtures/emoji_corpus.txt"},"id":"dac30eef61ec3f2cdbf2f857","kind":"placement"}
+{"entry":{"destination":"vendor/onto_graph.py","repository":"myon-bioinformatics/ONTO","source":"ontolib/graph.py"},"id":"db217dd0ad23593c409a1710","kind":"placement"}
 {"entry":{"destination":"vendor/yourself.py","repository":"myon-bioinformatics/yourself","source":"yourself.py"},"id":"dbe6bf4e3f80d4dd098c63c8","kind":"placement"}
 {"entry":{"destination":"AGENTS.md","repository":"myon-bioinformatics/myon-bioinformatics","source":"templates/agents/TopOntoLogy.md"},"id":"de762e327e0bba2de76b42f0","kind":"placement"}
 {"entry":{"destination":"vendor/cli_args/LICENSE","repository":"myon-bioinformatics/cli_args","source":"LICENSE"},"id":"e2297dc8436134799abaff25","kind":"placement"}
@@ -183,6 +183,6 @@
 {"kind":"consumer","placements":["aebad16d738b6185d429c668","11caf58670344e422dcc379e","1947e68440b82e9235a2d1f1","5946d1eec6b5e77b036f057a","0b3b5d47bceb3a500af0d65b","f72dde9b88b2485acd5a3cab"],"repository":"myon-bioinformatics/CaChereCyCle"}
 {"kind":"consumer","placements":["478496ecdf930333338fddf3","aebad16d738b6185d429c668","11caf58670344e422dcc379e","f62ed33d8b657c9459655fe9","5946d1eec6b5e77b036f057a","3915cb0f6d36a34ed2de4c63","64701e5d93ae48e0af5e4777","0b3b5d47bceb3a500af0d65b","1886d3edd8fcd13610fd3aff"],"repository":"myon-bioinformatics/ONTO"}
 {"kind":"consumer","placements":["478496ecdf930333338fddf3","aebad16d738b6185d429c668","11caf58670344e422dcc379e","425814068880eab8aa511796","40afbe06953735261d029d9a","d89db1d295a1ca43f5b38fae","b50f97ef03b26c578d3669aa","1947e68440b82e9235a2d1f1","5946d1eec6b5e77b036f057a","133f3bd113f1c24250006620"],"repository":"myon-bioinformatics/QueRyu"}
-{"kind":"consumer","placements":["478496ecdf930333338fddf3","aebad16d738b6185d429c668","11caf58670344e422dcc379e","00530ac7056c85cf2e7e9351","84f99af7736837cc55683eaa","1947e68440b82e9235a2d1f1","5946d1eec6b5e77b036f057a","0b3b5d47bceb3a500af0d65b","01bd28752325931bec7d938f","41ac02b60ede6c0b29c20535"],"repository":"myon-bioinformatics/TalkCompress"}
+{"kind":"consumer","placements":["478496ecdf930333338fddf3","aebad16d738b6185d429c668","11caf58670344e422dcc379e","db217dd0ad23593c409a1710","84f99af7736837cc55683eaa","1947e68440b82e9235a2d1f1","5946d1eec6b5e77b036f057a","0b3b5d47bceb3a500af0d65b","01bd28752325931bec7d938f","41ac02b60ede6c0b29c20535"],"repository":"myon-bioinformatics/TalkCompress"}
 {"kind":"consumer","placements":["478496ecdf930333338fddf3","aebad16d738b6185d429c668","11caf58670344e422dcc379e","5a42cc6b484b088caedc76a0"],"repository":"myon-bioinformatics/OneLaunchNumerousModules"}
 {"kind":"consumer","placements":["e2297dc8436134799abaff25","daaefb98202823ca72ca8301","824d0021da7fb7c7c3f47713","1410b9bc6a279e6efb5f818e","478496ecdf930333338fddf3","7abbaa7a2cd27373d2280906","2aa02be445dab7c1d2d3cde9","17a63a521dcc76cc624e5c53","c189c69f3f321c11daea3654","c2b348e1e09e1fa0a700f643"],"repository":"myon-bioinformatics/DRAgoWing"}

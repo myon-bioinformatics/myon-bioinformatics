@@ -16,7 +16,7 @@ receipt remains unchanged.
 
 ONTO's public offerings are the `onto.py` CLI with its `ontolib` package and
 the domain implementations `ontolib/ontology.py`, `ontolib/knowledgegraph.py`
-and `ontolib/typed_graph.py`. The CLI requires its sibling modules; the three
+and `ontolib/graph.py`. Generic graph algorithms are in `ontolib/graph_algorithms.py` and require `ontolib/graph.py`; they are not a standalone single-file offering. The CLI requires its sibling modules; the three
 stdlib domain files can be adopted individually. `ontolib/onto_path.py` is
 internal checkout wiring and is excluded from the public catalog and new
 enrollment recommendations. Existing TaxOntOy/TopOntoLogy lock and registry

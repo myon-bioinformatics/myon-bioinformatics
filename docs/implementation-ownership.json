@@ -55,14 +55,15 @@
       "owners": [
         {
           "owner": "myon-bioinformatics/ONTO",
-          "source": "ontolib/typed_graph.py",
-          "vendor": "vendor/onto_typed_graph.py",
+          "source": "ontolib/graph.py",
+          "vendor": "vendor/onto_graph.py",
           "canonical_symbols": [
             "Graph",
             "GraphError"
           ],
           "retired_paths": [
-            "shared/kgraph.py"
+            "shared/kgraph.py",
+            "vendor/onto_typed_graph.py"
           ],
           "retired_symbols": [
             {
