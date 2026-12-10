@@ -80,6 +80,33 @@ and comparable evidence for transitions. Physical loss is not inferred from
 these counts or their ratio; retain separately measured costs or explicit
 FFSS what-if parameters.
 
+#### Reuse existing CI observations without rerunning tests
+
+`vendor_fleet_plan.py report --fetch --onto-reuse-run 48279818592 --reuse-python 3.15 --format json`
+reads the existing ONTO resolver coverage artifact through locked gh_identity.
+The result is a separate `metabolism.ci_observation` receipt, not an automatic
+fleet-wide usage count or a new observation window. Select exactly one
+Python matrix environment; 3.12 and 3.15 are separate parity executions,
+not two independent utilization opportunities.
+
+The collector requires a successful first-attempt push run, successful
+test/upload steps, unique non-expired artifact, exact run/head/member
+identity, advertised archive SHA-256 and receipt SHA-256. It verifies the
+historical consumer lock, both source blobs and file digests at their
+immutable revisions. The current ONTO receipt does not identify the
+producer attempt independently, so rerun attempts are deliberately rejected.
+Fetch the run identity again to reject an attempt change during collection.
+A missing, expired or unverifiable receipt is unavailable, never zero.
+No extra CI run, persistent file or automatic issue publication is required.
+
+The verified example from ONTO #82 is run 48279818592, artifact 16272100251
+(Python 3.15.2), with 672 ordinary function entries and 294 resumable entries.
+The comparable 3.12.16 artifact 16269474929 has the same counts and must
+not be added to it. This is scoped to the resolver test module/current
+thread. Artifact retention expires on 2026-12-23 UTC; the example is a
+historical receipt, not a permanent guarantee of availability. Complete
+cohort/window reconciliation remains necessary before map classification.
+
 #### Comparable regional history and activity
 
 Pass the previous report using the existing `--previous` option and retain the
