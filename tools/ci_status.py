@@ -1005,7 +1005,7 @@ _PROVIDER_MAIN_JOBS = {
     "err-o-roadrunner": ("pytest (Python 3.15)", "Python result parity"),
     "gh_identity": ("test", "Python result parity"),
     "ironmate": ("test",),
-    "makimono": ("test (3.12.15, 26.13.1)", "test (3.15, 26.13.1)"),
+    "makimono": ("test (3.12.15, 26.15.0)", "test (3.15, 26.15.0)"),
     "markdown": ("test (3.15)", "Python result parity"),
     "myon-bioinformatics": ("pytest (3.15)", "Stdlib floor (Python 3.12)"),
     "nagoyaction": ("pytest (Python 3.12)", "pytest (Python 3.15)"),

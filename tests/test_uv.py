@@ -329,7 +329,7 @@ def test_workflow_resolves_main_and_skips_other_lanes():
     assert SETUP_UV in text
     assert 'python-version: "3.15"' in text
     assert "activate-environment: true" in text
-    assert 'node-version: "26"' in text
+    assert 'node-version: "26.15.0"' in text
     assert "python -S pilot/vendor_dispatch.py --dry-run --offline" in text
     assert 'python pilot/vendor_dispatch.py --assume-python 3.9 --dry-run --offline' in text
     assert "python pilot/vendor_dispatch.py --resolve-ref main --record" in text

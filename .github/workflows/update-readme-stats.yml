@@ -57,7 +57,7 @@ jobs:
     permissions:
       contents: write
     with:
-      node-version: "26"
+      node-version: "26.15.0"
       junit-report: true
       check: uv run --locked pytest -q --junitxml="$RUNNER_TEMP/follow-main-junit.xml"
 
