@@ -64,7 +64,7 @@ class OntoActivityEvidence(FleetFixture):
         })
         self.local = fleet.Fleet(self.parent, self.checkouts)
         self.repository = "myon-bioinformatics/ONTO"
-        self.run = {"schema": "gh-identity-run/1", "repository": self.repository,
+        self.run_receipt = {"schema": "gh-identity-run/1", "repository": self.repository,
                     "run_id": 51, "attempt": 1, "head_sha": self.head,
                     "event": "push", "status": "completed", "conclusion": "success"}
         self.job = {"name": "consumer (3.15)", "job_id": 71, "run_id": 51, "attempt": 1,
@@ -94,7 +94,7 @@ class OntoActivityEvidence(FleetFixture):
                 "sha256": sha(content), "zip_sha256": "a" * 64}
 
     def verify(self, **overrides):
-        args = dict(fleet=self.local, run=self.run, jobs=self.jobs, listing=self.listing,
+        args = dict(fleet=self.local, run=self.run_receipt, jobs=self.jobs, listing=self.listing,
                     artifact=self.member(), run_id=51, python="3.15")
         return records.onto_activity_receipt(**dict(args, **overrides))
 
@@ -111,8 +111,8 @@ class OntoActivityEvidence(FleetFixture):
 
     def test_reject_wrong_run_attempt_artifact_and_digest(self):
         for changes in (
-            {"run": dict(self.run, attempt=2)},
-            {"run": dict(self.run, conclusion="failure")},
+            {"run": dict(self.run_receipt, attempt=2)},
+            {"run": dict(self.run_receipt, conclusion="failure")},
             {"jobs": dict(self.jobs, jobs=[dict(self.job, attempt=2)])},
             {"jobs": dict(self.jobs, jobs=[dict(self.job, steps=[])])},
             {"listing": dict(self.listing, complete=False)},
@@ -146,7 +146,7 @@ class OntoActivityEvidence(FleetFixture):
         class IdentityError(Exception):
             pass
         identity = self.SimpleNamespace(
-            Error=IdentityError, run=Mock(side_effect=[self.run, self.run]),
+            Error=IdentityError, run=Mock(side_effect=[self.run_receipt, self.run_receipt]),
             jobs=Mock(return_value=self.jobs), artifacts=Mock(return_value=self.listing),
             artifact_file=Mock(return_value=self.member()),
         )
@@ -160,7 +160,7 @@ class OntoActivityEvidence(FleetFixture):
         self.assertEqual(result["status"], "success", result)
         identity.artifact_file.assert_called_once_with(self.repository, 91, "onto-resolver-coverage.json",
                                                        max_bytes=1_000_000, timeout=30)
-        identity.run.side_effect = [self.run, dict(self.run, attempt=2)]
+        identity.run.side_effect = [self.run_receipt, dict(self.run_receipt, attempt=2)]
         with patch.object(self.local, "fetch", True):
             result = fleet.collect_onto_activity(self.local, 51, python="3.15", identity=identity)
         self.assertEqual(result["status"], "unavailable")
