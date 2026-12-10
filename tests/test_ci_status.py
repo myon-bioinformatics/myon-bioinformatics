@@ -1012,3 +1012,127 @@ class AutomaticScheduleOccurrenceTests(unittest.TestCase):
     def test_api_failure_is_unverifiable(self):
         with patch.object(ci.ghi, "workflow_run_discovery", side_effect=ci.ghi.Error("provider")):
             self.assertEqual(self.observe()["reason"], "occurrence_observation_unavailable")
+
+
+class SubtreePublicationTests(unittest.TestCase):
+    def fixture(self, *, no_push=False):
+        from zipfile import ZipFile
+        name = "myon-bioinformatics/Aoi"
+        base, final, merged, child, old_child = (c * 40 for c in "abcde")
+        old, new, root, old_root, held_tree = (c * 40 for c in "f1234")
+        alpha, beta = "myon-bioinformatics/Alpha", "myon-bioinformatics/Beta"
+        prepared = {"schema": "aoi-subtree-sync/1", "status": "ready", "provider_ci_policy": "required",
+                    "source_sha": base, "prepared_sha": merged, "children": [
+                        {"repository": alpha, "prefix": "alpha", "repository_id": 7, "status": "merged",
+                         "commit_sha": child, "tree_sha": new, "previous_tree_sha": old, "merge_sha": merged,
+                         "upstream_ci": {"repository": alpha, "head_sha": child, "event": "push", "state": "success",
+                                         "run_id": 9, "attempt": 1, "required_jobs": ["test"]}},
+                        {"repository": beta, "prefix": "beta", "repository_id": 8, "status": "held",
+                         "commit_sha": old_child, "tree_sha": held_tree, "previous_tree_sha": held_tree,
+                         "requested_head_sha": "5" * 40,
+                         "upstream_ci": {"repository": beta, "head_sha": "5" * 40, "event": "push",
+                                         "state": "unknown", "reason": "provider_run_missing"}}]}
+        audit = {"schema": "follow-main/1", "source_sha": base, "base_sha": base, "prepared_commit_sha": merged,
+                 "status": "pushed", "pushed": True, "preserve_history": True, "check_runs": 1,
+                 "final_commit_sha": final, "validated_commit_sha": final, "last_check_commit_sha": final,
+                 "junit_commit_sha": final, "validated_tree_sha": root, "final_tree_sha": root,
+                 "last_check_tree_sha": root, "last_check_exit_code": 0}
+        if no_push:
+            audit.update(status="unchanged", pushed=False)
+        registry = {"schema": "child-heads/1", "ref": "main", "heads": {
+            alpha: {"repository_id": 7, "optional": {"subtree_prefix": "alpha"}},
+            beta: {"repository_id": 8, "optional": {"subtree_prefix": "beta"}}}}
+        def tree(sha, tree_sha, first):
+            return {"schema": "gh-identity-tree/1", "repository": name, "commit_sha": sha, "tree_sha": tree_sha,
+                    "depth": 1, "complete": True, "excluded_entries": 0, "count": 2,
+                    "entries": [{"path": "alpha", "kind": "directory", "sha": first},
+                                {"path": "beta", "kind": "directory", "sha": held_tree}]}
+        previous, published = tree(base, old_root, old), tree(final, root, new)
+        comparison = {"schema": "gh-identity-compare/1", "repository": name, "base": base, "head": final,
+                      "base_sha": base, "merge_base_sha": base, "head_sha": final, "status": "ahead", "behind_by": 0,
+                      "commits_complete": True, "commits_count": 3,
+                      "commits": [{"sha": x} for x in (child, merged, final)],
+                      "files_complete": True, "files": [{"filename": "alpha/a.py"}]}
+        commits = {child: {"sha": child, "tree": {"sha": new}},
+                   old_child: {"sha": old_child, "tree": {"sha": held_tree}},
+                   merged: {"sha": merged, "parents": [{"sha": base}, {"sha": child}]}}
+        stream = io.BytesIO()
+        with ZipFile(stream, "w") as archive:
+            archive.writestr("follow-main-audit.json", json.dumps(audit))
+            archive.writestr("follow-main-before.json", json.dumps(prepared))
+        data = stream.getvalue()
+        digest = hashlib.sha256(data).hexdigest()
+        listing = {"schema": "gh-identity-artifacts/1", "repository": name, "run_id": 20, "complete": True, "count": 2,
+                   "artifacts": [{"name": "follow-main-evidence", "artifact_id": 21, "head_sha": base, "expired": False,
+                                  "digest": "sha256:" + digest},
+                                 {"name": "junit-follow-main-1", "artifact_id": 22, "head_sha": base, "expired": False}]}
+        archive = {"repository": name, "run_id": 20, "artifact_id": 21, "head_sha": base, "name": "follow-main-evidence",
+                   "sha256": digest, "data": data}
+        return locals()
+
+    def observe(self, f, *, attempt=1):
+        from unittest.mock import Mock
+        provider = Mock()
+        provider.artifacts.return_value = f["listing"]
+        provider.artifact_archive.return_value = f["archive"]
+        provider.tree.side_effect = lambda name, ref, **kw: f["published"] if ref == "main" else f["previous"]
+        provider.remote_file.return_value = {"repository": f["name"], "commit": f["base"], "path": "child-heads.json",
+                                             "text": json.dumps(f["registry"])}
+        provider.compare_refs.return_value = f["comparison"]
+        provider.request.side_effect = lambda method, path: f["commits"][path.rsplit("/", 1)[1]]
+        with patch.object(ci, "ghi", provider), patch.object(ci, "verify_workflow", return_value={"state": "success"}):
+            result = ci.observe_subtree_publication(f["base"], 20, attempt)
+        return result, provider
+
+    def test_publication_uses_one_archive_one_diff_and_two_root_trees(self):
+        f = self.fixture()
+        report, provider = self.observe(f)
+        self.assertEqual(report["state"], "verified", report)
+        self.assertEqual(report["counts"], {"merged": 1, "held": 1, "unchanged": 0})
+        self.assertEqual(report["current_matches"], 2)
+        self.assertEqual(report["changed_paths"], 1)
+        self.assertEqual(report["children"][1]["reason"], "provider_run_missing")
+        provider.artifact_archive.assert_called_once()
+        provider.compare_refs.assert_called_once()
+        self.assertEqual(provider.tree.call_count, 2)
+        self.assertEqual(provider.request.call_count, 3)
+
+    def test_no_publication_and_retry_do_not_fetch_trees(self):
+        report, provider = self.observe(self.fixture(no_push=True))
+        self.assertEqual(report["state"], "not_published")
+        provider.tree.assert_not_called()
+        report, provider = self.observe(self.fixture(), attempt=2)
+        self.assertEqual(report["reason"], "artifact_attempt_unverified")
+        provider.artifacts.assert_not_called()
+
+    def test_forged_receipts_or_git_diffs_fail_closed(self):
+        for fault in ("zip", "tree", "parents", "history", "registry", "provider", "incomplete"):
+            with self.subTest(fault=fault):
+                f = self.fixture()
+                if fault == "zip":
+                    f["listing"]["artifacts"][0]["digest"] = "sha256:" + "0" * 64
+                elif fault == "tree":
+                    f["published"]["entries"][0]["sha"] = f["old"]
+                elif fault == "parents":
+                    f["commits"][f["merged"]]["parents"].pop()
+                elif fault == "history":
+                    f["comparison"]["commits_complete"] = False
+                elif fault == "registry":
+                    f["registry"]["heads"].pop(f["beta"])
+                elif fault == "provider":
+                    f["commits"][f["child"]]["tree"]["sha"] = f["old"]
+                else:
+                    f["previous"]["complete"] = False
+                report, _ = self.observe(f)
+                self.assertEqual(report["state"], "unverifiable", report)
+
+    def test_historical_publication_does_not_claim_current_tree_or_complete_file_diff(self):
+        from fleet_records import subtree_publication
+        f = self.fixture()
+        current = f["tree"]("6" * 40, "7" * 40, f["old"])
+        f["comparison"]["files_complete"] = False
+        report = subtree_publication(f["audit"], f["prepared"], f["registry"], f["previous"],
+                                     f["published"], current, f["comparison"], f["commits"])
+        self.assertEqual(report["counts"]["merged"], 1)
+        self.assertEqual(report["current_matches"], 1)
+        self.assertIsNone(report["changed_paths"])
