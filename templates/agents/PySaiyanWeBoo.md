@@ -53,4 +53,5 @@ For every feature PR, include a concise **RFP / responsibility placement** note:
 - 🎯 Role: pages and shared UI assembled from Python (`pysaiyanweboo.py`: `render_document`, `page_document`, `repository_diagnostics_page`, `guide_site`).
 - ✅ Required when: diagnostics or metrics are shown on an existing screen. A new public page is never required.
 - 📏 Reusable supporting modules live in `pswlib/`; keep `pysaiyanweboo.py` standalone, without mandatory imports of optional providers. Grow the Python side rather than adding `.js`, `.mjs`, `.cjs` or `.css` files. No tracked `examples/` or standalone demo/report scripts: compose reports from canonical providers in existing workflows and their regression tests, with test inputs only in `tests/fixtures/`. No old-path compatibility modules.
-- 🚫 Not here: asset bundling, runtimes, plotting engines (DRAgoWing), static DOM observation (BlueProbe), browser verification (BrowserTestKit).
+- 🏷 `pswlib/html.py` and `pswlib/mathml.py` are fixed-SHA vendor copies of Ironmate's `ironlib/html_structure.py` and `ironlib/mathml.py`; change them in Ironmate, never here.
+- 🚫 Not here: generic markup structure generation, validation or serialization (Ironmate), asset bundling, runtimes, plotting engines (DRAgoWing), static DOM observation (BlueProbe), browser verification (BrowserTestKit).
