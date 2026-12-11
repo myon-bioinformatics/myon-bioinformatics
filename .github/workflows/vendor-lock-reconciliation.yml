@@ -2,7 +2,7 @@ name: Vendor consumer lock reconciliation
 
 on:
   schedule:
-    - cron: "30 0 * * 1"  # weekly read-only drift report (Monday 00:30 UTC = 09:30 JST)
+    - cron: "30 0 * * *"  # daily read-only drift report (00:30 UTC = 09:30 JST, after the children's follow-main)
   pull_request:
     paths:
       - "vendor-catalog.json"
