@@ -37,12 +37,46 @@ on:
         description: "Node for after/check (empty: no Node)"
         type: string
         default: ""
+      agents-check-cron:
+        description: "Caller cron that follows main only when the parent's templates/agents/<Repo>.md moved (empty: always follow)"
+        type: string
+        default: ""
 
 permissions:
   contents: write
 
 jobs:
+  # 📜 On the caller's agents-check-cron, follow main only when the parent's AGENTS.md template for this
+  # repository differs from its own AGENTS.md; every other event always follows. A failed check follows (fail open).
+  agents-drift:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      follow: ${{ steps.drift.outputs.follow }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: scripts
+      - name: Acquire parent tools for child consumers
+        if: github.repository != 'myon-bioinformatics/myon-bioinformatics'
+        run: git clone --quiet --depth=1 --single-branch --branch main --filter=blob:none --sparse https://github.com/myon-bioinformatics/myon-bioinformatics.git "$RUNNER_TEMP/follow-main-parent"
+      - name: Include the parent's scripts and AGENTS.md templates
+        if: github.repository != 'myon-bioinformatics/myon-bioinformatics'
+        run: git -C "$RUNNER_TEMP/follow-main-parent" sparse-checkout set scripts templates/agents
+      - name: 📜 Compare AGENTS.md with the parent's template
+        id: drift
+        env:
+          CHECK_CRON: ${{ inputs.agents-check-cron }}
+          SCHEDULE: ${{ github.event.schedule }}
+          REPO_NAME: ${{ github.event.repository.name }}
+          FOLLOW_MAIN_TOOLS: ${{ github.repository == 'myon-bioinformatics/myon-bioinformatics' && github.workspace || format('{0}/follow-main-parent', runner.temp) }}
+        run: bash "$FOLLOW_MAIN_TOOLS/scripts/follow_main_workflow.sh" agents-drift
+
   follow-main:
+    needs: agents-drift
+    if: ${{ !cancelled() && needs.agents-drift.outputs.follow != 'false' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 34  # Existing safe-update budget plus four optional transport steps.
     outputs:
