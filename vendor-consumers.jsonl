@@ -75,6 +75,7 @@
 {"entry":{"destination":"vendor/ssis_shallow_water_reference-LICENSE","repository":"myon-bioinformatics/SciSeqInfSuites","source":"ssislib/LICENSE.ffss-MIT"},"id":"73c6cf21bdcb2096815d3bd8","kind":"placement"}
 {"entry":{"destination":"vendor/ironlib/page_ooxml.py","repository":"myon-bioinformatics/Ironmate","source":"ironlib/page_ooxml.py"},"id":"74cd306ab99e8a99007f023c","kind":"placement"}
 {"entry":{"destination":"vendor/ssis-LICENSE","repository":"myon-bioinformatics/SciSeqInfSuites","source":"LICENSE"},"id":"797e66a1a79c100927f9a6fb","kind":"placement"}
+{"entry":{"destination":"vendor/yourself/yourself.py","repository":"myon-bioinformatics/yourself","source":"yourself.py"},"id":"79a88008289b21505160eec8","kind":"placement"}
 {"entry":{"destination":"vendor/pythdragoras_conditions.py","license":"vendor/PythDRagoras-LICENSE","repository":"myon-bioinformatics/PythDRagoras","source":"pythlib/conditions.py"},"id":"7a76e143a25e9b915f295b78","kind":"placement"}
 {"entry":{"destination":"vendor/gh_identity/gh_identity.py","repository":"myon-bioinformatics/gh_identity","source":"gh_identity.py"},"id":"7abbaa7a2cd27373d2280906","kind":"placement"}
 {"entry":{"destination":"tools/vendor/lab/mcp_inprocess.py","repository":"myon-bioinformatics/MAKIMONO","source":"makimonolib/mcp_inprocess.py"},"id":"7ea83e4af2b34c8b227b9e74","kind":"placement"}
@@ -109,6 +110,7 @@
 {"entry":{"destination":"vendor/ssislib/signal.py","repository":"myon-bioinformatics/SciSeqInfSuites","source":"ssislib/signal.py"},"id":"b4b5fa60a739cf21e023f8d5","kind":"placement"}
 {"entry":{"destination":"vendor/gh_identity-LICENSE","repository":"myon-bioinformatics/gh_identity","source":"LICENSE"},"id":"b50f97ef03b26c578d3669aa","kind":"placement"}
 {"entry":{"destination":"AGENTS.md","repository":"myon-bioinformatics/myon-bioinformatics","source":"templates/agents/cli_args.md"},"id":"b6b8d7f64b67f3d272a6bde2","kind":"placement"}
+{"entry":{"destination":"vendor/yourself/LICENSE","repository":"myon-bioinformatics/yourself","source":"LICENSE"},"id":"b89df40e70f679a9dbcdc223","kind":"placement"}
 {"entry":{"destination":"mindeps/httpx_min.py","repository":"myon-bioinformatics/myon-bioinformatics","source":"tools/stdlib_min/httpx_min.py"},"id":"b8c99cdf92d3784dc70c83f1","kind":"placement"}
 {"entry":{"destination":"vendor/ci_setup_junit.py","repository":"myon-bioinformatics/myon-bioinformatics","source":"tools/ci_setup_junit.py"},"id":"bbdf114852960f8bd971988a","kind":"placement"}
 {"entry":{"destination":"vendor/queryu.py","license":"vendor/QueRyu-LICENSE","repository":"myon-bioinformatics/QueRyu","source":"queryu.py"},"id":"bc0318dd589c21c804261061","kind":"placement"}
@@ -185,4 +187,4 @@
 {"kind":"consumer","placements":["478496ecdf930333338fddf3","aebad16d738b6185d429c668","11caf58670344e422dcc379e","425814068880eab8aa511796","40afbe06953735261d029d9a","d89db1d295a1ca43f5b38fae","b50f97ef03b26c578d3669aa","1947e68440b82e9235a2d1f1","5946d1eec6b5e77b036f057a","133f3bd113f1c24250006620"],"repository":"myon-bioinformatics/QueRyu"}
 {"kind":"consumer","placements":["478496ecdf930333338fddf3","aebad16d738b6185d429c668","11caf58670344e422dcc379e","f9c058a765da3e1e89f5bca8","84f99af7736837cc55683eaa","1947e68440b82e9235a2d1f1","5946d1eec6b5e77b036f057a","0b3b5d47bceb3a500af0d65b","01bd28752325931bec7d938f","41ac02b60ede6c0b29c20535"],"repository":"myon-bioinformatics/TalkCompress"}
 {"kind":"consumer","placements":["478496ecdf930333338fddf3","aebad16d738b6185d429c668","11caf58670344e422dcc379e","5a42cc6b484b088caedc76a0"],"repository":"myon-bioinformatics/OneLaunchNumerousModules"}
-{"kind":"consumer","placements":["e2297dc8436134799abaff25","daaefb98202823ca72ca8301","824d0021da7fb7c7c3f47713","1410b9bc6a279e6efb5f818e","478496ecdf930333338fddf3","7abbaa7a2cd27373d2280906","2aa02be445dab7c1d2d3cde9","17a63a521dcc76cc624e5c53","c189c69f3f321c11daea3654","c2b348e1e09e1fa0a700f643"],"repository":"myon-bioinformatics/DRAgoWing"}
+{"kind":"consumer","placements":["e2297dc8436134799abaff25","daaefb98202823ca72ca8301","824d0021da7fb7c7c3f47713","1410b9bc6a279e6efb5f818e","478496ecdf930333338fddf3","7abbaa7a2cd27373d2280906","2aa02be445dab7c1d2d3cde9","17a63a521dcc76cc624e5c53","c189c69f3f321c11daea3654","c2b348e1e09e1fa0a700f643","79a88008289b21505160eec8","b89df40e70f679a9dbcdc223"],"repository":"myon-bioinformatics/DRAgoWing"}

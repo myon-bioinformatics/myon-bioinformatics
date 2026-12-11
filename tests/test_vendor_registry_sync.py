@@ -254,3 +254,22 @@ def test_adopted_portfolio_office_placements_are_registered():
               for entry in entries if entry["destination"] in {"vendor/" + path for path in sources}}
     assert actual == {("myon-bioinformatics/Ironmate", path, "vendor/" + path)
                       for path in sources}
+
+
+def test_dragowing_rss_provider_placements_are_registered():
+    # DRAgoWing #183, merged at e6cba579735670f93c8cd76e4f3c448c7e8961b8.
+    consumer = "myon-bioinformatics/DRAgoWing"
+    source = "myon-bioinformatics/yourself"
+    registry = load_registry()
+    entries = vendor_consumers.get_consumer(registry, consumer)["entries"]
+    assert {(row["source"], row["destination"])
+            for row in entries if row["repository"] == source} == {
+        ("yourself.py", "vendor/yourself/yourself.py"),
+        ("LICENSE", "vendor/yourself/LICENSE"),
+    }
+    result = vendor_fleet_plan.plan(load("vendor-catalog.json"), registry,
+                                   active_consumers=[consumer])
+    rows = [row for row in result["rows"]
+            if row["tool_repository"] == source and row["source"] == "yourself.py"]
+    assert [(row["action"], row["destination"]) for row in rows] == [
+        ("registered", "vendor/yourself/yourself.py")]
