@@ -259,6 +259,30 @@ def test_renamed_copy_is_found_by_its_bytes():
         assert not any(g_["renamed"] for g_ in scan()["groups"])
 
 
+def test_stored_guide_gifs_are_pinned_provenance():
+    # 🎞 the Portfolio stores a guide GIF pinned to its source blob (docs/guide-demos.jsonl): tracked, never followed
+    gif = b"GIF89a" + b"x" * 80
+    records = [{"repository": "drifted", "revision": OLD, "count": 1,
+                "stored": [{"source": "docs/evidence/browser.gif", "blob_sha": g.git_blob_sha(gif), "bytes": 86}]},
+               {"repository": "up", "revision": OLD, "count": 2, "source_prefix": "a/", "published_prefix": "b/"}]
+    data = "\n".join(json.dumps(r) for r in records).encode()
+    def transport(method, path, **kw):
+        if path == f"repos/me/consumer/contents/docs/guide-demos.jsonl?ref={CC}":
+            return {"encoding": "base64", "content": base64.b64encode(data).decode()}
+        return fake(method, path, **kw)
+    trees = {CC: TREES[CC] + [blob("docs/guide-demos.jsonl", b"j"), blob("media/guide-demos/drifted/01.gif", gif)],
+             CD: [blob("docs/evidence/browser.gif", gif)]}
+    with patch.dict(TREES, trees):
+        report = scan(transport)
+    assert not any(g_["renamed"] for g_ in report["groups"]) and report["counts"]["untracked_copies"] == 0
+    assert [s["path"] for s in report["stale"]] == ["vendor/tool.py"]     # only the older tool.py lags; the GIF is current
+    with patch.dict(TREES, {**trees, CD: [blob("docs/evidence/browser.gif", gif + b"!")]}):  # the source GIF moved on
+        assert "media/guide-demos/drifted/01.gif` ← me/drifted:docs/evidence/browser.gif" in dup.render_markdown(scan(transport))
+    with patch.dict(TREES, trees):                                                         # a bad registry fails the repository
+        broken = scan(lambda m, path, **kw: lock([]) if "guide-demos.jsonl" in path else transport(m, path, **kw))
+    assert {"repository": "me/consumer", "detail": "invalid_guide_demos"} in broken["errors"]
+
+
 def test_stale_pins_are_listed_by_name():
     md = dup.render_markdown(scan())
     assert f"- ⏳ me/consumer `vendor/tool.py` ← me/up:tool.py (locked {OLD[:7]})" in md
