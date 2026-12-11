@@ -259,6 +259,26 @@ def test_renamed_copy_is_found_by_its_bytes():
         assert not any(g_["renamed"] for g_ in scan()["groups"])
 
 
+def test_stale_renamed_pin_is_reported_without_a_duplicate_group():
+    dest = "vendor/unique_name.py"
+
+    def transport(method, path, **kw):
+        if path == f"repos/me/consumer/contents/vendor.lock.json?ref={CC}":
+            return lock([entry(dest, UP_OLD)])
+        return fake(method, path, **kw)
+
+    with patch.dict(TREES, {CC: [blob(dest, UP_OLD), blob("vendor.lock.json", b"x")], CD: []}):
+        report = scan(transport)
+    assert report["complete"] and report["groups"] == []
+    assert report["counts"]["copies"] == report["counts"]["untracked_copies"] == 0
+    assert report["counts"]["stale"] == 1
+    row, = report["stale"]
+    assert (row["repository"], row["path"], row["provenance"]["source"]) == ("me/consumer", dest, "tool.py")
+    assert row["matches_lock"] is True
+    assert f"- ⏳ me/consumer `{dest}` ← me/up:tool.py (locked {OLD[:7]})" in dup.render_markdown(report)
+    assert "1 more in the JSON report" in dup.render_markdown(report, top=0)
+
+
 def test_stale_pins_are_listed_by_name():
     md = dup.render_markdown(scan())
     assert f"- ⏳ me/consumer `vendor/tool.py` ← me/up:tool.py (locked {OLD[:7]})" in md
@@ -357,6 +377,7 @@ def test_whole_scan_failure_still_writes_an_incomplete_report(tmp_path):
         assert dup.run(IDENTITY, output, None, "me", 60) == 1
     report = json.loads(output.read_text())
     assert report["complete"] is False and report["errors"] == [{"repository": "me", "detail": "http_403"}]
+    assert report["stale"] == [] and report["counts"]["stale"] == 0
 
 
 @pytest.mark.parametrize("timeout", ["0", "-1"])

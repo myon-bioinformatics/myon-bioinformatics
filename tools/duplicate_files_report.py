@@ -103,7 +103,8 @@ def collect(ghi, owner, *, ignore=IGNORE, min_repos=2, lock_paths=LOCK_PATHS, ti
     bytes (under any name). Same bytes under different basenames form a ``renamed`` group only when one
     of them is untracked (a locked rename is ordinary vendoring); a file Git reports smaller than
     ``min_renamed_bytes`` never does. ``stuck`` lists lock rows whose source is gone from the scanned upstream.
-    Failed repositories are listed in ``errors`` and left out of every count.
+    The top-level ``stale`` list covers all scanned files with provenance, independently of grouping
+    and its ignore and size filters. Failed repositories are listed in ``errors`` and left out of every count.
     """
     listing = ghi.list_owner_repositories(owner, timeout=timeout)
     errors = [] if listing["complete"] else [{"repository": owner, "detail": "repository_listing_truncated"}]
@@ -140,12 +141,16 @@ def collect(ghi, owner, *, ignore=IGNORE, min_repos=2, lock_paths=LOCK_PATHS, ti
         return None if child is None else (child, rest, prefix)
 
     pointed = {}
+    tracked = set()
     for consumer, entries in locks.items():
-        for row in entries.values():
+        for dest, row in entries.items():
+            if (consumer, dest) in blobs:
+                tracked.add((consumer, dest))
             pointed.setdefault(upstream(row["repository"], row["source"]) or (row["repository"], row["source"]), []).append(consumer)
     for full, path in blobs:
         found = mirror(full, path)
         if found:
+            tracked.add((full, path))
             pointed.setdefault(upstream(*found[:2]) or found[:2], []).append(full)
     def lost(row):
         source = upstream(row["repository"], row["source"])
@@ -211,15 +216,22 @@ def collect(ghi, owner, *, ignore=IGNORE, min_repos=2, lock_paths=LOCK_PATHS, ti
             groups.append(group(" ≡ ".join(names), rows, renamed=True))
     groups.sort(key=lambda g: (-g["repositories"], g["basename"]))
     every = list({(r["repository"], r["path"]): r for g in groups for r in g["files"]}.values())
+    stale = []
+    for full, path in tracked:
+        row = {"repository": full, "path": path, "blob_sha": blobs[full, path]}
+        annotate(row)
+        if row["stale"]:
+            stale.append(row)
+    stale.sort(key=lambda row: (row["repository"], row["path"]))
     return {"schema": "duplicate-files/1", "owner": owner, "scanned": scanned, "errors": errors,
-            "complete": not errors, "ignore": list(ignore), "groups": groups, "stuck": stuck,
+            "complete": not errors, "ignore": list(ignore), "groups": groups, "stuck": stuck, "stale": stale,
             "counts": {"groups": len(groups), "copies": len(every),
                        "null_provenance": sum(r["provenance"] is None for r in every),
                        "null_provenance_non_origin": sum(r["provenance"] is None and not r["origin"] for r in every),
                        "subtree": sum(bool(r["provenance"] and "subtree" in r["provenance"]) for r in every),
                        "untracked_copies": sum(r["untracked"] for r in every),
                        "stuck": len(stuck),
-                       "stale": sum(bool(r["stale"]) for r in every),
+                       "stale": len(stale),
                        "renamed_groups": sum(g["renamed"] for g in groups),
                        "groups_with_warnings": sum(bool(g["warnings"]) for g in groups)}}
 
@@ -241,8 +253,7 @@ def render_markdown(report, top=30):
         untracked = group["untracked"]
         if untracked:
             lines.append(f"- 📎{'🔀' if group.get('renamed') else ''} {group['basename']}: " + ", ".join(f"`{x}`" for x in untracked))
-    stale = sorted({(f["repository"], f["path"]): f for g in report["groups"] for f in g["files"] if f["stale"]}.values(),
-                   key=lambda f: (f["repository"], f["path"]))
+    stale = report["stale"]
     for f in stale[:max(0, top)]:
         p = f["provenance"]
         lines.append(f"- ⏳ {f['repository']} `{f['path']}` ← {p['repository']}:{p['source']}"
@@ -270,7 +281,7 @@ def run(identity, output, summary=None, owner="myon-bioinformatics", timeout=900
             report = collect(ghi, owner, timeout=timeout)
     except (ghi.Error, ValueError, OSError) as exc:
         # The whole scan failed (listing, budget): the report says so instead of counting nothing as clean.
-        report = {"schema": "duplicate-files/1", "owner": owner, "scanned": {}, "groups": [], "stuck": [],
+        report = {"schema": "duplicate-files/1", "owner": owner, "scanned": {}, "groups": [], "stuck": [], "stale": [],
                   "complete": False, "errors": [{"repository": owner, "detail": getattr(exc, "code", str(exc))}],
                   "ignore": list(IGNORE),
                   "counts": dict.fromkeys(("groups", "copies", "null_provenance", "null_provenance_non_origin", "subtree",
