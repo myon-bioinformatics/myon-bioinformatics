@@ -52,4 +52,4 @@ For every feature PR, include a concise **RFP / responsibility placement** note:
 
 - 🎯 Role: intended defects and renames as tests, with raw observation (`xprobe.py`: `probe_reference_mutations`, `verify_reference_mutation_receipt`, `pytest_receipt`).
 - ✅ Required when: counterexamples to a contract, deletion or relocation are tried. Keep the original child exit status; an imported failure report is not a passing test.
-- 🚫 Not here: detection-rate statistics (SakAnalytics), proposition evaluation (PythDRagoras).
+- 🚫 Not here: detection-rate statistics (SakAnalytics), proposition evaluation (PythDRagoras), generic XML structure/namespace inventory and OPC relationships/package observation (Ironmate). Keep mutation cases and test evidence; retire former XML APIs/CLI once the receiving revision and consumers are verified.
