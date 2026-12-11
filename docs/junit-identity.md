@@ -62,7 +62,7 @@ artifact survives a multi-artifact expectation, its flattened paths cannot
 satisfy the expected set and collection remains incomplete; no artifact identity
 is guessed from filenames.
 
-The collector obtains xprobe from its provider repository's `main` before
+The collector obtains xprobe from its explicitly pinned provider revision before
 executing the importer. It never checks out or executes the caller's code.
 Raw reports stay separate; the identity artifact contains only compact failure
 identities and collection completeness.

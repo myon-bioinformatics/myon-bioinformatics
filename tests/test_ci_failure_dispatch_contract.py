@@ -121,6 +121,12 @@ class SharedHandoffContract(unittest.TestCase):
     def test_existing_error_and_evidence_ownership_remain_declared(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("repository: myon-bioinformatics/xprobe", workflow)
+        importer_pin = r"repository: myon-bioinformatics/xprobe\n          ref: ([0-9a-f]{40})\n"
+        lane = (ROOT / ".github/workflows/junit-collector-test.yml").read_text(encoding="utf-8")
+        import re
+        actual, tested = re.findall(importer_pin, workflow), re.findall(importer_pin, lane)
+        self.assertEqual(len(actual), 1)
+        self.assertEqual(tested, actual)
         self.assertIn("repository: myon-bioinformatics/Err-o-RoadRunner", workflow)
         self.assertIn("PYTHONPATH: shared-collector/vendor", workflow)
         self.assertNotIn("repository: myon-bioinformatics/cli_args", workflow)
