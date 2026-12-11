@@ -87,7 +87,19 @@ if not dest.exists():
 PY
 }
 
+agents_drift() {
+  # 📜 On the caller's agents-check-cron, follow only when the parent's template for this repository moved.
+  local follow=true
+  if [[ "${GITHUB_EVENT_NAME:-}" == schedule && -n "${CHECK_CRON:-}" && "${SCHEDULE:-}" == "$CHECK_CRON" ]] &&
+     cmp -s "$FOLLOW_MAIN_TOOLS/templates/agents/$REPO_NAME.md" AGENTS.md; then
+    follow=false
+  fi
+  echo "follow=$follow" >> "$GITHUB_OUTPUT"
+  echo "📜 follow=$follow" >> "$GITHUB_STEP_SUMMARY"
+}
+
 case "${1:-regenerate}" in
+  agents-drift) agents_drift ;;
   prepare) prepare ;;
   regenerate) regenerate ;;
   stage) stage ;;

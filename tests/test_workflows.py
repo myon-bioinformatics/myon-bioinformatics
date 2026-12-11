@@ -2031,7 +2031,33 @@ def test_follow_main_checks_agents_drift_on_the_callers_hourly_cron():
     assert shared[True]["workflow_call"]["inputs"]["agents-check-cron"]["default"] == ""
     drift, follow = shared["jobs"]["agents-drift"], shared["jobs"]["follow-main"]
     assert drift["permissions"] == {"contents": "read"}
-    assert follow["needs"] == "agents-drift" and follow["if"] == "needs.agents-drift.outputs.follow == 'true'"
-    run = drift["steps"][0]["run"]
-    assert "templates/agents/$REPO_NAME.md" in run and "follow=true" in run   # 📜 any other event, or a failed read, follows
-    assert "${{" not in run
+    # 📜 a failed drift check still follows (fail open); only an explicit "false" skips
+    assert follow["needs"] == "agents-drift"
+    assert follow["if"] == "${{ !cancelled() && needs.agents-drift.outputs.follow != 'false' }}"
+    assert drift["steps"][-1]["run"] == 'bash "$FOLLOW_MAIN_TOOLS/scripts/follow_main_workflow.sh" agents-drift'
+    assert "templates/agents" in drift["steps"][-2]["run"]
+
+
+def test_follow_main_agents_drift_only_skips_an_unchanged_template_on_the_check_cron(tmp_path):
+    tools = tmp_path / "parent"
+    (tools / "templates/agents").mkdir(parents=True)
+    (tools / "templates/agents/Repo.md").write_text("same\n")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "AGENTS.md").write_text("same\n")
+
+    def follow(event, schedule):
+        out = tmp_path / "out"
+        out.write_text("")
+        env = {**os.environ, "GITHUB_EVENT_NAME": event, "SCHEDULE": schedule, "CHECK_CRON": "7 0-6 * * *",
+               "REPO_NAME": "Repo", "FOLLOW_MAIN_TOOLS": str(tools), "GITHUB_OUTPUT": str(out),
+               "GITHUB_STEP_SUMMARY": str(tmp_path / "summary")}
+        subprocess.run(["bash", str(ROOT / "scripts/follow_main_workflow.sh"), "agents-drift"],
+                       cwd=repo, env=env, check=True)
+        return out.read_text().strip()
+
+    assert follow("schedule", "7 0-6 * * *") == "follow=false"
+    assert follow("schedule", "7 7 * * *") == "follow=true"
+    assert follow("push", "") == "follow=true"
+    (tools / "templates/agents/Repo.md").write_text("moved\n")
+    assert follow("schedule", "7 0-6 * * *") == "follow=true"

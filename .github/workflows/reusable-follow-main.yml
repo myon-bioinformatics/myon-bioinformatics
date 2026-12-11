@@ -47,7 +47,7 @@ permissions:
 
 jobs:
   # 📜 On the caller's agents-check-cron, follow main only when the parent's AGENTS.md template for this
-  # repository differs from its own AGENTS.md; every other event always follows. A failed read follows (fail open).
+  # repository differs from its own AGENTS.md; every other event always follows. A failed check follows (fail open).
   agents-drift:
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -56,29 +56,27 @@ jobs:
     outputs:
       follow: ${{ steps.drift.outputs.follow }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: scripts
+      - name: Acquire parent tools for child consumers
+        if: github.repository != 'myon-bioinformatics/myon-bioinformatics'
+        run: git clone --quiet --depth=1 --single-branch --branch main --filter=blob:none --sparse https://github.com/myon-bioinformatics/myon-bioinformatics.git "$RUNNER_TEMP/follow-main-parent"
+      - name: Include the parent's scripts and AGENTS.md templates
+        if: github.repository != 'myon-bioinformatics/myon-bioinformatics'
+        run: git -C "$RUNNER_TEMP/follow-main-parent" sparse-checkout set scripts templates/agents
       - name: 📜 Compare AGENTS.md with the parent's template
         id: drift
         env:
-          GH_TOKEN: ${{ github.token }}
           CHECK_CRON: ${{ inputs.agents-check-cron }}
           SCHEDULE: ${{ github.event.schedule }}
           REPO_NAME: ${{ github.event.repository.name }}
-        run: |
-          follow=true
-          if [ "$GITHUB_EVENT_NAME" = schedule ] && [ -n "$CHECK_CRON" ] && [ "$SCHEDULE" = "$CHECK_CRON" ]; then
-            raw=(-H "Accept: application/vnd.github.raw")
-            if gh api "${raw[@]}" "repos/myon-bioinformatics/myon-bioinformatics/contents/templates/agents/$REPO_NAME.md" > "$RUNNER_TEMP/parent-agents.md" &&
-               gh api "${raw[@]}" "repos/$GITHUB_REPOSITORY/contents/AGENTS.md?ref=$GITHUB_SHA" > "$RUNNER_TEMP/own-agents.md" &&
-               cmp -s "$RUNNER_TEMP/parent-agents.md" "$RUNNER_TEMP/own-agents.md"; then
-              follow=false
-            fi
-          fi
-          echo "follow=$follow" >> "$GITHUB_OUTPUT"
-          echo "📜 follow=$follow" >> "$GITHUB_STEP_SUMMARY"
+          FOLLOW_MAIN_TOOLS: ${{ github.repository == 'myon-bioinformatics/myon-bioinformatics' && github.workspace || format('{0}/follow-main-parent', runner.temp) }}
+        run: bash "$FOLLOW_MAIN_TOOLS/scripts/follow_main_workflow.sh" agents-drift
 
   follow-main:
     needs: agents-drift
-    if: needs.agents-drift.outputs.follow == 'true'
+    if: ${{ !cancelled() && needs.agents-drift.outputs.follow != 'false' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 34  # Existing safe-update budget plus four optional transport steps.
     outputs:
