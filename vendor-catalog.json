@@ -590,6 +590,18 @@
     },
     {
       "repository": "myon-bioinformatics/ONTO",
+      "commit": "230907688311dc15c07e550b7d7289167e118948",
+      "source": "ontolib/graph_algorithms.py",
+      "reason": "ONTO #97 merged the occurrence-preserving graph algorithms and verified the isolated stdlib API. OnTautoLogy #140 consumes this exact provider; other consumers require explicit reviewed adoption.",
+      "consumers": {
+        "myon-bioinformatics/OnTautoLogy": {
+          "enrollment": "enrolled",
+          "reason": "reviewed_consumer_use"
+        }
+      }
+    },
+    {
+      "repository": "myon-bioinformatics/ONTO",
       "commit": "274093cfb8b41735f99215bf20ee9db18057277b",
       "source": "onto.py",
       "reason": "Canonical standalone typed graph structure/basic operations and CLI entry (Graph, GraphError, aggregate, dependency_order, execution_conformance). The Graph API and help work with this file alone; specialized CLI commands require the ontolib package. Exact-byte adoption is selected by each consumer."
