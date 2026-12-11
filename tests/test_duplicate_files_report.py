@@ -234,6 +234,37 @@ def test_untracked_copy_is_identical_bytes_with_no_lock_row_or_origin():
     assert {f["repository"]: f["untracked"] for f in files} == {"me/consumer": True, "me/drifted": True, "me/up": False}
 
 
+def test_renamed_copy_is_found_by_its_bytes():
+    # 🔀 drifted holds the upstream's bytes under another name, with no lock row: untracked, grouped by content
+    with patch.dict(TREES, {CD: [blob("scripts/renamed.py", UP_NEW)]}):
+        report = scan()
+    renamed = [g_ for g_ in report["groups"] if g_["renamed"]]
+    assert [g_["basename"] for g_ in renamed] == ["renamed.py ≡ tool.py"]
+    files = {f["repository"]: f for f in renamed[0]["files"]}
+    assert set(files) == {"me/up", "me/drifted"}                    # the consumer's older bytes are not this content
+    assert files["me/drifted"]["untracked"] is True and files["me/up"]["untracked"] is False
+    assert {"renamed_copy", "untracked_copy"} <= set(renamed[0]["warnings"])
+    c = report["counts"]
+    assert c["renamed_groups"] == 1 and c["untracked_copies"] == 1
+    assert c["copies"] == 3                                          # up:tool.py is in both groupings, counted once
+    assert "- 📎🔀 renamed.py ≡ tool.py: `me/drifted:scripts/renamed.py`" in dup.render_markdown(report)
+    # a renamed copy with a lock row is ordinary vendoring, and a tiny file is no copy at all
+    def renamed_lock(method, path, **kw):
+        if path == f"repos/me/consumer/contents/vendor.lock.json?ref={CC}":
+            return lock([entry("vendor/renamed.py", UP_NEW)])
+        return fake(method, path, **kw)
+    with patch.dict(TREES, {CC: [blob("vendor/renamed.py", UP_NEW), blob("vendor.lock.json", b"x")]}):
+        assert not any(g_["renamed"] for g_ in scan(renamed_lock)["groups"])
+    with patch.dict(TREES, {CD: [{**blob("scripts/renamed.py", UP_NEW), "size": 3}]}):
+        assert not any(g_["renamed"] for g_ in scan()["groups"])
+
+
+def test_stale_pins_are_listed_by_name():
+    md = dup.render_markdown(scan())
+    assert f"- ⏳ me/consumer `vendor/tool.py` ← me/up:tool.py (locked {OLD[:7]})" in md
+    assert "more in the JSON report" in dup.render_markdown(scan(), top=0)
+
+
 def test_lock_row_whose_source_left_the_upstream_is_stuck():
     # 🧊 the upstream moved tool.py away: the consumer's row has nothing to follow
     with patch.dict(TREES, {CU: [blob("lib/tool.py", UP_NEW), blob("README.md", b"r")]}):
@@ -346,9 +377,9 @@ def test_workflow_runs_the_scan_and_uploads_even_on_failure():
     assert "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1" in job
 
 
-def test_weekly_scan_event_and_permission_boundaries():
+def test_daily_scan_event_and_permission_boundaries():
     workflow = yaml.load(WORKFLOW.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
-    assert workflow["on"]["schedule"] == [{"cron": "30 0 * * 1"}]
+    assert workflow["on"]["schedule"] == [{"cron": "30 0 * * *"}]   # daily, after the children's follow-main runs
     assert "workflow_dispatch" not in workflow["on"]  # Scheduled only: no manual runs.
     assert workflow["permissions"] == {"contents": "read"}
     job = workflow["jobs"]["duplicate-files"]

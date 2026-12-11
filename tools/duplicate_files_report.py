@@ -1,9 +1,10 @@
-"""📑 Same basename across one owner's public repositories, with vendor-lock/1 provenance (read only).
+"""📑 Copies across one owner's public repositories (same basename or same bytes), with vendor-lock/1 provenance (read only).
 
 GitHub reads go through the pinned gh_identity (``--identity``): its public listing, Git tree
 inventory and contents API, inside one bounded operation. Each repository's locks are checked
 with this repository's ``vendor_sync.validate``; a root ``child-heads.json`` with ``subtree_prefix``
-(Aoi's subtrees) is provenance too. The JSON report is written even when the scan is incomplete;
+(Aoi's subtrees) is provenance too. A copy renamed on the way (same bytes, another basename) is found too,
+and every ⏳ stale pin (the upstream's main moved past the locked bytes) is listed by name. The JSON report is written even when the scan is incomplete;
 a Markdown summary goes beside it and to ``$GITHUB_STEP_SUMMARY``. Exit 0 only for a complete scan
 with no 📎 untracked copy (bytes another repository also holds, with no lock row or subtree) and no
 🧊 stuck lock row (its source is gone from the scanned upstream).
@@ -38,7 +39,8 @@ def _files(ghi, full, branch, timeout):
     inventory = ghi.tree(full, branch, depth=None, bulk=True, timeout=timeout)
     if not inventory["complete"] or inventory["truncated"]:
         raise ghi.Error("truncated_tree")
-    return inventory["commit_sha"], {e["path"]: e["sha"] for e in inventory["entries"] if e["kind"] == "file"}
+    files = [e for e in inventory["entries"] if e["kind"] == "file"]
+    return inventory["commit_sha"], {e["path"]: e["sha"] for e in files}, {e["path"]: e["size"] for e in files if "size" in e}
 
 
 def _json(ghi, full, ref, path, timeout, what):
@@ -92,22 +94,24 @@ def _locks(ghi, full, ref, paths, lock_paths, timeout):
     return found, entries
 
 
-def collect(ghi, owner, *, ignore=IGNORE, min_repos=2, lock_paths=LOCK_PATHS, timeout=30):
+def collect(ghi, owner, *, ignore=IGNORE, min_repos=2, lock_paths=LOCK_PATHS, timeout=30, min_renamed_bytes=64):
     """Duplicate basenames across the owner's public, non-archived, non-fork repositories.
 
     ``provenance`` is the lock row whose destination is the file, or the subtree that mirrors it; a copy
     is ``origin`` when some scanned lock or subtree points to it, ``stale`` when its pin (or mirror) differs
     from the scanned upstream, and ``untracked`` when it has neither but another repository holds the same
-    bytes under the same name. ``stuck`` lists lock rows whose source is gone from the scanned upstream.
+    bytes (under any name). Same bytes under different basenames form a ``renamed`` group only when one
+    of them is untracked (a locked rename is ordinary vendoring); a file Git reports smaller than
+    ``min_renamed_bytes`` never does. ``stuck`` lists lock rows whose source is gone from the scanned upstream.
     Failed repositories are listed in ``errors`` and left out of every count.
     """
     listing = ghi.list_owner_repositories(owner, timeout=timeout)
     errors = [] if listing["complete"] else [{"repository": owner, "detail": "repository_listing_truncated"}]
-    scanned, locks, subtrees, copies, blobs = {}, {}, {}, {}, {}
+    scanned, locks, subtrees, copies, blobs, sizes = {}, {}, {}, {}, {}, {}
     for target in listing["repositories"]:
         full = target["full_name"]
         try:
-            sha, files = _files(ghi, full, target["default_branch"] or "HEAD", timeout)
+            sha, files, size = _files(ghi, full, target["default_branch"] or "HEAD", timeout)
             found, entries = _locks(ghi, full, sha, files, lock_paths, timeout)
             mirrors = _subtrees(ghi, full, sha, files, timeout)
         except (ghi.Error, ValueError, json.JSONDecodeError) as exc:
@@ -117,6 +121,8 @@ def collect(ghi, owner, *, ignore=IGNORE, min_repos=2, lock_paths=LOCK_PATHS, ti
         locks[full], subtrees[full] = entries, mirrors
         for path, blob in files.items():
             blobs[(full, path)] = blob
+            if path in size:
+                sizes[(full, path)] = size[path]
             base = path.rsplit("/", 1)[-1]
             if any(fnmatch.fnmatchcase(base, p) or fnmatch.fnmatchcase(path, p) for p in ignore):
                 continue
@@ -148,42 +154,63 @@ def collect(ghi, owner, *, ignore=IGNORE, min_repos=2, lock_paths=LOCK_PATHS, ti
     stuck = [{"repository": consumer, "destination": dest, "source": f"{row['repository']}:{row['source']}"}
              for consumer, entries in sorted(locks.items()) for dest, row in sorted(entries.items()) if lost(row)]
     gone = {(s["repository"], s["destination"]) for s in stuck}
-    groups = []
-    for base, rows in sorted(copies.items()):
-        repos_in = {r["repository"] for r in rows}
-        if len(repos_in) < min_repos:
-            continue
+    holders = {}
+    for rows in copies.values():
         for r in rows:
-            row = locks.get(r["repository"], {}).get(r["path"])
-            sub = None if row else mirror(r["repository"], r["path"])
-            if row:
-                r["provenance"] = {"repository": row["repository"], "source": row["source"],
-                                   "commit": row["commit"], "lock_blob_sha": row["blob_sha"]}
-                source, pinned = upstream(row["repository"], row["source"]), row["blob_sha"]
-            elif sub:
-                r["provenance"] = {"repository": sub[0], "source": sub[1], "subtree": sub[2]}
-                source, pinned = upstream(sub[0], sub[1]), r["blob_sha"]
-            else:
-                r["provenance"], source, pinned = None, None, None
-            r["origin"] = (r["repository"], r["path"]) in pointed
-            r["consumers"] = sorted(set(pointed.get((r["repository"], r["path"]), [])))
-            current = None if source is None else blobs.get(source)
-            r["stale"] = None if current is None else current != pinned
-            r["matches_lock"] = None if row is None else r["blob_sha"] == row["blob_sha"]
-            r["untracked"] = r["provenance"] is None and not r["origin"] and any(
-                o["blob_sha"] == r["blob_sha"] and o["repository"] != r["repository"] for o in rows)
+            holders.setdefault(r["blob_sha"], set()).add(r["repository"])
+
+    def annotate(r):
+        row = locks.get(r["repository"], {}).get(r["path"])
+        sub = None if row else mirror(r["repository"], r["path"])
+        if row:
+            r["provenance"] = {"repository": row["repository"], "source": row["source"],
+                               "commit": row["commit"], "lock_blob_sha": row["blob_sha"]}
+            source, pinned = upstream(row["repository"], row["source"]), row["blob_sha"]
+        elif sub:
+            r["provenance"] = {"repository": sub[0], "source": sub[1], "subtree": sub[2]}
+            source, pinned = upstream(sub[0], sub[1]), r["blob_sha"]
+        else:
+            r["provenance"], source, pinned = None, None, None
+        r["origin"] = (r["repository"], r["path"]) in pointed
+        r["consumers"] = sorted(set(pointed.get((r["repository"], r["path"]), [])))
+        current = None if source is None else blobs.get(source)
+        r["stale"] = None if current is None else current != pinned
+        r["matches_lock"] = None if row is None else r["blob_sha"] == row["blob_sha"]
+        r["untracked"] = r["provenance"] is None and not r["origin"] and len(holders[r["blob_sha"]] - {r["repository"]}) > 0
+
+    def group(name, rows, renamed=False):
         distinct = len({r["blob_sha"] for r in rows})
-        warnings = [name for name, hit in (
+        # 📎 here: untracked, and this group itself shows the other holder (a renamed holder gets its own group)
+        shared = [r for r in rows if r["untracked"] and any(
+            o["blob_sha"] == r["blob_sha"] and o["repository"] != r["repository"] for o in rows)]
+        warnings = [w for w, hit in (
+            ("renamed_copy", renamed),
             ("content_differs", distinct > 1),
-            ("untracked_copy", any(r["untracked"] for r in rows)),
+            ("untracked_copy", bool(shared)),
             ("stuck_source", any((r["repository"], r["path"]) in gone for r in rows)),
             ("stale_pin", any(r["stale"] for r in rows)),
             ("modified_after_lock", any(r["matches_lock"] is False for r in rows))) if hit]
-        groups.append({"basename": base, "repositories": len(repos_in), "copies": len(rows),
-                       "distinct_contents": distinct, "identical": distinct == 1, "warnings": warnings,
-                       "files": sorted(rows, key=lambda r: (r["repository"], r["path"]))})
+        return {"basename": name, "repositories": len({r["repository"] for r in rows}), "copies": len(rows),
+                "distinct_contents": distinct, "identical": distinct == 1, "warnings": warnings, "renamed": renamed,
+                "untracked": sorted(f"{r['repository']}:{r['path']}" for r in shared),
+                "files": sorted(rows, key=lambda r: (r["repository"], r["path"]))}
+
+    for rows in copies.values():
+        for r in rows:
+            annotate(r)
+    groups = [group(base, rows) for base, rows in sorted(copies.items())
+              if len({r["repository"] for r in rows}) >= min_repos]
+    by_bytes = {}
+    for rows in copies.values():
+        for r in rows:
+            by_bytes.setdefault(r["blob_sha"], []).append(r)
+    for rows in by_bytes.values():                      # 🔀 one content under several basenames
+        names = sorted({r["path"].rsplit("/", 1)[-1] for r in rows})
+        if (len(names) > 1 and len({r["repository"] for r in rows}) >= min_repos and any(r["untracked"] for r in rows)
+                and all(sizes.get((r["repository"], r["path"]), min_renamed_bytes) >= min_renamed_bytes for r in rows)):
+            groups.append(group(" ≡ ".join(names), rows, renamed=True))
     groups.sort(key=lambda g: (-g["repositories"], g["basename"]))
-    every = [r for g in groups for r in g["files"]]
+    every = list({(r["repository"], r["path"]): r for g in groups for r in g["files"]}.values())
     return {"schema": "duplicate-files/1", "owner": owner, "scanned": scanned, "errors": errors,
             "complete": not errors, "ignore": list(ignore), "groups": groups, "stuck": stuck,
             "counts": {"groups": len(groups), "copies": len(every),
@@ -193,6 +220,7 @@ def collect(ghi, owner, *, ignore=IGNORE, min_repos=2, lock_paths=LOCK_PATHS, ti
                        "untracked_copies": sum(r["untracked"] for r in every),
                        "stuck": len(stuck),
                        "stale": sum(bool(r["stale"]) for r in every),
+                       "renamed_groups": sum(g["renamed"] for g in groups),
                        "groups_with_warnings": sum(bool(g["warnings"]) for g in groups)}}
 
 
@@ -210,16 +238,24 @@ def render_markdown(report, top=30):
     for row in report["stuck"][:max(0, top)]:
         lines.append(f"- 🧊 {row['repository']} `{row['destination']}` ← {row['source']} (gone from upstream main)")
     for group in report["groups"]:
-        untracked = [f"{f['repository']}:{f['path']}" for f in group["files"] if f["untracked"]]
+        untracked = group["untracked"]
         if untracked:
-            lines.append(f"- 📎 {group['basename']}: " + ", ".join(f"`{x}`" for x in untracked))
+            lines.append(f"- 📎{'🔀' if group.get('renamed') else ''} {group['basename']}: " + ", ".join(f"`{x}`" for x in untracked))
+    stale = sorted({(f["repository"], f["path"]): f for g in report["groups"] for f in g["files"] if f["stale"]}.values(),
+                   key=lambda f: (f["repository"], f["path"]))
+    for f in stale[:max(0, top)]:
+        p = f["provenance"]
+        lines.append(f"- ⏳ {f['repository']} `{f['path']}` ← {p['repository']}:{p['source']}"
+                     + (f" (locked {p['commit'][:7]})" if "commit" in p else f" (🌳 {p['subtree']})"))
+    if len(stale) > max(0, top):
+        lines.append(f"- ⏳ … {len(stale) - max(0, top)} more in the JSON report")
     if lines[-1] != "":
         lines.append("")
     lines += ["| basename | repos | versions | untracked | stale | origin | warnings |", "|---|---|---|---|---|---|---|"]
     for group in report["groups"][:max(0, top)]:
         origin = ", ".join(sorted({f["repository"].split("/", 1)[1] for f in group["files"] if f["origin"]}))
         cells = [group["basename"], group["repositories"], group["distinct_contents"],
-                 sum(f["untracked"] for f in group["files"]), sum(bool(f["stale"]) for f in group["files"]),
+                 len(group["untracked"]), sum(bool(f["stale"]) for f in group["files"]),
                  origin, " ".join(group["warnings"])]
         lines.append("| " + " | ".join(str(x).replace("|", "\\|") for x in cells) + " |")
     return "\n".join(lines) + "\n"
