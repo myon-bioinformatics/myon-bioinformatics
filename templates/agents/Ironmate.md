@@ -50,6 +50,6 @@ For every feature PR, include a concise **RFP / responsibility placement** note:
 
 ## 🎯 Ironmate: own role and boundaries
 
-- 🎯 Role: acceptance of real Office/OOXML structure, identifiers and editability (`ironmate.py`: canonical `xml` / `inspect` / `layout` / `xlsx` CLIs; specialists in `ironlib/`, such as `page_ooxml`).
-- ✅ Required when: Office output or copied subtrees are affected.
+- 🎯 Role: canonical structural parsing, observation, extraction, interchange, editing and comparison of XML across formats, including OOXML, SVG, MathML, PubMed and JUnit; OPC package relationships and Office identifiers/editability (`ironmate.py`: canonical `xml` / `inspect` / `layout` / `xlsx` CLIs; `ironlib/xml_structure.py` and format specialists).
+- ✅ Required when: XML structure or package relationships are inspected, parsed, transformed or edited, or Office output/copied subtrees are affected. Reuse its bounded XML parsing policy; domain semantics and test verdicts stay with their owners. Migrate callers only after the receiving API is verified.
 - 🚫 Not here: HTML page assembly (PySaiyanWeBoo), browser evidence (BrowserTestKit).
