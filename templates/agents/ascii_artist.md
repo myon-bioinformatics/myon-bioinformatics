@@ -50,6 +50,7 @@ For every feature PR, include a concise **RFP / responsibility placement** note:
 
 ## 🎯 ascii_artist: own role and boundaries
 
-- 🎯 Role: strict diagram structure and rendering (`ascii_artist.py`: `Diagram`, `inventory`, `figure_template`, `make_figure`, `figure_html`).
+- 🎯 Role: strict diagram structure and rendering (`ascii_artist.py`: `Diagram`, `figure_template`, `make_figure`, `figure_html`).
+- 🚫 Not here: generic numeric matrix statistics (SakAnalytics `matrix_summary`, `correlation_matrix`) or graph topology inventory (ONTO `dag_inventory`). Keep only validation and layout required by the single-file renderer; use those providers at the composition boundary.
 - ✅ Required when: a schematic, checklist or number line is shown through the existing figure contract.
 - 📏 No `examples/` and no standalone example CLIs. Compose reports from canonical providers in existing workflows and their regression helpers, with fixed inputs in `tests/fixtures/`. Use the existing capture lane, and keep illustrative fixture values distinct from measured CI or browser evidence.
