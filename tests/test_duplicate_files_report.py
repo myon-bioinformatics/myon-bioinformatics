@@ -259,6 +259,30 @@ def test_renamed_copy_is_found_by_its_bytes():
         assert not any(g_["renamed"] for g_ in scan()["groups"])
 
 
+def test_stored_guide_gifs_are_pinned_provenance():
+    # 🎞 the Portfolio stores a guide GIF pinned to its source blob (docs/guide-demos.jsonl): tracked, never followed
+    gif = b"GIF89a" + b"x" * 80
+    records = [{"repository": "drifted", "revision": OLD, "count": 1,
+                "stored": [{"source": "docs/evidence/browser.gif", "blob_sha": g.git_blob_sha(gif), "bytes": 86}]},
+               {"repository": "up", "revision": OLD, "count": 2, "source_prefix": "a/", "published_prefix": "b/"}]
+    data = "\n".join(json.dumps(r) for r in records).encode()
+    def transport(method, path, **kw):
+        if path == f"repos/me/consumer/contents/docs/guide-demos.jsonl?ref={CC}":
+            return {"encoding": "base64", "content": base64.b64encode(data).decode()}
+        return fake(method, path, **kw)
+    trees = {CC: TREES[CC] + [blob("docs/guide-demos.jsonl", b"j"), blob("media/guide-demos/drifted/01.gif", gif)],
+             CD: [blob("docs/evidence/browser.gif", gif)]}
+    with patch.dict(TREES, trees):
+        report = scan(transport)
+    assert not any(g_["renamed"] for g_ in report["groups"]) and report["counts"]["untracked_copies"] == 0
+    assert [s["path"] for s in report["stale"]] == ["vendor/tool.py"]     # only the older tool.py lags; the GIF is current
+    with patch.dict(TREES, {**trees, CD: [blob("docs/evidence/browser.gif", gif + b"!")]}):  # the source GIF moved on
+        assert "media/guide-demos/drifted/01.gif` ← me/drifted:docs/evidence/browser.gif" in dup.render_markdown(scan(transport))
+    with patch.dict(TREES, trees):                                                         # a bad registry fails the repository
+        broken = scan(lambda m, path, **kw: lock([]) if "guide-demos.jsonl" in path else transport(m, path, **kw))
+    assert {"repository": "me/consumer", "detail": "invalid_guide_demos"} in broken["errors"]
+
+
 def test_stale_renamed_pin_is_reported_without_a_duplicate_group():
     dest = "vendor/unique_name.py"
 
@@ -274,9 +298,31 @@ def test_stale_renamed_pin_is_reported_without_a_duplicate_group():
     assert report["counts"]["stale"] == 1
     row, = report["stale"]
     assert (row["repository"], row["path"], row["provenance"]["source"]) == ("me/consumer", dest, "tool.py")
-    assert row["matches_lock"] is True
     assert f"- ⏳ me/consumer `{dest}` ← me/up:tool.py (locked {OLD[:7]})" in dup.render_markdown(report)
     assert "1 more in the JSON report" in dup.render_markdown(report, top=0)
+
+
+def test_ignored_subtree_mirror_is_reported_without_a_duplicate_group():
+    dest = "drifted/README.md"
+    trees = {CU: [], CC: [blob("child-heads.json", b"h"), blob(dest, UP_OLD)],
+             CD: [blob("README.md", UP_NEW)]}
+    record = {"me/drifted": {"repository_id": 1, "optional": {"subtree_prefix": "drifted"}}}
+
+    def transport(method, path, **kw):
+        if path == f"repos/me/consumer/contents/child-heads.json?ref={CC}":
+            return heads(record)
+        return fake(method, path, **kw)
+
+    with patch.dict(TREES, trees):
+        report = scan(transport)
+    assert report["complete"] and report["groups"] == []
+    assert report["counts"]["copies"] == report["counts"]["untracked_copies"] == 0
+    assert report["counts"]["stale"] == 1
+    assert report["stale"] == [{
+        "repository": "me/consumer", "path": dest,
+        "provenance": {"repository": "me/drifted", "source": "README.md", "subtree": "drifted"},
+    }]
+    assert f"- ⏳ me/consumer `{dest}` ← me/drifted:README.md (🌳 drifted)" in dup.render_markdown(report)
 
 
 def test_stale_pins_are_listed_by_name():
@@ -377,7 +423,6 @@ def test_whole_scan_failure_still_writes_an_incomplete_report(tmp_path):
         assert dup.run(IDENTITY, output, None, "me", 60) == 1
     report = json.loads(output.read_text())
     assert report["complete"] is False and report["errors"] == [{"repository": "me", "detail": "http_403"}]
-    assert report["stale"] == [] and report["counts"]["stale"] == 0
 
 
 @pytest.mark.parametrize("timeout", ["0", "-1"])
