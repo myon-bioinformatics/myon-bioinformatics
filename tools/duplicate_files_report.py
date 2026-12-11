@@ -162,12 +162,16 @@ def collect(ghi, owner, *, ignore=IGNORE, min_repos=2, lock_paths=LOCK_PATHS, ti
         return None if child is None else (child, rest, prefix)
 
     pointed = {}
+    tracked = set()
     for consumer, entries in locks.items():
-        for row in entries.values():
+        for dest, row in entries.items():
+            if (consumer, dest) in blobs:
+                tracked.add((consumer, dest))
             pointed.setdefault(upstream(row["repository"], row["source"]) or (row["repository"], row["source"]), []).append(consumer)
     for full, path in blobs:
         found = mirror(full, path)
         if found:
+            tracked.add((full, path))
             pointed.setdefault(upstream(*found[:2]) or found[:2], []).append(full)
     def lost(row):
         source = upstream(row["repository"], row["source"])
@@ -222,11 +226,10 @@ def collect(ghi, owner, *, ignore=IGNORE, min_repos=2, lock_paths=LOCK_PATHS, ti
             annotate(r)
     seen = {(r["repository"], r["path"]) for rows in copies.values() for r in rows}
     pins = [r for rows in copies.values() for r in rows if r["provenance"]]
-    for consumer, entries in locks.items():             # ⏳ a pinned file in no group (renamed or ignored name) still lags
-        for dest in entries:
-            if (consumer, dest) in blobs and (consumer, dest) not in seen:
-                pins.append({"repository": consumer, "path": dest, "blob_sha": blobs[(consumer, dest)]})
-                annotate(pins[-1])
+    # Ignore patterns scope duplicate groups, not the inventory of tracked stale files.
+    for consumer, dest in tracked - seen:
+        pins.append({"repository": consumer, "path": dest, "blob_sha": blobs[(consumer, dest)]})
+        annotate(pins[-1])
     stale = [{"repository": r["repository"], "path": r["path"], "provenance": r["provenance"]}
              for r in sorted(pins, key=lambda r: (r["repository"], r["path"])) if r["stale"]]
     groups = [group(base, rows) for base, rows in sorted(copies.items())

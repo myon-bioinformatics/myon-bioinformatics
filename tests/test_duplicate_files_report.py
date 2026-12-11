@@ -283,6 +283,48 @@ def test_stored_guide_gifs_are_pinned_provenance():
     assert {"repository": "me/consumer", "detail": "invalid_guide_demos"} in broken["errors"]
 
 
+def test_stale_renamed_pin_is_reported_without_a_duplicate_group():
+    dest = "vendor/unique_name.py"
+
+    def transport(method, path, **kw):
+        if path == f"repos/me/consumer/contents/vendor.lock.json?ref={CC}":
+            return lock([entry(dest, UP_OLD)])
+        return fake(method, path, **kw)
+
+    with patch.dict(TREES, {CC: [blob(dest, UP_OLD), blob("vendor.lock.json", b"x")], CD: []}):
+        report = scan(transport)
+    assert report["complete"] and report["groups"] == []
+    assert report["counts"]["copies"] == report["counts"]["untracked_copies"] == 0
+    assert report["counts"]["stale"] == 1
+    row, = report["stale"]
+    assert (row["repository"], row["path"], row["provenance"]["source"]) == ("me/consumer", dest, "tool.py")
+    assert f"- ⏳ me/consumer `{dest}` ← me/up:tool.py (locked {OLD[:7]})" in dup.render_markdown(report)
+    assert "1 more in the JSON report" in dup.render_markdown(report, top=0)
+
+
+def test_ignored_subtree_mirror_is_reported_without_a_duplicate_group():
+    dest = "drifted/README.md"
+    trees = {CU: [], CC: [blob("child-heads.json", b"h"), blob(dest, UP_OLD)],
+             CD: [blob("README.md", UP_NEW)]}
+    record = {"me/drifted": {"repository_id": 1, "optional": {"subtree_prefix": "drifted"}}}
+
+    def transport(method, path, **kw):
+        if path == f"repos/me/consumer/contents/child-heads.json?ref={CC}":
+            return heads(record)
+        return fake(method, path, **kw)
+
+    with patch.dict(TREES, trees):
+        report = scan(transport)
+    assert report["complete"] and report["groups"] == []
+    assert report["counts"]["copies"] == report["counts"]["untracked_copies"] == 0
+    assert report["counts"]["stale"] == 1
+    assert report["stale"] == [{
+        "repository": "me/consumer", "path": dest,
+        "provenance": {"repository": "me/drifted", "source": "README.md", "subtree": "drifted"},
+    }]
+    assert f"- ⏳ me/consumer `{dest}` ← me/drifted:README.md (🌳 drifted)" in dup.render_markdown(report)
+
+
 def test_stale_pins_are_listed_by_name():
     md = dup.render_markdown(scan())
     assert f"- ⏳ me/consumer `vendor/tool.py` ← me/up:tool.py (locked {OLD[:7]})" in md
