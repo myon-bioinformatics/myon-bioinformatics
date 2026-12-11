@@ -62,8 +62,10 @@ artifact survives a multi-artifact expectation, its flattened paths cannot
 satisfy the expected set and collection remains incomplete; no artifact identity
 is guessed from filenames.
 
-The collector obtains xprobe from its explicitly pinned provider revision before
-executing the importer. It never checks out or executes the caller's code.
+The collector obtains xprobe and Ironmate's XML parser from explicitly pinned,
+verified provider revisions. It parses each bounded report once with Ironmate
+and passes the resulting ElementTree to xprobe, routing and optional timing.
+It never checks out or executes the caller's code.
 Raw reports stay separate; the identity artifact contains only compact failure
 identities and collection completeness.
 Messages, tracebacks, parameter labels, arbitrary report paths and system output
@@ -93,8 +95,9 @@ download limits are separate. Raw JUnit is never added to Pages by this workflow
 
 The provider workflow selects expected, regular, readable JUnit files within its
 existing byte limits. XML must have a JUnit root, contain no DTD or entity
-declarations, and stay within 100,000 tags; truncated identity reports and files
-resolving outside the report directory are excluded. A failure or error under a
+declarations, and stay within Ironmate's depth ceiling and a 100,000-node limit
+(including comments and processing instructions); truncated identity reports and
+files resolving outside the report directory are excluded. A failure or error under a
 testcase, or a collection error directly under a testsuite, triggers investigation.
 The selection recognizes XML namespaces without changing xprobe's identity
 format or completeness decisions. For example, a namespaced report that xprobe
@@ -135,7 +138,8 @@ dependency, vendored Err copy, or additional workflow permissions are required.
 Local tests execute the workflow's actual Python body:
 
 ```sh
-XPROBE_SOURCE=/path/to/xprobe.py ERROROADRUNNER_SOURCE=/path/to/Err-o-RoadRunner \
+XPROBE_SOURCE=/path/to/xprobe.py IRONMATE_XML_SOURCE=/path/to/ironlib/xml_structure.py \
+  ERROROADRUNNER_SOURCE=/path/to/Err-o-RoadRunner \
   uv run pytest -q tests/test_junit_collection.py
 actionlint .github/workflows/reusable-junit-identity.yml .github/workflows/junit-collector-test.yml
 ```

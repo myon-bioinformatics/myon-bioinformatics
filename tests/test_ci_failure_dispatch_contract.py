@@ -114,7 +114,7 @@ class SharedHandoffContract(unittest.TestCase):
         self.assertEqual(workflow.count("repository: myon-bioinformatics/Err-o-RoadRunner"), 1)
         self.assertLess(workflow.index("name: Fetch failure investigator"),
                         workflow.index("name: Import bounded reports"))
-        self.assertIn("PYTHONPATH: shared-xprobe:shared-erroroadrunner", workflow)
+        self.assertIn("PYTHONPATH: shared-xprobe:shared-ironmate/ironlib:shared-erroroadrunner", workflow)
         self.assertIn("path: identity/", workflow)
         self.assertIn("junit_timing(parsed_root)", DISPATCHER.read_text(encoding="utf-8"))
 
@@ -127,6 +127,11 @@ class SharedHandoffContract(unittest.TestCase):
         actual, tested = re.findall(importer_pin, workflow), re.findall(importer_pin, lane)
         self.assertEqual(len(actual), 1)
         self.assertEqual(tested, actual)
+        xml_pin = r"repository: myon-bioinformatics/Ironmate\n          ref: ([0-9a-f]{40})\n"
+        actual_xml, tested_xml = re.findall(xml_pin, workflow), re.findall(xml_pin, lane)
+        self.assertEqual(len(actual_xml), 1)
+        self.assertEqual(tested_xml, actual_xml)
+        self.assertIn("IRONMATE_XML_SOURCE: shared-ironmate/ironlib/xml_structure.py", lane)
         self.assertIn("repository: myon-bioinformatics/Err-o-RoadRunner", workflow)
         self.assertIn("PYTHONPATH: shared-collector/vendor", workflow)
         self.assertNotIn("repository: myon-bioinformatics/cli_args", workflow)

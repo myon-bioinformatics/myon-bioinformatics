@@ -16,6 +16,8 @@ WORKFLOW = Path(__file__).parents[1] / '.github/workflows/reusable-junit-identit
 if 'XPROBE_SOURCE' not in os.environ:
     pytest.skip('Run the collector lane with its pinned XPROBE_SOURCE', allow_module_level=True)
 SOURCE = Path(os.environ['XPROBE_SOURCE'])
+# A declared importer without its parser is a configuration failure, not a skip.
+XML_SOURCE = Path(os.environ['IRONMATE_XML_SOURCE'])
 
 
 DISPATCHER = WORKFLOW.parents[2] / 'scripts/ci_failure_handoff.py'
@@ -47,27 +49,68 @@ def investigation_outputs(tmp_path):
     return dict(line.split('=', 1) for line in (tmp_path / 'collection-output').read_text().splitlines())
 
 
-def run_collection(tmp_path, reports, expected=None, commit_sha=None):
+def run_collection(tmp_path, reports, expected=None, commit_sha=None, *, relocated=False, trace_parse=False):
     reports = {name if '/' in name else 'fixture/' + name: data for name, data in reports.items()}
     if expected is None:
         expected = list(reports)[:100] or ['fixture/report.xml']
-    importer = tmp_path / 'shared-xprobe'
+    importer = tmp_path / ('moved probe' if relocated else 'shared-xprobe')
+    parser = tmp_path / ('moved parser' if relocated else 'shared-ironmate')
     importer.mkdir()
+    parser.mkdir()
     shutil.copyfile(SOURCE, importer / 'xprobe.py')
+    shutil.copyfile(XML_SOURCE, parser / 'xml_structure.py')
     for name, data in reports.items():
         path = tmp_path / 'reports' / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
     code = workflow_python('Import bounded reports')
-    env = dict(os.environ, PYTHONPATH=os.pathsep.join((str(importer), str(tmp_path / 'shared-erroroadrunner'))), SOURCE_REPOSITORY='owner/repo',
+    if trace_parse:
+        # Instrument the real provider in the child, without copying its algorithm.
+        code = """
+import atexit, json, xml_structure, xprobe
+from pathlib import Path
+parse, identify = xml_structure.parse_xml_element, xprobe.cases_from_junit
+roots, identities = [], []
+def observed_parse(*args, **kwargs):
+    root = parse(*args, **kwargs)
+    roots.append(root)
+    return root
+def observed_identity(root, **kwargs):
+    identities.append(bool(roots) and root is roots[-1])
+    return identify(root, **kwargs)
+xml_structure.parse_xml_element = observed_parse
+xprobe.cases_from_junit = observed_identity
+atexit.register(lambda: Path("parse-observation.json").write_text(
+    json.dumps({"parses": len(roots), "same_root": identities}), encoding="utf-8"))
+""" + code
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join((str(importer), str(parser), str(tmp_path / 'shared-erroroadrunner'))), SOURCE_REPOSITORY='owner/repo',
                EXPECTED_REPORTS=json.dumps(expected), GITHUB_OUTPUT=str(tmp_path / 'collection-output'))
     env.pop('COMMIT_SHA', None)
     if commit_sha is not None:
         env['COMMIT_SHA'] = commit_sha
-    result = run_command(Command([sys.executable, '-c', code]), cwd=tmp_path, env=env)
+    result = run_command(Command([sys.executable, '-S', '-B', '-c', code]), cwd=tmp_path, env=env,
+                         timeout=30, max_output_bytes=65_536)
     summary = json.loads((tmp_path / 'identity/collection.json').read_text())
     cases = [json.loads(line) for line in (tmp_path / 'identity/failure-identity.jsonl').read_text().splitlines()]
     return result, summary, cases
+
+
+def test_single_bounded_parse_and_relocated_providers(tmp_path):
+    reports = {'job/a.xml': b'<testsuite><testcase name="bad"><failure/></testcase></testsuite>'}
+    observations = []
+    originals = (SOURCE.read_bytes(), XML_SOURCE.read_bytes())
+    for relocated in (False, True):
+        folder = tmp_path / ('candidate with spaces' if relocated else 'baseline')
+        folder.mkdir()
+        result, summary, cases = run_collection(folder, reports, relocated=relocated, trace_parse=True)
+        assert result.returncode == 0 and summary['complete'], result.stderr
+        assert [row['value']['test'] for row in cases] == ['bad']
+        assert json.loads((folder / 'parse-observation.json').read_text()) == {
+            'parses': 1, 'same_root': [True],
+        }
+        observations.append((summary, cases, investigation_outputs(folder)))
+    assert observations[0] == observations[1]
+    assert (SOURCE.read_bytes(), XML_SOURCE.read_bytes()) == originals
 
 
 def test_failures_preserve_provenance_and_redact(tmp_path):
@@ -292,10 +335,12 @@ def test_failure_investigation_keeps_passing_matrix_legs(tmp_path):
 
 @pytest.mark.parametrize('xml', [
     b'<testsuite><testcase><failure/></testcase>',
+    b'<testsuite>\xff</testsuite>',
+    b'<testsuite>' + b'<nested>' * 257 + b'</nested>' * 257 + b'</testsuite>',
     b'<!DOCTYPE testsuite [<!ENTITY x "failure">]><testsuite><testcase><failure>&x;</failure></testcase></testsuite>',
     b'<testsuite><testcase><failure/></testcase></testsuite>' + b' ' * 4_000_001,
     b'<testsuite>' + b'<testcase name="b"><failure/></testcase>' * 1001 + b'</testsuite>',
-], ids=['malformed', 'doctype', 'oversized', 'truncated'])
+], ids=['malformed', 'invalid-utf8', 'depth-limit', 'doctype', 'oversized', 'truncated'])
 def test_invalid_or_truncated_evidence_cannot_start_investigation(tmp_path, xml):
     result, _, _ = run_collection(tmp_path, {'job/a.xml': xml})
     outputs = investigation_outputs(tmp_path)

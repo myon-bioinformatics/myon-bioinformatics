@@ -1,7 +1,8 @@
 """Dispatch shared CI evidence/handoff phases using only existing owners.
 
 This script is fetched by the parent reusable workflow, without a caller checkout.
-xprobe owns JUnit identity, Err-o-RoadRunner diagnosis, and cli_args command execution.
+Ironmate owns bounded XML parsing, xprobe owns JUnit identity,
+Err-o-RoadRunner diagnosis, and cli_args command execution.
 """
 
 import sys
@@ -40,9 +41,8 @@ def import_reports():
     from pathlib import Path
     import re
     import sys
-    import xml.etree.ElementTree as ET
-
-    # 🔁 The importer is xprobe main, checked out by this workflow (own repository). Caller checkout is never executed.
+    # Both providers are checked out at explicit verified commits; caller code is never executed.
+    from xml_structure import parse_xml_element
     import xprobe
 
     # Optional performance evidence uses the same trusted Err checkout as
@@ -54,25 +54,18 @@ def import_reports():
     timing_rows = []
     timing_errors = []
 
-    def contains_failure(text):
-        # This only selects evidence for Err; xprobe still owns identities
-        # and completeness. Include namespaced and suite-level errors.
-        if re.search(r'<!\s*(?:DOCTYPE|ENTITY)\b', text, re.I):
-            raise ValueError("unsafe XML")
-        root = ET.fromstring(text)
+    def contains_failure(root):
+        # Route already bounded evidence to Err, including namespaced and suite-level errors.
         if root.tag.split("}")[-1] not in ("testsuite", "testsuites"):
             raise ValueError("not JUnit")
-        failed = False
-        for count, element in enumerate(root.iter(), 1):
-            if count > 100_000:
-                raise ValueError("XML tag limit")
+        for element in root.iter():
             tag = element.tag.split("}")[-1]
             kinds = {child.tag.split("}")[-1] for child in element}
             if tag == "testcase" and kinds & {"failure", "error"}:
-                failed = True
-            elif tag == "testsuite" and "error" in kinds:
-                failed = True
-        return failed, root
+                return True
+            if tag == "testsuite" and "error" in kinds:
+                return True
+        return False
 
     output = Path("identity")
     output.mkdir(exist_ok=True)
@@ -122,19 +115,20 @@ def import_reports():
             unexpected.append(report_id)
             summary["complete"] = False
         item = {"report_id": report_id, "measured": False}
-        diagnostic_text = None
+        parsed_root = None
         try:
-            if path.is_symlink() or not path.is_file():
+            if (path.is_symlink() or not path.is_file()
+                    or not path.resolve().is_relative_to(report_root)):
                 raise ValueError("non_regular")
             with path.open("rb") as stream:
                 raw = stream.read(report_byte_limit + 1)
             total_bytes += len(raw)
             if total_bytes > 20_000_000 or len(raw) > report_byte_limit:
                 raise ValueError("byte_limit")
-            diagnostic_text = raw.decode("utf-8")
+            parsed_root = parse_xml_element(raw, max_bytes=report_byte_limit, max_nodes=100_000)
             report = xprobe.cases_from_junit(
-                diagnostic_text, repository=os.environ["SOURCE_REPOSITORY"],
-                commit_sha=commit_sha, report_id=report_id, max_bytes=report_byte_limit,
+                parsed_root, repository=os.environ["SOURCE_REPOSITORY"],
+                commit_sha=commit_sha, report_id=report_id,
             )
             item.update(measured=True, truncated=report["truncated"], failures=len(report["cases"]))
             cases.extend(report["cases"])
@@ -142,15 +136,13 @@ def import_reports():
                 summary["complete"] = False
             elif relative in expected:
                 valid.add(relative)
-        except (OSError, ValueError, UnicodeError) as error:
+        except (OSError, ValueError, UnicodeError, RuntimeError) as error:
             item["error"] = type(error).__name__
             summary["complete"] = False
-        if relative in expected and diagnostic_text is not None and not item.get("truncated"):
+        if relative in expected and parsed_root is not None and not item.get("truncated"):
             try:
-                if not path.resolve().is_relative_to(report_root):
-                    raise ValueError("report outside input directory")
-                failed, parsed_root = contains_failure(diagnostic_text)
-            except (ET.ParseError, OSError, RuntimeError, ValueError):
+                failed = contains_failure(parsed_root)
+            except ValueError:
                 pass
             else:
                 investigation_reports.append(relative)
