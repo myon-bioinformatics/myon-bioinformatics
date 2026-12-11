@@ -2024,3 +2024,14 @@ def test_parent_pin_check_from_env_and_vendor_fleet_plan_out(tmp_path, monkeypat
     )
     assert done_graph.returncode == 0, done_graph.stderr
     assert out_graph.is_file() and summary.is_file() and summary.read_text(encoding="utf-8").strip()
+
+
+def test_follow_main_checks_agents_drift_on_the_callers_hourly_cron():
+    shared = yaml.safe_load((ROOT / ".github/workflows/reusable-follow-main.yml").read_text())
+    assert shared[True]["workflow_call"]["inputs"]["agents-check-cron"]["default"] == ""
+    drift, follow = shared["jobs"]["agents-drift"], shared["jobs"]["follow-main"]
+    assert drift["permissions"] == {"contents": "read"}
+    assert follow["needs"] == "agents-drift" and follow["if"] == "needs.agents-drift.outputs.follow == 'true'"
+    run = drift["steps"][0]["run"]
+    assert "templates/agents/$REPO_NAME.md" in run and "follow=true" in run   # 📜 any other event, or a failed read, follows
+    assert "${{" not in run
