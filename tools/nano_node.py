@@ -17,8 +17,8 @@ MAX_INPUT_BYTES = 2 * 1024 * 1024
 # feature -> (source commit, input blobs, selected devDependencies, retained lock paths).
 BTK_NODE26_PROFILES = {
     "browser-test-kit-document-mirrors-node26": (
-        "bac001c7249834044b93e43d83a59ef4fb4e5447",
-        {"package.json": "1eb64f4717f4410d8a759377ace5c88918948af8", "package-lock.json": "2b58b854f70b8242887639621b60cf7310062403"},
+        "9896e528b72570b23531a6922646b3d3a1b71f5c",
+        {"package.json": "1eb64f4717f4410d8a759377ace5c88918948af8", "package-lock.json": "0c3984309c0606134b72329c66526a8a6f9f0f89"},
         {"@playwright/test": ">=1.65.2", "linkedom": "^0.18.15", "markdown-it": "^15.0.3", "marked": "^18.3.0"},
         frozenset("node_modules/" + path for path in (
             "@playwright/test", "argparse", "boolbase", "css-select", "css-what", "cssomnom",
