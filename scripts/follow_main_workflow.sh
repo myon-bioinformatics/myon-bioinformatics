@@ -93,6 +93,8 @@ agents_drift() {
   if [[ "${GITHUB_EVENT_NAME:-}" == schedule && -n "${CHECK_CRON:-}" && "${SCHEDULE:-}" == "$CHECK_CRON" ]] &&
      cmp -s "$FOLLOW_MAIN_TOOLS/templates/agents/$REPO_NAME.md" AGENTS.md; then
     follow=false
+    # Report the unchanged checkout like a daily run with nothing to follow, so callers' result gates skip.
+    { echo "result_commit_sha=$(git rev-parse HEAD)"; echo "result_tree_sha=$(git rev-parse 'HEAD^{tree}')"; } >> "$GITHUB_OUTPUT"
   fi
   echo "follow=$follow" >> "$GITHUB_OUTPUT"
   echo "📜 follow=$follow" >> "$GITHUB_STEP_SUMMARY"

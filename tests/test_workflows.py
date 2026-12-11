@@ -2031,6 +2031,8 @@ def test_follow_main_checks_agents_drift_on_the_callers_hourly_cron():
     assert shared[True]["workflow_call"]["inputs"]["agents-check-cron"]["default"] == ""
     drift, follow = shared["jobs"]["agents-drift"], shared["jobs"]["follow-main"]
     assert drift["permissions"] == {"contents": "read"}
+    outputs = shared[True]["workflow_call"]["outputs"]
+    assert outputs["result-commit-sha"]["value"] == "${{ jobs.follow-main.outputs.result_commit_sha || jobs.agents-drift.outputs.result_commit_sha }}"
     # 📜 a failed drift check still follows (fail open); only an explicit "false" skips
     assert follow["needs"] == "agents-drift"
     assert follow["if"] == "${{ !cancelled() && needs.agents-drift.outputs.follow != 'false' }}"
@@ -2045,6 +2047,8 @@ def test_follow_main_agents_drift_only_skips_an_unchanged_template_on_the_check_
     repo = tmp_path / "repo"
     repo.mkdir()
     (repo / "AGENTS.md").write_text("same\n")
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "t"], cwd=repo, check=True)
 
     def follow(event, schedule):
         out = tmp_path / "out"
@@ -2056,7 +2060,8 @@ def test_follow_main_agents_drift_only_skips_an_unchanged_template_on_the_check_
                        cwd=repo, env=env, check=True)
         return out.read_text().strip()
 
-    assert follow("schedule", "7 0-6 * * *") == "follow=false"
+    unchanged = follow("schedule", "7 0-6 * * *").splitlines()
+    assert unchanged[-1] == "follow=false" and unchanged[0].startswith("result_commit_sha=")   # 📜 callers see an unchanged checkout
     assert follow("schedule", "7 7 * * *") == "follow=true"
     assert follow("push", "") == "follow=true"
     (tools / "templates/agents/Repo.md").write_text("moved\n")
