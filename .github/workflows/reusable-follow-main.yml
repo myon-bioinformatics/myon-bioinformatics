@@ -11,11 +11,11 @@ on:
         description: "Exact candidate commit for preserved JUnit, empty if not verified"
         value: ${{ jobs.follow-main.outputs.tested_commit_sha }}
       result-commit-sha:
-        description: "Exact pushed commit, or unchanged schedule checkout; empty on failure/preview"
-        value: ${{ jobs.follow-main.outputs.result_commit_sha }}
+        description: "Exact pushed commit, or unchanged schedule checkout (also when the AGENTS.md check skips); empty on failure/preview"
+        value: ${{ jobs.follow-main.outputs.result_commit_sha || jobs.agents-drift.outputs.result_commit_sha }}
       result-tree-sha:
         description: "Tree of result-commit-sha; checkout identity, not full CI coverage"
-        value: ${{ jobs.follow-main.outputs.result_tree_sha }}
+        value: ${{ jobs.follow-main.outputs.result_tree_sha || jobs.agents-drift.outputs.result_tree_sha }}
     inputs:
       before:
         description: "Optional local history-preserving preparation before vendor sync; never push here"
@@ -55,6 +55,8 @@ jobs:
       contents: read
     outputs:
       follow: ${{ steps.drift.outputs.follow }}
+      result_commit_sha: ${{ steps.drift.outputs.result_commit_sha }}
+      result_tree_sha: ${{ steps.drift.outputs.result_tree_sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
