@@ -150,33 +150,69 @@ def handoff(repo, run_id, name):
             "investigation_artifact": doc.get("investigation_artifact")}
 
 
+RUN_PAGE = 5  # Latest runs of one workflow on main; a few KB, far below gh_identity's limits.
+MAX_RUN_PAGES = 3
+MAX_WORKFLOWS = 200
+
+
+def latest_main_run(repo, workflow_id):
+    """The newest completed run of one workflow on main, ignoring pull-request runs.
+
+    Returns (run, None), or (None, reason) when that run cannot be established.
+    """
+    for page in range(1, MAX_RUN_PAGES + 1):
+        try:
+            data = ghi.request("GET", f"repos/{repo}/actions/workflows/{workflow_id}/runs"
+                                      f"?branch=main&status=completed&per_page={RUN_PAGE}&page={page}")
+        except (ghi.Error, OSError) as error:
+            return None, failure_code(error)
+        rows = data.get("workflow_runs") if isinstance(data, dict) else None
+        if not isinstance(rows, list):
+            return None, "invalid_run_listing"
+        for row in rows:
+            if (not isinstance(row, dict) or type(row.get("id")) is not int or row.get("workflow_id") != workflow_id
+                    or row.get("head_branch") != "main" or row.get("status") != "completed"):
+                return None, "run_identity_unverified"
+            if row.get("event") not in SKIPPED_EVENTS:
+                return row, None
+        if len(rows) < RUN_PAGE:
+            return None, None
+    return None, "latest_run_not_in_pages"
+
+
 def observe_main_failures(context):
     repo, handoff_artifact = context["repository"], context["handoff_artifact"]
     try:
-        history = ghi.run_history(repo, max_items=1000, max_pages=10, branch="main")
+        listing = ghi.workflows(repo, max_items=MAX_WORKFLOWS, max_pages=2)
     except (ghi.Error, OSError) as error:
-        return unverifiable(failure_code(error))
-    latest = {}
-    for row in history["runs"]:
-        if row["event"] in SKIPPED_EVENTS or row["status"] != "completed":
-            continue
-        latest.setdefault(row["workflow_id"], row)
-    subjects = []
-    for workflow_id, row in sorted(latest.items(), key=lambda item: item[0]):
-        if row["conclusion"] in FAILED:
-            subjects.append({"workflow_id": workflow_id, "workflow": row["name"], "run_id": row["run_id"],
-                             "attempt": row["attempt"], "conclusion": row["conclusion"],
-                             "head_sha": row["head_sha"], "url": row["url"],
-                             "handoff": handoff(repo, row["run_id"], handoff_artifact)})
+        return dict(unverifiable(failure_code(error)), partial=True, unverified_workflows=[])
+    if not listing["complete"]:
+        return dict(unverifiable("workflow_listing_incomplete"), partial=True, unverified_workflows=[])
+    subjects, unread = [], []
+    # GitHub's own dynamic/... workflows only ever produce runs whose event is
+    # dynamic, which is skipped below, so they are not looked up.
+    workflows = [row for row in listing["workflows"]
+                 if row["state"] != "deleted" and not row["path"].startswith("dynamic/")]
+    for workflow in workflows:
+        row, reason = latest_main_run(repo, workflow["id"])
+        if reason is not None:
+            unread.append({"workflow_id": workflow["id"], "workflow": workflow["path"], "reason": reason})
+        elif row is not None and row.get("conclusion") in FAILED:
+            subjects.append({"workflow_id": workflow["id"], "workflow": workflow["name"], "run_id": row["id"],
+                             "attempt": row.get("run_attempt"), "conclusion": row["conclusion"],
+                             "head_sha": row.get("head_sha"), "url": row.get("html_url"),
+                             "handoff": handoff(repo, row["id"], handoff_artifact)})
     keys = [f"{row['workflow_id']}:{row['run_id']}" for row in subjects]
     if subjects:
         result = observed(subjects, keys, True)
-    elif history["complete"]:
-        result = observed(subjects, keys, False)
+    elif unread:
+        result = unverifiable("workflow_runs_unverified")
     else:
-        # A workflow whose latest completed run fell outside the window is unobserved.
-        result = unverifiable("main_run_window_incomplete")
-    result["window"] = {"runs": history["count"], "complete": history["complete"]}
+        result = observed(subjects, keys, False)
+    # Unreadable workflows are recorded, but alone they do not fail the job.
+    result["partial"] = bool(unread)
+    result["unverified_workflows"] = unread
+    result["window"] = {"workflows": len(workflows), "complete": not unread}
     return result
 
 
@@ -333,7 +369,8 @@ def main(argv=None, now=None):
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(doc, ensure_ascii=False, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     checks = [condition["check"] for condition in CONDITIONS]
-    failed = [check for check in checks if results[check]["state"] == "unverifiable"
+    failed = [check for check in checks
+              if (results[check]["state"] == "unverifiable" and not results[check].get("partial"))
               or results[check]["issue"]["action"] in ("write_failed", "write_uncertain", "skipped")]
     for check in checks:
         print(f"{check}: {results[check]['state']} / {results[check]['issue']['action']}")

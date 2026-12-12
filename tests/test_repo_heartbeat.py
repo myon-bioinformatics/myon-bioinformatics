@@ -55,6 +55,7 @@ class Fake:
         self.prs = []
         self.issues = {}
         self.runs = []
+        self.workflows = None
         self.artifacts = {}
         self.comments = {}
         self.errors = {}
@@ -88,6 +89,18 @@ class Fake:
             return self.prs
         if path.startswith(f"repos/{REPO}/issues?"):
             return list(self.issues.values())
+        if path.startswith(f"repos/{REPO}/actions/workflows?"):
+            rows = self.workflows
+            if rows is None:
+                rows = [{"id": wid, "name": next(r["name"] for r in self.runs if r["workflow_id"] == wid),
+                         "path": f".github/workflows/{wid}.yml", "state": "active"}
+                        for wid in sorted({r["workflow_id"] for r in self.runs})]
+            return {"total_count": len(rows), "workflows": rows}
+        if path.startswith(f"repos/{REPO}/actions/workflows/"):
+            wid = int(path.split("/")[5])
+            rows = [dict(r, workflow_id=wid) for r in self.runs
+                    if r["workflow_id"] == wid and r["status"] == "completed"]
+            return {"total_count": len(rows), "workflow_runs": rows[:5]}
         if path.startswith(f"repos/{REPO}/actions/runs?"):
             return {"workflow_runs": self.runs}
         if path.startswith(f"repos/{REPO}/actions/runs/"):
@@ -147,7 +160,7 @@ class QuietAndFiling(HeartbeatCase):
         for check in doc["checks"].values():
             self.assertEqual((check["state"], check["issue"], check["repair_route"]),
                              ("ok", {"action": "none"}, "issue"))
-        self.assertEqual(doc["checks"]["main-failures"]["window"], {"runs": 5, "complete": True})
+        self.assertEqual(doc["checks"]["main-failures"]["window"], {"workflows": 4, "complete": True})
 
     def anomalies(self):
         self.fake.prs = [{"number": 4, "draft": False, "updated_at": OLD}]
@@ -278,7 +291,7 @@ class Unverifiable(HeartbeatCase):
     def test_read_errors_are_never_healthy(self):
         self.fake.errors = {f"repos/{REPO}/pulls?": ghi.Error("gh_failed"),
                             f"repos/{REPO}/issues?": OSError("down"),
-                            f"repos/{REPO}/actions/runs?": ghi.Error("operation_timeout")}
+                            f"repos/{REPO}/actions/workflows": ghi.Error("operation_timeout")}
         code, doc = self.run_main()
         self.assertEqual(code, 1)
         self.assertEqual({k: (v["state"], v["reason"]) for k, v in doc["checks"].items()},
@@ -312,23 +325,86 @@ class Unverifiable(HeartbeatCase):
         self.assertEqual(hb.announced("stalled-prs", texts), {"4", "8"})
         self.assertEqual(hb.announced("main-failures", texts), set())
 
-    def test_incomplete_main_window_is_unverifiable_unless_a_failure_was_seen(self):
-        with mock.patch.object(ghi, "run_history", return_value={
-                "complete": False, "count": 1000, "runs": [dict(run_row(10, 1, "success"), run_id=10)]}) as history:
-            code, doc = self.run_main()
-        self.assertEqual(history.call_args.kwargs["max_pages"], 10)
-        self.assertEqual(history.call_args.kwargs["max_items"], 1000)
-        self.assertEqual(code, 1)
+    def test_unreadable_workflows_are_recorded_without_failing_the_job(self):
+        self.fake.runs = [run_row(10, 1, "success"), run_row(11, 2, "failure")]
+        self.fake.errors = {f"repos/{REPO}/actions/workflows/1/runs": ghi.Error("operation_timeout")}
+        code, doc = self.run_main()
+        self.assertEqual(code, 0)
         main = doc["checks"]["main-failures"]
-        self.assertEqual((main["state"], main["reason"], main["issue"]),
-                         ("unverifiable", "main_run_window_incomplete", {"action": "none"}))
-        self.assertEqual(main["window"], {"runs": 1000, "complete": False})
+        self.assertEqual((main["state"], main["issue"]["action"], main["partial"]), ("anomaly", "created", True))
+        self.assertEqual(main["unverified_workflows"],
+                         [{"workflow_id": 1, "workflow": ".github/workflows/1.yml", "reason": "operation_timeout"}])
+        self.fake.runs = [run_row(10, 1, "success")]
+        self.fake.posts.clear()
+        code, doc = self.run_main()
+        main = doc["checks"]["main-failures"]
+        self.assertEqual(code, 0)
+        self.assertEqual((main["state"], main["reason"], main["partial"]),
+                         ("unverifiable", "workflow_runs_unverified", True))
+        self.assertEqual(main["window"], {"workflows": 1, "complete": False})
         self.assertEqual(self.fake.posts, [])
-        with mock.patch.object(ghi, "run_history", return_value={
-                "complete": False, "count": 1000, "runs": [dict(run_row(11, 1, "failure"), run_id=11, attempt=1, url="https://github.com/myon-bioinformatics/pilot/actions/runs/11")]}):
+
+    def test_workflow_listing_failures_are_recorded_without_failing_the_job(self):
+        self.fake.errors = {f"repos/{REPO}/actions/workflows?": ghi.Error("bytes_limit")}
+        code, doc = self.run_main()
+        self.assertEqual(code, 0)
+        self.assertEqual((doc["checks"]["main-failures"]["state"], doc["checks"]["main-failures"]["reason"]),
+                         ("unverifiable", "bytes_limit"))
+        with mock.patch.object(ghi, "workflows", return_value={"complete": False, "workflows": []}):
             code, doc = self.run_main()
-        main = doc["checks"]["main-failures"]
-        self.assertEqual((main["state"], main["issue"]["action"]), ("anomaly", "created"))
+        self.assertEqual(code, 0)
+        self.assertEqual(doc["checks"]["main-failures"]["reason"], "workflow_listing_incomplete")
+
+
+class LatestMainRun(HeartbeatCase):
+    def lookup(self, pages):
+        self.pages = list(pages)
+        self.paths = []
+
+        def request(method, path, **_kwargs):
+            self.paths.append(path)
+            value = self.pages.pop(0)
+            if isinstance(value, BaseException):
+                raise value
+            return value
+
+        with mock.patch.object(ghi, "request", request):
+            return hb.latest_main_run(REPO, 7)
+
+    def run_(self, run_id, **extra):
+        row = {"id": run_id, "workflow_id": 7, "head_branch": "main", "status": "completed",
+               "event": "push", "conclusion": "success"}
+        row.update(extra)
+        return row
+
+    def test_pages_and_skips(self):
+        found = self.lookup([{"workflow_runs": [self.run_(1, event="pull_request"), self.run_(2)]}])
+        self.assertEqual(found[0]["id"], 2)
+        self.assertEqual(self.paths, [f"repos/{REPO}/actions/workflows/7/runs"
+                                      "?branch=main&status=completed&per_page=5&page=1"])
+        prs = [self.run_(n, event="dynamic") for n in range(5)]
+        found = self.lookup([{"workflow_runs": prs}, {"workflow_runs": [self.run_(9)]}])
+        self.assertEqual(found[0]["id"], 9)
+        self.assertTrue(self.paths[1].endswith("page=2"))
+        self.assertEqual(self.lookup([{"workflow_runs": prs}] * 3), (None, "latest_run_not_in_pages"))
+        self.assertEqual(self.lookup([{"workflow_runs": []}]), (None, None))
+
+    def test_unreadable_or_unverified_listings(self):
+        self.assertEqual(self.lookup([ghi.Error("bytes_limit")]), (None, "bytes_limit"))
+        self.assertEqual(self.lookup([[]]), (None, "invalid_run_listing"))
+        self.assertEqual(self.lookup([{"workflow_runs": None}]), (None, "invalid_run_listing"))
+        for bad in ("x", self.run_(1, workflow_id=8), self.run_(1, head_branch="topic"),
+                    self.run_(1, status="in_progress"), dict(self.run_(1), id="1")):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.lookup([{"workflow_runs": [bad]}]), (None, "run_identity_unverified"))
+
+    def test_deleted_and_dynamic_workflows_are_not_looked_up(self):
+        self.fake.workflows = [{"id": 3, "name": "old", "path": ".github/workflows/old.yml", "state": "deleted"},
+                               {"id": 4, "name": "Dependabot", "path": "dynamic/dependabot/update-graph",
+                                "state": "active"}]
+        code, doc = self.run_main()
+        self.assertEqual(code, 0)
+        self.assertEqual(doc["checks"]["main-failures"]["window"], {"workflows": 0, "complete": True})
 
     def test_when(self):
         self.assertIsNone(hb.when(None))

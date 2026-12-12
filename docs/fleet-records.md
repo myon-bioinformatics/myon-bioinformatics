@@ -378,9 +378,9 @@ diagnosis path is added.
 
 Each repository calls [reusable-repo-heartbeat.yml](../.github/workflows/reusable-repo-heartbeat.yml)
 from its own scheduled CI; the parent is not the centre (#502). `scripts/repo_heartbeat.py` reads,
-through the vendored gh_identity, the repository's open PRs, open issues and main runs (up to 10 pages of 100),
-and evaluates the rows of `CONDITIONS`: `main-failures` (the latest completed main run of a
-workflow failed, timed out or failed to start), `stalled-prs` (non-draft open PRs not updated for
+through the vendored gh_identity, the repository's open PRs, open issues and workflows,
+and evaluates the rows of `CONDITIONS`: `main-failures` (for each non-deleted workflow outside GitHub's `dynamic/` ones, the latest
+completed main run, read with `branch=main&status=completed&per_page=5`, failed, timed out or failed to start), `stalled-prs` (non-draft open PRs not updated for
 `stalled_pr_days`) and `issue-pileup` (at least `issue_pileup_threshold` open issues not updated
 for `issue_stale_days`). Thresholds are the `DEFAULT_THRESHOLDS` constants; a caller overrides
 them with the `thresholds` JSON input. A new condition adds one `CONDITIONS` row, its observe
@@ -389,15 +389,18 @@ function and its threshold key.
 A failed main run is described with the `ci-failure-handoff/1` receipt already in its
 `failure-identity-handoff` artifact (Err-o-RoadRunner's diagnosis, routed by
 `reusable-junit-identity.yml`); a missing or unreadable receipt is reported as such, never as a
-diagnosis. If that window is incomplete and holds no failure, `main-failures` is
-`unverifiable` (`main_run_window_incomplete`), never `ok`. Each condition owns at most one open issue opened by `github-actions[bot]`, found by
+diagnosis. Each workflow read is a few KB, so it stays far below gh_identity's per-operation
+byte and time limits. Workflows whose runs cannot be read are listed in `unverified_workflows`
+with their reason; if none failed, `main-failures` is then `unverifiable`
+(`workflow_runs_unverified`), never `ok`, but that alone does not fail the job. `window`
+counts the looked-up workflows. Each condition owns at most one open issue opened by `github-actions[bot]`, found by
 its exact title and the `<!-- repo-heartbeat:CHECK -->` marker. Its keys (PR or issue numbers,
 `workflow_id:run_id`) are recorded in a `repo-heartbeat-keys` marker.
 Only keys in the issue body and in comments by `github-actions[bot]` count. A later run comments only
 when a key appears that the issue and its comments have not announced, with a gh_identity comment
 marker so that a retry cannot post twice. Normal and recovered states write nothing. At most
 `max-writes` (1 to 5) creations and comments happen per run; the rest are `deferred_cap`. Pull
-requests pass `write: false` and only plan. An unverifiable observation or a failed write fails
+requests pass `write: false` and only plan. An unverifiable observation of PRs or issues, or a failed write, fails
 the job, so the caller's failure-identity job routes it to Err-o-RoadRunner as a producer failure.
 The `repo-heartbeat/1` JSON is uploaded as the `repo-heartbeat` artifact for the caller's
 `transport-artifacts`. `observe_scheduled_heartbeat()` is not called yet: it needs
