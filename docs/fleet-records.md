@@ -374,6 +374,39 @@ classified as independent main CI success. No new scheduler, network client or
 diagnosis path is added.
 
 
+### Each repository's scheduled heartbeat
+
+Each repository calls [reusable-repo-heartbeat.yml](../.github/workflows/reusable-repo-heartbeat.yml)
+from its own scheduled CI; the parent is not the centre (#502). `scripts/repo_heartbeat.py` reads,
+through the vendored gh_identity, the repository's open PRs, open issues and workflows,
+and evaluates the rows of `CONDITIONS`: `main-failures` (for each non-deleted workflow outside GitHub's `dynamic/` ones, the latest
+completed main run, read with `branch=main&status=completed&per_page=5`, failed, timed out or failed to start), `stalled-prs` (non-draft open PRs not updated for
+`stalled_pr_days`) and `issue-pileup` (at least `issue_pileup_threshold` open issues not updated
+for `issue_stale_days`). Thresholds are the `DEFAULT_THRESHOLDS` constants; a caller overrides
+them with the `thresholds` JSON input. A new condition adds one `CONDITIONS` row, its observe
+function and its threshold key.
+
+A failed main run is described with the `ci-failure-handoff/1` receipt already in its
+`failure-identity-handoff` artifact (Err-o-RoadRunner's diagnosis, routed by
+`reusable-junit-identity.yml`); a missing or unreadable receipt is reported as such, never as a
+diagnosis. Each workflow read is a few KB, so it stays far below gh_identity's per-operation
+byte and time limits. Workflows whose runs cannot be read are listed in `unverified_workflows`
+with their reason; if none failed, `main-failures` is then `unverifiable`
+(`workflow_runs_unverified`), never `ok`, but that alone does not fail the job. `window`
+counts the looked-up workflows. Each condition owns at most one open issue opened by `github-actions[bot]`, found by
+its exact title and the `<!-- repo-heartbeat:CHECK -->` marker. Its keys (PR or issue numbers,
+`workflow_id:run_id`) are recorded in a `repo-heartbeat-keys` marker.
+Only keys in the issue body and in comments by `github-actions[bot]` count. A later run comments only
+when a key appears that the issue and its comments have not announced, with a gh_identity comment
+marker so that a retry cannot post twice. Normal and recovered states write nothing. At most
+`max-writes` (1 to 5) creations and comments happen per run; the rest are `deferred_cap`. Pull
+requests pass `write: false` and only plan. An unverifiable observation of PRs or issues, or a failed write, fails
+the job, so the caller's failure-identity job routes it to Err-o-RoadRunner as a producer failure.
+The `repo-heartbeat/1` JSON is uploaded as the `repo-heartbeat` artifact for the caller's
+`transport-artifacts`. `observe_scheduled_heartbeat()` is not called yet: it needs
+independently verified trigger facts and occurrence windows, which this caller does not establish.
+
+
 ### Observe exact CI timing
 
 `python -S tools/ci_status.py --timing OWNER/REPO --head-sha FULL_SHA --event push --run-id RUN_ID --attempt ATTEMPT` reads the existing gh_identity run and paginated jobs observation. `fleet_records.ci_timing` returns `fleet-ci-timing/1`: separate job execution, created-to-start delay (not pure runner queue time), step durations, measured workload sum and complete first-job-to-last-job span. Skip rows are excluded from execution sums. No dependency critical path is inferred from display names or timing alone. Partial pages, mismatched SHA/attempt, running jobs and missing/reversed timestamps are never reported as complete. The job span is not the entire workflow lifecycle; parallel durations are not summed as wall clock. Older gh_identity vendor revisions leave step/creation times unknown until the reviewed provider update is installed.

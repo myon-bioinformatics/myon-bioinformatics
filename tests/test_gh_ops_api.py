@@ -1086,6 +1086,7 @@ ALLOW = (
     "scripts/publish_readme.sh",  # invoked by sync-readme.yml
     "scripts/publish_readme_stats.sh",  # invoked by update-readme-stats.yml
     "scripts/follow_main_guard.py",  # reviewed follow-main push implementation
+    "scripts/repo_heartbeat.py",  # issue writes of reusable-repo-heartbeat.yml, capped per run
 )
 SKIP_PREFIXES = ("tests/", "docs/", ".git/")
 # Pattern hits that are not GitHub writes (none today).
