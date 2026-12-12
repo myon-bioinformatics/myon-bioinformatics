@@ -156,13 +156,14 @@ def test_heartbeat_sources_have_only_reviewed_consumer_enrollments():
     ssis = "myon-bioinformatics/SciSeqInfSuites"
     # 2026-12-08: the portfolio (#393 line) and OnTautoLogy (9289f96) adopted conditions.py in their own locks.
     # 2026-12-09: ONTO's lock (vendor/pythdragoras_conditions.py) joined the registry with its five unaudited siblings.
+    # 2026-12-12: SakAnalytics' existing vendor/conditions.py adoption (3f93cc6c) is now registered.
     conditions = {ssis, "myon-bioinformatics/myon-bioinformatics.github.io", "myon-bioinformatics/OnTautoLogy",
-                  "myon-bioinformatics/ONTO"}
+                  "myon-bioinformatics/ONTO", "myon-bioinformatics/SakAnalytics"}
     # 2026-12-09: the portfolio's composer orders a song's parts with queryu.arrange_text (its lock, 6d6e586).
     explicit = [row for row in selected if (row["consumer"], row["tool_repository"]) in {
         (nagoya, "myon-bioinformatics/QueRyu"), ("myon-bioinformatics/myon-bioinformatics.github.io", "myon-bioinformatics/QueRyu"),
         *((consumer, "myon-bioinformatics/PythDRagoras") for consumer in conditions)}]
-    assert len(explicit) == 6 and all(row["action"] == "registered" for row in explicit)
+    assert len(explicit) == 7 and all(row["action"] == "registered" for row in explicit)
     assert all(row["action"] == "skipped"
                for row in selected if row["consumer"] != parent and row not in explicit)
     queryu = next(tool for tool in catalog["tools"]

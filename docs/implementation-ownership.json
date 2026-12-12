@@ -25,11 +25,15 @@
         },
         {
           "owner": "myon-bioinformatics/ONTO",
-          "source": "ontolib/knowledgegraph.py",
-          "vendor": "vendor/onto_knowledgegraph.py",
+          "source": "ontolib/graph_algorithms.py",
+          "vendor": "vendor/onto_graph_algorithms.py",
+          "canonical_symbols": [
+            "relation_cycles"
+          ],
           "retired_paths": [
             "knowledgegraph.py",
-            "**/knowledgegraph.py"
+            "**/knowledgegraph.py",
+            "vendor/onto_knowledgegraph.py"
           ],
           "retired_symbols": [
             {
@@ -405,6 +409,81 @@
               "glob": "scripts/localci_budget_probe.py",
               "kind": "function",
               "name": "rss_rows"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "consumer": "myon-bioinformatics/PySaiyanWeBoo",
+      "owners": [
+        {
+          "owner": "myon-bioinformatics/BlueProbe",
+          "source": "blueprobe.py",
+          "vendor": "vendor/blueprobe.py",
+          "canonical_symbols": [
+            "HtmlTree"
+          ],
+          "retired_symbols": [
+            {
+              "glob": "tests/test_pages.py",
+              "kind": "class",
+              "name": "ContractParser"
+            },
+            {
+              "glob": "tests/test_pages.py",
+              "kind": "class",
+              "name": "Elements"
+            },
+            {
+              "glob": "tests/test_pages.py",
+              "kind": "class",
+              "name": "Tags"
+            },
+            {
+              "glob": "tests/test_pages.py",
+              "kind": "class",
+              "name": "BoardElements"
+            },
+            {
+              "glob": "tests/test_pages.py",
+              "kind": "class",
+              "name": "Links"
+            },
+            {
+              "glob": "tests/test_workbench_controls.py",
+              "kind": "class",
+              "name": "_Controls"
+            },
+            {
+              "glob": "tests/test_workbench_controls.py",
+              "kind": "class",
+              "name": "Controls"
+            },
+            {
+              "glob": "tests/test_study.py",
+              "kind": "class",
+              "name": "AttrNames"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "consumer": "myon-bioinformatics/SakAnalytics",
+      "owners": [
+        {
+          "owner": "myon-bioinformatics/PythDRagoras",
+          "source": "pythdragoras.py",
+          "vendor": "vendor/pythdragoras.py",
+          "canonical_symbols": [
+            "classification_metrics"
+          ],
+          "retired_symbols": [
+            {
+              "glob": "sakalib/moshimo_pool.py",
+              "kind": "function",
+              "name": "_mcc"
             }
           ]
         }

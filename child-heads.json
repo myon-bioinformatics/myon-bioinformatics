@@ -115,9 +115,9 @@
         ],
         "repository_created_at": "2026-09-22T23:31:31Z"
       },
-      "pull_number": 464,
+      "pull_number": 468,
       "repository_id": 1382466695,
-      "sha": "ceae64ed3281a5414d1505147ed70afe23d83a2a"
+      "sha": "b0a530dd3fdf2ca162a15243e8df39465acc604f"
     },
     "myon-bioinformatics/PythDRagoras": {
       "optional": {
@@ -139,8 +139,9 @@
       "optional": {
         "repository_created_at": "2026-10-17T15:50:27Z"
       },
+      "pull_number": 156,
       "repository_id": 1423489570,
-      "sha": "655387d395d14a0df3985b71ce70dd22dd40d7c8"
+      "sha": "99623845b3010ebcb8bd408c23021b1de156c297"
     },
     "myon-bioinformatics/SciSeqInfSuites": {
       "optional": {

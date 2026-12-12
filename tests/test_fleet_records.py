@@ -734,6 +734,16 @@ class ShapesCyclesLimits(unittest.TestCase):
         self.assertEqual([r["node"] for r in fleet.impact(graph, ["a:x"])["rows"]], ["a:y"])
         self.assertEqual([r["node"] for r in fleet.impact(graph, ["b:p"])["rows"]], ["b:q"])
 
+    def test_cycle_witness_limit_preserves_all_evidence(self):
+        observed = records.Relations()
+        for index in reversed(range(7)):
+            node = f"a:{index}"
+            observed.add("derived_from", node, node, "a:receipt", method="ledger")
+        observed.add("derived_from", "b:input", "b:output", "b:receipt", method="ledger")
+        result = observed.result()
+        self.assertEqual(result["cycles"], [[f"a:{i}", f"a:{i}"] for i in range(5)])
+        self.assertEqual((len(result["relations"]), result["dropped"], result["findings"]), (8, 0, []))
+
     def test_hypotheses_are_candidates_not_reverification(self):
         relations = [{"kind": "derived_from", "source": "w:", "target": "a:receipt.json", "lock": "a:receipt.json", "basis": "hypothesis"}]
         reach = fleet.impact({"edges": [], "prefixes": {}, "evidence": {"relations": relations}}, ["w:"])

@@ -83,10 +83,16 @@ def read_contract(path):
     return data
 
 
-def python_files(root):
+def python_files(root, *, test_patterns=()):
     for path in sorted(root.rglob("*.py")):
         rel = path.relative_to(root)
-        if path.is_symlink() or SKIP.intersection(rel.parts[:-1]):
+        excluded = SKIP.intersection(rel.parts[:-1])
+        # Reviewed test paths can retire local helpers too. Dependency, vendor
+        # and documentation directories remain excluded even inside tests.
+        if excluded == {"tests"} and any(fnmatch.fnmatchcase(rel.as_posix(), pattern)
+                                         for pattern in test_patterns):
+            excluded.clear()
+        if path.is_symlink() or excluded:
             continue
         if path.resolve().is_relative_to(root.resolve()):
             yield rel.as_posix(), path
@@ -150,8 +156,10 @@ def scan(root, policy):
                     findings.append({"kind": "retired-path", "owner": owner,
                                      "path": candidate.relative_to(root).as_posix()})
         if rule.get("retired_symbols"):
-            for rel, path in python_files(root):
-                rules = [r for r in rule["retired_symbols"] if fnmatch.fnmatchcase(rel, r["glob"])]
+            test_patterns = [r["glob"] for r in rule["retired_symbols"] if r["glob"].startswith("tests/")]
+            for rel, path in python_files(root, test_patterns=test_patterns):
+                rules = [r for r in rule["retired_symbols"] if fnmatch.fnmatchcase(rel, r["glob"])
+                         and (not rel.startswith("tests/") or r["glob"].startswith("tests/"))]
                 if not rules:
                     continue
                 # Only a unique declared canonical definition is exempt, never
