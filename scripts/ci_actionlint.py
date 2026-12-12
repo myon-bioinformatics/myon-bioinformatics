@@ -110,12 +110,10 @@ def native_syntax(root, paths_file, archive, digest, provider):
     provider.verify_bytes(payload, digest, archive.name)
     binary_bytes = provider.extract_actionlint(payload, archive.name)
     with tempfile.TemporaryDirectory(prefix="actionlint-", dir=archive.parent) as temp:
-        binary = Path(temp) / "actionlint"
+        binary = Path(temp) / "jactionlint"
         binary.write_bytes(binary_bytes)
         binary.chmod(0o755)
-        cmd = Command((str(binary), "-color",
-                       "-ignore", 'property "workflow_(repository|sha|ref|file_path)" is not defined in object type',
-                       "-ignore", r'label "ubuntu-26\.04(-arm)?" is unknown', *paths))
+        cmd = Command((str(binary), "--profile", "correctness", "--color", *paths))
         result = run_command(cmd, cwd=root, timeout=120, max_output_bytes=4_000_000)
         print(result.stdout, end="")
         print(result.stderr, end="", file=sys.stderr)

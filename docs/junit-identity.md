@@ -44,6 +44,14 @@ The calling job still collects reports after producer failures, while cancelled
 runs can stop. Keep step-level `if: always()` on raw XML and collected-evidence
 uploads.
 
+The importer, XML parser and dispatcher checkouts share one native `parallel`
+group after runtime setup. Each checkout writes only its own sibling directory
+(`shared-xprobe`, `shared-ironmate`, `shared-collector`); layout selection and
+report import wait for the group to finish. The importer and parser retain their
+`!inputs.log-only` conditions. Checkout failures still fail the group, while the
+existing `always()` evidence paths preserve incomplete collection. Runtime/cache
+setup and checkouts to the workspace root must stay outside this group.
+
 `expected-reports` is required: a JSON array of exact paths after artifact
 extraction, including the artifact directory and XML basename. Keep this list in
 sync with the producer matrix. Only valid, non-truncated reports satisfy a slot;
@@ -141,8 +149,13 @@ Local tests execute the workflow's actual Python body:
 XPROBE_SOURCE=/path/to/xprobe.py IRONMATE_XML_SOURCE=/path/to/ironlib/xml_structure.py \
   ERROROADRUNNER_SOURCE=/path/to/Err-o-RoadRunner \
   uv run pytest -q tests/test_junit_collection.py
-actionlint .github/workflows/reusable-junit-identity.yml .github/workflows/junit-collector-test.yml
+jactionlint --profile correctness --color .github/workflows/reusable-junit-identity.yml .github/workflows/junit-collector-test.yml
 ```
+
+The existing shared syntax job uses checksum-pinned
+[jactionlint 2.7.1](https://github.com/jdx/jactionlint/releases/tag/v2.7.1), whose
+correctness profile validates native parallel steps without ignoring unknown
+workflow fields. NagoyAction continues to own the separate declarative RFP check.
 
 The collector's dedicated CI lane checks out Err to exercise the real integration
 against local test fixtures, including passing and failing matrix evidence.
