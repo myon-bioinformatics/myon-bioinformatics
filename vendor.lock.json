@@ -153,6 +153,24 @@
       "destination": "vendor/NagoyAction-LICENSE",
       "blob_sha": "4ec4989b801bf1a3df6184d21f79e6e7ed5931f6",
       "sha256": "15f66204c4a6a1ce0c94f0ed4319ff9400f872e85fd32c95f21695c2f231af59"
+    },
+    {
+      "repository": "myon-bioinformatics/Ironmate",
+      "ref": "main",
+      "commit": "015980f833bbc63f0d7751b98cf3f64034bf042a",
+      "source": "ironlib/xml_structure.py",
+      "destination": "vendor/xml_structure.py",
+      "blob_sha": "cdb5d041573a473202033a46073332a139136275",
+      "sha256": "1bf3ffc6cc0d386359ae65be8925bf14511692536413a84cd2db7e9df29d93c1"
+    },
+    {
+      "repository": "myon-bioinformatics/Ironmate",
+      "ref": "main",
+      "commit": "015980f833bbc63f0d7751b98cf3f64034bf042a",
+      "source": "LICENSE",
+      "destination": "vendor/ironmate-LICENSE",
+      "blob_sha": "4ec4989b801bf1a3df6184d21f79e6e7ed5931f6",
+      "sha256": "15f66204c4a6a1ce0c94f0ed4319ff9400f872e85fd32c95f21695c2f231af59"
     }
   ]
 }

@@ -116,6 +116,8 @@ def test_real_test_failures_skips_and_candidate_mutation(fixture, body, status, 
 
 @pytest.mark.parametrize('junit,reason', [
     (None, 'missing_junit'), (b'<bad', 'junit_error'),
+    # Ironmate's shared policy: no DTD or entity reaches the receipt.
+    (b'<!DOCTYPE t [<!ENTITY x "ok">]><testsuites><testsuite><testcase name="&x;"/></testsuite></testsuites>', 'junit_error'),
     (b'<testsuites><testsuite tests="0"/></testsuites>', 'empty_or_skipped_tests')])
 def test_missing_invalid_empty_junit_is_not_success(fixture, junit, reason):
     def run(command, **kwargs):

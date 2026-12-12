@@ -1,8 +1,10 @@
 """Test one recommended artifact in a disposable consumer copy (stdlib only)."""
 from __future__ import annotations
 
-import argparse, copy, hashlib, json, shutil, subprocess, sys, tempfile, xml.etree.ElementTree as ET
+import argparse, copy, hashlib, json, shutil, subprocess, sys, tempfile
 from pathlib import Path
+
+from repo_cli import ROOT, load_cli_args
 
 import vendor_catalog
 import vendor_consumers
@@ -11,6 +13,12 @@ import vendor_sync
 
 def digest(data):
     return hashlib.sha256(data).hexdigest()
+
+
+def junit_root(data):
+    """One bounded parse through the parent's locked Ironmate provider (no local XML parser)."""
+    provider = load_cli_args().load_vendored("vendor_candidate_ironmate_xml", ROOT / "vendor/xml_structure.py")
+    return provider.parse_xml_element(data)
 
 
 def verify_candidate(root, catalog, registry, consumer, repository, source, tests,
@@ -112,7 +120,7 @@ def verify_candidate(root, catalog, registry, consumer, repository, source, test
             vendor_sync.synchronize(registered["lock"], checkout, "check")
             phase = "junit"
             if junit is not None:
-                tree = ET.fromstring(junit)
+                tree = junit_root(junit)
                 cases = list(tree.iter('testcase'))
                 failures = sum(len(c.findall('failure')) + len(c.findall('error')) for c in cases)
                 skipped = sum(len(c.findall('skipped')) for c in cases)
@@ -128,7 +136,7 @@ def verify_candidate(root, catalog, registry, consumer, repository, source, test
                     receipt["reason"] = "empty_or_skipped_tests"
                 else:
                     receipt.update(status="success", reason="candidate_compatible")
-    except (ValueError, OSError, KeyError, ET.ParseError, subprocess.SubprocessError) as error:
+    except (ValueError, OSError, KeyError, subprocess.SubprocessError) as error:
         receipt.update(status="mismatch" if phase in ("locked", "identity", "post_test_identity") else "unverified",
                        reason=phase + "_error", error=str(error))
     return receipt, junit
