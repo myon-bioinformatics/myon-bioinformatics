@@ -1,0 +1,81 @@
+name: Reusable repository heartbeat
+
+# Each repository calls this from its own scheduled CI: stalled PRs, piled-up
+# issues and failures on main, with at most one issue per check. Pull requests
+# pass write: false and only plan. The result travels on as an artifact that the
+# caller can declare in its failure-identity transport-artifacts.
+on:
+  workflow_call:
+    inputs:
+      write:
+        description: "File or comment on issues; false only plans"
+        type: boolean
+        default: false
+      thresholds:
+        description: "JSON object overriding DEFAULT_THRESHOLDS in scripts/repo_heartbeat.py"
+        type: string
+        default: "{}"
+      max-writes:
+        description: "Issue creations and comments per run (1 to 5)"
+        type: number
+        default: 5
+      handoff-artifact:
+        description: "Artifact holding the ci-failure-handoff/1 receipt of a failed main run"
+        type: string
+        default: "failure-identity-handoff"
+      output-artifact:
+        type: string
+        default: "repo-heartbeat"
+
+permissions:
+  contents: read
+  actions: read
+  issues: write
+  pull-requests: read
+
+jobs:
+  observe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: repo-heartbeat-${{ github.repository }}
+      cancel-in-progress: false
+    steps:
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "latest"
+          python-version: "3.15"
+          activate-environment: true
+          enable-cache: false
+      - name: Checkout shared heartbeat
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: shared-heartbeat
+          persist-credentials: false
+          sparse-checkout: |
+            /scripts/repo_heartbeat.py
+            /vendor/gh_identity.py
+          sparse-checkout-cone-mode: false
+      - name: Observe this repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONPATH: shared-heartbeat/vendor
+          THRESHOLDS: ${{ inputs.thresholds }}
+          HANDOFF_ARTIFACT: ${{ inputs.handoff-artifact }}
+        run: >-
+          python -S shared-heartbeat/scripts/repo_heartbeat.py
+          --repository "${{ github.repository }}" --run-id "${{ github.run_id }}"
+          --output repo-heartbeat/repo-heartbeat.json
+          --thresholds "$THRESHOLDS" --max-writes "${{ inputs.max-writes }}"
+          --handoff-artifact "$HANDOFF_ARTIFACT"
+          ${{ inputs.write && '--write' || '' }}
+      - name: Preserve heartbeat result
+        if: ${{ !cancelled() && hashFiles('repo-heartbeat/repo-heartbeat.json') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.output-artifact }}
+          path: repo-heartbeat/repo-heartbeat.json
+          if-no-files-found: error
+          retention-days: 14
