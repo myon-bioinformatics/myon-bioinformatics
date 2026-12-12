@@ -32,9 +32,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: myon-bioinformatics/xprobe
-          ref: 7c252a8fab604c8aca8125170987cbf0fb8a9860
+          ref: 48d62fcb7c70ecd65c1969a68b47ed1e9b5895ee
           path: shared-xprobe
           persist-credentials: false
+          sparse-checkout: xprobe.py
+          sparse-checkout-cone-mode: false
+      - name: Checkout pinned XML parser
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: myon-bioinformatics/Ironmate
+          ref: 9972d112e0dcc6582bdbbaeaeb76531410ac1f2c
+          path: shared-ironmate
+          persist-credentials: false
+          sparse-checkout: ironlib/xml_structure.py
+          sparse-checkout-cone-mode: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: myon-bioinformatics/Err-o-RoadRunner
@@ -70,8 +81,14 @@ jobs:
       - run: uv run --only-group pytest-only pytest -q tests/test_junit_collection.py tests/test_ci_failure_dispatch_contract.py --junitxml=build/collector-tests.xml
         env:
           XPROBE_SOURCE: shared-xprobe/xprobe.py
+          IRONMATE_XML_SOURCE: shared-ironmate/ironlib/xml_structure.py
           ERROROADRUNNER_SOURCE: shared-erroroadrunner
           TALKCOMPRESS_SOURCE: shared-talkcompress
+      - name: Collector XML regression on Python 3.12
+        run: uv run --python 3.12 --only-group pytest-only pytest -q tests/test_junit_collection.py -k "single_bounded_parse or invalid_or_truncated or namespace_and_collection or report_byte_limit or symlinked_artifact"
+        env:
+          XPROBE_SOURCE: shared-xprobe/xprobe.py
+          IRONMATE_XML_SOURCE: shared-ironmate/ironlib/xml_structure.py
       - name: Preserve raw JUnit
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
