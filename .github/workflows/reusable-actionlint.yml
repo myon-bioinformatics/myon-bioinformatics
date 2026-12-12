@@ -62,7 +62,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: myon-bioinformatics/NagoyAction
-          ref: 1d496d0abbaf77749a4f32af117dd12265bbe74e
+          ref: 1a0ea07820890a2c0d22f549ca3b4cb39760bde4
           path: .rfp-deps/nagoyaction
           persist-credentials: false
           sparse-checkout: /nagoyaction.py
@@ -71,8 +71,8 @@ jobs:
         if: steps.files.outputs.count != '0'
         run: >-
           curl --fail --location --silent --show-error --retry 3
-          https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
-          --output "${{ runner.temp }}/actionlint_1.7.12_linux_amd64.tar.gz"
+          https://github.com/jdx/jactionlint/releases/download/v2.7.1/jactionlint_2.7.1_linux_amd64.tar.gz
+          --output "${{ runner.temp }}/jactionlint_2.7.1_linux_amd64.tar.gz"
       - name: Validate changed workflow syntax
         if: steps.files.outputs.count != '0'
         env:
@@ -80,8 +80,8 @@ jobs:
         run: >-
           python3 -S -P .rfp-deps/parent/scripts/ci_actionlint.py native-syntax
           --paths-file "${{ runner.temp }}/actionlint-files"
-          --archive "${{ runner.temp }}/actionlint_1.7.12_linux_amd64.tar.gz"
-          --sha256 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+          --archive "${{ runner.temp }}/jactionlint_2.7.1_linux_amd64.tar.gz"
+          --sha256 4aea8bb6a67b0a08820d6990a9abcede410ceff0b357d51ae6c854840a53fdbb
       - name: Checkout reviewed xprobe YAML reader
         if: steps.files.outputs.count != '0'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

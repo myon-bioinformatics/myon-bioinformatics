@@ -50,39 +50,41 @@ jobs:
           # Pull requests restore the cache and never write it; only main saves it.
           save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           prune-cache: true
-      - name: Checkout pinned importer only
-        if: ${{ !inputs.log-only }}
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: myon-bioinformatics/xprobe
-          ref: 48d62fcb7c70ecd65c1969a68b47ed1e9b5895ee
-          path: shared-xprobe
-          persist-credentials: false
-          sparse-checkout: xprobe.py
-          sparse-checkout-cone-mode: false
-      - name: Checkout pinned XML parser
-        if: ${{ !inputs.log-only }}
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: myon-bioinformatics/Ironmate
-          ref: 9972d112e0dcc6582bdbbaeaeb76531410ac1f2c
-          path: shared-ironmate
-          persist-credentials: false
-          sparse-checkout: ironlib/xml_structure.py
-          sparse-checkout-cone-mode: false
-      - name: Checkout shared CI handoff dispatcher
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ${{ job.workflow_repository }}
-          ref: ${{ job.workflow_sha }}
-          path: shared-collector
-          persist-credentials: false
-          sparse-checkout: |
-            /scripts/ci_failure_handoff.py
-            /tools/ci_setup_junit.py
-            /vendor/gh_identity.py
-            /vendor/cli_args.py
-          sparse-checkout-cone-mode: false
+      # Independent sibling paths; all checkouts finish before layout/import.
+      - parallel:
+          - name: Checkout pinned importer only
+            if: ${{ !inputs.log-only }}
+            uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            with:
+              repository: myon-bioinformatics/xprobe
+              ref: 48d62fcb7c70ecd65c1969a68b47ed1e9b5895ee
+              path: shared-xprobe
+              persist-credentials: false
+              sparse-checkout: xprobe.py
+              sparse-checkout-cone-mode: false
+          - name: Checkout pinned XML parser
+            if: ${{ !inputs.log-only }}
+            uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            with:
+              repository: myon-bioinformatics/Ironmate
+              ref: 9972d112e0dcc6582bdbbaeaeb76531410ac1f2c
+              path: shared-ironmate
+              persist-credentials: false
+              sparse-checkout: ironlib/xml_structure.py
+              sparse-checkout-cone-mode: false
+          - name: Checkout shared CI handoff dispatcher
+            uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            with:
+              repository: ${{ job.workflow_repository }}
+              ref: ${{ job.workflow_sha }}
+              path: shared-collector
+              persist-credentials: false
+              sparse-checkout: |
+                /scripts/ci_failure_handoff.py
+                /tools/ci_setup_junit.py
+                /vendor/gh_identity.py
+                /vendor/cli_args.py
+              sparse-checkout-cone-mode: false
       - name: Select single-artifact layout
         id: layout
         env:

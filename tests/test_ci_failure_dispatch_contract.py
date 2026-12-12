@@ -31,7 +31,7 @@ class SharedHandoffContract(unittest.TestCase):
             self.assertIn("run: python -S shared-collector/scripts/ci_failure_handoff.py " + command, lane)
             self.assertNotIn("python - <<'PY'", lane)
         self.assertEqual(workflow.count("run: python -S shared-collector/scripts/ci_failure_handoff.py"), 6)
-        checkout = workflow.split("      - name: Checkout shared CI handoff dispatcher\n", 1)[1]
+        checkout = workflow.split("          - name: Checkout shared CI handoff dispatcher\n", 1)[1]
         checkout = checkout.split("\n      - name: ", 1)[0]
         self.assertIn("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", checkout)
         self.assertIn("repository: ${{ job.workflow_repository }}", checkout)
@@ -121,13 +121,13 @@ class SharedHandoffContract(unittest.TestCase):
     def test_existing_error_and_evidence_ownership_remain_declared(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("repository: myon-bioinformatics/xprobe", workflow)
-        importer_pin = r"repository: myon-bioinformatics/xprobe\n          ref: ([0-9a-f]{40})\n"
+        importer_pin = r"repository: myon-bioinformatics/xprobe\n +ref: ([0-9a-f]{40})\n"
         lane = (ROOT / ".github/workflows/junit-collector-test.yml").read_text(encoding="utf-8")
         import re
         actual, tested = re.findall(importer_pin, workflow), re.findall(importer_pin, lane)
         self.assertEqual(len(actual), 1)
         self.assertEqual(tested, actual)
-        xml_pin = r"repository: myon-bioinformatics/Ironmate\n          ref: ([0-9a-f]{40})\n"
+        xml_pin = r"repository: myon-bioinformatics/Ironmate\n +ref: ([0-9a-f]{40})\n"
         actual_xml, tested_xml = re.findall(xml_pin, workflow), re.findall(xml_pin, lane)
         self.assertEqual(len(actual_xml), 1)
         self.assertEqual(tested_xml, actual_xml)
