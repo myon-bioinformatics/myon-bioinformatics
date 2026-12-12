@@ -80,7 +80,7 @@ class Fake:
             number = int(path.split("/")[4])
             cid = 5000 + len(self.posts)
             body = self.comment_body_override or payload["body"]
-            self.comments.setdefault(number, []).append({"id": cid, "body": body})
+            self.comments.setdefault(number, []).append({"id": cid, "body": body, "user": {"login": hb.BOT}})
             self.comment_get = {"id": cid, "body": body, "issue_url": f"{API}/issues/{number}",
                                 "html_url": f"https://github.com/{REPO}/issues/{number}#issuecomment-{cid}"}
             return {"id": cid}
@@ -231,6 +231,22 @@ class QuietAndFiling(HeartbeatCase):
         self.assertEqual(doc["checks"]["stalled-prs"]["issue"]["action"], "created")
 
 
+    def test_keys_in_comments_by_others_do_not_silence_the_heartbeat(self):
+        self.fake.prs = [{"number": 4, "draft": False, "updated_at": OLD}]
+        self.fake.issues = {7: issue_row(7, STALLED, NEW, hb.BOT,
+                                         "<!-- repo-heartbeat:stalled-prs -->\n<!-- repo-heartbeat-keys:stalled-prs:3 -->")}
+        spoof = hb.keys_marker("stalled-prs", ["4"])
+        self.fake.comments = {7: [{"id": 1, "body": spoof, "user": {"login": "someone"}},
+                                  {"id": 2, "body": spoof, "user": None}]}
+        code, doc = self.run_main()
+        self.assertEqual(doc["checks"]["stalled-prs"]["issue"]["action"], "commented")
+        self.assertEqual(len(self.fake.posts), 1)
+        self.fake.comments[7].append({"id": 3, "body": spoof, "user": {"login": hb.BOT}})
+        code, doc = self.run_main()
+        self.assertEqual(doc["checks"]["stalled-prs"]["issue"]["action"], "unchanged")
+        self.assertEqual(len(self.fake.posts), 1)
+
+
 class WriteFailures(HeartbeatCase):
     def setUp(self):
         super().setUp()
@@ -295,6 +311,24 @@ class Unverifiable(HeartbeatCase):
         texts = [hb.keys_marker("issue-pileup", ["5"]), None, hb.keys_marker("stalled-prs", ["4", "8"])]
         self.assertEqual(hb.announced("stalled-prs", texts), {"4", "8"})
         self.assertEqual(hb.announced("main-failures", texts), set())
+
+    def test_incomplete_main_window_is_unverifiable_unless_a_failure_was_seen(self):
+        with mock.patch.object(ghi, "run_history", return_value={
+                "complete": False, "count": 1000, "runs": [dict(run_row(10, 1, "success"), run_id=10)]}) as history:
+            code, doc = self.run_main()
+        self.assertEqual(history.call_args.kwargs["max_pages"], 10)
+        self.assertEqual(history.call_args.kwargs["max_items"], 1000)
+        self.assertEqual(code, 1)
+        main = doc["checks"]["main-failures"]
+        self.assertEqual((main["state"], main["reason"], main["issue"]),
+                         ("unverifiable", "main_run_window_incomplete", {"action": "none"}))
+        self.assertEqual(main["window"], {"runs": 1000, "complete": False})
+        self.assertEqual(self.fake.posts, [])
+        with mock.patch.object(ghi, "run_history", return_value={
+                "complete": False, "count": 1000, "runs": [dict(run_row(11, 1, "failure"), run_id=11, attempt=1, url="https://github.com/myon-bioinformatics/pilot/actions/runs/11")]}):
+            code, doc = self.run_main()
+        main = doc["checks"]["main-failures"]
+        self.assertEqual((main["state"], main["issue"]["action"]), ("anomaly", "created"))
 
     def test_when(self):
         self.assertIsNone(hb.when(None))

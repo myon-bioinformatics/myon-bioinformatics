@@ -153,7 +153,7 @@ def handoff(repo, run_id, name):
 def observe_main_failures(context):
     repo, handoff_artifact = context["repository"], context["handoff_artifact"]
     try:
-        history = ghi.run_history(repo, max_items=100, max_pages=1, branch="main")
+        history = ghi.run_history(repo, max_items=1000, max_pages=10, branch="main")
     except (ghi.Error, OSError) as error:
         return unverifiable(failure_code(error))
     latest = {}
@@ -168,7 +168,14 @@ def observe_main_failures(context):
                              "attempt": row["attempt"], "conclusion": row["conclusion"],
                              "head_sha": row["head_sha"], "url": row["url"],
                              "handoff": handoff(repo, row["run_id"], handoff_artifact)})
-    result = observed(subjects, [f"{row['workflow_id']}:{row['run_id']}" for row in subjects], bool(subjects))
+    keys = [f"{row['workflow_id']}:{row['run_id']}" for row in subjects]
+    if subjects:
+        result = observed(subjects, keys, True)
+    elif history["complete"]:
+        result = observed(subjects, keys, False)
+    else:
+        # A workflow whose latest completed run fell outside the window is unobserved.
+        result = unverifiable("main_run_window_incomplete")
     result["window"] = {"runs": history["count"], "complete": history["complete"]}
     return result
 
@@ -236,7 +243,8 @@ def file_or_comment(repo, condition, result, rows, args, run_url, budget):
                 return {"action": "write_uncertain"}
             return {"action": "created", "number": created["number"], "url": created.get("html_url")}
         comments = ghi.pages(f"repos/{repo}/issues/{doc['number']}/comments")
-        seen = announced(check, [doc["body"], *(row.get("body") for row in comments)])
+        seen = announced(check, [doc["body"], *(
+            row.get("body") for row in comments if (row.get("user") or {}).get("login") == BOT)])
         if set(result["keys"]) <= seen:
             return {"action": "unchanged", "number": doc["number"], "url": doc["url"]}
         if budget["left"] < 1:
