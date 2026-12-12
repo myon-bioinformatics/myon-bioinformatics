@@ -22,8 +22,8 @@ ROOT = Path(__file__).resolve().parents[1]
 # Contract for Docker-free, checksum-pinned reusable actionlint.
 
 WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/reusable-actionlint.yml"
-VERSION = "1.7.12"
-DIGEST = "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
+VERSION = "2.7.1"
+DIGEST = "4aea8bb6a67b0a08820d6990a9abcede410ceff0b357d51ae6c854840a53fdbb"
 
 
 def test_native_actionlint_is_pinned_and_fails_closed():
@@ -39,7 +39,7 @@ def test_native_actionlint_is_pinned_and_fails_closed():
     step = next(s for s in steps if s.get("name") == "Validate changed workflow syntax")
     assert step["if"] == fetch["if"] == "steps.files.outputs.count != '0'"
     assert "curl --fail --location --silent --show-error --retry 3" in fetch["run"]
-    assert f"https://github.com/rhysd/actionlint/releases/download/v{VERSION}/actionlint_{VERSION}_linux_amd64.tar.gz" in fetch["run"]
+    assert f"https://github.com/jdx/jactionlint/releases/download/v{VERSION}/jactionlint_{VERSION}_linux_amd64.tar.gz" in fetch["run"]
     assert "python3 -S -P .rfp-deps/parent/scripts/ci_actionlint.py native-syntax" in step["run"]
     assert f"--sha256 {DIGEST}" in step["run"]
     assert "runner.temp" in step["run"] and "runner.temp" in fetch["run"]
@@ -72,7 +72,7 @@ def test_native_actionlint_reuses_verifier_before_running(tmp_path, monkeypatch)
     write(tmp_path, ".github/workflows/ci.yml")
     paths = tmp_path / "paths"
     paths.write_text(".github/workflows/ci.yml\n")
-    archive = tmp_path / "actionlint.tar.gz"
+    archive = tmp_path / "jactionlint.tar.gz"
     archive.write_bytes(b"reviewed archive")
     events = []
     def verify(payload, digest, label):
@@ -85,8 +85,8 @@ def test_native_actionlint_reuses_verifier_before_running(tmp_path, monkeypatch)
     def run(command, **kwargs):
         events.append("execute")
         assert Path(command.argv[0]).read_bytes() == b"binary"
-        assert command.argv[-1] == ".github/workflows/ci.yml"
-        assert 'property "workflow_(repository|sha|ref|file_path)" is not defined in object type' in command.argv
+        assert Path(command.argv[0]).name == "jactionlint"
+        assert command.argv[1:] == ("--profile", "correctness", "--color", ".github/workflows/ci.yml")
         assert kwargs["cwd"] == tmp_path and kwargs["timeout"] == 120
         return SimpleNamespace(stdout="", stderr="", timed_out=False, output_limited=False, returncode=9)
     monkeypatch.setattr(ci_actionlint, "run_command", run)
@@ -100,6 +100,37 @@ def test_native_actionlint_reuses_verifier_before_running(tmp_path, monkeypatch)
     assert events == []
 
 
+def test_collector_parallel_checkouts_keep_separate_paths_and_join_before_use():
+    workflow = ROOT / ".github/workflows/reusable-junit-identity.yml"
+    data = yaml.safe_load(workflow.read_text(encoding="utf-8"))
+    steps = data["jobs"]["collect"]["steps"]
+    group = next(step for step in steps if "parallel" in step)
+    assert set(group) == {"parallel"}
+    checkouts = group["parallel"]
+    assert {step["with"]["path"] for step in checkouts} == {
+        "shared-xprobe", "shared-ironmate", "shared-collector",
+    }
+    assert len(checkouts) == 3
+    for step in checkouts:
+        assert step["uses"] == "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        assert step["with"]["persist-credentials"] is False
+        assert len(Path(step["with"]["path"]).parts) == 1
+        assert not {"env", "run", "background", "continue-on-error"} & step.keys()
+        if step["with"]["path"] == "shared-collector":
+            assert "if" not in step
+            assert step["with"]["repository"] == "${{ job.workflow_repository }}"
+            assert step["with"]["ref"] == "${{ job.workflow_sha }}"
+        else:
+            assert step["if"] == "${{ !inputs.log-only }}"
+    runtime = next(step for step in steps if step.get("uses", "").startswith("astral-sh/setup-uv@"))
+    assert steps.index(runtime) < steps.index(group)
+    for step_id in ("layout", "import_reports"):
+        consumer = next(step for step in steps if step.get("id") == step_id)
+        assert steps.index(group) < steps.index(consumer)
+    importer = next(step for step in steps if step.get("id") == "import_reports")
+    assert importer["if"] == "${{ !inputs.log-only && always() }}"
+
+
 def test_reusable_actionlint_delegates_rfp_to_reviewed_nagoyaction():
     data = yaml.load(WORKFLOW.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
     assert data["on"]["workflow_call"]["inputs"]["enforce-rfp"]["default"] == "false"
@@ -107,7 +138,7 @@ def test_reusable_actionlint_delegates_rfp_to_reviewed_nagoyaction():
     nagoya = next(s for s in steps if s.get("name") == "Checkout reviewed NagoyAction RFP checker")
     xprobe = next(s for s in steps if s.get("name") == "Checkout reviewed xprobe YAML reader")
     assert nagoya["with"]["repository"] == "myon-bioinformatics/NagoyAction"
-    assert nagoya["with"]["ref"] == "1d496d0abbaf77749a4f32af117dd12265bbe74e"
+    assert nagoya["with"]["ref"] == "1a0ea07820890a2c0d22f549ca3b4cb39760bde4"
     assert xprobe["with"]["repository"] == "myon-bioinformatics/xprobe"
     assert xprobe["with"]["ref"] == "main"
     assert nagoya["with"]["persist-credentials"] == xprobe["with"]["persist-credentials"] == "false"
