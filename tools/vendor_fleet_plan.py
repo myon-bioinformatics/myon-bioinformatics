@@ -1505,12 +1505,22 @@ def test_jobs(fleet, discovery, *, repos=None, pattern="test*.py", keywords=(), 
     """Jobs per selected repository: one offline vendor check, then one job per test group depending on it."""
     jobs = {}
     wanted = {short(r) for r in repos} if repos else None
+    if wanted is not None:
+        unknown = wanted - {r["repository"] for r in discovery["repositories"]}
+        if unknown:
+            raise ValueError("unknown test repositories: " + ", ".join(sorted(unknown)))
     prefixes = prefixes_of(discovery)
     for r in discovery["repositories"]:
         name = r["repository"]
-        if r["category"] == "excluded" or not r["revision"] or (wanted is not None and name not in wanted):
+        if r["category"] == "excluded" or (wanted is not None and name not in wanted):
             continue
         rev = r["revision"]
+        if not rev:
+            # A selected repository without readable code is still expected work.
+            jobs[f"test:{name}"] = {"id": f"test:{name}", "kind": "test", "repository": name, "revision": rev,
+                                    "deps": [], "commands": [], "argv_display": [],
+                                    "unavailable": "; ".join(r.get("reasons", [])) or "revision unavailable"}
+            continue
         tests = discover_tests(fleet, name, rev, pattern=pattern, related=related, runner=runner)
         deps = []
         verifiable = []
@@ -2279,7 +2289,8 @@ def report(fleet, *, previous=None, changed=None, tests=None, listing=None, snap
     current, stale = [], []
     for row in rows:
         head = revisions.get(row["repository"])
-        moved = bool(row.get("revision") and head and row["revision"] != head and row["revision"] != WORKTREE)
+        moved = ((row.get("revision") != head and row.get("revision") != WORKTREE)
+                 or ("carried_from" in row and not row.get("revision")))
         (stale if moved else current).append(dict(row, stale=moved, current_revision=head) if moved else row)
     result = {
         "schema": REPORT_SCHEMA, "generated_at": now(), "owner": OWNER, "parent_revision": _parent_commit(fleet),
@@ -2726,7 +2737,7 @@ def render(result, fmt="text", *, sections=SECTIONS["report"]):
                 + ", ".join(r["id"] if "reason" in f["common"] else f"{r['id']}: {r['reason']}" for r in expand_facts([f]))[:240])
                for f in facts])
     if result.get("stale"):
-        lines.append(f"🕰️ {len(result['stale'])} stale row(s) kept out of the current view (their repository moved)")
+        lines.append(f"🕰️ {len(result['stale'])} stale row(s) kept out of the current view (revision changed or unavailable)")
     diff = result.get("diff") or {}
     if diff.get("previous_at"):
         head(f"Δ since {diff['previous_at']}: changed {len(diff['changed'])} · new {len(diff['new'])} · gone {len(diff['gone'])}")

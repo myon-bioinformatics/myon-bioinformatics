@@ -331,6 +331,43 @@ class CrossRepositoryTests(FleetFixture):
         missing = self.run_tests(repos=["child"])
         self.assertEqual(missing["test:child"]["status"], "skipped")
 
+    def test_missing_checkout_remains_expected_without_expanding_selection(self):
+        (self.checkouts / "app").rename(self.parent.parent / "unavailable-app")
+        f = self.fleet()
+        # An explicit inventory exclusion remains distinct from an unreadable target.
+        discovery = fleet.discover(f, listing=[{"name": "app"}, {"name": "relay"}])
+        for list_only in (False, True):
+            with self.subTest(list_only=list_only):
+                jobs = fleet.test_jobs(f, discovery, repos=["app", "relay", "hub"], list_only=list_only)
+                rows = {r["id"]: r for r in fleet.execute(f, jobs, timeout=120)}
+                self.assertEqual(set(rows), set(jobs))
+                missing = rows["test:app"]
+                self.assertEqual(missing["status"], "unavailable")
+                self.assertIsNone(missing["revision"])
+                self.assertIn("no checkout", missing["reason"])
+                self.assertEqual(missing["argv"], [])
+                self.assertNotIn("summary", missing)
+                self.assertNotIn("duration_s", missing)
+                self.assertFalse(any(row["repository"] == "hub" for row in rows.values()))
+                self.assertEqual(rows["test:relay:tests"]["status"], "success")
+                self.assertEqual(rows["test:relay:tests"]["summary"]["selected" if list_only else "run"], 2)
+                unselected = fleet.test_jobs(f, discovery, repos=["relay"], list_only=list_only)
+                self.assertTrue(unselected)
+                self.assertEqual({job["repository"] for job in unselected.values()}, {"relay"})
+
+    def test_missing_recorded_revision_remains_unavailable(self):
+        heads = json.loads((self.parent / "child-heads.json").read_text())
+        heads["heads"][f"{OWNER}/app"]["sha"] = "f" * 40
+        commit(self.parent, {"child-heads.json": json.dumps(heads)})
+        f = self.fleet(at="heads")
+        jobs = fleet.test_jobs(f, fleet.discover(f), repos=["app"])
+        self.assertEqual(set(jobs), {"test:app"})
+        rows = fleet.execute(f, jobs)
+        self.assertEqual(rows[0]["status"], "unavailable")
+        self.assertIsNone(rows[0]["revision"])
+        self.assertEqual(rows[0]["reason"], "requested revision not available locally")
+        self.assertEqual(git(self.checkouts / "app", "rev-parse", "HEAD"), self.app)
+
     def test_environment_overrides_do_not_leak(self):
         old = {k: os.environ.get(k) for k in ("PYTHONPATH", "PYTEST_ADDOPTS")}
         os.environ.update(PYTHONPATH=str(ROOT), PYTEST_ADDOPTS="-x")
@@ -702,6 +739,70 @@ class MetabolismHistory(unittest.TestCase):
 
 
 class Reports(FleetFixture):
+    def test_cli_unknown_test_selection_fails_before_running_any_tests(self):
+        marker = self.parent.parent / "test-imported"
+        commit(self.checkouts / "app", {"tests/test_app.py":
+               f"from pathlib import Path\nPath({str(marker)!r}).write_text('executed')\n" + TEST_OK.format(name="app")})
+        for selected in ("typo", "app,typo"):
+            for list_only in (False, True):
+                for strict in (False, True):
+                    with self.subTest(selected=selected, list_only=list_only, strict=strict):
+                        options = (["--list"] if list_only else []) + (["--check"] if strict else [])
+                        out = run_cli(ROOT / "tools/vendor_fleet_plan.py", "test", "--repos", selected, *options,
+                                      "--root", self.parent, "--checkouts", self.checkouts, "--format", "json",
+                                      python_options=("-S",))
+                        self.assertEqual(out.returncode, 2, out.stderr)
+                        self.assertIn("unknown test repositories: typo", out.stderr)
+                        self.assertEqual(out.stdout, "")
+                        self.assertFalse(marker.exists(), "invalid selection must not import or run a known test")
+
+    def test_cli_missing_selected_checkout_preserves_unavailable_and_strict_exit(self):
+        (self.checkouts / "app").rename(self.parent.parent / "unavailable-app")
+        for list_only in (False, True):
+            for strict in (False, True):
+                with self.subTest(list_only=list_only, strict=strict):
+                    options = (["--list"] if list_only else []) + (["--check"] if strict else [])
+                    out = run_cli(ROOT / "tools/vendor_fleet_plan.py", "test", "--repos", "app", *options,
+                                  "--root", self.parent, "--checkouts", self.checkouts, "--format", "json",
+                                  python_options=("-S",))
+                    self.assertEqual(out.returncode, 1 if strict else 0, out.stderr)
+                    result = out.json()
+                    self.assertEqual(result["counts"]["unavailable"], 1)
+                    self.assertEqual(result["counts"]["success"], 0)
+                    self.assertEqual(len(result["rows"]), 1)
+                    self.assertEqual(result["rows"][0]["status"], "unavailable")
+                    self.assertEqual(result["runs"], {"matched": ["test:app"], "missing": [], "unexpected": []})
+
+    def test_report_does_not_carry_old_success_when_current_revision_is_unavailable(self):
+        f = self.fleet()
+        first = fleet.report(f, tests=fleet.execute(f, fleet.test_jobs(f, fleet.discover(f), repos=["app"])))
+        (self.checkouts / "app").rename(self.parent.parent / "unavailable-app")
+        f = self.fleet()
+        current = fleet.execute(f, fleet.test_jobs(f, fleet.discover(f), repos=["app"]))
+        result = fleet.report(f, previous=first, tests=current)
+        rows = [r for r in result["rows"] if r["repository"] == "app" and r["kind"] in ("check", "test")]
+        self.assertEqual([(r["id"], r["status"]) for r in rows], [("test:app", "unavailable")])
+        self.assertEqual(result["counts"]["success"], 0)
+        self.assertTrue(any(item["what"] == "test:app" and item["severity"] == "unavailable"
+                            for item in result["remaining"]))
+        stale = {r["id"]: r for r in result["stale"]}
+        self.assertEqual(set(stale), {"check:app", "test:app:tests"})
+        for row in stale.values():
+            self.assertEqual(row["status"], "success")
+            self.assertEqual(row["revision"], self.app)
+            self.assertIsNone(row["current_revision"])
+            self.assertTrue(row["stale"])
+            self.assertEqual(row["carried_from"], first["generated_at"])
+        # A restored checkout must not inherit the old unavailable placeholder either.
+        (self.parent.parent / "unavailable-app").rename(self.checkouts / "app")
+        f = self.fleet()
+        current = fleet.execute(f, fleet.test_jobs(f, fleet.discover(f), repos=["app"]))
+        recovered = fleet.report(f, previous=result, tests=current)
+        rows = [r for r in recovered["rows"] if r["repository"] == "app" and r["kind"] in ("check", "test")]
+        self.assertEqual({r["id"]: r["status"] for r in rows},
+                         {"check:app": "success", "test:app:tests": "success"})
+        self.assertEqual([(r["id"], r["status"]) for r in recovered["stale"]], [("test:app", "unavailable")])
+
     def test_report_rows_staleness_diff_and_no_machine_paths(self):
         f = self.fleet()
         first = fleet.report(f, tests=fleet.execute(f, fleet.test_jobs(f, fleet.discover(f), repos=["relay"], checks=False)))
