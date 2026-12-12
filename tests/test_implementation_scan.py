@@ -155,6 +155,25 @@ def test_dependency_checkout_is_not_scanned_as_consumer(tmp_path):
     assert not any(name.startswith(".rfp-deps/") for name, _ in scanner.python_files(root))
     assert scanner.scan(root, policy) == []
 
+
+def test_explicit_test_retirement_keeps_unregistered_and_dependency_sources_excluded(tmp_path):
+    root, _, policy = setup_repo(tmp_path)
+    selected = "tests/test_widgets.py"
+    policy["owners"][0]["retired_symbols"].append(
+        {"glob": selected, "kind": "class", "name": "LocalParser"})
+    policy["owners"][0]["retired_symbols"].append(
+        {"glob": "*.py", "kind": "function", "name": "canonical"})
+    for rel in (selected, "tests/unregistered.py", ".rfp-deps/parent/tests/test_widgets.py",
+                "vendor/dependency/tests/test_widgets.py", "docs/tests/test_widgets.py"):
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("class LocalParser: pass\ndef canonical(): return 99\n", encoding="utf-8")
+    findings = scanner.scan(root, policy)
+    assert [(row["kind"], row["path"], row["symbol"]) for row in findings] == [
+        ("independent-implementation", selected, "LocalParser")]
+    assert not any(name.startswith("tests/") for name, _ in scanner.python_files(root))
+
+
 def test_queryu_retired_archive_implementations_use_locked_cccc(tmp_path):
     policies = scanner.read_contract(ROOT / "docs/implementation-ownership.json")["policies"]
     queryu = next(p for p in policies if p["consumer"] == "myon-bioinformatics/QueRyu")

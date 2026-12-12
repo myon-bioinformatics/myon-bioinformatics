@@ -872,3 +872,7 @@ Registered violations fail independently of the workflow RFP audit setting.
 Unregistered repositories emit `not-enrolled`, not a claim of verified
 ownership. Explicit offline `--checkout OWNER/REPO=PATH` requests reject
 unknown repositories. AST duplicate discovery remains advisory.
+Reviewed retirement globs beginning with `tests/` also check those selected
+test helpers, applying only the test-specific rules. Unregistered tests and
+the existing dependency, vendor, documentation and report exclusions remain
+unaffected. AST clone discovery keeps its existing exclusions.
