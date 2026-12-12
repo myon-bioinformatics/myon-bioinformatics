@@ -686,6 +686,11 @@ class ProviderMainVerificationTests(unittest.TestCase):
                                "Images and development / Python 3.12", "python",
                                "Python result parity", "Python browser integration (Chromium)",
                                "Python browser integration (Firefox and WebKit)"),
+            "FluidFullSpeedSimulation": ("pytest (Python 3.15)",
+                                        "Compare CLI results against Python 3.15",
+                                        "runtime / runtime (ubuntu-latest, 3.12)",
+                                        "runtime / runtime (windows-latest, 3.15)",
+                                        "runtime / runtime (macos-latest, 3.15)"),
         }
         for provider, names in observed.items():
             with patch.object(self, "provider", "myon-bioinformatics/" + provider):
