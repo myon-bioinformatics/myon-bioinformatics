@@ -392,6 +392,21 @@
               "name": "ls_remote"
             }
           ]
+        },
+        {
+          "owner": "myon-bioinformatics/yourself",
+          "source": "yourself.py",
+          "vendor": "vendor/yourself.py",
+          "canonical_symbols": [
+            "process_rss_snapshot"
+          ],
+          "retired_symbols": [
+            {
+              "glob": "scripts/localci_budget_probe.py",
+              "kind": "function",
+              "name": "rss_rows"
+            }
+          ]
         }
       ]
     }
