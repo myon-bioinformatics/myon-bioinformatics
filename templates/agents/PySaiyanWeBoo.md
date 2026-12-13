@@ -48,6 +48,11 @@ Apply [Responsibility-First Placement (RFP)](https://github.com/myon-bioinformat
 
 For every feature PR, include a concise **RFP / responsibility placement** note: requested capability, canonical owners/API links and revisions, reused vs. missing work, duplicates retired, consumer/tests checked and unverified limitations. Leave enough detail for the next AI to continue without rediscovering or reimplementing the same function.
 
+
+## Portable rich Markdown (HTML and rich terminals)
+
+Apply the [portable rich Markdown policy](https://github.com/myon-bioinformatics/myon-bioinformatics/blob/main/docs/small-runtime-principles.md#portable-rich-markdown-html-and-rich-terminals) whenever producing or consuming rich documents, figures or interactions. Keep Markdown + TOON and provider-owned semantic data independent of the display target. Prefer current HTML Living Standard / standard Web APIs, native terminal capabilities, and existing sibling APIs over custom CSS/JS, terminal engines or duplicate renderers. Extend only the responsible upstream owner for missing generic capabilities; preserve meaningful text and operations when a target lacks a visual feature. Verify actual HTML and terminal projections and semantic round trips, not pixel equivalence or unsupported behavior.
+
 ## 🎯 PySaiyanWeBoo: own role and boundaries
 
 - 🎯 Role: pages and shared UI assembled from Python (`pysaiyanweboo.py`: `render_document`, `page_document`, `repository_diagnostics_page`, `guide_site`).
