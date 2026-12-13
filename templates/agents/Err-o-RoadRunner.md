@@ -36,12 +36,6 @@
 
 The parent's [AGENTS.md](https://github.com/myon-bioinformatics/myon-bioinformatics/blob/main/AGENTS.md) and [small-runtime principles](https://github.com/myon-bioinformatics/myon-bioinformatics/blob/main/docs/small-runtime-principles.md) bind every repository: declarative CI (宣言型CI以外NG), specialist reuse, CI composition and delegation, Python import order, queue and worker boundaries, acquisition and evidence handoff, bounded parallelism. Read the relevant section before changing CI, placement or tests. Each repository's role is one row of the [30-repository responsibility table](https://github.com/myon-bioinformatics/myon-bioinformatics/blob/main/docs/fleet-records.md#30%E3%83%AA%E3%83%9D%E3%82%B8%E3%83%88%E3%83%AA%E3%81%AE%E5%BD%B9%E5%89%B2%E3%81%A8%E9%81%A9%E7%94%A8%E6%9D%A1%E4%BB%B6).
 
-## Rich Markdown
-
-- Rich Markdown is renderer-agnostic: the same source should render rich in HTML and in a terminal (rich HTML ↔ rich terminal), not only in a browser. This applies beyond figures.
-- Keep semantics in the Markdown/TOON source; presentation belongs to the renderer. Do not bake HTML-only CSS/JS assumptions into the source or its data.
-- Prefer HTML6 standard features and forms other repositories can call over bespoke per-repository CSS/JS implementations. See the parent's [small-runtime principles](https://github.com/myon-bioinformatics/myon-bioinformatics/blob/main/docs/small-runtime-principles.md#reuse-first-rich-markdown-and-figures).
-
 ## RFP: cross-repository capability reuse and handoff
 
 Apply [Responsibility-First Placement (RFP)](https://github.com/myon-bioinformatics/myon-bioinformatics/blob/main/docs/small-runtime-principles.md#responsibility-first-module-placement-rfp) before implementing a feature or fulfilling a natural-language request.
@@ -53,6 +47,11 @@ Apply [Responsibility-First Placement (RFP)](https://github.com/myon-bioinformat
 5. Validate actual integration, negative inputs and provenance, respecting fixed SHA, subtree and evidence contracts.
 
 For every feature PR, include a concise **RFP / responsibility placement** note: requested capability, canonical owners/API links and revisions, reused vs. missing work, duplicates retired, consumer/tests checked and unverified limitations. Leave enough detail for the next AI to continue without rediscovering or reimplementing the same function.
+
+
+## Portable rich Markdown (HTML and rich terminals)
+
+Apply the [portable rich Markdown policy](https://github.com/myon-bioinformatics/myon-bioinformatics/blob/main/docs/small-runtime-principles.md#portable-rich-markdown-html-and-rich-terminals) whenever producing or consuming rich documents, figures or interactions. Keep Markdown + TOON and provider-owned semantic data independent of the display target. Prefer current HTML Living Standard / standard Web APIs, native terminal capabilities, and existing sibling APIs over custom CSS/JS, terminal engines or duplicate renderers. Extend only the responsible upstream owner for missing generic capabilities; preserve meaningful text and operations when a target lacks a visual feature. Verify actual HTML and terminal projections and semantic round trips, not pixel equivalence or unsupported behavior.
 
 ## 🎯 Err-o-RoadRunner: own role and boundaries
 

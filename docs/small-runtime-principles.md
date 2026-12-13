@@ -694,16 +694,6 @@ invalid inputs and actual consumers, and record the difference between
 **rendered successfully**, **semantically accurate**, and **visually identical**.
 Never claim a browser's visual match without browser/pixel evidence.
 
-Rich Markdown is **renderer-agnostic** (directed 2026-12-13). The same
-source should render rich in HTML and in a terminal — rich HTML ↔ rich
-terminal — not only in a browser, and this applies beyond figures. Keep
-semantics in the Markdown/TOON source and presentation in the renderer: do
-not bake HTML-only CSS/JS assumptions into the source or its data. Prefer a
-HTML6 standard features and forms other repositories can call over bespoke
-per-repository CSS/JS implementations; when a rich
-construct has no terminal rendering yet, record that gap instead of making
-the HTML rendering the only definition of its meaning.
-
 Reusable JSON figures should be authored from valid scratch templates or
 Python dictionaries, not by maintaining a second hand-written spec. The
 application may supply bytes from stdin, a temporary file or an existing cache
@@ -711,6 +701,22 @@ path; ascii_artist validates/renders supplied data while storage and caching
 stay external. An unknown fenced language stays an escaped code block rather
 than triggering speculative rendering. No new runtime dependencies or
 compatibility layers for this convenience alone.
+
+### Portable rich Markdown: HTML and rich terminals
+
+Owner direction (2026-12-13): Markdown + TOON is the shared authoring
+surface for rich HTML and rich terminal output, not just a browser-specific
+format. Reuse the existing Markdown document/fence contract and
+provider-owned structured values; do not add a second document model or
+new syntax when these already carry the required meaning. Preserve stable
+identities, text, data, relationships, state and the intent of interactions.
+Rendering, input methods and capabilities remain target-specific.
+
+- **Standards first:** use the current [WHATWG HTML Living Standard](https://html.spec.whatwg.org/) and relevant standard CSS/Web APIs rather than waiting for a numbered “HTML6” release. Prefer semantic elements, native disclosure (`details`/`summary`), dialog, popover, links, forms, SVG/MathML and native controls where applicable. For shared-element motion, prefer the [View Transition API](https://developer.mozilla.org/en-US/docs/Web/API/View_Transition_API) in a trusted host that supports it; do not require motion to operate the document. Respect reduced motion, focus, keyboard use and the existing scriptless/sandboxed preview boundary. Add only minimal shared styling or behavior when native functionality and existing APIs are insufficient; no bespoke animation engine or per-document script requirement.
+- **Terminal projection:** inspect markdown, ascii_artist and existing BrowserTestKit terminal observation APIs before implementing anything new. Prefer existing text/Unicode/ANSI rendering and terminal capability observation; reuse applicable specialist figure and math data. Use explicit text, tables, disclosure headings or accessible keyboard interaction appropriate to the host; do not require a browser, JavaScript, color, mouse or terminal graphics protocol for basic meaning. Unknown or unsupported rich records remain readable source or an explicit text representation. Do not invent a separate terminal-only schema.
+- **Responsibility-first reuse:** markdown owns parsing/authoring and delegated fences; the existing TOON codec owns decoding/encoding; ascii_artist and DRAgoWing own their figure structures and applicable projections; Ironmate owns generic markup conversion; PSWB/RenderMarket owns HTML composition and shared UI. MAKIMONO provides applicable existing external modules, BlueProbe static HTML observation, BrowserTestKit actual browser/terminal execution evidence, and Portfolio exercises the existing viewer. Inspect actual APIs and source pins before assigning or extending a capability; this list is not proof that any proposed terminal renderer already exists. Contribute missing generic functionality upstream and adopt it through existing verified distribution; no new dependency, page, workflow or compatibility renderer merely to reproduce an illustration.
+- **Bidirectional contract:** aim for rich HTML ↔ shared semantic document/records ↔ rich terminal, not lossless reconstruction of arbitrary HTML/ANSI screen bytes. The same source and declared operations should have equivalent meaning in both projections; retain authored source or structured records when exporting cannot recover a feature. Keep target-specific presentation and transient animation out of canonical data. Report unsupported/irreversible conversions explicitly; never fabricate successful round trips.
+- **Acceptance:** exercise the existing viewer, a real terminal where applicable, and the ordinary Markdown/text fallback with shared valid and invalid input. Verify text/IDs/relationships/numeric values, open/close or navigation intent, keyboard access, width/theme handling, escaping and security, and meaningful round-trip invariants. Use actual execution evidence and report HTML and terminal capabilities separately. Native UI motion is optional, and an unobserved terminal or browser is not a passing test.
 
 ### Upstream-first reuse for implementation and tests
 
