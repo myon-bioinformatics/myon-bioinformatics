@@ -36,6 +36,12 @@
 
 The parent's [AGENTS.md](https://github.com/myon-bioinformatics/myon-bioinformatics/blob/main/AGENTS.md) and [small-runtime principles](https://github.com/myon-bioinformatics/myon-bioinformatics/blob/main/docs/small-runtime-principles.md) bind every repository: declarative CI (宣言型CI以外NG), specialist reuse, CI composition and delegation, Python import order, queue and worker boundaries, acquisition and evidence handoff, bounded parallelism. Read the relevant section before changing CI, placement or tests. Each repository's role is one row of the [30-repository responsibility table](https://github.com/myon-bioinformatics/myon-bioinformatics/blob/main/docs/fleet-records.md#30%E3%83%AA%E3%83%9D%E3%82%B8%E3%83%88%E3%83%AA%E3%81%AE%E5%BD%B9%E5%89%B2%E3%81%A8%E9%81%A9%E7%94%A8%E6%9D%A1%E4%BB%B6).
 
+## Rich Markdown
+
+- Rich Markdown is renderer-agnostic: the same source should render rich in HTML and in a terminal (rich HTML ↔ rich terminal), not only in a browser. This applies beyond figures.
+- Keep semantics in the Markdown/TOON source; presentation belongs to the renderer. Do not bake HTML-only CSS/JS assumptions into the source or its data.
+- Prefer HTML6 standard features and forms other repositories can call over bespoke per-repository CSS/JS implementations. See the parent's [small-runtime principles](https://github.com/myon-bioinformatics/myon-bioinformatics/blob/main/docs/small-runtime-principles.md#reuse-first-rich-markdown-and-figures).
+
 ## RFP: cross-repository capability reuse and handoff
 
 Apply [Responsibility-First Placement (RFP)](https://github.com/myon-bioinformatics/myon-bioinformatics/blob/main/docs/small-runtime-principles.md#responsibility-first-module-placement-rfp) before implementing a feature or fulfilling a natural-language request.

@@ -694,6 +694,16 @@ invalid inputs and actual consumers, and record the difference between
 **rendered successfully**, **semantically accurate**, and **visually identical**.
 Never claim a browser's visual match without browser/pixel evidence.
 
+Rich Markdown is **renderer-agnostic** (directed 2026-12-13). The same
+source should render rich in HTML and in a terminal — rich HTML ↔ rich
+terminal — not only in a browser, and this applies beyond figures. Keep
+semantics in the Markdown/TOON source and presentation in the renderer: do
+not bake HTML-only CSS/JS assumptions into the source or its data. Prefer a
+HTML6 standard features and forms other repositories can call over bespoke
+per-repository CSS/JS implementations; when a rich
+construct has no terminal rendering yet, record that gap instead of making
+the HTML rendering the only definition of its meaning.
+
 Reusable JSON figures should be authored from valid scratch templates or
 Python dictionaries, not by maintaining a second hand-written spec. The
 application may supply bytes from stdin, a temporary file or an existing cache
