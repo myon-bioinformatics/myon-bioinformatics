@@ -19,12 +19,14 @@ import re
 import sys
 
 import gh_identity as ghi
+import heartbeat_energy as energy
 
 SCHEMA = "repo-heartbeat/1"
 BOT = "github-actions[bot]"
 MAX_WRITES = 5
 # Thresholds are constants here; a caller overrides them with --thresholds JSON.
-DEFAULT_THRESHOLDS = {"stalled_pr_days": 14, "issue_stale_days": 30, "issue_pileup_threshold": 10}
+DEFAULT_THRESHOLDS = {"stalled_pr_days": 14, "issue_stale_days": 30, "issue_pileup_threshold": 10,
+                      "ci_energy_rise_percent": 20}
 FAILED = ("failure", "timed_out", "startup_failure")
 SKIPPED_EVENTS = ("pull_request", "pull_request_target", "dynamic")
 KEYS = re.compile(r"<!-- repo-heartbeat-keys:([a-z-]+):([0-9:,]*) -->")
@@ -283,10 +285,42 @@ CONDITIONS = (
     {"check": "issue-pileup", "title": "🫀 Heartbeat: 溜まっている issue", "observe": observe_issue_pileup,
      "intro": "{issue_stale_days} 日以上更新されていない open issue が {issue_pileup_threshold} 件以上あります。"},
 )
-TITLES = tuple(condition["title"] for condition in CONDITIONS)
+
+
+def observe_ci_energy(context):
+    outcome = energy.observe(context["repository"], context["energy_workflow_id"],
+                             context["thresholds"]["ci_energy_rise_percent"],
+                             event=context.get("energy_event", "push"))
+    if outcome["reason"] is not None:
+        # Missing/noncomparable performance evidence must never file an issue
+        # or make otherwise healthy CI fail; preserve the reason in the artifact.
+        return dict(unverifiable(outcome["reason"]), partial=True, energy=outcome)
+    exceeded = outcome["comparison"]["exceeded"] or outcome["wall_comparison"]["exceeded"]
+    key = f"{outcome['workflow_id']}:{outcome['previous']['run_id']}:{outcome['current']['run_id']}"
+    subject = {"repository": context["repository"], **outcome}
+    return dict(observed([subject] if exceeded else [], [key] if exceeded else [], exceeded), energy=outcome)
+
+
+ENERGY_CONDITION = {"check": "ci-energy-rise", "title": "🫀 Heartbeat: CI の推定エネルギー増加",
+                    "observe": observe_ci_energy,
+                    "intro": "同等の観測条件でCPU基準またはwall基準の推定エネルギーが {ci_energy_rise_percent}% を超えて増加しました。時間短縮とのトレードオフを確認してください（実測電力ではありません）。"}
+TITLES = tuple(condition["title"] for condition in (*CONDITIONS, ENERGY_CONDITION))
 
 
 def describe(check, subject, handoff_artifact):
+    if check == "ci-energy-rise":
+        p, c = subject["previous"], subject["current"]
+        root = f"https://github.com/{subject['repository']}/actions/runs"
+        rise = subject["comparison"]["rise_percent"]
+        percent = "上限なし" if rise is None else f"{rise:.6g}%"
+        before, after = p["observation"], c["observation"]
+        wall_rise = subject["wall_comparison"]["rise_percent"]
+        wall_percent = "上限なし" if wall_rise is None else f"{wall_rise:.6g}%"
+        return (f"- [{p['run_id']}]({root}/{p['run_id']}) → [{c['run_id']}]({root}/{c['run_id']}): "
+                f"CPU基準 {before['estimated_joules']:.9g} J → {after['estimated_joules']:.9g} J ({percent})、"
+                f"wall基準 {before['wall_estimated_joules']:.9g} J → {after['wall_estimated_joules']:.9g} J "
+                f"({wall_percent})、実行時間 {before['wall_seconds']:.6g} 秒 → {after['wall_seconds']:.6g} 秒 "
+                f"（{after['scope']}、計測区間のみ）")
     if check != "main-failures":
         return f"- #{subject['number']}（最終更新 {subject['updated_at']}）"
     line = (f"- [{subject['workflow']} の run {subject['run_id']}]({subject['url']})"
@@ -384,10 +418,16 @@ def parse(argv):
     p.add_argument("--write", action="store_true", help="file or comment; otherwise plan only")
     p.add_argument("--thresholds", type=thresholds, default={},
                    help="JSON object overriding DEFAULT_THRESHOLDS, e.g. {\"stalled_pr_days\": 21}")
+    p.add_argument("--energy-workflow-id", type=int, default=0,
+                   help="explicit main workflow producing localci-budget; 0 disables energy observation")
+    p.add_argument("--energy-event", choices=energy.EVENTS, default="push",
+                   help="compare only this trigger; push avoids follow-main-only schedules")
     p.add_argument("--max-writes", type=positive, default=MAX_WRITES)
     p.add_argument("--handoff-artifact", default="failure-identity-handoff",
                    help="artifact holding the ci-failure-handoff/1 receipt of a failed main run")
     args = p.parse_args(argv)
+    if args.energy_workflow_id < 0:
+        p.error("--energy-workflow-id must be nonnegative")
     if args.max_writes > MAX_WRITES:
         p.error(f"--max-writes is at most {MAX_WRITES}")
     args.thresholds = {**DEFAULT_THRESHOLDS, **args.thresholds}
@@ -404,10 +444,12 @@ def main(argv=None, now=None):
     run_url = f"https://github.com/{args.repository}/actions/runs/{args.run_id}"
     rows, reason = list_issues(args.repository)
     context = {"repository": args.repository, "now": now, "thresholds": args.thresholds,
-               "issues": rows, "issue_reason": reason, "handoff_artifact": args.handoff_artifact}
-    results = {condition["check"]: condition["observe"](context) for condition in CONDITIONS}
+               "issues": rows, "issue_reason": reason, "handoff_artifact": args.handoff_artifact,
+               "energy_workflow_id": args.energy_workflow_id, "energy_event": args.energy_event}
+    conditions = (*CONDITIONS, ENERGY_CONDITION) if args.energy_workflow_id else CONDITIONS
+    results = {condition["check"]: condition["observe"](context) for condition in conditions}
     budget = {"left": args.max_writes}
-    for condition in CONDITIONS:
+    for condition in conditions:
         result = results[condition["check"]]
         # Owner-approved quiet path: normal or unverifiable checks write nothing.
         if result["state"] != "anomaly":
@@ -424,7 +466,7 @@ def main(argv=None, now=None):
            "writes_used": args.max_writes - budget["left"], "checks": results}
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(doc, ensure_ascii=False, sort_keys=True, indent=2) + "\n", encoding="utf-8")
-    checks = [condition["check"] for condition in CONDITIONS]
+    checks = [condition["check"] for condition in conditions]
     failed = [check for check in checks
               if (results[check]["state"] == "unverifiable" and not results[check].get("partial"))
               or results[check]["issue"]["action"] in ("write_failed", "write_uncertain", "skipped")]
