@@ -10,7 +10,7 @@
 
 <!-- HEADER:START -->
 <p align="center">
-  Security × Backend × Data • Python / Node.js / Dart (Flutter)
+  Practical tools for security, backend development, and data analysis
 </p>
 
 <p align="center">
@@ -39,8 +39,7 @@
 
 ## 👋 Summary / 自己紹介
 
-Bioinformatics → Security / Backend engineer.  
-I design and build practical CLI and browser tools: mostly single-file, standard-library Python, with Node.js for JavaScript libraries and Dart/Flutter for multi-platform apps. Each tool is verified in CI (cross-browser tests, JUnit evidence) and shared across repositories. My background spans genomic data pipelines, network security tooling, and developer productivity utilities.
+Bioinformatics was my starting point. My background includes genomic data pipelines, network security tooling, and backend development.
 
 > _“I build practical tools and templates you can run today.”_
 
@@ -50,7 +49,7 @@ I design and build practical CLI and browser tools: mostly single-file, standard
 - **2021 — Python GUI Tooling**: Built beginner-friendly GUI wrappers for network security tools (Nmap, Scapy).
 - **2022 — Security / Backend Focus**: Shifted focus toward security tooling and backend service development.
 - **2023 — Multi-language Engineering**: Expanding into Go and TypeScript for backend APIs and developer tooling.
-- **2026– — Single-file Tools & Verified Workflows**: Building standard-library Python tools shared across repositories, cross-browser and Flutter Web verification in CI, LLM/MCP tool-call experiments, and question-driven baseball data analysis.
+- **2026– — Single-file Tools & Verified Workflows**: Building standard-library Python tools shared across repositories, cross-browser verification in CI, LLM/MCP tool-call experiments, and question-driven baseball data analysis.
 
 ## 🧰 Skills
 
@@ -80,7 +79,7 @@ I design and build practical CLI and browser tools: mostly single-file, standard
 
 - Single-file, standard-library Python tools shared across repositories (gh_identity, xprobe, yourself, cli_args, markdown)
 - Question-driven baseball data analysis (Aoi and its subprojects)
-- Cross-browser and Flutter Web verification with Playwright and CI evidence (BrowserTestKit, flutter_navigation_basic)
+- Cross-browser verification with Playwright and CI evidence (BrowserTestKit)
 - Cross-runtime capability integration, summoning the tools you need (MAKIMONO), and document conversion (Ironmate)
 - DNA / protein sequence search and analysis (SciSeqInfSuites)
 
