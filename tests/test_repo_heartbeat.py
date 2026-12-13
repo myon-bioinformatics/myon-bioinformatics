@@ -42,7 +42,8 @@ def run_row(run_id, workflow_id, conclusion, *, event="push", status="completed"
 
 
 def receipt(run_id, **extra):
-    doc = {"schema": "ci-failure-handoff/1", "repository": REPO, "run_id": str(run_id), "status": "ready",
+    doc = {"schema": "ci-failure-handoff/1", "repository": REPO, "run_id": str(run_id), "attempt": "1",
+           "status": "ready",
            "investigation_artifact": "failure-identity-investigation"}
     doc.update(extra)
     return {"complete": True, "text": json.dumps(doc), "sha256": "b" * 64}
@@ -55,6 +56,7 @@ class Fake:
         self.prs = []
         self.issues = {}
         self.runs = []
+        self.attempts = {}
         self.workflows = None
         self.artifacts = {}
         self.comments = {}
@@ -100,11 +102,14 @@ class Fake:
             wid = int(path.split("/")[5])
             rows = [dict(r, workflow_id=wid) for r in self.runs
                     if r["workflow_id"] == wid and r["status"] == "completed"]
-            return {"total_count": len(rows), "workflow_runs": rows[:5]}
+            offset = (int(path.rsplit("&page=", 1)[1]) - 1) * hb.RUN_PAGE
+            return {"total_count": len(rows), "workflow_runs": rows[offset:offset + hb.RUN_PAGE]}
         if path.startswith(f"repos/{REPO}/actions/runs?"):
             return {"workflow_runs": self.runs}
         if path.startswith(f"repos/{REPO}/actions/runs/"):
             run_id = int(path.split("/")[5])
+            if "/attempts/" in path:
+                return self.attempts[(run_id, int(path.rsplit("/", 1)[1]))]
             rows = self.artifacts.get(run_id, [])
             return {"total_count": len(rows), "artifacts": [
                 {"id": a["id"], "name": a["name"], "expired": a.get("expired", False), "digest": None,
@@ -150,7 +155,7 @@ class QuietAndFiling(HeartbeatCase):
         self.fake.runs = [run_row(10, 1, "success"), run_row(9, 1, "failure"),
                           run_row(11, 2, None, status="in_progress"),
                           run_row(12, 3, "failure", event="pull_request"),
-                          run_row(13, 4, "cancelled")]
+                          run_row(13, 4, "cancelled"), run_row(8, 4, "success")]
         code, doc = self.run_main()
         self.assertEqual(code, 0)
         self.assertEqual(self.fake.posts, [])
@@ -161,6 +166,69 @@ class QuietAndFiling(HeartbeatCase):
             self.assertEqual((check["state"], check["issue"], check["repair_route"]),
                              ("ok", {"action": "none"}, "issue"))
         self.assertEqual(doc["checks"]["main-failures"]["window"], {"workflows": 4, "complete": True})
+
+    def test_failure_cancel_recovery_and_dedupe(self):
+        failed = run_row(20, 1, "failure")
+        cancelled = run_row(21, 1, "cancelled")
+        self.fake.runs = [cancelled, failed]
+        self.fake.artifacts = {20: [{"id": 300, "name": "failure-identity-handoff"}]}
+        self.files = {300: receipt(20)}
+        code, doc = self.run_main(write=False)
+        main = doc["checks"]["main-failures"]
+        self.assertEqual((code, main["state"], main["keys"]), (0, "anomaly", ["1:20"]))
+        self.assertEqual(main["issue"]["action"], "planned_create")
+        self.assertEqual(self.fake.posts, [])
+        subject = main["subjects"][0]
+        self.assertEqual(subject["cancelled_attempts"], [{"run_id": 21, "attempt": 1}])
+        self.assertEqual(subject["handoff"]["state"], "found")
+        self.assertTrue(subject["url"].endswith("/20/attempts/1"))
+        _, doc = self.run_main()
+        self.assertEqual(doc["checks"]["main-failures"]["issue"]["action"], "created")
+        self.fake.runs = [run_row(22, 1, "cancelled"), cancelled, failed]
+        _, doc = self.run_main()
+        self.assertEqual(doc["checks"]["main-failures"]["issue"]["action"], "unchanged")
+        self.assertEqual(len(self.fake.posts), 1)
+        self.fake.runs = [run_row(23, 1, "success"), cancelled, failed]
+        _, doc = self.run_main()
+        main = doc["checks"]["main-failures"]
+        self.assertEqual((main["state"], main["keys"], main["issue"]), ("ok", [], {"action": "none"}))
+        self.assertEqual(len(self.fake.posts), 1)
+
+    def test_cancel_only_and_window_exhaustion_are_quiet_but_distinct(self):
+        for count, reason in ((2, "cancelled_only"), (15, "cancelled_only"), (16, "latest_run_not_in_pages")):
+            with self.subTest(count=count):
+                self.fake.runs = [run_row(n, 1, "cancelled") for n in range(count, 0, -1)]
+                code, doc = self.run_main()
+                main = doc["checks"]["main-failures"]
+                self.assertEqual((code, main["state"], main["partial"]), (0, "unverifiable", True))
+                self.assertEqual(main["unverified_workflows"][0]["reason"], reason)
+                self.assertEqual(main["issue"], {"action": "none"})
+                self.assertFalse(main["window"]["complete"])
+                self.assertEqual(self.fake.posts, [])
+
+    def test_cancelled_retry_uses_original_attempt_and_never_reannounces_run(self):
+        failed = run_row(20, 1, "failure")
+        self.fake.runs = [failed]
+        self.fake.artifacts = {20: [{"id": 300, "name": "failure-identity-handoff"}]}
+        self.files = {300: receipt(20)}
+        _, doc = self.run_main()
+        self.assertEqual(doc["checks"]["main-failures"]["issue"]["action"], "created")
+        self.fake.attempts[(20, 1)] = failed
+        self.fake.runs = [dict(failed, run_attempt=2, conclusion="cancelled")]
+        _, doc = self.run_main()
+        main = doc["checks"]["main-failures"]
+        self.assertEqual((main["keys"], main["subjects"][0]["attempt"]), (["1:20"], 1))
+        self.assertEqual(main["subjects"][0]["handoff"]["state"], "found")
+        self.assertEqual(main["issue"]["action"], "unchanged")
+        self.fake.runs = [dict(failed, run_attempt=3)]
+        _, doc = self.run_main()
+        main = doc["checks"]["main-failures"]
+        self.assertEqual(main["subjects"][0]["handoff"]["reason"], "receipt_attempt_unverified")
+        self.assertEqual(main["issue"]["action"], "unchanged")
+        self.fake.runs = [dict(failed, run_attempt=4, conclusion="success")]
+        _, doc = self.run_main()
+        self.assertEqual(doc["checks"]["main-failures"]["state"], "ok")
+        self.assertEqual(len(self.fake.posts), 1)
 
     def anomalies(self):
         self.fake.prs = [{"number": 4, "draft": False, "updated_at": OLD}]
@@ -373,7 +441,7 @@ class LatestMainRun(HeartbeatCase):
 
     def run_(self, run_id, **extra):
         row = {"id": run_id, "workflow_id": 7, "head_branch": "main", "status": "completed",
-               "event": "push", "conclusion": "success"}
+               "event": "push", "conclusion": "success", "run_attempt": 1, "head_sha": "a" * 40}
         row.update(extra)
         return row
 
@@ -382,12 +450,72 @@ class LatestMainRun(HeartbeatCase):
         self.assertEqual(found[0]["id"], 2)
         self.assertEqual(self.paths, [f"repos/{REPO}/actions/workflows/7/runs"
                                       "?branch=main&status=completed&per_page=5&page=1"])
-        prs = [self.run_(n, event="dynamic") for n in range(5)]
+        prs = [self.run_(n, event="dynamic") for n in range(1, 6)]
         found = self.lookup([{"workflow_runs": prs}, {"workflow_runs": [self.run_(9)]}])
         self.assertEqual(found[0]["id"], 9)
         self.assertTrue(self.paths[1].endswith("page=2"))
-        self.assertEqual(self.lookup([{"workflow_runs": prs}] * 3), (None, "latest_run_not_in_pages"))
+        self.assertEqual(self.lookup([{"workflow_runs": [self.run_(n, event="dynamic")
+                                                        for n in range(start, start + 5)]}
+                                      for start in (11, 6, 1)]), (None, "latest_run_not_in_pages"))
         self.assertEqual(self.lookup([{"workflow_runs": []}]), (None, None))
+
+    def test_cancellation_looks_back_across_pages_without_crossing_success(self):
+        cancels = [self.run_(n, conclusion="cancelled") for n in range(10, 5, -1)]
+        for conclusion in ("failure", "timed_out", "startup_failure", "success"):
+            with self.subTest(conclusion=conclusion):
+                row, reason = self.lookup([{"workflow_runs": cancels},
+                                           {"workflow_runs": [self.run_(5, conclusion=conclusion),
+                                                              self.run_(4, conclusion="failure")]}])
+                self.assertIsNone(reason)
+                self.assertEqual((row["id"], row["conclusion"]), (5, conclusion))
+                self.assertEqual(len(row["cancelled_attempts"]), 5)
+                self.assertEqual(len(self.paths), 2)
+
+    def test_retry_success_failure_and_shared_read_budget(self):
+        for conclusion in ("success", "failure"):
+            with self.subTest(conclusion=conclusion):
+                row, reason = self.lookup([{"workflow_runs": [self.run_(9, run_attempt=2, conclusion="cancelled"),
+                                                               self.run_(8, conclusion="failure")]},
+                                           self.run_(9, conclusion=conclusion)])
+                self.assertIsNone(reason)
+                self.assertEqual((row["id"], row["run_attempt"], row["conclusion"]), (9, 1, conclusion))
+                self.assertTrue(self.paths[1].endswith("/9/attempts/1"))
+        # One list and two exact-attempt reads, never a fourth API request.
+        found = self.lookup([{"workflow_runs": [self.run_(9, run_attempt=4, conclusion="cancelled")]},
+                             self.run_(9, run_attempt=3, conclusion="cancelled"),
+                             self.run_(9, run_attempt=2, conclusion="cancelled")])
+        self.assertEqual(found, (None, "run_attempt_window_exhausted"))
+        self.assertEqual(len(self.paths), hb.MAX_RUN_PAGES)
+        # Failed lookup cannot be bypassed by the older run on the same page.
+        found = self.lookup([{"workflow_runs": [self.run_(9, run_attempt=2, conclusion="cancelled"),
+                                                self.run_(8, conclusion="failure")]}, ghi.Error("bytes_limit")])
+        self.assertEqual(found, (None, "bytes_limit"))
+        for prior in (self.run_(9, conclusion="failure", head_sha="b" * 40),
+                      self.run_(9, conclusion="failure", workflow_id=8),
+                      self.run_(9, conclusion="failure", status="in_progress")):
+            with self.subTest(prior=prior):
+                self.assertEqual(self.lookup([{"workflow_runs": [self.run_(9, run_attempt=2, conclusion="cancelled")]},
+                                              prior]), (None, "run_attempt_identity_unverified"))
+        # A cancelled first attempt also permits looking at older distinct runs.
+        row, reason = self.lookup([{"workflow_runs": [self.run_(9, run_attempt=2, conclusion="cancelled"),
+                                                       self.run_(8, conclusion="failure")]},
+                                   self.run_(9, conclusion="cancelled")])
+        self.assertIsNone(reason)
+        self.assertEqual(row["id"], 8)
+        self.assertEqual(len(row["cancelled_attempts"]), 2)
+
+    def test_incomplete_or_unknown_history_is_not_recovery(self):
+        cancelled = self.run_(9, conclusion="cancelled")
+        self.assertEqual(self.lookup([{"total_count": 2, "workflow_runs": [cancelled]}]),
+                         (None, "run_listing_incomplete"))
+        self.assertEqual(self.lookup([{"workflow_runs": [self.run_(9, conclusion="neutral"),
+                                                         self.run_(8, conclusion="failure")]}]),
+                         (None, "run_conclusion_unverified"))
+        self.assertEqual(self.lookup([{"workflow_runs": [dict(cancelled, run_attempt=None)]}]),
+                         (None, "run_identity_unverified"))
+        full = [self.run_(n, conclusion="cancelled") for n in range(9, 4, -1)]
+        self.assertEqual(self.lookup([{"workflow_runs": full}, {"workflow_runs": [full[-1]]}]),
+                         (None, "run_listing_changed"))
 
     def test_unreadable_or_unverified_listings(self):
         self.assertEqual(self.lookup([ghi.Error("bytes_limit")]), (None, "bytes_limit"))
@@ -414,12 +542,12 @@ class LatestMainRun(HeartbeatCase):
 
 
 class Handoff(HeartbeatCase):
-    def handoff(self, artifacts=None, files=None, error=None):
+    def handoff(self, artifacts=None, files=None, error=None, *, attempt=1):
         self.fake.artifacts = {20: artifacts or []}
         self.files = files or {}
         self.fake.errors = {} if error is None else {f"repos/{REPO}/actions/runs/20/artifacts": error}
         with ghi.request_stub(self.fake), mock.patch.object(ghi, "artifact_file", self.artifact_file):
-            return hb.handoff(REPO, 20, "failure-identity-handoff")
+            return hb.handoff(REPO, 20, "failure-identity-handoff", attempt=attempt)
 
     def test_states(self):
         one = [{"id": 300, "name": "failure-identity-handoff"}]
@@ -438,7 +566,16 @@ class Handoff(HeartbeatCase):
         found = self.handoff(one, {300: receipt(20, investigation_artifact=None, status="needs_evidence")})
         self.assertEqual((found["state"], found["receipt_status"]), ("found", "needs_evidence"))
         with mock.patch.object(ghi, "artifacts", return_value={"complete": False, "artifacts": []}):
-            self.assertEqual(hb.handoff(REPO, 20, "x"), {"state": "unavailable", "reason": "artifact_listing_incomplete"})
+            self.assertEqual(hb.handoff(REPO, 20, "x", attempt=1), {"state": "unavailable", "reason": "artifact_listing_incomplete"})
+
+    def test_receipt_must_belong_to_selected_attempt(self):
+        one = [{"id": 300, "name": "failure-identity-handoff"}]
+        for attempt in (None, "1", "3"):
+            with self.subTest(attempt=attempt):
+                result = self.handoff(one, {300: receipt(20, attempt=attempt)}, attempt=2)
+                self.assertEqual((result["state"], result["reason"]),
+                                 ("unreadable", "receipt_attempt_unverified"))
+        self.assertEqual(self.handoff(one, {300: receipt(20, attempt="2")}, attempt=2)["state"], "found")
 
     def test_found_without_diagnosis_is_described(self):
         subject = {"workflow": "CI", "run_id": 1, "url": "u", "conclusion": "failure", "head_sha": "a",

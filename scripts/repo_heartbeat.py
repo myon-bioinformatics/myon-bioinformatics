@@ -120,7 +120,7 @@ def observe_issue_pileup(context):
     return observed(subjects, [str(row["number"]) for row in subjects], len(subjects) >= threshold)
 
 
-def handoff(repo, run_id, name):
+def handoff(repo, run_id, name, *, attempt):
     """Route to the existing receipt; its report belongs to Err-o-RoadRunner."""
     try:
         listing = ghi.artifacts(repo, run_id)
@@ -147,38 +147,92 @@ def handoff(repo, run_id, name):
             or doc.get("repository") != repo or str(doc.get("run_id")) != str(run_id)):
         return {"state": "unreadable", "reason": "receipt_identity_unverified",
                 "artifact_id": artifact["artifact_id"]}
+    if str(doc.get("attempt")) != str(attempt):
+        return {"state": "unreadable", "reason": "receipt_attempt_unverified",
+                "artifact_id": artifact["artifact_id"]}
     return {"state": "found", "reason": None, "artifact_id": artifact["artifact_id"],
             "sha256": member["sha256"], "receipt_status": doc.get("status"),
             "investigation_artifact": doc.get("investigation_artifact")}
 
 
 RUN_PAGE = 5  # Latest runs of one workflow on main; a few KB, far below gh_identity's limits.
-MAX_RUN_PAGES = 3
+MAX_RUN_PAGES = 3  # Shared cap on listing pages and exact-attempt reads per workflow.
 MAX_WORKFLOWS = 200
 
 
 def latest_main_run(repo, workflow_id):
-    """The newest completed run of one workflow on main, ignoring pull-request runs.
+    """Newest decisive completed main run, in API run order and descending attempt order.
 
-    Returns (run, None), or (None, reason) when that run cannot be established.
+    Cancellation neither proves recovery nor constitutes a failure. A previous
+    attempt of a cancelled retry must be checked before moving to an older run.
+    The existing three-read budget covers both listing pages and attempt reads.
+    Returns (run, None), or (None, reason) if a verdict cannot be established.
     """
+    reads_left = MAX_RUN_PAGES
+    cancelled = []
+    seen = set()
+    total = None
     for page in range(1, MAX_RUN_PAGES + 1):
+        if not reads_left:
+            break
+        reads_left -= 1
         try:
             data = ghi.request("GET", f"repos/{repo}/actions/workflows/{workflow_id}/runs"
                                       f"?branch=main&status=completed&per_page={RUN_PAGE}&page={page}")
         except (ghi.Error, OSError) as error:
             return None, failure_code(error)
         rows = data.get("workflow_runs") if isinstance(data, dict) else None
-        if not isinstance(rows, list):
+        if not isinstance(rows, list) or len(rows) > RUN_PAGE:
             return None, "invalid_run_listing"
+        count = data.get("total_count")
+        if type(count) is int:
+            if count < len(seen) + len(rows) or (total is not None and count != total):
+                return None, "run_listing_changed"
+            total = count
         for row in rows:
-            if (not isinstance(row, dict) or type(row.get("id")) is not int or row.get("workflow_id") != workflow_id
-                    or row.get("head_branch") != "main" or row.get("status") != "completed"):
+            if (not isinstance(row, dict) or type(row.get("id")) is not int or row["id"] < 1
+                    or row.get("workflow_id") != workflow_id or row.get("head_branch") != "main"
+                    or row.get("status") != "completed"):
                 return None, "run_identity_unverified"
-            if row.get("event") not in SKIPPED_EVENTS:
-                return row, None
+            if row["id"] in seen:
+                return None, "run_listing_changed"
+            seen.add(row["id"])
+            if row.get("event") in SKIPPED_EVENTS:
+                continue
+            attempt = row.get("run_attempt")
+            if (type(attempt) is not int or attempt < 1 or not row.get("event")):
+                return None, "run_identity_unverified"
+            conclusion = row.get("conclusion")
+            while conclusion == "cancelled":
+                cancelled.append({"run_id": row["id"], "attempt": attempt})
+                if attempt == 1:
+                    break
+                if not reads_left:
+                    return None, "run_attempt_window_exhausted"
+                reads_left -= 1
+                attempt -= 1
+                try:
+                    prior = ghi.run(repo, row["id"], attempt=attempt)
+                except (ghi.Error, OSError) as error:
+                    return None, failure_code(error)
+                if (prior.get("repository") != repo or prior.get("run_id") != row["id"]
+                        or prior.get("attempt") != attempt or prior.get("workflow_id") != workflow_id
+                        or not row.get("head_sha") or prior.get("head_sha") != row["head_sha"]
+                        or prior.get("event") != row["event"] or prior.get("status") != "completed"):
+                    return None, "run_attempt_identity_unverified"
+                conclusion = prior.get("conclusion")
+            if conclusion == "cancelled":
+                continue
+            if conclusion == "success" or conclusion in FAILED:
+                return dict(row, run_attempt=attempt, conclusion=conclusion,
+                            cancelled_attempts=cancelled), None
+            return None, "run_conclusion_unverified"
+        if total is not None and len(seen) == total:
+            return None, "cancelled_only" if cancelled else None
         if len(rows) < RUN_PAGE:
-            return None, None
+            if total is not None and len(seen) != total:
+                return None, "run_listing_incomplete"
+            return None, "cancelled_only" if cancelled else None
     return None, "latest_run_not_in_pages"
 
 
@@ -201,9 +255,11 @@ def observe_main_failures(context):
             unread.append({"workflow_id": workflow["id"], "workflow": workflow["path"], "reason": reason})
         elif row is not None and row.get("conclusion") in FAILED:
             subjects.append({"workflow_id": workflow["id"], "workflow": workflow["name"], "run_id": row["id"],
-                             "attempt": row.get("run_attempt"), "conclusion": row["conclusion"],
-                             "head_sha": row.get("head_sha"), "url": row.get("html_url"),
-                             "handoff": handoff(repo, row["id"], handoff_artifact)})
+                             "attempt": row["run_attempt"], "conclusion": row["conclusion"],
+                             "head_sha": row.get("head_sha"),
+                             "url": f"https://github.com/{repo}/actions/runs/{row['id']}/attempts/{row['run_attempt']}",
+                             "cancelled_attempts": row["cancelled_attempts"],
+                             "handoff": handoff(repo, row["id"], handoff_artifact, attempt=row["run_attempt"])})
     keys = [f"{row['workflow_id']}:{row['run_id']}" for row in subjects]
     if subjects:
         result = observed(subjects, keys, True)
@@ -223,7 +279,7 @@ def observe_main_failures(context):
 # function returning observed()/unverifiable(), and its threshold above.
 CONDITIONS = (
     {"check": "main-failures", "title": "🫀 Heartbeat: main の失敗", "observe": observe_main_failures,
-     "intro": "main で最後に完了した run が失敗している workflow があります。"},
+     "intro": "main で未解消の失敗が観測された workflow があります。"},
     {"check": "stalled-prs", "title": "🫀 Heartbeat: 停滞している PR", "observe": observe_stalled_prs,
      "intro": "{stalled_pr_days} 日以上更新されていない、ドラフトでない open PR があります。"},
     {"check": "issue-pileup", "title": "🫀 Heartbeat: 溜まっている issue", "observe": observe_issue_pileup,

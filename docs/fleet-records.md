@@ -379,23 +379,34 @@ diagnosis path is added.
 Each repository calls [reusable-repo-heartbeat.yml](../.github/workflows/reusable-repo-heartbeat.yml)
 from its own scheduled CI; the parent is not the centre (#502). `scripts/repo_heartbeat.py` reads,
 through the vendored gh_identity, the repository's open PRs, open issues and workflows,
-and evaluates the rows of `CONDITIONS`: `main-failures` (for each non-deleted workflow outside GitHub's `dynamic/` ones, the latest
-completed main run, read with `branch=main&status=completed&per_page=5`, failed, timed out or failed to start), `stalled-prs` (non-draft open PRs not updated for
+and evaluates the rows of `CONDITIONS`: `main-failures` (for each non-deleted workflow outside GitHub's `dynamic/` ones, the latest decisive
+completed main run/attempt failed, timed out or failed to start), `stalled-prs` (non-draft open PRs not updated for
 `stalled_pr_days`) and `issue-pileup` (at least `issue_pileup_threshold` open issues not updated
 for `issue_stale_days`). Thresholds are the `DEFAULT_THRESHOLDS` constants; a caller overrides
 them with the `thresholds` JSON input. A new condition adds one `CONDITIONS` row, its observe
 function and its threshold key.
 
+Run history uses `branch=main&status=completed&per_page=5` in API run order. A
+cancelled run/attempt is not recovery: inspect earlier attempts of that run with
+`gh_identity.run` before older runs, stopping at the first success or failure.
+The original maximum of three run metadata reads per workflow is shared by list
+pages and exact-attempt lookups. Exhausted cancellation-only history is
+`cancelled_only`; incomplete windows, inconsistent identities or unrecognized
+conclusions remain unverifiable, not healthy. A selected failure retains its run
+and attempt URL and the intervening `cancelled_attempts` in the observation.
+
 A failed main run is described with the `ci-failure-handoff/1` receipt already in its
 `failure-identity-handoff` artifact (Err-o-RoadRunner's diagnosis, routed by
-`reusable-junit-identity.yml`); a missing or unreadable receipt is reported as such, never as a
+`reusable-junit-identity.yml`); the receipt must match repository, run ID and attempt.
+A missing, mismatched or unreadable receipt is reported as such, never as a
 diagnosis. Each workflow read is a few KB, so it stays far below gh_identity's per-operation
 byte and time limits. Workflows whose runs cannot be read are listed in `unverified_workflows`
 with their reason; if none failed, `main-failures` is then `unverifiable`
 (`workflow_runs_unverified`), never `ok`, but that alone does not fail the job. `window`
 counts the looked-up workflows. Each condition owns at most one open issue opened by `github-actions[bot]`, found by
 its exact title and the `<!-- repo-heartbeat:CHECK -->` marker. Its keys (PR or issue numbers,
-`workflow_id:run_id`) are recorded in a `repo-heartbeat-keys` marker.
+`workflow_id:run_id`) are recorded in a `repo-heartbeat-keys` marker. Retries and
+intervening cancellations do not change the key.
 Only keys in the issue body and in comments by `github-actions[bot]` count. A later run comments only
 when a key appears that the issue and its comments have not announced, with a gh_identity comment
 marker so that a retry cannot post twice. Normal and recovered states write nothing. At most
