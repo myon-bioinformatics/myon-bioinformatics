@@ -217,6 +217,9 @@ jobs:
           node-version: "26.15.0"
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         id: launcher_python
+        # Select the uv-managed patch before creating the virtual environment.
+        env:
+          UV_PYTHON_PREFERENCE: only-managed
         with:
           version: "latest"
           python-version: "${{ matrix.python }}"
