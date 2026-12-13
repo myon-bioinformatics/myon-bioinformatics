@@ -407,6 +407,31 @@ The `repo-heartbeat/1` JSON is uploaded as the `repo-heartbeat` artifact for the
 independently verified trigger facts and occurrence windows, which this caller does not establish.
 
 
+### Observe CI time and estimated energy in heartbeat (opt-in)
+
+Set `energy-workflow-id` to the ID of a main workflow producing the existing
+NagoyAction `localci-budget` artifact; default 0 leaves existing heartbeat traffic unchanged.
+`energy-event` defaults to push; schedule can be chosen explicitly, but a schedule
+that skips the producer has missing evidence. The latest two completed runs of the
+selected event are read in one five-row page, with at most two bounded artifact
+reads; missing evidence, failed/cancelled runs or retries are not replaced by a
+more convenient older baseline. Provenance includes exact repository/run/attempt,
+head SHA, artifact ZIP/member hashes, workload and runner facts. Probe, tests,
+dependency lock and runner observation provider must match, as must the runner
+label, measured CPU count, CPU limit, image, Python, and shard plan. The CPU model
+is not observed by this producer; these are estimates, not metered electricity.
+
+The existing NagoyAction estimator and strict rise comparator are used independently
+for child CPU-seconds and all-vCPU wall-seconds of the sampled intervals. Neither
+includes preparation or measures the whole workflow. The result retains both
+time totals and medians by worker count inside each accepted run, without blending
+CPU and wall estimates. `ci_energy_rise_percent` (20 by default) is a reporting
+threshold, not a rejection of faster execution: a CPU rise and a wall reduction
+can coexist. Exact equality at the threshold is not anomalous. Missing or
+incompatible evidence is unverifiable and quiet; an exceeded threshold files or
+plans through the existing issue dedupe and cap using the workflow and two run IDs.
+X-ray and retry-ledger observations need separately verified scopes before use.
+
 ### Observe exact CI timing
 
 `python -S tools/ci_status.py --timing OWNER/REPO --head-sha FULL_SHA --event push --run-id RUN_ID --attempt ATTEMPT` reads the existing gh_identity run and paginated jobs observation. `fleet_records.ci_timing` returns `fleet-ci-timing/1`: separate job execution, created-to-start delay (not pure runner queue time), step durations, measured workload sum and complete first-job-to-last-job span. Skip rows are excluded from execution sums. No dependency critical path is inferred from display names or timing alone. Partial pages, mismatched SHA/attempt, running jobs and missing/reversed timestamps are never reported as complete. The job span is not the entire workflow lifecycle; parallel durations are not summed as wall clock. Older gh_identity vendor revisions leave step/creation times unknown until the reviewed provider update is installed.
