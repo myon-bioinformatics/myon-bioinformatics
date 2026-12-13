@@ -23,6 +23,14 @@ on:
         description: "Artifact holding the ci-failure-handoff/1 receipt of a failed main run"
         type: string
         default: "failure-identity-handoff"
+      energy-workflow-id:
+        description: "Main workflow ID producing localci-budget (0 disables observation)"
+        type: number
+        default: 0
+      energy-event:
+        description: "Only compare this event (push or schedule)"
+        type: string
+        default: "push"
       output-artifact:
         type: string
         default: "repo-heartbeat"
@@ -56,20 +64,34 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             /scripts/repo_heartbeat.py
+            /scripts/heartbeat_energy.py
             /vendor/gh_identity.py
+          sparse-checkout-cone-mode: false
+      - name: Checkout the existing NagoyAction energy API
+        if: ${{ inputs.energy-workflow-id > 0 }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: myon-bioinformatics/NagoyAction
+          ref: 55be0c87380f527b44f983965b9402efc2c43834
+          path: shared-nagoyaction
+          persist-credentials: false
+          sparse-checkout: |
+            /nagoyaction.py
           sparse-checkout-cone-mode: false
       - name: Observe this repository
         env:
           GH_TOKEN: ${{ github.token }}
-          PYTHONPATH: shared-heartbeat/vendor
+          PYTHONPATH: shared-heartbeat/vendor:shared-nagoyaction
           THRESHOLDS: ${{ inputs.thresholds }}
           HANDOFF_ARTIFACT: ${{ inputs.handoff-artifact }}
+          ENERGY_WORKFLOW_ID: ${{ inputs.energy-workflow-id }}
+          ENERGY_EVENT: ${{ inputs.energy-event }}
         run: >-
           python -S shared-heartbeat/scripts/repo_heartbeat.py
           --repository "${{ github.repository }}" --run-id "${{ github.run_id }}"
           --output repo-heartbeat/repo-heartbeat.json
           --thresholds "$THRESHOLDS" --max-writes "${{ inputs.max-writes }}"
-          --handoff-artifact "$HANDOFF_ARTIFACT"
+          --handoff-artifact "$HANDOFF_ARTIFACT" --energy-workflow-id "$ENERGY_WORKFLOW_ID" --energy-event "$ENERGY_EVENT"
           ${{ inputs.write && '--write' || '' }}
       - name: Preserve heartbeat result
         if: ${{ !cancelled() && hashFiles('repo-heartbeat/repo-heartbeat.json') != '' }}
