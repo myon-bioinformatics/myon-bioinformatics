@@ -2,6 +2,7 @@
 """Read-only post-deployment link checks for every active public Pages root."""
 import json
 import sys
+from collections import Counter
 from pathlib import Path
 from urllib.parse import urldefrag, urlsplit
 
@@ -18,6 +19,12 @@ NAMES = ("BlueProbe", "BrowserTestKit", "Err-o-RoadRunner", "PythDRagoras",
          "TalkCompress", "TaxOntOy", "TopOntoLogy")
 BASE = f"https://{OWNER}.github.io/"
 WIDTHS = (390, 1200)
+# 🧰 A usage guide's shared header (PySaiyanWeBoo's chrome behind nav[data-ui-back]): the header's emoji, then the side's.
+CHROME_MARKS = """() => { const nav = document.querySelector('nav[data-ui-back]'); if (!nav) return null;
+  const side = nav.parentElement && nav.parentElement.querySelector(':scope > .ui-world-side');
+  const marks = root => root ? [...root.children].map(c => c.matches('details') ? c.querySelector(':scope > summary') : c)
+    .map(c => c ? c.textContent.trim() : '').filter(Boolean) : [];
+  return [...marks(nav), '|', ...marks(side)].join(' '); }"""
 
 
 def pages_targets(repositories):
@@ -75,6 +82,16 @@ def check_links(hrefs, request, cache):
     return checks, problems
 
 
+def chrome_drift(results):
+    """🧰 Every usage guide carries PySaiyanWeBoo's one shared header, so their emoji agree; a guide whose header differs
+    from most guides' was deployed with an older renderer (it rebuilds daily) or adds its own."""
+    seen = [item for item in results if item.get("chrome")]
+    if not seen:
+        return []
+    common = Counter(item["chrome"] for item in seen).most_common(1)[0][0]
+    return [f"{item['site']}: header {item['chrome']} differs from {common}" for item in seen if item["chrome"] != common]
+
+
 def main():
     output = Path("pages-smoke-results")
     output.mkdir(exist_ok=True)
@@ -121,6 +138,7 @@ def main():
                         if item["code_overflow"]: problems.append("uncontained code overflow")
                         if not item["favicon"]: problems.append("favicon declaration missing")
                     if width == 390:
+                        item["chrome"] = page.evaluate(CHROME_MARKS)
                         hrefs = page.locator("a[href]").evaluate_all("(xs) => [...new Set(xs.map(x => x.href))]")
                         item["link_checks"], link_problems = check_links(hrefs, request, cache)
                         problems.extend(link_problems)
@@ -134,6 +152,7 @@ def main():
                     page.close()
         request.dispose()
         browser.close()
+    failures.extend(chrome_drift(results))
     (output / "results.json").write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps({"checked": len(results), "sites": len(targets), "unique_http_urls": len(cache), "failures": failures}, ensure_ascii=False, indent=2))
     return 1 if failures else 0

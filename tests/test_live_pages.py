@@ -47,3 +47,13 @@ def test_http_link_checks_share_fragmentless_requests_but_keep_source_evidence()
     assert [call.args[0] for call in request.get.call_args_list] == [root, bad, offline]
     good.dispose.assert_called_once()
     missing.dispose.assert_called_once()
+
+
+def test_guides_share_one_header_and_a_stale_one_is_named():
+    shared = "🏠 🐙 ⭐ 📤 ⚙️ | ☰ 📂 💾 📋 ⋯"
+    stale = "🏠 🐙 📂 💾 ⭐ ⚙️ | ☰ ⋯"
+    results = [{"site": "A", "chrome": shared}, {"site": "B", "chrome": shared}, {"site": "C", "chrome": stale},
+               {"site": "portfolio-tools", "chrome": None}, {"site": "A", "width": 1200}]
+    assert smoke.chrome_drift(results) == [f"C: header {stale} differs from {shared}"]
+    assert smoke.chrome_drift(results[:2]) == []
+    assert smoke.chrome_drift([{"site": "x"}]) == []
