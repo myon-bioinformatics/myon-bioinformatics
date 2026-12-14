@@ -179,7 +179,8 @@ class PublicationTests(unittest.TestCase):
             self.assertEqual((out / source.name).read_bytes(), source.read_bytes())
             self.assertNotIn('<nav aria-label="台帳の操作">', ledger)                                # the ledger's own way back is gone: the header's 🏠
             self.assertIn(f'<body data-ui-theme="{build.THEME}"', ledger)          # 📏 a PSWB document: no style.css
-            self.assertNotIn('style.css', ledger)
+            # 🔎 The reference, not the substring: PSWB's inline script may say ``box.style.cssText``.
+            self.assertEqual([link.attributes.get('href') for link in blueprobe.HtmlTree(ledger).css('link[rel=stylesheet]')], [])
             self.assertIn('href="nano-environment-benchmarks.md" download', ledger)
             self.assertIn('<script type="module" src="pswb-records.js"></script>', html)               # 🛰️ PSWB views and records, no app script
             self.assertNotIn('UnifiedModel', html)
