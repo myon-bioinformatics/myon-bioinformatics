@@ -718,6 +718,56 @@ Rendering, input methods and capabilities remain target-specific.
 - **Bidirectional contract:** aim for rich HTML ↔ shared semantic document/records ↔ rich terminal, not lossless reconstruction of arbitrary HTML/ANSI screen bytes. The same source and declared operations should have equivalent meaning in both projections; retain authored source or structured records when exporting cannot recover a feature. Keep target-specific presentation and transient animation out of canonical data. Report unsupported/irreversible conversions explicitly; never fabricate successful round trips.
 - **Acceptance:** exercise the existing viewer, a real terminal where applicable, and the ordinary Markdown/text fallback with shared valid and invalid input. Verify text/IDs/relationships/numeric values, open/close or navigation intent, keyboard access, width/theme handling, escaping and security, and meaningful round-trip invariants. Use actual execution evidence and report HTML and terminal capabilities separately. Native UI motion is optional, and an unobserved terminal or browser is not a passing test.
 
+### GIF-first temporal images and semantic color
+
+Owner direction (2026-12-14): make the progression visible by default to
+both users and developers. Treat a static image as a single state and a
+sequence as ordered states with timing. Prefer GIF as the default **image
+presentation/export for temporal content** (operation guides, UI behavior,
+simulation progression, and visual regression evidence); do not require
+arbitrary photographs, logos, vector figures, precision images, or source
+measurements to be transcoded to GIF. Never invent intermediate observations
+or animate a static image merely to meet a format preference.
+
+- Retain original inputs, source identity, ordered frames or provider-owned
+  states, timing, relevant captions and numeric evidence independently of the
+  GIF. GIF is a portable presentation, not the canonical scientific record
+  or proof of events between sampled frames. Preserve exact color and alpha
+  in the original when quantization, compositing or frame reduction is lossy.
+  For imported GIFs distinguish encoded patches/disposal and the composited
+  visible frames; keep original bytes when exact re-export is required.
+- Reuse PSWB's existing GIF encoder/composer/recorder and maker, and
+  BrowserTestKit's existing screenshot/GIF evidence capture and receipts.
+  Reuse ascii_artist's static frames and text/ANSI projections, DRAgoWing's
+  figure data, the existing Markdown + TOON dispatch, and verified cache
+  and compression providers where applicable. First inspect actual APIs
+  and pins; extend the responsible owner only for missing generic behavior
+  (e.g., bounded animated input decoding or frame analysis). Prefer supported
+  native media APIs; unsupported decoding is explicit, not a silent first
+  frame or a successful full-sequence observation. No new player, clock,
+  renderer, page, workflow, or dependency solely for this policy.
+- Provide a static key frame or ordered stills plus text and timing as the
+  non-animated projection; respect reduced motion, accessible controls and
+  scriptless previews. Do not require a terminal to support image graphics.
+  Prefer change-driven recording, identical-frame reuse and existing byte
+  budgets; report frame reductions, duration rounding and quantization.
+  Use measured size/time and memory budgets, not GIF at any cost.
+- Treat colors as data: distinguish observed RGB/RGBA (including alpha),
+  semantic roles, theme-derived values and numeric color scales. Keep the
+  original palette and values independently of the theme and use the same
+  declared numeric range when comparing figures. Reuse PSWB's theme palette,
+  contrast and pixel-grid functions, and DRAgoWing's color-scale functions;
+  use text, symbols or patterns so color is never the only status signal.
+  Do not apply a theme conversion to original scientific/image pixels.
+- Acceptance for applicable changes: actual GIF playback/frame order,
+  variable duration, repeated states, transparency and disposal, palette
+  limits, damaged input and resource bounds; original data and source/run
+  identity retained; light/dark and color-free terminal projections;
+  real browser observations at narrow and desktop widths. Reuse existing
+  BTK and specialist tests and distinguish exact versus lossy outputs,
+  unsupported capabilities and unobserved behavior. No claim of fleet-wide
+  rollout or automatic enforcement until actual consumers and checks pass.
+
 ### Upstream-first reuse for implementation and tests
 
 Local ownership is not evidence that a capability is domain-specific. When a
