@@ -963,7 +963,7 @@ def _shape(svg: _Svg, s: dict, full: dict) -> None:
     if kind in ('rect', 'circle'):
         extra = f' fill-opacity="{_n(s.get("opacity", 1))}"'
         if width:
-            extra += f' stroke="{escape(color)}" stroke-width="{_n(width)}"{_dash(line.get("dash"), width)}"'
+            extra += f' stroke="{escape(color)}" stroke-width="{_n(width)}"{_dash(line.get("dash"), width)}'
         fill = s.get('fillcolor', 'rgba(0,0,0,0)')
         if kind == 'rect':
             svg.rect(min(a, b), min(c, d), abs(b - a), abs(d - c), fill, extra)
