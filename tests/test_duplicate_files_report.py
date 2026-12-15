@@ -416,6 +416,21 @@ def test_run_writes_json_markdown_and_summary_and_exits_by_completeness(tmp_path
     assert ("INCOMPLETE" in summary.read_text()) is not complete
 
 
+@pytest.mark.parametrize(("entries", "complete"), [(11_000, True), (15_001, False)])
+def test_run_keeps_a_bounded_fleet_wide_item_budget(tmp_path, entries, complete):
+    files = [blob(f"extra_{i}.txt", str(i).encode()) for i in range(entries)]
+    output = tmp_path / "duplicate-files.json"
+    with patch.object(dup, "load_identity", return_value=g), patch.dict(TREES, {CD: files}), \
+         patch.object(g, "list_owner_repositories", return_value=LISTING), patch.object(g, "request", side_effect=fake):
+        assert dup.run(IDENTITY, output, None, "me", 60) == (0 if complete else 1)
+    report = json.loads(output.read_text())
+    assert report["complete"] is complete
+    if complete:
+        assert report["scanned"]["me/drifted"]["files"] == entries
+    else:
+        assert report["errors"] == [{"repository": "me/drifted", "detail": "items_limit"}]
+
+
 def test_whole_scan_failure_still_writes_an_incomplete_report(tmp_path):
     output = tmp_path / "duplicate-files.json"
     with patch.object(dup, "load_identity", return_value=g), \
