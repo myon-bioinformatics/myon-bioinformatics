@@ -275,6 +275,21 @@ class FollowMainGuardTests(unittest.TestCase):
         self.assertEqual(a["check_runs"], 1)
         self.assertEqual(self.remote_head(), self.initial)
 
+    def test_success_without_current_candidate_junit_blocks_push(self):
+        for command in ("true", ': > "$RUNNER_TEMP/follow-main-junit.xml"',
+                        'ln -s "$RUNNER_TEMP/follow.json" "$RUNNER_TEMP/follow-main-junit.xml"'):
+            with self.subTest(command=command):
+                git(self.repo, "reset", "--hard", self.initial)
+                self.add()
+                (self.root / "follow-main-junit.xml").write_text("<testsuite/>")
+                p, audit = self.run_gate(check=command, junit=True)
+                self.assertNotEqual(p.returncode, 0)
+                self.assertIn("required candidate JUnit", audit["error"])
+                self.assertEqual(audit["last_check_exit_code"], 0)
+                self.assertIsNone(audit["junit_commit_sha"])
+                self.assertIsNone(audit["validated_commit_sha"])
+                self.assertEqual(self.remote_head(), self.initial)
+
     def test_successful_candidate_junit_identifies_pushed_commit(self):
         self.add()
         p, a = self.run_gate(
