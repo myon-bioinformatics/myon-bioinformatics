@@ -2771,6 +2771,31 @@ def gh_help(*parts,timeout=15):
 # ---------------------------------------------------------------------------
 # 🌿 Local Git: bounded inspection of a clone (status, files, diff, log, blame, grep)
 # ---------------------------------------------------------------------------
+def actions_environment_identity(*, env=None):
+    """Read allowlisted Actions metadata once, without Git or network access.
+
+    Missing or malformed values remain None. Run identifiers are strings, as
+    supplied by Actions. The event SHA is not checkout HEAD, and the job key
+    is not a unique job ID or matrix shard. This is an unverified observation
+    of the supplied environment, never proof of a current run.
+    """
+    env = os.environ if env is None else env
+    def matched(key, pattern):
+        value = env.get(key)
+        return value if isinstance(value, str) and re.fullmatch(pattern, value) else None
+
+    repository = env.get("GITHUB_REPOSITORY")
+    event_sha = matched("GITHUB_SHA", r"[0-9a-fA-F]{40}")
+    return {
+        "repository": repository if _github_full_name_ok(repository) else None,
+        "run_id": matched("GITHUB_RUN_ID", r"[1-9][0-9]{0,19}"),
+        "run_attempt": matched("GITHUB_RUN_ATTEMPT", r"[1-9][0-9]{0,19}"),
+        "event": matched("GITHUB_EVENT_NAME", r"[A-Za-z0-9_-]{1,100}"),
+        "job": matched("GITHUB_JOB", r"[A-Za-z_][A-Za-z0-9_-]{0,99}"),
+        "event_sha": event_sha.lower() if event_sha else None,
+    }
+
+
 def local_identity(*,cwd=None,identity=None,env=None):
  env=os.environ if env is None else env
  if identity is not None:
@@ -3283,14 +3308,14 @@ def git_ls_files(root=".", *, include_untracked=False, max_files=10_000,
 
 
 
-def _git_commit_tree(root, revision):
+def _git_commit_tree(root, revision, *, timeout=None):
     """Pin the commit first, then resolve that exact object's root tree."""
     revision = _git_ref(revision)
 
     def resolve(spec):
         raw, truncated, _ = _git_run(
             root, ["--no-replace-objects", "rev-parse", "--verify", "--end-of-options", spec],
-            max_bytes=4096)
+            max_bytes=4096, timeout=timeout)
         oid = _git_decode(raw).strip()
         if truncated or not _is_sha(oid, oid=True):
             raise GitInspectionError("invalid Git object identity")
@@ -3412,6 +3437,148 @@ def git_diff(root=".", *, staged=False, base=None, head=None, path=None,
         args.append(_git_path(path))
     raw, truncated, _ = _git_run(root, args, max_bytes=max_bytes)
     return {"patch": _git_decode(raw), "truncated": truncated}
+
+
+def first_parent_lag(chain, pinned):
+    """Count commits and merges after a pin in a supplied first-parent chain.
+
+    The chain runs tip-to-oldest, with full lowercase commit and parent IDs
+    (SHA-1 or SHA-256, never mixed). Every consecutive row must be linked by
+    the preceding row's first parent. An absent pin is not a successful count;
+    a supplied prefix need not reach the repository root.
+    """
+    if not isinstance(chain, list) or not chain:
+        raise ValueError("the first-parent chain is empty")
+    if not _is_sha(pinned, oid=True):
+        raise ValueError("commit sha must be 40 lowercase hex characters or 64 for SHA-256")
+    seen, normalized = set(), []
+    for commit in chain:
+        if not isinstance(commit, dict):
+            raise ValueError("a commit must be an object")
+        sha = commit.get("sha")
+        if not _is_sha(sha, oid=True) or len(sha) != len(pinned):
+            raise ValueError("commit sha must match the 40 or 64 lowercase hex pin width")
+        if sha in seen:
+            raise ValueError(f"duplicate commit {sha}")
+        seen.add(sha)
+        parents = commit.get("parents")
+        if not isinstance(parents, list) or any(not _is_sha(parent, oid=True)
+                                                or len(parent) != len(pinned) for parent in parents):
+            raise ValueError("commit parents must be a list of shas")
+        normalized.append({"parents": list(parents), "sha": sha})
+    for current, following in zip(normalized, normalized[1:]):
+        if not current["parents"] or current["parents"][0] != following["sha"]:
+            raise ValueError("noncontiguous first-parent chain")
+    if normalized[-1]["parents"] and normalized[-1]["parents"][0] in seen:
+        raise ValueError("cyclic first-parent chain")
+    if pinned not in seen:
+        raise ValueError(f"{pinned} is not on the first-parent chain")
+    index = next(i for i, row in enumerate(normalized) if row["sha"] == pinned)
+    after = normalized[:index]
+    merges = 0
+    for commit in after:
+        if len(commit["parents"]) > 1:
+            merges += 1
+    return {"commits": len(after), "merges": merges, "pinned": pinned,
+            "tip": normalized[0]["sha"]}
+
+
+def _local_first_parent_observer(repo, timeout):
+    """Share the bounded, immutable local Git observation across history queries."""
+    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not math.isfinite(timeout) or timeout <= 0:
+        raise ValueError("timeout must be positive and finite")
+    path = Path(repo)
+    if not path.is_dir():
+        raise ValueError(f"not a git repository directory: {repo}")
+    deadline = time.monotonic() + timeout
+    prefix = ["--no-replace-objects", "--no-lazy-fetch", "-c", "protocol.allow=never"]
+
+    def observe(args, limit):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise GitInspectionError("first-parent observation timed out")
+        raw, truncated, _ = _git_run(path, prefix + args, max_bytes=limit, timeout=remaining)
+        if truncated:
+            raise GitInspectionError("first-parent observation exceeds output limit")
+        return raw
+
+    def resolve(value):
+        raw = observe(["rev-parse", "--verify", "--end-of-options",
+                       _git_ref(value) + "^{commit}"], 4096)
+        sha = raw.decode("ascii").strip()
+        if not _is_sha(sha, oid=True):
+            raise GitInspectionError("invalid resolved commit identity")
+        return sha
+
+    return observe, resolve
+
+
+def load_first_parent(repo, ref, pinned, *, max_bytes=16 * 1024 * 1024, timeout=30):
+    """Read a local first-parent chain and return (lag, SHA-256 of listing).
+
+    Resolve the branch and pin once, then read the immutable branch SHA.
+    Reject truncated output, absent pins and noncontiguous histories; never
+    fetch missing objects or honor replacement refs. The supplied checkout
+    must be trusted. The byte digest identifies the observed rev-list output,
+    not a claim that missing history in a shallow checkout is unrelated.
+    """
+    if not isinstance(repo, str) or not repo:
+        raise ValueError("git repository path is required")
+    if not isinstance(ref, str) or not ref:
+        raise ValueError("branch ref is required")
+    if not isinstance(pinned, str) or not pinned:
+        raise ValueError("pinned sha is required")
+    _git_positive(max_bytes, "max_bytes")
+    observe, resolve = _local_first_parent_observer(repo, timeout)
+    tip, resolved = resolve(ref), resolve(pinned)
+    listing = observe(["rev-list", "--first-parent", "--parents", "--end-of-options", tip], max_bytes)
+    chain = []
+    for line in listing.decode("ascii").splitlines():
+        parts = line.split()
+        if not parts:
+            raise GitInspectionError("invalid first-parent listing")
+        chain.append({"parents": parts[1:], "sha": parts[0]})
+    if not chain or chain[0]["sha"] != tip:
+        raise GitInspectionError("first-parent listing does not start at resolved tip")
+    return first_parent_lag(chain, resolved), hashlib.sha256(listing).hexdigest()
+
+
+def first_parent_tree_match(repo, ref, tree_sha, *, max_bytes=16 * 1024 * 1024, timeout=30):
+    """Return the pinned tip and newest first-parent commit with the exact root tree.
+
+    Resolve the tip once and use commit headers only, including in a tree-filtered
+    bare repository. A successful absence requires a complete first-parent
+    history. Shallow, truncated, malformed and inconsistent observations raise.
+    No fetch, writes, replacement refs or lazy object retrieval.
+    """
+    if not _is_sha(tree_sha, oid=True):
+        raise ValueError("tree sha must be a full lowercase Git object ID")
+    _git_positive(max_bytes, "max_bytes")
+    repo = _git_path(repo)
+    observe, resolve = _local_first_parent_observer(repo, timeout)
+    tip = resolve(ref)
+    if len(tree_sha) != len(tip):
+        raise ValueError("tree and commit object ID widths differ")
+    if observe(["rev-parse", "--is-shallow-repository"], 4096).strip() != b"false":
+        raise GitInspectionError("first-parent tree lookup requires complete history")
+    listing = observe(["log", "--first-parent", "--no-color", "--no-decorate",
+                       "--no-show-signature", "--no-notes", "--format=%H%x20%T%x20%P",
+                       "--end-of-options", tip], max_bytes)
+    chain, match = [], None
+    for line in listing.decode("ascii").splitlines():
+        parts = line.split()
+        if len(parts) < 2:
+            raise GitInspectionError("invalid first-parent tree listing")
+        commit, tree, *parents = parts
+        if not _is_sha(tree, oid=True) or len(tree) != len(tip):
+            raise GitInspectionError("invalid first-parent tree identity")
+        chain.append({"sha": commit, "parents": parents})
+        if match is None and tree == tree_sha:
+            match = commit
+    if not chain or chain[0]["sha"] != tip or chain[-1]["parents"]:
+        raise GitInspectionError("incomplete first-parent tree listing")
+    first_parent_lag(chain, tip)  # validate IDs, order and continuity before returning any match
+    return {"tip": tip, "tree": tree_sha, "match": match}
 
 
 def git_log(root=".", *, max_count=50, path=None, max_bytes=1_000_000):
@@ -3548,21 +3715,182 @@ def git_blame(root=".", path=None, *, revision="HEAD", start=None, end=None,
     return {"porcelain": _git_decode(raw), "truncated": truncated}
 
 
-def git_grep(root=".", pattern=None, *, max_bytes=1_000_000):
-    """Return NUL-safe tracked filenames containing a fixed literal pattern.
+def _git_grep_literals(pattern):
+    """Normalize one or more distinct nonempty fixed literals, before observation."""
+    values = (pattern,) if isinstance(pattern, str) else pattern
+    if (not isinstance(values, (list, tuple)) or not values
+            or any(not isinstance(value, str) or not value or "\x00" in value for value in values)):
+        raise ValueError("pattern must be a non-empty string or sequence of literals without NUL")
+    if len(set(values)) != len(values):
+        raise ValueError("duplicate grep literals")
+    return tuple(values)
 
-    Matched line text is deliberately omitted so newline-containing filenames
-    cannot become ambiguous with content records.
+
+def git_grep(root=".", pattern=None, *, revision=None, max_bytes=1_000_000,
+             max_blob_bytes=128 * 1024 * 1024, timeout=120):
+    """Observe one or more fixed literals in tracked files or a pinned committed tree.
+
+    Multiple literals are an OR query; each unique raw blob is read only once.
+    Without revision, retain the worktree text search. A revision uses the raw
+    UTF-8 literals (including in binary and symlink blobs), no checkout or text
+    filters. Path matches are separate from content matches. Each distinct
+    blob is read and verified once; gitlinks and external LFS payloads are
+    explicitly unobserved. No decompression of embedded archive formats.
+    Limits, missing objects and empty inventories cannot establish absence.
+    The caller decides which matched records are frozen evidence.
     """
-    if not isinstance(pattern, str) or not pattern or "\x00" in pattern:
-        raise ValueError("pattern must be a non-empty string without NUL")
-    raw, truncated, code = _git_run(
-        root, ["grep", "-z", "-l", "-I", "-F", "-e", pattern, "--"],
-        max_bytes=max_bytes, ok=(0, 1),
-    )
-    paths = [] if code == 1 else [
-        _git_decode(item) for item in _git_complete_fields(raw, b"\0", truncated)]
-    return {"paths": paths, "truncated": truncated}
+    literals = _git_grep_literals(pattern)
+    recorded = literals[0] if isinstance(pattern, str) else list(literals)
+    if revision is None:
+        args = ["grep", "-z", "-l", "-I", "-F"]
+        for literal in literals:
+            args.extend(("-e", literal))
+        raw, truncated, code = _git_run(
+            root, [*args, "--"],
+            max_bytes=max_bytes, ok=(0, 1), timeout=timeout,
+        )
+        paths = [] if code == 1 else [
+            _git_decode(item) for item in _git_complete_fields(raw, b"\0", truncated)]
+        return {"paths": paths, "truncated": truncated}
+
+    needles = tuple(literal.encode("utf-8") for literal in literals)
+    _git_positive(max_blob_bytes, "max_blob_bytes")
+    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not math.isfinite(timeout) or timeout <= 0:
+        raise ValueError("timeout must be positive and finite")
+    deadline = time.monotonic() + timeout
+
+    def remaining():
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise GitInspectionError("committed search timed out")
+        return left
+
+    commit, tree = _git_commit_tree(root, revision, timeout=remaining())
+    raw, truncated, _ = _git_run(
+        root, ["--no-replace-objects", "-c", "protocol.allow=never",
+               "ls-tree", "-r", "-l", "-z", "--full-tree", commit],
+        max_bytes=max_bytes, timeout=remaining())
+    if truncated or (raw and not raw.endswith(b"\0")):
+        raise GitInspectionError("committed inventory is incomplete")
+    files, seen, objects, unknown = [], set(), {}, []
+    for record in _git_complete_fields(raw, b"\0", False):
+        header, sep, name = record.partition(b"\t")
+        parts = header.decode("ascii").split()
+        if not sep or not name or len(parts) != 4 or name in seen:
+            raise GitInspectionError("invalid committed inventory")
+        mode, kind, oid, size = parts
+        if mode not in _TREE_MODES or _TREE_MODES[mode][0] != kind or not _is_sha(oid, oid=True):
+            raise GitInspectionError("invalid committed object")
+        seen.add(name)
+        path = _git_decode(name)
+        files.append((path, name, oid))
+        if kind == "commit" and size == "-":
+            unknown.append({"path": path, "reason": "gitlink"})
+        elif kind == "blob" and size.isdecimal():
+            length = int(size)
+            if oid in objects and objects[oid][0] != length:
+                raise GitInspectionError("inconsistent blob size")
+            objects.setdefault(oid, (length, []))[1].append(path)
+        else:
+            raise GitInspectionError("invalid committed object size")
+
+    matched, checked, batch, budget = set(), set(), [], 0
+
+    def scan():
+        data = _git_blobs(root, batch, max_bytes=max_blob_bytes, timeout=remaining())
+        for oid in batch:
+            value = data.get(oid)
+            length, names = objects[oid]
+            if value is None:
+                unknown.extend({"path": path, "reason": "missing_blob"} for path in names)
+                continue
+            digest = hashlib.new("sha1" if len(oid) == 40 else "sha256")
+            digest.update(b"blob " + str(len(value)).encode("ascii") + b"\0")
+            digest.update(value)
+            if len(value) != length or digest.hexdigest() != oid:
+                raise GitInspectionError("committed blob identity mismatch")
+            checked.add(oid)
+            if any(needle in value for needle in needles):
+                matched.add(oid)
+            if value.startswith(b"version https://git-lfs.github.com/spec/v1\n"):
+                unknown.extend({"path": path, "reason": "lfs_payload"} for path in names)
+
+    for oid, (length, names) in objects.items():
+        # cat-file header + LF, payload + LF; leave a conservative header margin.
+        cost = length + 128
+        if cost > max_blob_bytes:
+            unknown.extend({"path": path, "reason": "blob_limit"} for path in names)
+            continue
+        if batch and budget + cost > max_blob_bytes:
+            scan()
+            batch, budget = [], 0
+        batch.append(oid)
+        budget += cost
+    if batch:
+        scan()
+    return {"schema": "ghi-committed-grep/1", "commit_sha": commit, "root_tree_sha": tree,
+            "pattern": recorded, "scope": "raw committed Git blobs and paths",
+            "tracked_entries": len(files), "unique_blobs": len(objects),
+            "checked_blobs": len(checked), "checked_paths": sum(oid in checked for _, _, oid in files),
+            "paths": [path for path, _, oid in files if oid in matched],
+            "path_matches": [path for path, name, _ in files if any(needle in name for needle in needles)],
+            "unobserved": unknown, "truncated": False,
+            "complete": bool(files) and not unknown and checked == set(objects)}
+
+
+def remote_git_grep(repository, pattern, *, revision="main", max_bytes=8 * 1024 * 1024,
+                    max_blob_bytes=128 * 1024 * 1024, timeout=120):
+    """Fetch a public GitHub branch's observed SHA, or a supplied full SHA,
+    into a disposable bare repository, then reuse the committed search.
+    No credential helpers, checkout, source execution or remote mutation.
+    """
+    repository = repo(repository)
+    revision = _git_ref(revision)
+    literals = _git_grep_literals(pattern)
+    pattern = literals[0] if isinstance(pattern, str) else list(literals)
+    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not math.isfinite(timeout) or timeout <= 0:
+        raise ValueError("timeout must be positive and finite")
+    deadline = time.monotonic() + timeout
+    remote = "https://github.com/" + repository + ".git"
+    receipt = {"schema": "ghi-committed-grep/1", "repository": repository,
+               "ref": revision, "pattern": pattern, "commit_sha": None, "complete": False}
+
+    def remaining():
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise GitInspectionError("remote committed search timed out")
+        return left
+
+    try:
+        with tempfile.TemporaryDirectory(prefix="ghi-committed-grep-") as bare:
+            def run(*args):
+                raw, truncated, _ = _git_run(bare, [*_GIT_NO_CREDENTIALS, *args],
+                                             max_bytes=max_bytes, timeout=remaining())
+                if truncated:
+                    raise GitInspectionError("remote Git output exceeds limit")
+                return raw
+            run("init", "-q", "--bare")
+            if re.fullmatch(r"[0-9a-f]{40}", revision):
+                sha = revision
+            else:
+                branch = _subtree_branch(revision.removeprefix("refs/heads/"))
+                target = "refs/heads/" + branch
+                raw = run("ls-remote", "--refs", "--", remote, target)
+                match = re.fullmatch(rb"([0-9a-f]{40})\t" + re.escape(target.encode()) + rb"\r?\n", raw)
+                if not match:
+                    raise GitInspectionError("branch tip not uniquely observed")
+                sha = match[1].decode("ascii")
+            receipt["commit_sha"] = sha
+            receipt["observed_at"] = now()
+            run("fetch", "-q", "--no-tags", "--depth=1", "--", remote, sha)
+            result = git_grep(bare, pattern, revision=sha, max_bytes=max_bytes,
+                              max_blob_bytes=max_blob_bytes, timeout=remaining())
+            if result["commit_sha"] != sha:
+                raise GitInspectionError("fetched commit differs from observed SHA")
+            receipt.update(result)
+    except (GitInspectionError, OSError) as error:
+        receipt["error"] = str(error) if isinstance(error, GitInspectionError) else type(error).__name__
+    return receipt
 
 def git_check_ignore(root=".", paths=(), *, max_paths=1000, max_bytes=1_000_000):
     """Explain ignore state using bounded NUL-safe stdin and verbose output."""
@@ -4315,12 +4643,13 @@ def _stdlib_names():
     return set(getattr(sys, "stdlib_module_names", ())) | set(sys.builtin_module_names) | {"__future__"}
 
 
-def _git_blobs(root, specs, max_bytes=64 * 1024 * 1024):
+def _git_blobs(root, specs, max_bytes=64 * 1024 * 1024, *, timeout=None):
     """Read `<rev>:<path>` blobs with one `git cat-file --batch`; returns {spec: bytes}."""
     if not specs:
         return {}
-    raw, truncated, _ = _git_run(root, ["cat-file", "--batch"], input_bytes=("\n".join(specs) + "\n").encode(),
-                                 max_bytes=max_bytes)
+    raw, truncated, _ = _git_run(root, ["--no-replace-objects", "-c", "protocol.allow=never", "cat-file", "--batch"],
+                                 input_bytes=("\n".join(specs) + "\n").encode(),
+                                 max_bytes=max_bytes, timeout=timeout)
     if truncated:
         raise GitInspectionError("cat-file exceeds output limit")
     out, pos = {}, 0
@@ -4745,11 +5074,17 @@ def _remote_file(repository, path, commit, transport="auto", timeout=30, max_byt
         raise Error("not_a_file")
     if not isinstance(meta.get("size"), int) or meta["size"] > max_bytes:
         raise Error("file_too_large")
-    blob = request("GET", f"repos/{r}/git/blobs/{meta['sha']}", transport=transport, timeout=timeout)
+    # The Contents API already returns small files inline. Fetch the blob
+    # separately only when those bytes are absent (e.g. encoding="none").
+    blob = meta
+    if meta.get("encoding") != "base64" or not isinstance(meta.get("content"), str):
+        blob = request("GET", f"repos/{r}/git/blobs/{meta['sha']}", transport=transport, timeout=timeout)
     if not isinstance(blob, dict) or blob.get("encoding") != "base64":
         raise Error("invalid_blob")
     data = base64.b64decode(blob.get("content", ""))
-    if git_blob_sha(data) != meta["sha"]:
+    if len(data) > max_bytes:
+        raise Error("file_too_large")
+    if len(data) != meta["size"] or git_blob_sha(data) != meta["sha"]:
         raise Error("blob_identity_mismatch")
     return data
 
@@ -7340,7 +7675,14 @@ def _cli_parser():
   if command=="git-diff":x.add_argument("--staged",action="store_true",help="diff the index against HEAD");x.add_argument("--base",help="diff from this revision");x.add_argument("--head",help="diff to this revision")
   if command in ("git-log", "git-numstat"):x.add_argument("--count",type=int,default=50,help="commits shown (default: %(default)s)")
   if command=="git-show":x.add_argument("revision",nargs="?",default="HEAD",help="revision to show (default: %(default)s)");x.add_argument("--path",help="file path (required for git-blame; git-diff limits to it)")
-  if command=="git-grep":x.add_argument("pattern",help="fixed string; prints the tracked files that contain it")
+  if command=="git-grep":
+   x.add_argument("pattern",help="fixed literal; prints matching tracked paths")
+   x.add_argument("--also",action="append",default=[],help="additional fixed literal (OR; repeatable)")
+   x.add_argument("--revision",help="committed tree instead of the worktree (remote default: main)")
+   x.add_argument("--repository",nargs="+",help="public GitHub repositories; one JSONL receipt per repository")
+   x.add_argument("--output",type=Path,help="write remote JSONL receipts to this file instead of stdout")
+   x.add_argument("--blob-bytes",type=int,default=128*1024*1024,help="maximum buffered blob batch bytes")
+   x.add_argument("--git-timeout",type=float,default=120,help="seconds per repository")
   if command=="git-ignore":x.add_argument("paths",nargs="+",help="paths whose ignore state is explained")
  x=s.add_parser("git-work",help="work branch from a PR head (#N) or remote branch, with branch.<name>.remote/merge set (planned unless --write)");x.add_argument("--root",default=".",help="local clone (default: .)");x.add_argument("source",metavar="#N|pr/N|BRANCH",help="PR head (#N or pr/N) or remote branch to start from");x.add_argument("branch",metavar="WORK_BRANCH",help="local work branch to create");x.add_argument("--upstream",metavar="REMOTE_BRANCH",help="remote branch to track (default: the source branch)");x.add_argument("--remote",default="origin",help="remote to fetch from (default: %(default)s)");x.add_argument("--depth",type=int,help="fetch depth (default: as the clone is)");x.add_argument("--fetch-timeout",type=float,default=120,help="seconds allowed for the fetch (default: %(default)s)");x.add_argument("--write",action="store_true",help="do it; without --write only the plan is printed")
  x=s.add_parser("git-switch");x.add_argument("--root",default=".",help="local clone (default: .)");x.add_argument("branch",nargs="?",help='existing branch, or "-" for the previous branch');x.add_argument("-c","--create",metavar="NEW_BRANCH",help="create this new branch and switch to it");x.add_argument("--write",action="store_true",help="do it; without --write only the plan is printed")
@@ -7436,7 +7778,23 @@ def _main(argv=None):
   elif ns.cmd=="git-numstat":o=git_log_numstat(ns.root,max_count=ns.count,max_bytes=ns.output_bytes)
   elif ns.cmd=="git-show":o=git_show(ns.root,ns.revision,path=ns.path,max_bytes=ns.output_bytes)
   elif ns.cmd=="git-blame":o=git_blame(ns.root,path=ns.path,max_bytes=ns.output_bytes)
-  elif ns.cmd=="git-grep":o=git_grep(ns.root,ns.pattern,max_bytes=ns.output_bytes)
+  elif ns.cmd=="git-grep":
+   pattern=[ns.pattern,*ns.also] if ns.also else ns.pattern
+   _git_grep_literals(pattern)
+   if ns.repository:
+    names=[repo(name) for name in ns.repository]
+    if len(names)!=len(set(names)):raise ValueError("duplicate repositories")
+    complete=True
+    with (ns.output.open("w",encoding="utf-8",newline="\n") if ns.output else contextlib.nullcontext(sys.stdout)) as stream:
+     for name in names:
+      row=remote_git_grep(name,pattern,revision=ns.revision or "main",max_bytes=ns.output_bytes,
+                         max_blob_bytes=ns.blob_bytes,timeout=ns.git_timeout)
+      print(json.dumps(row,ensure_ascii=True),file=stream,flush=True)
+      complete=complete and row["complete"]
+    return 0 if complete else 1
+   if ns.output is not None:raise ValueError("--output requires --repository")
+   o=git_grep(ns.root,pattern,revision=ns.revision,max_bytes=ns.output_bytes,
+              max_blob_bytes=ns.blob_bytes,timeout=ns.git_timeout)
   elif ns.cmd=="git-ignore":o=git_check_ignore(ns.root,ns.paths,max_bytes=ns.output_bytes)
   elif ns.cmd=="git-switch":
    if ns.create and ns.branch is not None:raise ValueError("use either BRANCH or -c NEW_BRANCH")
@@ -7602,6 +7960,7 @@ def _main(argv=None):
  elif ns.cmd=="merge-readiness" and ns.text:print(render_merge_readiness(o))
  else:print(json.dumps(o,ensure_ascii=False))
  if ns.cmd=="html-roundtrip":return 0 if o["ok"] else 1
+ if ns.cmd=="git-grep" and ns.revision is not None:return 0 if o["complete"] else 1
  if ns.cmd=="repo-name-files":return 0 if o["complete"] else 1
  if ns.cmd=="pin-audit":return 0 if o["ok"] else 1
  if ns.cmd=="merge-trial":return 3 if o["status"]=="missing_object" else 0 if o["ok"] else 1

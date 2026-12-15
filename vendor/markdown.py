@@ -1,5 +1,5 @@
 # markdown.py
-# metadata: __all__=128 | base_sha=99b6a174a883f60a9c3ed01164a81fd7bd26ff76 | updated_at=2026-09-27T09:40:47Z
+# metadata: __all__=129 | base_sha=99b6a174a883f60a9c3ed01164a81fd7bd26ff76 | updated_at=2026-09-27T09:40:47Z
 """Stdlib-only Markdown utility functions.
 
 This module is a single standard-library file; its optional CLI delegates to the same helpers.
@@ -57,6 +57,7 @@ __all__ = [
     "with_attributes",
     "alert_stylesheet",
     "default_stylesheet",
+    "span_stylesheet",
     "is_probably_url",
     "heading",
     "bold",
@@ -88,6 +89,7 @@ __all__ = [
     "email_to_markdown",
     "markdown_to_email",
     "markdown_to_man",
+    "markdown_to_terminal",
     "markdown_to_slack_mrkdwn",
     "slack_mrkdwn_to_markdown",
     "chat_messages_to_markdown",
@@ -113,6 +115,7 @@ __all__ = [
     "markdown_to_ini",
     "toml_to_markdown",
     "markdown_to_toml",
+    "structured_to_toml",
     "dotenv_to_markdown",
     "pixiv_to_markdown",
     "markdown_to_dotenv",
@@ -150,8 +153,8 @@ __all__ = [
     "UNSUPPORTED",
 ]
 
-import argparse, ast, calendar as calendar_module, configparser, csv, doctest, email as email_module, email.message as email_message, email.policy as email_policy, email.utils as email_utils, graphlib, html as html_module, importlib.metadata as importlib_metadata, inspect, io, json, math, platform, re, statistics, sys, tokenize, tomllib, unicodedata
-from dataclasses import dataclass; from html.parser import HTMLParser; from pathlib import Path; from typing import Any, Callable, Literal, Mapping; from urllib.parse import urljoin, urlparse
+import argparse, ast, calendar as calendar_module, configparser, contextvars, csv, doctest, email as email_module, email.message as email_message, email.policy as email_policy, email.utils as email_utils, graphlib, html as html_module, importlib.metadata as importlib_metadata, inspect, io, json, math, platform, re, statistics, sys, tokenize, tomllib, unicodedata
+from dataclasses import dataclass; from html.parser import HTMLParser; from pathlib import Path; from typing import Any, Callable, Iterable, Literal, Mapping; from urllib.parse import urljoin, urlparse
 
 
 # ---------------------------------------------------------------------------
@@ -228,7 +231,12 @@ SUPPORTED = {
         "installed distribution metadata -> package reference",
         "system formats: calendar month -> table, platform/interpreter facts -> table "
         "(no host/user identity), RFC 5322 email <-> Markdown (multipart/alternative; "
-        "never sent, attachments listed not decoded), Markdown -> man(7) troff (request-injection safe)",
+        "never sent, attachments listed not decoded), Markdown -> man(7) troff (request-injection safe), "
+        "Markdown -> rich terminal (ANSI SGR + OSC 8 links + box-drawing tables, "
+        "escape-injection safe, color=False for pipes; fences drawn by the caller's "
+        "fence_renderers, the same hook as markdown_to_html (e.g. ascii_artist figures as text); "
+        "footnotes collected at the end, :::details as ▸ summary + indented body, "
+        "inline/display math as plain-text approximations)",
         "dialects: Markdown <-> Slack mrkdwn / Org-mode / MediaWiki / Jira wiki on the markdown lite "
         "subset (headings, lines, fences, nested lists, quotes, rules, bold/italic/strike/code/links); "
         "LLM chat messages <-> ## Role sections (string content, known roles, ambiguity rejected)",
@@ -254,7 +262,8 @@ UNSUPPORTED = {
         "nested emphasis edge cases (asymmetric delimiter runs, whitespace-adjacent "
         "delimiters -- see fixtures/benchmark/commonmark_examples.yaml)",
         "GFM tables without a delimiter row of 3+ hyphens (header-only pipe lines "
-        "stay paragraphs; alignment colons are accepted but not emitted as HTML attributes)",
+        "stay paragraphs; alignment colons are accepted but not emitted as HTML attributes "
+        "unless markdown_to_html(table_alignment=True))",
         "html_to_markdown nested tables / colspan / rowspan / <caption> "
         "(nested tables flatten to cell text; extra spans are ignored; caption text is dropped)",
         "numbered-list task items (1. [ ] stays ordinary <li> text; only -/*/ + markers are tasks)",
@@ -1018,23 +1027,220 @@ def slugify(text: str) -> str:
     return "".join(chars)
 
 
+def _render_alert_body_with_heading_ids(
+    body_markdown: str,
+    heading_context: tuple[dict, list],
+    body_positions: list,
+) -> str:
+    """Render an alert body as ``markdown_to_html(body_markdown)`` does, giving its headings the enclosing ids.
+
+    ``_alert_aside_html`` renders ``body_markdown.strip("\n")``; a leading newline removed there is one leading empty
+    body line, so the positions are shifted by the same number of lines."""
+    body = body_markdown.strip("\n")
+    dropped = len(body_markdown) - len(body_markdown.lstrip("\n"))
+    return _markdown_to_html_run(body, {}, (heading_context[0], body_positions[dropped:]))
+
+
+def _legacy_heading_anchors(content: str) -> list[tuple[int, str]]:
+    """The headings ``table_of_contents`` listed before the alignment with the renderer: ``(line number, base slug)``.
+
+    Only used to number duplicate slugs the way ``markdown_to_html(heading_ids=True)`` already did. Fenced code and HTML
+    comments are ignored; ATX headings indented by 0-3 spaces, ``:::details`` bodies and a bare ``#`` are included."""
+    lines = content.splitlines()
+    live_lines = _mask_html_comments(content).splitlines()
+    scanned = _scan_lines(live_lines)
+    heading_re = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]+(.*)|[ \t]*)$")
+    found: list[tuple[int, str]] = []
+    for index, (line, live, scan) in enumerate(zip(lines, live_lines, scanned)):
+        if scan.in_fenced_code:
+            continue
+        # Match original inline code, not whitespace masking: greedy whitespace
+        # after the ATX marker otherwise swallows a code-only heading's title.
+        match = heading_re.match(live)
+        if not match:
+            continue
+        title = line[match.start(2):match.end(2)].strip() if match.group(2) is not None else ""
+        # Remove live inline comments without interpreting literal code samples.
+        comment_spans = list(re.finditer(r"<!--.*?(?:-->|$)", _mask_inline_code(title)))
+        for comment in reversed(comment_spans):
+            title = title[:comment.start()] + title[comment.end():]
+        title = re.sub(r"(?:^|[ \t]+)#+[ \t]*$", "", title).strip()
+        found.append((index, slugify(title)))
+    return found
+
+
+
+def _heading_title(text: str) -> str:
+    """The title of an ATX heading line as ``table_of_contents`` labels and slugs it: inline comments and closing hashes removed."""
+    match = _HEADING_RE.match(text)
+    title = match.group(2).strip()
+    comment_spans = list(re.finditer(r"<!--.*?(?:-->|$)", _mask_inline_code(title)))
+    for comment in reversed(comment_spans):
+        title = title[:comment.start()] + title[comment.end():]
+    return re.sub(r"(?:^|[ \t]+)#+[ \t]*$", "", title).strip()
+
+
+def _unique_slug(base_slug: str, slug_counts: dict[str, int]) -> str:
+    """``base_slug``, or ``base_slug-1``, ``-2`` … when taken: counting from the base and skipping a suffix another heading took."""
+    slug = base_slug
+    while slug in slug_counts:
+        slug_counts[base_slug] = slug_counts.get(base_slug, 0) + 1
+        slug = f"{base_slug}-{slug_counts[base_slug]}"
+    slug_counts[slug] = 0
+    return slug
+
+
+def _skip_fence(lines: list[str], i: int) -> int:
+    """Index after the fenced code block that opens at ``lines[i]`` (the renderer's fence rule)."""
+    mark = _FENCE_RE.match(lines[i]).group(1)
+    i += 1
+    while i < len(lines) and not lines[i].startswith(mark):
+        i += 1
+    return i + 1
+
+
+def _details_span_end(lines: list[str], start: int) -> int:
+    """Index after the ``:::details`` container opened at ``start`` (only an unfenced ``:::`` closes it)."""
+    i = start + 1
+    while i < len(lines):
+        if _COLON_CONTAINER_CLOSE_RE.match(lines[i]):
+            return i + 1
+        _active, opened, _closed = _advance_fence(None, lines[i])
+        if opened:
+            i = _skip_fence(lines, i)
+            continue
+        i += 1
+    return i
+
+
+def _rendered_headings(lines: list[str], positions: list) -> list[tuple[int, int, str]]:
+    """``(position, level, title)`` of every ATX heading that ``markdown_to_html`` renders as ``<h1>``–``<h6>``, in order.
+
+    Mirrors the block loop of ``markdown_to_html``: fenced code, ``:::details`` containers and plain blockquotes render
+    no headings; alert bodies (``> [!NOTE]``, ``:::note``, ``:::message``) are rendered as Markdown again; footnote
+    definitions are dropped first. ``positions`` (parallel to ``lines``) labels each line; a nested body labels its lines
+    with the line numbers of the outermost document, so a heading is found again by that line number when it is rendered."""
+    kept_indices: list[int] = []
+    kept, _defs = _collect_footnote_definitions(lines, kept_indices)
+    kept_positions = [positions[k] for k in kept_indices]
+    found: list[tuple[int, int, str]] = []
+    i = 0
+    while i < len(kept):
+        line = kept[i]
+        if _FENCE_RE.match(line):
+            i = _skip_fence(kept, i)
+            continue
+        heading = _HEADING_RE.match(line)
+        if heading:
+            found.append((kept_positions[i], len(heading.group(1)), _heading_title(line)))
+            i += 1
+            continue
+        if _HR_RE.match(line):
+            i += 1
+            continue
+        if _blockquote_alert_info(line):
+            j = i + 1
+            body: list[str] = []
+            body_map: list = []
+            while j < len(kept):
+                unquoted = _unquote_blockquote_line(kept[j])
+                if unquoted is None:
+                    break
+                body.append(unquoted)
+                body_map.append(kept_positions[j])
+                j += 1
+            found.extend(_rendered_headings(body, body_map))
+            i = j
+            continue
+        if _qiita_note_kind(line) is not None or _zenn_message_kind(line) is not None:
+            j = i + 1
+            while j < len(kept) and not _COLON_CONTAINER_CLOSE_RE.match(kept[j]):
+                j += 1
+            found.extend(_rendered_headings(kept[i + 1:j], kept_positions[i + 1:j]))
+            # The closing ``:::`` renders nothing; continuing right after the body gives the same headings.
+            i = j
+            continue
+        if _details_open_summary(line) is not None:
+            i = _details_span_end(kept, i)
+            continue
+        if _unquote_blockquote_line(line) is not None:
+            i += 1
+            continue
+        if _is_table_start(kept, i):
+            _html, i = _consume_table(kept, i, lambda text: text)
+            continue
+        # List items and paragraphs render no heading; the next line is checked on its own.
+        i += 1
+    return found
+
+
+def _heading_anchors(content: str, *, raw_html: bool = False,
+                     reserved_ids: Iterable[str] = ()) -> list[tuple[int, int, str, str]]:
+    """The ATX headings that ``markdown_to_html`` renders, as ``(position, level, title, slug)``, in document order.
+
+    This is the one scan behind ``table_of_contents()`` and ``markdown_to_html(heading_ids=True)``, so the table of
+    contents and the heading ids correspond one-to-one. Headings in fenced code, in ``:::details`` containers, in plain
+    blockquotes, indented by spaces, or written as a bare ``#`` are not rendered and not listed; headings inside HTML
+    comments are rendered and listed. The title has inline comments and closing hashes removed and is slugged by
+    ``slugify``. A repeated slug gets ``-1``, ``-2`` … appended (``a``, ``a``, ``a-1`` → ``a``, ``a-1``, ``a-1-1``).
+    Known limit: the suffixes are numbered in the order of the earlier table of contents (``_legacy_heading_anchors``),
+    not in document order. A rendered heading that the earlier table of contents did not list takes the next free suffix,
+    so ``<!--\n## a\n-->\n# a`` gives ``a-1``, ``a``.
+    The position is the line number in the outermost document (``str.splitlines()``, from 0)."""
+    slug_counts = dict.fromkeys(reserved_ids, 0)
+    if raw_html:
+        # Use the actual HTML-block splitter; Markdown runs and markdown="1"
+        # bodies share source positions. No fence renderer is called by the scan.
+        rendered: list[tuple[int, int, str]] = []
+        raw_ids: set[str] = set()
+        _markdown_to_html_blocks(content, raw_html=True, attr_list=False, scan=(rendered, raw_ids))
+        slug_counts.update(dict.fromkeys(raw_ids, 0))
+        return [(position, level, title, _unique_slug(base, slug_counts))
+                for position, level, title in rendered if (base := slugify(title))]
+    lines = content.splitlines()
+    positions = list(range(len(lines)))
+    rendered = _rendered_headings(lines, positions)
+    # Number first the headings that were listed before the alignment (this keeps every id that was already assigned),
+    # then, in document order, the rendered headings that were not listed then (HTML comments, alert bodies).
+    slugs: dict[int, str] = {}
+    for index, base_slug in _legacy_heading_anchors(content):
+        slugs[index] = _unique_slug(base_slug, slug_counts)
+    for position, _level, title in rendered:
+        if position not in slugs:
+            slugs[position] = _unique_slug(slugify(title), slug_counts)
+    return [(position, level, title, slugs[position]) for position, level, title in rendered]
+
+
 def table_of_contents(
     content: str,
     *,
     min_level: int = 1,
     max_level: int = 6,
+    raw_html: bool = False,
+    reserved_ids: Iterable[str] = (),
 ) -> str:
-    """Generate a Markdown bullet list from live top-level ATX headings.
+    """Generate a Markdown bullet list from the ATX headings that ``markdown_to_html`` renders.
 
-    Fenced code and HTML comments are ignored. Up to three leading spaces and
-    optional closing hashes are accepted. Duplicate slugs are allocated across
-    all ATX headings before level filtering, including collisions with numeric
-    suffixes. Indentation is relative to the included heading hierarchy.
+    The headings are the ones ``markdown_to_html`` renders as ``<h1>``–``<h6>``: fenced code,
+    ``:::details`` containers, plain blockquotes, ATX headings indented by spaces, and a bare
+    ``#`` are not headings; headings inside HTML comments and in alert bodies (``> [!NOTE]``,
+    ``:::note``, ``:::message``) are. Optional closing hashes are accepted. With
+    ``markdown_to_html(heading_ids=True)`` every entry links to the id of its heading. Duplicate slugs are allocated across
+    all entries before level filtering, including collisions with numeric suffixes.
+    Known limit: the suffixes follow the order of the earlier table of contents, not document order.
+    Headings that the earlier table of contents listed are numbered first; a rendered heading it did
+    not list (inside an HTML comment, or in a ``> [!NOTE]`` alert body) then takes the next free
+    suffix. For example ``<!--\n## a\n-->\n# a`` gives ``#a-1`` for the heading in the comment and
+    ``#a`` for ``# a``. Indentation is relative to the included heading hierarchy.
 
     Labels are escaped plain text, so heading links cannot create nested links.
     Inline text follows ``slugify``'s lightweight subset. Setext headings,
-    nested headings, and raw HTML block semantics are outside the supported
-    input subset; this is not a complete GitHub Markdown renderer.
+    and nested headings are outside the supported input subset. With
+    raw_html=True, use the same raw HTML block boundaries as markdown_to_html:
+    raw HTML itself is not listed, but Markdown inside markdown="1" is listed.
+    Empty slugs are omitted in this mode; raw HTML ids and reserved_ids are
+    reserved before allocating heading ids in document order. This is not a
+    complete GitHub Markdown renderer.
 
     :param content: Markdown source string.
     :param min_level: Minimum heading level (1..6) to include.
@@ -1047,35 +1253,10 @@ def table_of_contents(
     if min_level > max_level:
         raise ValueError("min_level cannot be greater than max_level")
 
-    lines = content.splitlines()
-    live_lines = _mask_html_comments(content).splitlines()
-    scanned = _scan_lines(live_lines)
-    heading_re = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]+(.*)|[ \t]*)$")
-    slug_counts: dict[str, int] = {}
     items: list[str] = []
     level_stack: list[int] = []
 
-    for line, live, scan in zip(lines, live_lines, scanned):
-        if scan.in_fenced_code:
-            continue
-        # Match original inline code, not whitespace masking: greedy whitespace
-        # after the ATX marker otherwise swallows a code-only heading's title.
-        match = heading_re.match(live)
-        if not match:
-            continue
-        lvl = len(match.group(1))
-        title = line[match.start(2):match.end(2)].strip() if match.group(2) is not None else ""
-        # Remove live inline comments without interpreting literal code samples.
-        comment_spans = list(re.finditer(r"<!--.*?(?:-->|$)", _mask_inline_code(title)))
-        for comment in reversed(comment_spans):
-            title = title[:comment.start()] + title[comment.end():]
-        title = re.sub(r"(?:^|[ \t]+)#+[ \t]*$", "", title).strip()
-        base_slug = slugify(title)
-        slug = base_slug
-        while slug in slug_counts:
-            slug_counts[base_slug] = slug_counts.get(base_slug, 0) + 1
-            slug = f"{base_slug}-{slug_counts[base_slug]}"
-        slug_counts[slug] = 0
+    for _index, lvl, title, slug in _heading_anchors(content, raw_html=raw_html, reserved_ids=reserved_ids):
         if not min_level <= lvl <= max_level:
             continue
 
@@ -1786,10 +1967,11 @@ def toon_fence_renderer(
 ) -> Callable[[str], str]:
     """Compose a bounded TOON fence callback using a caller-supplied codec.
 
-    The envelope is exactly renderer/value. Text renderers receive bounded
-    JSON for existing fence contracts; value renderers receive the decoded
-    value. The caller selects trusted callbacks; the document cannot select
-    imports or register handlers. Producer-specific schemas stay with them.
+    The document has one key naming a caller-selected renderer, with its
+    input directly below it (for example ``math: {frac: [x, 2]}``). Text
+    renderers receive bounded JSON for existing fence contracts; value
+    renderers receive the decoded input. The document cannot select imports
+    or register handlers. Producer-specific schemas stay with their owners.
     """
     loads = getattr(toon, "loads", None)
     if not callable(loads):
@@ -1822,9 +2004,9 @@ def toon_fence_renderer(
             return value
 
         document = loads(body, strict=True, object_hook=bounded_object)
-        if type(document) is not dict or set(document) != {"renderer", "value"}:
-            raise ValueError("TOON fence requires only renderer and value")
-        name, value = document["renderer"], document["value"]
+        if type(document) is not dict or len(document) != 1:
+            raise ValueError("TOON fence requires exactly one renderer key")
+        name, value = next(iter(document.items()))
         if not isinstance(name, str):
             raise ValueError("TOON renderer is not selected by the host")
         if name in value_callbacks:
@@ -3111,15 +3293,22 @@ def markdown_to_dotenv(content: str) -> str:
     return _dotenv_dumps(markdown_to_structured(content))
 
 
+def _toml_string(value: str) -> str:
+    # TOML prohibits raw DEL and Unicode surrogate code points.
+    if any(0xD800 <= ord(ch) <= 0xDFFF for ch in value):
+        raise ValueError("TOML strings require Unicode scalar values")
+    return _structured_json_dumps(value).replace("\x7f", "\\u007f")
+
+
 def _toml_key(key: str) -> str:
     if _TOML_BARE_KEY_RE.fullmatch(key):
         return key
-    return _structured_json_dumps(key)
+    return _toml_string(key)
 
 
 def _toml_value(value: Any) -> str:
     if isinstance(value, str):
-        return _structured_json_dumps(value)
+        return _toml_string(value)
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, int):
@@ -3142,7 +3331,13 @@ def _toml_value(value: Any) -> str:
     raise ValueError(f"Unsupported TOML value type: {type(value).__name__}")
 
 
-def _toml_dumps(value: Any) -> str:
+def structured_to_toml(value: Any) -> str:
+    """Serialize a dictionary to TOML text without Markdown or file I/O.
+
+    The same JSON-compatible, finite, non-null subset as markdown_to_toml
+    is supported. Nested dictionaries use inline tables. Mapping keys
+    must be strings. Date/time values and TOML comments are not generated.
+    """
     if not isinstance(value, dict):
         raise ValueError("TOML document root must be a mapping")
     lines = []
@@ -3179,7 +3374,7 @@ def toml_to_markdown(content: str, title: str = "TOML") -> str:
 
 def markdown_to_toml(content: str) -> str:
     """Convert canonical structured Markdown to deterministic TOML text."""
-    return _toml_dumps(markdown_to_structured(content))
+    return structured_to_toml(markdown_to_structured(content))
 
 
 def redis_snapshot_to_markdown(snapshot: Any, title: str = "Redis snapshot") -> str:
@@ -4778,8 +4973,11 @@ def _footnote_slug(ident: str) -> str:
     return slug or "note"
 
 
-def _collect_footnote_definitions(lines: list[str]) -> tuple[list[str], dict[str, str]]:
+def _collect_footnote_definitions(lines: list[str], kept_indices: list[int]) -> tuple[list[str], dict[str, str]]:
     """Strip ``[^id]:`` definitions (except inside fences); first id wins.
+
+    ``kept_indices`` receives the index in ``lines`` of each kept line, so the caller can map a kept line back
+    to its source line (``markdown_to_html(heading_ids=True)`` finds a heading's anchor by its source line).
 
     Indented (2+ spaces or a tab) lines immediately after a definition are
     continuations. A blank line or a non-indented line ends the note.
@@ -4798,10 +4996,12 @@ def _collect_footnote_definitions(lines: list[str]) -> tuple[list[str], dict[str
             elif line.startswith(in_fence):
                 in_fence = None
             kept.append(line)
+            kept_indices.append(i)
             i += 1
             continue
         if in_fence:
             kept.append(line)
+            kept_indices.append(i)
             i += 1
             continue
         match = _FOOTNOTE_DEF_RE.match(line)
@@ -4824,6 +5024,7 @@ def _collect_footnote_definitions(lines: list[str]) -> tuple[list[str], dict[str
                 defs[ident] = " ".join(p for p in parts if p).strip()
             continue
         kept.append(line)
+        kept_indices.append(i)
         i += 1
     return kept, defs
 
@@ -4921,6 +5122,8 @@ def _alert_aside_html(
     body_markdown: str,
     fold: str = "",
     render_inline,
+    heading_context: tuple[dict, list] | None = None,
+    body_positions: list | None = None,
 ) -> str:
     kind_slug = kind.lower()
     kind_token = html_module.escape(kind.upper(), quote=True)
@@ -4942,7 +5145,10 @@ def _alert_aside_html(
     ]
     body = body_markdown.strip("\n")
     if body.strip():
-        body_html = markdown_to_html(body).rstrip("\n")
+        if heading_context is None:
+            body_html = markdown_to_html(body).rstrip("\n")
+        else:
+            body_html = _render_alert_body_with_heading_ids(body_markdown, heading_context, body_positions).rstrip("\n")
         if body_html:
             parts.append(body_html)
     parts.append("</aside>")
@@ -4954,14 +5160,19 @@ def _consume_blockquote_alert(
     start: int,
     info: dict[str, str],
     render_inline,
+    positions: list | None = None,
+    heading_context: tuple[dict, list] | None = None,
 ) -> tuple[str, int]:
     i = start + 1
     body_lines: list[str] = []
+    body_positions: list = []
     while i < len(lines):
         unquoted = _unquote_blockquote_line(lines[i])
         if unquoted is None:
             break
         body_lines.append(unquoted)
+        if positions is not None:
+            body_positions.append(positions[i])
         i += 1
     html = _alert_aside_html(
         flavor=info["flavor"],
@@ -4970,6 +5181,8 @@ def _consume_blockquote_alert(
         body_markdown="\n".join(body_lines),
         fold=info["fold"],
         render_inline=render_inline,
+        heading_context=heading_context,
+        body_positions=body_positions,
     )
     return html, i
 
@@ -4981,12 +5194,15 @@ def _consume_colon_alert(
     flavor: str,
     kind: str,
     render_inline,
+    positions: list | None = None,
+    heading_context: tuple[dict, list] | None = None,
 ) -> tuple[str, int]:
     i = start + 1
     body_lines: list[str] = []
     while i < len(lines) and not _COLON_CONTAINER_CLOSE_RE.match(lines[i]):
         body_lines.append(lines[i])
         i += 1
+    body_positions = positions[start + 1:i] if positions is not None else None
     if i < len(lines) and _COLON_CONTAINER_CLOSE_RE.match(lines[i]):
         i += 1
     title = kind.upper()
@@ -4996,6 +5212,8 @@ def _consume_colon_alert(
         title=title,
         body_markdown="\n".join(body_lines),
         render_inline=render_inline,
+        heading_context=heading_context,
+        body_positions=body_positions,
     )
     return html, i
 
@@ -5043,7 +5261,17 @@ def _is_table_separator(line: str) -> bool:
     cells = _split_table_row(line)
     if not cells:
         return False
-    return all(_TABLE_SEP_CELL_RE.match(cell.replace(" ", "")) for cell in cells)
+    cell_re = _TABLE_ALIGN_CELL_RE if _TABLE_ALIGNMENT.get() else _TABLE_SEP_CELL_RE
+    return all(cell_re.match(cell.replace(" ", "")) for cell in cells)
+
+
+def _table_alignments(line: str) -> list[str]:
+    """``left`` / ``center`` / ``right`` / ``""`` for each delimiter cell (``:--`` / ``:-:`` / ``--:`` / ``---``)."""
+    aligns = []
+    for cell in _split_table_row(line):
+        left, right = cell.startswith(":"), cell.endswith(":")
+        aligns.append("center" if left and right else "left" if left else "right" if right else "")
+    return aligns
 
 
 def _is_table_start(lines: list[str], index: int) -> bool:
@@ -5074,12 +5302,15 @@ def _table_html(
     headers: list[str],
     rows: list[list[str]],
     render_inline,
+    aligns: list[str] | None = None,
 ) -> str:
     width = len(headers)
+    styles = [f' style="text-align:{align}"' if align else "" for align in aligns or []]
+    styles += [""] * (width - len(styles))
 
     def row_html(tag: str, cells: list[str]) -> str:
         padded = list(cells[:width]) + [""] * (width - min(len(cells), width))
-        inner = "".join(f"<{tag}>{render_inline(cell)}</{tag}>" for cell in padded)
+        inner = "".join(f"<{tag}{style}>{render_inline(cell)}</{tag}>" for cell, style in zip(padded, styles))
         return f"<tr>{inner}</tr>"
 
     parts = ["<table>", "<thead>", row_html("th", headers), "</thead>", "<tbody>"]
@@ -5108,11 +5339,13 @@ def _consume_table(
             or _HR_RE.match(line)
             or _unquote_blockquote_line(line) is not None
             or _is_alert_block_open(line)
+            or _caption_line(lines, i, "table") is not None
         ):
             break
         rows.append(_split_table_row(line))
         i += 1
-    return _table_html(headers, rows, render_inline), i
+    aligns = _table_alignments(lines[start + 1]) if _TABLE_ALIGNMENT.get() else None
+    return _table_html(headers, rows, render_inline, aligns), i
 
 
 def _consume_blockquote(
@@ -5156,13 +5389,234 @@ def _consume_blockquote(
     return "\n".join(parts), i
 
 
+_DEFINITION_LISTS: contextvars.ContextVar[bool] = contextvars.ContextVar("markdown_definition_lists", default=False)
+_BRACKETED_SPANS: contextvars.ContextVar[bool] = contextvars.ContextVar("markdown_bracketed_spans", default=False)
+_SPAN_TONES = ("neutral", "accent", "info", "success", "warning", "danger")
+_SPAN_TONE = "|".join(_SPAN_TONES)
+# [text]{.tone}, [text]{.badge}, [text]{.badge .tone} or [text]{.tone .badge}; any other class or attribute stays text.
+_INLINE_SPAN_TOKEN_RE = re.compile(
+    _INLINE_HTML_TOKEN_RE.pattern
+    + rf"|(?P<span>(?<![!\]])\[(?!\^)(?P<span_text>[^\[\]\n]+)\]\{{[ \t]*(?:\.(?P<span_badge>badge)(?:[ \t]+\.(?P<span_tone>{_SPAN_TONE}))?"
+    + rf"|\.(?P<span_tone_first>{_SPAN_TONE})(?:[ \t]+\.(?P<span_badge_last>badge))?)[ \t]*\}})"
+)
+_INLINE_MARKS: contextvars.ContextVar[bool] = contextvars.ContextVar("markdown_inline_marks", default=False)
+# Each pair needs a non-space just inside both delimiters and no third delimiter character next to it.
+# A pair is a compiled pattern and the tag it wraps its content in; ^sup^ and ~sub~ also refuse content with a space or
+# non-ASCII punctuation.
+_INLINE_MARK_RES = (
+    (re.compile(r"(?<!\+)\+\+(?=[^\s+])([^\n]*?[^\s+])\+\+(?!\+)"), "kbd"),
+    (re.compile(r"(?<!=)==(?=[^\s=])((?:[^=\n]|=(?!=))*[^\s=])==(?!=)"), "mark"),
+    (re.compile(r"\^([^\s^\[\]]+)\^"), "sup"),
+    (re.compile(r"(?<!~)~([^\s~]+)~(?!~)"), "sub"),
+)
+
+
+def _script_content_allowed(content: str) -> bool:
+    """Whether ^…^ / ~…~ content holds no whitespace (Unicode category Z*, any script) and no non-ASCII punctuation
+    (category P* above U+007F, such as 、。「」・). ASCII punctuation is allowed, so x^(n)^, x^a.b^, 10^2.5^, x^a_b^ and
+    e^-t/τ^ are one token each, as in Pandoc, which forbids only spaces inside ^…^ and ~…~. Without this,
+    e^(−1)、e^(−1/2) pairs the ^ after the first exponent with the ^ before the second and swallows the text between them."""
+    # Whitespace is also kept out by the patterns above; Z* is checked here so the rule reads whole. The content is
+    # already HTML-escaped, but &lt; &gt; &amp; are ASCII, which this rule allows, so no unescaping is needed.
+    return all(unicodedata.category(char)[0] != "Z" and not (ord(char) > 127 and unicodedata.category(char)[0] == "P")
+               for char in content)
+
+
+def _inline_mark_html(match: re.Match[str], tag: str) -> str:
+    """The marked HTML of one pair, or the pair unchanged when a sup/sub content is refused."""
+    content = match.group(1)
+    if tag in ("sup", "sub") and not _script_content_allowed(content):
+        return match.group(0)
+    return f"<{tag}>{content}</{tag}>"
+# The document's abbreviations as (pattern, {term: title}), or None when the option is off or nothing is defined.
+_ABBREVIATIONS: contextvars.ContextVar[tuple[re.Pattern[str], dict[str, str]] | None] = contextvars.ContextVar(
+    "markdown_abbreviations", default=None)
+_ABBREVIATION_DEF_RE = re.compile(r"^\*\[([^\]\s](?:[^\]\n]*[^\]\s])?)\]:[ \t]*(\S.*?)[ \t]*$")
+_PLACEHOLDER_SPLIT_RE = re.compile(r"(\x00PH\d+\x00)")
+
+
+def _take_abbreviations(content: str) -> tuple[str, dict[str, str]]:
+    """Drop ``*[TERM]: title`` lines outside fenced code and return the rest with ``{term: title}`` (first one wins)."""
+    kept: list[str] = []
+    found: dict[str, str] = {}
+    fence = None
+    for line in content.splitlines():
+        match = _ABBREVIATION_DEF_RE.match(line) if fence is None else None
+        fence, _, _ = _advance_fence(fence, line)
+        if match:
+            found.setdefault(match.group(1), match.group(2))
+            continue
+        kept.append(line)
+    return ("\n".join(kept) if found else content), found
+
+
+def _abbreviation_pattern(terms: Iterable[str]) -> re.Pattern[str]:
+    """Longest term first; an ASCII word character at a term's edge must not touch another one."""
+    parts = []
+    for term in sorted(terms, key=lambda term: (-len(term), term)):
+        before = r"(?<![A-Za-z0-9_])" if re.match(r"[A-Za-z0-9_]", term) else ""
+        after = r"(?![A-Za-z0-9_])" if re.search(r"[A-Za-z0-9_]$", term) else ""
+        parts.append(before + re.escape(term) + after)
+    return re.compile("|".join(parts))
+_IMAGE_FIGURES: contextvars.ContextVar[bool] = contextvars.ContextVar("markdown_image_figures", default=False)
+# The document's caption labels and running numbers {"table": [label, count], "figure": [label, count]}, or None when off.
+_CAPTIONS: contextvars.ContextVar[dict[str, list] | None] = contextvars.ContextVar("markdown_captions", default=None)
+_CAPTION_RE = re.compile(r"^(Table|Figure):[ \t]+(\S.*?)[ \t]*$")
+_CAPTION_LABELS = {"table": "表", "figure": "図"}
+
+
+def _caption_line(lines: list[str], index: int, kind: str) -> str | None:
+    """The text of a ``Table: …`` / ``Figure: …`` caption line at ``index`` when captions are on, else None."""
+    if _CAPTIONS.get() is None or index >= len(lines):
+        return None
+    match = _CAPTION_RE.match(lines[index])
+    return match.group(2) if match and match.group(1).lower() == kind else None
+
+
+def _caption_prefix(kind: str) -> str:
+    """Next ``表1`` / ``Figure 2.`` style prefix of a series: a label ending in ASCII gets a space and a period."""
+    entry = _CAPTIONS.get()[kind]
+    entry[1] += 1
+    label = entry[0]
+    if label[-1].isascii():
+        return html_module.escape(f"{label} {entry[1]}. ")
+    return html_module.escape(f"{label}{entry[1]}\u3000")
+
+
+def _image_figure_html(para: list[str]) -> str | None:
+    """``<figure>`` for a one-line paragraph that is exactly one titled inline image with a safe URL, else None."""
+    match = _INLINE_IMAGE_RE.fullmatch(para[0].strip()) if len(para) == 1 else None
+    if match is None or not match.group(3):
+        return None
+    image = markdown_image_to_html(match.group(0))
+    if not image.startswith("<img "):
+        return None
+    return f"<figure>{image}<figcaption>{_escape_html_text(match.group(3))}</figcaption></figure>"
+_RUBY: contextvars.ContextVar[bool] = contextvars.ContextVar("markdown_ruby", default=False)
+# {base|reading}: both non-empty, no space at either end; {: …}, {#…} and {.…} are attribute lists, never ruby.
+_RUBY_RE = re.compile(r"\{(?![:#.\s])([^{}|\n\x00]*[^{}|\s\x00])\|(?!\s)([^{}|\n\x00]*[^{}|\s\x00])\}")
+_DEFINITION_RE = re.compile(r"^:[ \t]+(\S.*)$")
+_TABLE_ALIGNMENT: contextvars.ContextVar[bool] = contextvars.ContextVar("markdown_table_alignment", default=False)
+_TABLE_ALIGN_CELL_RE = re.compile(r"^:?-+:?$")
+
+
 def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = False,
-                     fence_renderers: Mapping[str, Callable[[str], str]] | None = None) -> str:
+                     fence_renderers: Mapping[str, Callable[[str], str]] | None = None,
+                     heading_ids: bool = False, reserved_ids: Iterable[str] = (),
+                     definition_lists: bool = False, table_alignment: bool = False, bracketed_spans: bool = False, inline_marks: bool = False, abbreviations: bool = False, image_figures: bool = False, ruby: bool = False,
+                     captions: bool = False, caption_labels: Mapping[str, str] | None = None) -> str:
     """Conservatively convert a Markdown *subset* to HTML.
 
-    Opt-in modes for trusted input (both off by default; the default output is
+    Opt-in modes (all off by default; the default output is
     unchanged and escapes every ``<``):
 
+    - ``definition_lists=True``: a term line followed directly by one or more
+      ``: definition`` lines (a colon and a space or tab, no indent) becomes
+      ``<dl><dt>term</dt><dd>definition</dd></dl>``; consecutive such groups,
+      with or without blank lines between them, share one ``<dl>``. Term and
+      definition text get the same inline rendering as a paragraph. The term
+      must start its own block (after a blank line or another block), because
+      a line inside a paragraph stays part of that paragraph. One term per
+      ``<dt>``, one line per ``<dd>``; a definition has no continuation lines
+      or nested blocks. A ``: text`` line with no term above it stays a
+      paragraph. The option also applies inside alert bodies and to the
+      Markdown runs of ``raw_html=True``; it does not change headings or ids.
+    - ``table_alignment=True``: a pipe table's delimiter row may use GFM's
+      alignment colons with one or more hyphens per cell (``:--`` left,
+      ``:-:`` center, ``--:`` right, ``-`` / ``---`` none), and every ``<th>``
+      / ``<td>`` of an aligned column gets ``style="text-align:left"`` /
+      ``center`` / ``right``. A column without colons gets no attribute, so a
+      table that already rendered (3+ hyphens, no colons) is unchanged.
+      Without the option a delimiter cell needs 3+ hyphens and colons are not
+      emitted, so ``|:--|:-:|--:|`` stays paragraph text as before. Cells past
+      the header width are dropped and missing cells are padded as before;
+      delimiter cells past the header width are ignored. The option also
+      applies inside alert bodies and to the Markdown runs of
+      ``raw_html=True``.
+    - ``bracketed_spans=True``: ``[text]{.tone}`` becomes
+      ``<span class="md-tone md-tone-TONE">text</span>`` and ``[text]{.badge .tone}``
+      (either order) becomes ``<span class="md-badge md-tone-TONE">text</span>``;
+      ``[text]{.badge}`` alone is ``<span class="md-badge">``. The tones are
+      ``neutral``, ``accent``, ``info``, ``success``, ``warning``,
+      ``danger``. Only these classes, written as ``.name`` separated by spaces
+      or tabs, at most one tone and one ``badge``, are accepted; any other
+      class, id, attribute or duplicate leaves the whole ``[…]{…}`` as text.
+      The text gets inline rendering (emphasis, code, links; everything
+      escaped) and cannot start with ``^`` (footnote references stay) or
+      contain ``[``, ``]`` or a line break. A preceding ``!`` or ``]`` keeps it
+      literal. Code spans are untouched. Heading ids and
+      ``table_of_contents()`` still slug the raw heading text, so they agree;
+      the option can be combined with ``heading_ids=True``. With
+      ``attr_list=True`` a heading's trailing ``{…}`` stays its IAL. Style the
+      classes with ``span_stylesheet()``. The option also applies inside alert
+      bodies and to the Markdown runs of ``raw_html=True``.
+    - ``abbreviations=True``: a line ``*[HTML]: HyperText Markup Language``
+      (at the start of the line, outside fenced code, anywhere in the
+      document) defines an abbreviation and is removed from the output; every
+      occurrence of the term in text then becomes
+      ``<abbr title="HyperText Markup Language">HTML</abbr>``. Terms are
+      case-sensitive and matched longest first; a term edge that is an ASCII
+      letter, digit or ``_`` must not touch another one (``HTMLX`` is not
+      ``HTML``), while other characters such as Japanese need no boundary
+      (``HTMLを`` matches). The first definition of a term wins. Code spans,
+      links, images, ``<…>`` autolinks and footnote references are untouched
+      (a bare URL is plain text, so a term inside it matches); headings get
+      ``<abbr>`` but their ids and ``table_of_contents()`` do not change.
+      Removing a definition line joins the lines around it as if it was not
+      there; a definition line inside a raw HTML block is also taken. With no
+      definition the output is unchanged. The option also applies inside alert
+    - ``image_figures=True``: a paragraph that is a single line holding exactly
+      one inline image with a title, ``![alt](src "caption")``, and nothing else
+      (surrounding spaces aside), becomes
+      ``<figure><img src alt title /><figcaption>caption</figcaption></figure>``.
+      The ``<img>`` is the same tag as before (the title attribute stays), and
+      the caption is the title as escaped plain text. An image without a
+      title, with other text or a second image beside it, inside a link, a
+      reference image ``![alt][ref]``, or one whose URL is refused stays in its
+      ``<p>`` as before. List items, table cells, headings and quotes are not
+      paragraphs and are unchanged. The option also applies inside alert
+      bodies and to the Markdown runs of ``raw_html=True``.
+    - ``inline_marks=True``: ``++Ctrl+S++`` becomes ``<kbd>Ctrl+S</kbd>``,
+      ``==text==`` ``<mark>text</mark>``, ``x^2^`` ``x<sup>2</sup>`` and ``H~2~O``
+      ``H<sub>2</sub>O``. Each pair needs a non-space character just inside both
+      delimiters, stays on one line and is not touching a third delimiter
+      character (so ``+++``, ``===`` and ``~~strike~~`` keep their old meaning);
+      ``==…==`` cannot contain ``==``, and ``^…^`` / ``~…~`` cannot contain spaces
+      (``^…^`` not ``[`` or ``]`` either, so an undefined ``[^1]`` stays literal).
+      The marks nest with ``**`` / ``*`` / ``~~`` and are applied after them.
+      Code spans, links, images and footnote references are untouched; an
+      unmatched delimiter stays text. A bare URL is plain text, so a ``~…~`` /
+      ``^…^`` pair inside one is read as a mark. The option also applies inside
+      alert bodies and to the Markdown runs of ``raw_html=True``.
+    - ``ruby=True``: ``{漢字|かんじ}`` becomes ``<ruby>漢字<rt>かんじ</rt></ruby>``.
+      Base and reading are one line each, non-empty, with no space at either
+      end and no ``{``, ``}`` or ``|`` inside; both are escaped plain text (no
+      inline Markdown inside, though the whole ``<ruby>`` can sit inside
+      ``**…**``). Braces that start with ``{:``, ``{#`` or ``{.`` (attribute
+      lists) are never ruby, and code spans, links and images are untouched.
+      A table row splits on ``|`` before inline rendering, so ruby cannot be
+      written inside a table cell. Heading ids and ``table_of_contents()``
+      still slug the raw heading text, so they agree. The option also applies
+      inside alert bodies and to the Markdown runs of ``raw_html=True``.
+    - ``captions=True``: numbered captions. A ``Table: text`` line right after a
+      pipe table (no blank line) becomes its ``<caption>表1　text</caption>``;
+      a ``Figure: text`` line right after a block of exactly one inline image
+      line (which starts its own block), or right after a fence that a
+      ``fence_renderers`` renderer drew, wraps it in
+      ``<figure>…<figcaption>図1　text</figcaption></figure>``. Tables and
+      figures are numbered separately, in document order, across alert bodies
+      and the Markdown runs of ``raw_html=True``. The caption text
+      gets inline rendering. ``caption_labels`` replaces the ``表`` / ``図``
+      labels (keys ``"table"`` / ``"figure"``, non-empty strings, escaped); a
+      label ending in an ASCII character is written ``Table 1. text``, any other
+      ``表1　text`` (an ideographic space). A caption line anywhere else, a
+      lowercase ``table:``, or ``Table:`` with no text stays an ordinary
+      paragraph line, and a ``Table:`` line is never read as a table row. An
+      image whose URL is refused, an image with other text on its line, and
+      a plain code block take no ``Figure:`` caption. With
+      ``image_figures=True`` as well, a ``Figure:`` line wins: the image becomes
+      a numbered figure (its title stays the ``<img>`` title).
+      ``caption_labels`` without ``captions=True`` raises ``ValueError``.
     - ``raw_html=True``: block-level HTML passes through as written (CommonMark
       HTML blocks: ``<script>`` / ``<style>`` / ``<pre>`` / ``<textarea>`` up to
       their closing tag, other block tags such as ``<div>`` / ``<p>`` /
@@ -5178,6 +5632,27 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
       those attributes to its first tag, and an ATX heading may end with
       ``{#id .class}`` or ``{: #id}`` (Python-Markdown's ``attr_list`` for
       blocks and headings). Lines that do not parse stay text.
+    - ``heading_ids=True``: every ATX heading that ``markdown_to_html`` renders gets
+      ``id="<slug>"``, and ``table_of_contents()`` lists exactly those headings with the same
+      slugs in the same order (same slugging, same duplicate suffixes: ``a``, ``a``, ``a-1`` →
+      ``a``, ``a-1``, ``a-1-1``), so a table of contents links to each rendered heading. Both read
+      the headings through one scan, ``_heading_anchors``, which follows this renderer: headings in
+      fenced code, in ``:::details`` containers, in plain blockquotes, indented by spaces, or
+      written as a bare ``#`` are not headings; headings inside HTML comments and in alert bodies
+      (``> [!NOTE]``, ``:::note``, ``:::message``) are. Known limit of duplicate numbering: suffixes
+      are numbered in the order of the earlier table of contents, not in document order. The headings
+      that earlier table of contents listed are numbered first; a rendered heading it did not list
+      (inside an HTML comment, or in a ``> [!NOTE]`` alert body) then takes the next free suffix,
+      even when it comes earlier in the document. So a later heading can have the smaller suffix,
+      for example ``<!--\n## a\n-->\n# a`` gives ``a-1`` for the heading in the comment and ``a`` for
+      ``# a``. Ids that were already assigned before the alignment never change.
+      Setext headings are not rendered by either.
+      With ``raw_html=True``, use the same HTML block boundaries as rendering,
+      including nested ``markdown="1"`` containers. Raw HTML is left intact;
+      generated ids skip empty slugs and reserve literal raw HTML ids and
+      ``reserved_ids`` (e.g. enclosing page ids). Pass the same options to
+      ``table_of_contents``. Ids emitted by fence callbacks are the caller's
+      responsibility. ``attr_list`` remains incompatible (``ValueError``).
 
     ``fence_renderers`` optionally maps an exact fence language to a trusted
     caller-provided HTML renderer, for example ascii_artist's flow_fence_html.
@@ -5260,14 +5735,120 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
         if (not isinstance(language, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.+-]*", language)
                 or not callable(renderer)):
             raise ValueError("fence_renderers requires language names and callable renderers")
+    if heading_ids and attr_list:
+        raise ValueError("heading_ids cannot be combined with attr_list")
+    if caption_labels is not None and not captions:
+        raise ValueError("caption_labels requires captions=True")
+    if captions:
+        labels = dict(_CAPTION_LABELS)
+        for kind, label in dict(caption_labels or {}).items():
+            if kind not in labels or not isinstance(label, str) or not label.strip():
+                raise ValueError('caption_labels takes non-empty "table" / "figure" labels')
+            labels[kind] = label.strip()
+        # One numbering for the whole document, like definition_lists below.
+        token = _CAPTIONS.set({kind: [label, 0] for kind, label in labels.items()})
+        try:
+            return markdown_to_html(content, raw_html=raw_html, attr_list=attr_list, fence_renderers=fence_renderers,
+                                    heading_ids=heading_ids, reserved_ids=reserved_ids,
+                                    definition_lists=definition_lists, table_alignment=table_alignment,
+                                    bracketed_spans=bracketed_spans,
+                                    ruby=ruby, inline_marks=inline_marks, abbreviations=abbreviations,
+                                    image_figures=image_figures)
+        finally:
+            _CAPTIONS.reset(token)
+    if ruby:
+        # One flag for the whole document, like definition_lists below.
+        token = _RUBY.set(True)
+        try:
+            return markdown_to_html(content, raw_html=raw_html, attr_list=attr_list, fence_renderers=fence_renderers,
+                                    heading_ids=heading_ids, reserved_ids=reserved_ids,
+                                    definition_lists=definition_lists, table_alignment=table_alignment,
+                                    bracketed_spans=bracketed_spans,
+                                    inline_marks=inline_marks, abbreviations=abbreviations,
+                                    image_figures=image_figures,
+                                    captions=captions, caption_labels=caption_labels)
+        finally:
+            _RUBY.reset(token)
+    if image_figures:
+        # One flag for the whole document, like definition_lists below.
+        token = _IMAGE_FIGURES.set(True)
+        try:
+            return markdown_to_html(content, raw_html=raw_html, attr_list=attr_list, fence_renderers=fence_renderers,
+                                    heading_ids=heading_ids, reserved_ids=reserved_ids,
+                                    definition_lists=definition_lists, table_alignment=table_alignment,
+                                    bracketed_spans=bracketed_spans,
+                                    inline_marks=inline_marks, abbreviations=abbreviations)
+        finally:
+            _IMAGE_FIGURES.reset(token)
+    if abbreviations:
+        # One set of definitions for the whole document, like definition_lists below.
+        content, found = _take_abbreviations(content)
+        token = _ABBREVIATIONS.set((_abbreviation_pattern(found), found) if found else None)
+        try:
+            return markdown_to_html(content, raw_html=raw_html, attr_list=attr_list, fence_renderers=fence_renderers,
+                                    heading_ids=heading_ids, reserved_ids=reserved_ids,
+                                    definition_lists=definition_lists, table_alignment=table_alignment,
+                                    bracketed_spans=bracketed_spans, inline_marks=inline_marks)
+        finally:
+            _ABBREVIATIONS.reset(token)
+    if inline_marks:
+        # One flag for the whole document, like definition_lists below.
+        token = _INLINE_MARKS.set(True)
+        try:
+            return markdown_to_html(content, raw_html=raw_html, attr_list=attr_list, fence_renderers=fence_renderers,
+                                    heading_ids=heading_ids, reserved_ids=reserved_ids,
+                                    definition_lists=definition_lists, table_alignment=table_alignment,
+                                    bracketed_spans=bracketed_spans)
+        finally:
+            _INLINE_MARKS.reset(token)
+    if bracketed_spans:
+        # One flag for the whole document, like definition_lists below.
+        token = _BRACKETED_SPANS.set(True)
+        try:
+            return markdown_to_html(content, raw_html=raw_html, attr_list=attr_list, fence_renderers=fence_renderers,
+                                    heading_ids=heading_ids, reserved_ids=reserved_ids,
+                                    definition_lists=definition_lists, table_alignment=table_alignment)
+        finally:
+            _BRACKETED_SPANS.reset(token)
+    if table_alignment:
+        # One flag for the whole document, like definition_lists below.
+        token = _TABLE_ALIGNMENT.set(True)
+        try:
+            return markdown_to_html(content, raw_html=raw_html, attr_list=attr_list, fence_renderers=fence_renderers,
+                                    heading_ids=heading_ids, reserved_ids=reserved_ids,
+                                    definition_lists=definition_lists)
+        finally:
+            _TABLE_ALIGNMENT.reset(token)
+    if definition_lists:
+        # One flag for the whole document: alert bodies and the Markdown runs between raw HTML blocks render it again.
+        token = _DEFINITION_LISTS.set(True)
+        try:
+            return markdown_to_html(content, raw_html=raw_html, attr_list=attr_list, fence_renderers=fence_renderers,
+                                    heading_ids=heading_ids, reserved_ids=reserved_ids)
+        finally:
+            _DEFINITION_LISTS.reset(token)
+    heading_slugs = ({position: slug for position, _level, _title, slug in
+                      _heading_anchors(content, raw_html=raw_html, reserved_ids=reserved_ids)}
+                     if heading_ids else None)
     if raw_html or attr_list:
         return _markdown_to_html_blocks(content, raw_html=raw_html, attr_list=attr_list,
-                                        fence_renderers=renderers)
+                                        fence_renderers=renderers, heading_slugs=heading_slugs)
+    context = None if heading_slugs is None else (heading_slugs, list(range(len(content.splitlines()))))
+    return _markdown_to_html_run(content, renderers, context)
+
+
+def _markdown_to_html_run(content: str, renderers: Mapping[str, Callable[[str], str]],
+                          context: tuple[dict, list] | None = None) -> str:
+    """Render a Markdown run with optional document-wide heading positions."""
     # Sanitize before all parsing paths, including fenced code: html.escape
     # leaves NUL intact, and input must not forge internal NUL placeholders.
+    heading_slugs, line_positions = context if context is not None else (None, None)
     content = content.replace("\x00", "\ufffd")
     source_lines = content.splitlines()
-    lines, footnote_defs = _collect_footnote_definitions(source_lines)
+    source_index: list[int] = []
+    lines, footnote_defs = _collect_footnote_definitions(source_lines, source_index)
+    positions = line_positions if line_positions is None else [line_positions[k] for k in source_index]
+    heading_context = None if heading_slugs is None else (heading_slugs, positions)
     footnote_order: list[str] = []
     footnote_ref_seen: set[str] = set()
     out: list[str] = []
@@ -5305,18 +5886,37 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
                 return stash(f"<code>{_escape_html_text(token[1:-1])}</code>")
             if match.lastgroup == "image":
                 return stash(markdown_image_to_html(token))
+            if match.lastgroup == "span":
+                tone = match.group("span_tone") or match.group("span_tone_first")
+                badge = match.group("span_badge") or match.group("span_badge_last")
+                classes = ["md-badge" if badge else "md-tone"] + ([f"md-tone-{tone}"] if tone else [])
+                return stash(f'<span class="{" ".join(classes)}">{render_inline(match.group("span_text"))}</span>')
             return stash(markdown_link_to_html(token))
 
-        text = _INLINE_HTML_TOKEN_RE.sub(render_token, text)
+        token_re = _INLINE_SPAN_TOKEN_RE if _BRACKETED_SPANS.get() else _INLINE_HTML_TOKEN_RE
+        text = token_re.sub(render_token, text)
         text = _ANGLE_URL_RE.sub(
             lambda m: stash(_angle_autolink_html(m.group(1))),
             text,
         )
         text = _FOOTNOTE_REF_RE.sub(replace_footnote, text)
+        if _RUBY.get():
+            text = _RUBY_RE.sub(lambda m: stash(f"<ruby>{_escape_html_text(m.group(1))}<rt>{_escape_html_text(m.group(2))}</rt></ruby>"),
+                                text)
+        defined = _ABBREVIATIONS.get()
+        if defined is not None:
+            pattern, titles = defined
+            text = "".join(part if index % 2 else pattern.sub(
+                lambda m: stash(f'<abbr title="{html_module.escape(titles[m.group()], quote=True)}">'
+                                f"{_escape_html_text(m.group())}</abbr>"), part)
+                for index, part in enumerate(_PLACEHOLDER_SPLIT_RE.split(text)))
         text = _escape_html_text(text)
         text = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", text)
         text = re.sub(r"(?<!\*)\*([^*]+)\*(?!\*)", r"<em>\1</em>", text)
         text = _STRIKETHROUGH_RE.sub(r"<del>\1</del>", text)
+        if _INLINE_MARKS.get():
+            for mark_re, mark_html in _INLINE_MARK_RES:
+                text = mark_re.sub(lambda match, tag=mark_html: _inline_mark_html(match, tag), text)
         for index, snippet in enumerate(placeholders):
             text = text.replace(f"\x00PH{index}\x00", snippet)
         return text
@@ -5409,6 +6009,30 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
             return True
         return False
 
+    def term_at(index: int) -> bool:
+        """A term line: it starts a paragraph and the next line is a ``: definition`` line."""
+        return (index + 1 < len(lines) and not paragraph_interrupt(index) and not _DEFINITION_RE.match(lines[index])
+                and bool(_DEFINITION_RE.match(lines[index + 1])))
+
+    def consume_definition_list(start: int) -> tuple[str, int]:
+        parts = ["<dl>"]
+        index = start
+        while True:
+            parts.append(f"<dt>{render_inline(lines[index].strip())}</dt>")
+            index += 1
+            while index < len(lines) and _DEFINITION_RE.match(lines[index]):
+                parts.append(f"<dd>{render_inline(_DEFINITION_RE.match(lines[index]).group(1).strip())}</dd>")
+                index += 1
+            following = index
+            while following < len(lines) and not lines[following].strip():
+                following += 1
+            if following < len(lines) and term_at(following):
+                index = following
+                continue
+            break
+        parts.append("</dl>")
+        return "\n".join(parts), index
+
     while i < len(lines):
         line = lines[i]
         fence = _FENCE_RE.match(line)
@@ -5428,6 +6052,10 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
                 rendered = renderer("\n".join(body))
                 if not isinstance(rendered, str):
                     raise TypeError("fence renderer must return HTML text")
+                caption = _caption_line(lines, i + 1, "figure")
+                if caption is not None:
+                    rendered = f"<figure>{rendered}<figcaption>{_caption_prefix('figure')}{render_inline(caption)}</figcaption></figure>"
+                    i += 1
                 out.append(rendered)
             else:
                 code = _escape_html_text("\n".join(body))
@@ -5441,7 +6069,9 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
             close_list()
             level = len(heading.group(1))
             title = render_inline(heading.group(2).strip())
-            out.append(f"<h{level}>{title}</h{level}>")
+            slug = heading_slugs.get(positions[i]) if heading_slugs is not None else None
+            anchor = f' id="{html_module.escape(slug, quote=True)}"' if slug is not None else ""
+            out.append(f"<h{level}{anchor}>{title}</h{level}>")
             i += 1
             continue
 
@@ -5454,7 +6084,7 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
         alert_info = _blockquote_alert_info(line)
         if alert_info:
             close_list()
-            html, i = _consume_blockquote_alert(lines, i, alert_info, render_inline)
+            html, i = _consume_blockquote_alert(lines, i, alert_info, render_inline, positions, heading_context)
             out.append(html)
             continue
 
@@ -5467,6 +6097,8 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
                 flavor="qiita",
                 kind=qiita_kind,
                 render_inline=render_inline,
+                positions=positions,
+                heading_context=heading_context,
             )
             out.append(html)
             continue
@@ -5480,6 +6112,8 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
                 flavor="zenn",
                 kind=zenn_kind,
                 render_inline=render_inline,
+                positions=positions,
+                heading_context=heading_context,
             )
             out.append(html)
             continue
@@ -5500,6 +6134,10 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
         if _is_table_start(lines, i):
             close_list()
             html, i = _consume_table(lines, i, render_inline)
+            caption = _caption_line(lines, i, "table")
+            if caption is not None:
+                html = f"<table>\n<caption>{_caption_prefix('table')}{render_inline(caption)}</caption>" + html.removeprefix("<table>")
+                i += 1
             out.append(html)
             continue
 
@@ -5516,12 +6154,28 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
             i += 1
             continue
 
+        if _DEFINITION_LISTS.get() and term_at(i):
+            html, i = consume_definition_list(i)
+            out.append(html)
+            continue
+
         close_list()
+        caption = _caption_line(lines, i + 1, "figure")
+        image = _INLINE_IMAGE_RE.fullmatch(line.strip()) if caption is not None else None
+        image_html = markdown_image_to_html(image.group(0)) if image else ""
+        if image_html.startswith("<img "):
+            out.append(f"<figure>{image_html}<figcaption>{_caption_prefix('figure')}{render_inline(caption)}</figcaption></figure>")
+            i += 2
+            continue
         para = [line]
         i += 1
         while i < len(lines) and not paragraph_interrupt(i):
             para.append(lines[i])
             i += 1
+        figure = _image_figure_html(para) if _IMAGE_FIGURES.get() else None
+        if figure is not None:
+            out.append(figure)
+            continue
         rendered_para: list[str] = []
         for index, raw in enumerate(para):
             rendered_para.append(render_inline(raw.strip()))
@@ -5588,14 +6242,37 @@ def _with_block_attrs(html: str, parsed: dict[str, Any]) -> str:
     return f"{match.group('lead')}{attrs}{extra}>" + html[match.end():]
 
 
+class _RawHeadingIds(HTMLParser):
+    """Collect literal raw-block ids before allocating Markdown heading ids."""
+    def __init__(self, ids: set[str]) -> None:
+        super().__init__(convert_charrefs=True)
+        self.ids = ids
+
+    def handle_starttag(self, tag, attrs):
+        self.ids.update(value for name, value in attrs if name == "id" and value is not None)
+
+
 def _markdown_to_html_blocks(content: str, *, raw_html: bool, attr_list: bool,
-                             fence_renderers: Mapping[str, Callable[[str], str]] | None = None) -> str:
+                             fence_renderers: Mapping[str, Callable[[str], str]] | None = None,
+                             heading_slugs: dict | None = None, offset: int = 0,
+                             scan: tuple[list, set] | None = None) -> str:
     """``markdown_to_html`` with HTML blocks and/or block IALs (see its docstring)."""
     lines = content.replace("\x00", "\ufffd").splitlines()
     out: list[str] = []
     buf: list[str] = []
 
-    def render(md_lines: list[str]) -> str:
+    def raw(markup: str) -> None:
+        if scan is None:
+            out.append(markup)
+        else:
+            parser = _RawHeadingIds(scan[1])
+            parser.feed(markup)
+            parser.close()
+
+    def render(md_lines: list[str], start: int = 0) -> str:
+        if scan is not None:
+            scan[0].extend(_rendered_headings(md_lines, list(range(offset + start, offset + start + len(md_lines)))))
+            return ""
         # Source NULs are replaced above. These call-local markers keep trusted
         # producer HTML out of the ordinary text's entity rewriting.
         protected: list[str] = []
@@ -5611,7 +6288,8 @@ def _markdown_to_html_blocks(content: str, *, raw_html: bool, attr_list: bool,
 
         renderers = ({name: capture(renderer) for name, renderer in (fence_renderers or {}).items()}
                      if raw_html else fence_renderers)
-        html = markdown_to_html("\n".join(md_lines), fence_renderers=renderers).removesuffix("\n")
+        context = (heading_slugs, list(range(offset + start, offset + start + len(md_lines)))) if heading_slugs is not None else None
+        html = _markdown_to_html_run("\n".join(md_lines), renderers or {}, context).removesuffix("\n")
         if raw_html:
             html = _keep_entities(html)
             # One substitution pass never interprets marker-like producer text.
@@ -5620,7 +6298,9 @@ def _markdown_to_html_blocks(content: str, *, raw_html: bool, attr_list: bool,
 
     def flush() -> None:
         if any(line.strip() for line in buf):
-            out.append(render(buf))
+            rendered = render(buf, i - len(buf))
+            if scan is None:
+                out.append(rendered)
         buf.clear()
 
     fence: str | None = None
@@ -5647,9 +6327,14 @@ def _markdown_to_html_blocks(content: str, *, raw_html: bool, attr_list: bool,
                                 break
                     j += 1
                 if j < len(lines):
+                    opening = _MARKDOWN_ATTR_RE.sub("", opener)
+                    if scan is not None:
+                        raw(opening)
                     inner = _markdown_to_html_blocks("\n".join(lines[i + 1:j]), raw_html=raw_html, attr_list=attr_list,
-                                                     fence_renderers=fence_renderers)
-                    out.append("\n".join(part for part in (_MARKDOWN_ATTR_RE.sub("", opener), inner.removesuffix("\n"), lines[j].strip()) if part))
+                                                     fence_renderers=fence_renderers, heading_slugs=heading_slugs,
+                                                     offset=offset + i + 1, scan=scan)
+                    if scan is None:
+                        out.append("\n".join(part for part in (opening, inner.removesuffix("\n"), lines[j].strip()) if part))
                     i = j + 1
                     continue
             j = i
@@ -5660,7 +6345,7 @@ def _markdown_to_html_blocks(content: str, *, raw_html: bool, attr_list: bool,
             else:
                 while j + 1 < len(lines) and lines[j + 1].strip():
                     j += 1
-            out.append("\n".join(lines[i:j + 1]))
+            raw("\n".join(lines[i:j + 1]))
             i = j + 1
             continue
         heading = _ATX_ATTR_HEADING_RE.match(line) if attr_list and fence is None else None
@@ -5767,6 +6452,43 @@ def alert_stylesheet() -> str:
         <style>{alert_stylesheet()}</style>
     """
     return _ALERT_STYLESHEET
+
+
+_SPAN_STYLESHEET = """\
+.md-tone, .md-badge { --md-tone: #57606a; }
+.md-tone { color: var(--md-tone); font-weight: 600; }
+.md-badge {
+  display: inline-block;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 0 0.5em;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  color: var(--md-tone);
+  font-size: 0.85em;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.md-tone-neutral { --md-tone: #57606a; }
+.md-tone-accent { --md-tone: #8250df; }
+.md-tone-info { --md-tone: #0969da; }
+.md-tone-success { --md-tone: #1a7f37; }
+.md-tone-warning { --md-tone: #9a6700; }
+.md-tone-danger { --md-tone: #cf222e; }
+"""
+
+
+def span_stylesheet() -> str:
+    """Return compact CSS for the ``md-tone`` / ``md-badge`` spans of ``markdown_to_html(bracketed_spans=True)``.
+
+    One color per tone (six tones); badges are pills that wrap long
+    labels instead of overflowing. Static (no animation or transition), no
+    external URLs, and not part of ``default_stylesheet()``, so existing pages
+    keep their CSS. Embed it only when the HTML has those classes::
+
+        <style>{span_stylesheet()}</style>
+    """
+    return _SPAN_STYLESHEET
 
 
 def default_stylesheet() -> str:
@@ -6451,6 +7173,340 @@ def markdown_to_man(
     if in_quote:
         out.append(".RE")
     return "\n".join(out) + "\n"
+
+
+# === SECTION: terminal ===
+# Rich Markdown for the terminal: the same lite model the man/dialect
+# writers use, rendered with ANSI SGR + OSC 8 hyperlinks + box drawing.
+# Semantics stay in the Markdown/TOON source; this is one renderer next
+# to markdown_to_html (rich HTML <-> rich terminal).
+
+_TERMINAL_HEADING_SGR = ("1;36", "1;34", "1", "1", "2", "2")
+_TERMINAL_ALERT_SGR = {
+    "NOTE": "34", "TIP": "32", "IMPORTANT": "35",
+    "WARNING": "33", "CAUTION": "31",
+}
+
+
+def _terminal_clean(text: str) -> str:
+    """Strip control characters so source text cannot inject escapes."""
+    return "".join(
+        ch if ch == "\t" or (ord(ch) >= 32 and ord(ch) != 127) else "\uFFFD"
+        for ch in text
+    )
+
+
+def _terminal_sgr(text: str, code: str, color: bool) -> str:
+    return f"\x1b[{code}m{text}\x1b[0m" if color and text else text
+
+
+_TERMINAL_FOOTNOTE_REF_RE = re.compile(r"\[\^([^\]]+)\]")
+_TERMINAL_MATH_RE = re.compile(r"\$\$(.+?)\$\$|\$([^$\n]+)\$")
+_TERMINAL_TEX_SYMBOLS = {
+    "alpha": "α", "beta": "β", "gamma": "γ", "delta": "δ", "epsilon": "ε",
+    "theta": "θ", "lambda": "λ", "mu": "μ", "pi": "π", "sigma": "σ",
+    "tau": "τ", "phi": "φ", "omega": "ω", "infty": "∞", "pm": "±",
+    "mp": "∓", "times": "×", "cdot": "·", "div": "÷", "le": "≤",
+    "ge": "≥", "ne": "≠", "approx": "≈", "equiv": "≡", "to": "→",
+    "rightarrow": "→", "leftarrow": "←", "Rightarrow": "⇒", "in": "∈",
+    "subset": "⊂", "cup": "∪", "cap": "∩", "emptyset": "∅",
+    "sum": "∑", "prod": "∏", "int": "∫", "partial": "∂", "nabla": "∇",
+    "qquad": "  ", "quad": " ", "displaystyle": "",
+}
+
+
+def _terminal_math_text(tex: str) -> str:
+    """Plain-text approximation of a TeX fragment (symbols, frac, sqrt)."""
+    text = tex.strip()
+    for _ in range(8):  # nested frac/sqrt settle in a few passes
+        new = re.sub(r"\\frac\{([^{}]*)\}\{([^{}]*)\}", r"(\1)/(\2)", text)
+        new = re.sub(r"\\sqrt\{([^{}]*)\}", r"√(\1)", new)
+        if new == text:
+            break
+        text = new
+    text = re.sub(
+        r"\\([A-Za-z]+)",
+        lambda m: _TERMINAL_TEX_SYMBOLS.get(m.group(1), m.group(1)),
+        text,
+    )
+    return text.replace("{", "").replace("}", "")
+
+
+def _terminal_text(text: str, footnotes: dict[str, Any] | None) -> str:
+    """Clean one text token; number footnote refs, approximate inline math."""
+    text = _terminal_clean(text)
+
+    def math_repl(match: re.Match[str]) -> str:
+        body = match.group(1) if match.group(1) is not None else match.group(2)
+        if match.group(1) is None and not re.search(r"[\\^_]", body):
+            return match.group(0)  # a price like $5 and $10 is not math
+        return _terminal_math_text(body)
+
+    text = _TERMINAL_MATH_RE.sub(math_repl, text)
+    text = re.sub(r"\\[([](.+?)\\[)\]]",
+                  lambda m: _terminal_math_text(m.group(1)), text)
+    if footnotes is not None:
+        defs, order = footnotes["defs"], footnotes["order"]
+
+        def ref_repl(match: re.Match[str]) -> str:
+            ident = match.group(1)
+            if ident not in defs:
+                return match.group(0)  # undefined stays literal, as in HTML
+            if ident not in order:
+                order.append(ident)
+            return f"[{order.index(ident) + 1}]"
+
+        text = _TERMINAL_FOOTNOTE_REF_RE.sub(ref_repl, text)
+    return text
+
+
+def _terminal_inline(
+    tokens: list[tuple[Any, ...]], color: bool,
+    footnotes: dict[str, Any] | None = None,
+) -> str:
+    parts: list[str] = []
+    for token in tokens:
+        kind = token[0]
+        if kind == "text":
+            parts.append(_terminal_text(token[1], footnotes))
+        elif kind == "code":
+            parts.append(_terminal_sgr(_terminal_clean(token[1]), "33", color))
+        elif kind == "bold":
+            parts.append(_terminal_sgr(_terminal_inline(token[1], color, footnotes), "1", color))
+        elif kind == "italic":
+            parts.append(_terminal_sgr(_terminal_inline(token[1], color, footnotes), "3", color))
+        elif kind == "strike":
+            parts.append(_terminal_sgr(_terminal_inline(token[1], color, footnotes), "9", color))
+        elif kind == "link":
+            label = _terminal_inline(token[1], color, footnotes)
+            url = _terminal_clean(token[2])
+            if color:
+                label = f"\x1b]8;;{url}\x1b\\{_terminal_sgr(label, '4;34', True)}\x1b]8;;\x1b\\"
+            parts.append(label if _lite_plain(token[1]) == token[2] else f"{label} <{url}>")
+        elif kind == "image":
+            alt = _terminal_clean(token[1])
+            parts.append(f"[🖼 {alt}]" if alt else "[🖼]")
+    return "".join(parts)
+
+
+def _terminal_table(
+    rows: list[list[str]], aligns: list[str], color: bool,
+    footnotes: dict[str, Any] | None = None,
+) -> list[str]:
+    """Box-drawing table; cell widths use the shared display-width rule."""
+    columns = max(len(row) for row in rows)
+    rows = [row + [""] * (columns - len(row)) for row in rows]
+    # Render plain first (numbering footnote refs in cell order), then the
+    # coloured pass reuses the same numbers; widths measure the plain text.
+    plain = [[_terminal_inline(_lite_inline(cell), False, footnotes) for cell in row]
+             for row in rows]
+    widths = [max(_display_width(plain[r][c]) for r in range(len(rows))) for c in range(columns)]
+
+    def line(cells: list[str], plain_cells: list[str], header: bool) -> str:
+        rendered = []
+        for c, cell in enumerate(cells):
+            text = _terminal_inline(_lite_inline(cell), color, footnotes)
+            if header:
+                text = _terminal_sgr(text, "1", color)
+            gap = widths[c] - _display_width(plain_cells[c])
+            align = aligns[c] if c < len(aligns) else ""
+            if align == "right":
+                rendered.append(" " * gap + text)
+            elif align == "center":
+                rendered.append(" " * (gap // 2) + text + " " * (gap - gap // 2))
+            else:
+                rendered.append(text + " " * gap)
+        return "│ " + " │ ".join(rendered) + " │"
+
+    def rule(left: str, mid: str, right: str) -> str:
+        return left + mid.join("─" * (w + 2) for w in widths) + right
+
+    out = [rule("┌", "┬", "┐"), line(rows[0], plain[0], True), rule("├", "┼", "┤")]
+    out.extend(line(rows[r], plain[r], False) for r in range(1, len(rows)))
+    out.append(rule("└", "┴", "┘"))
+    return out
+
+
+def markdown_to_terminal(content: str, *, color: bool = True, width: int = 80,
+                         fence_renderers: Mapping[str, Callable[[str], str]] | None = None) -> str:
+    """Render the Markdown lite subset for a rich terminal (one-way).
+
+    The terminal counterpart of ``markdown_to_html``: headings get ANSI
+    colour/weight (H1/H2 also a rule line), bold/italic/strike/code map
+    to SGR attributes, links become OSC 8 hyperlinks (label plus
+    ``<url>`` when they differ), task items become ☐/☑, quotes get a
+    ``│`` bar, GitHub alerts (``> [!NOTE]`` etc.) get a coloured label,
+    fenced code is indented under a dim language tag, and GFM pipe
+    tables become box-drawing tables aligned by display width (CJK and
+    emoji aware). ``color=False`` emits the same layout with no escape
+    sequences, for pipes and logs. Control characters in the source are
+    replaced with U+FFFD, so Markdown text can never inject terminal
+    escapes. Footnotes follow the HTML contract: ``[^id]`` references
+    become ``[1]``-style numbers in first-reference order (undefined
+    ids stay literal, unused definitions are dropped) and the notes
+    are collected at the end. ``:::details`` containers become a
+    ``▸ summary`` line with the body indented (the HTML side keeps the
+    standard ``<details>``/``<summary>``). Inline/display math
+    (``$...$``, ``$$...$$``, ``\\(...\\)``) and ``latex``/``mathml``
+    fences get a plain-text approximation (TeX symbols, ``(a)/(b)``
+    fractions, ``√(...)``).
+
+    ``fence_renderers`` is the same hook as in :func:`markdown_to_html`:
+    an exact fence language maps to a trusted caller-provided renderer
+    that returns terminal text (it may carry its own SGR), for example
+    ascii_artist's ``figure_fence_renderer("ansi")`` for ``ascii-figure``
+    or a :func:`toon_fence_renderer` whose callbacks draw text. Figures
+    are drawn by their owners, not here. A renderer wins over the
+    built-in math approximation and its exceptions propagate. A renderer
+    returns ``None`` for a fence its owner has no text form for (a chart,
+    say), and that fence, like one with no renderer, stays literal
+    source text, as does raw HTML.
+    """
+    if width < 20:
+        raise ValueError("markdown_to_terminal width must be at least 20")
+    renderers = dict(fence_renderers or {})
+    for language, renderer in renderers.items():
+        if (not isinstance(language, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.+-]*", language)
+                or not callable(renderer)):
+            raise ValueError("fence_renderers requires language names and callable renderers")
+    kept, defs = _collect_footnote_definitions(content.splitlines(), [])
+    footnotes: dict[str, Any] = {"defs": defs, "order": []}
+    out = _terminal_render("\n".join(kept), color, width, renderers, footnotes)
+    order = footnotes["order"]
+    if order:
+        if out:
+            out.append("")
+        out.append(_terminal_sgr("─" * min(width, 40), "2", color))
+        index = 0
+        while index < len(order):  # a note may itself reference a note
+            ident = order[index]
+            note = _terminal_inline(_lite_inline(defs[ident]), color, footnotes)
+            out.append(f"[{index + 1}] {note}")
+            index += 1
+    return "\n".join(out) + "\n"
+
+
+def _terminal_block_source(block: tuple[Any, ...]) -> str:
+    """Rebuild lite-block Markdown source (for :::details recursion)."""
+    kind = block[0]
+    if kind == "blank":
+        return ""
+    if kind == "heading":
+        return "#" * block[1] + " " + block[2]
+    if kind == "code":
+        return f"```{block[1]}\n{block[2]}\n```"
+    if kind == "list":
+        marker = "1. " if block[1] else "- "
+        return "  " * block[2] + marker + block[3]
+    if kind == "quote":
+        return "> " + block[1]
+    if kind == "hr":
+        return "---"
+    return block[1]
+
+
+def _terminal_render(
+    content: str, color: bool, width: int, renderers: Mapping[str, Callable[[str], str]],
+    footnotes: dict[str, Any],
+) -> list[str]:
+    blocks = _lite_blocks(content)
+    out: list[str] = []
+    numberer = _MarkdownListNumberer()
+    index = 0
+    while index < len(blocks):
+        block = blocks[index]
+        kind = block[0]
+        if kind not in {"list", "blank"}:
+            numberer.reset()
+        if kind == "blank":
+            out.append("")
+        elif kind == "heading":
+            level, text = block[1], block[2]
+            rendered = _terminal_inline(_lite_inline(text), color, footnotes)
+            out.append(_terminal_sgr(rendered, _TERMINAL_HEADING_SGR[level - 1], color))
+            if level <= 2:
+                rule_char = "═" if level == 1 else "─"
+                plain = re.sub(r"\x1b\[[0-9;]*m|\x1b\]8;;[^\x1b]*\x1b\\\\", "", rendered)
+                out.append(_terminal_sgr(rule_char * min(width, max(4, _display_width(plain))), "2", color))
+        elif kind == "code":
+            lang, body = block[1], block[2]
+            drawn = renderers[lang](body) if lang in renderers else None
+            if drawn is not None:
+                if not isinstance(drawn, str):
+                    raise ValueError("terminal fence renderers must return text or None")
+                out.extend(drawn.rstrip("\n").split("\n"))
+                index += 1
+                continue
+            if lang in {"latex", "tex", "math"}:
+                out.append("    " + _terminal_clean(_terminal_math_text(" ".join(body.split()))))
+                index += 1
+                continue
+            if lang in {"mathml", "mml"}:
+                text = html_module.unescape(re.sub(r"<[^>]+>", "", body))
+                out.append("    " + _terminal_clean(" ".join(text.split())))
+                index += 1
+                continue
+            if lang:
+                out.append(_terminal_sgr(f"┌─ {lang}", "2", color))
+            out.extend("│ " + _terminal_clean(line) for line in body.split("\n"))
+            if lang:
+                out.append(_terminal_sgr("└─", "2", color))
+        elif kind == "list":
+            ordered, depth, text = block[1], block[2], block[3]
+            task = _TASK_ITEM_RE.match(text)
+            if task and not ordered:
+                marker = "☑" if task.group(1) in "xX" else "☐"
+                text = task.group(2) or ""
+            elif ordered:
+                marker = f"{numberer.count(depth, True)}."
+            else:
+                marker = "•"
+            out.append("  " * depth + marker + " " + _terminal_inline(_lite_inline(text), color, footnotes))
+        elif kind == "quote":
+            alert = re.match(r"^\[!([A-Za-z]+)\][+-]?[ \t]*(.*)$", block[1].strip())
+            if alert:
+                label = alert.group(2).strip() or alert.group(1).title()
+                sgr = _TERMINAL_ALERT_SGR.get(alert.group(1).upper(), "34")
+                out.append(_terminal_sgr(f"▎ {label}", f"1;{sgr}", color))
+            else:
+                out.append("│ " + _terminal_inline(_lite_inline(block[1]), color, footnotes))
+        elif kind == "hr":
+            out.append(_terminal_sgr("─" * width, "2", color))
+        elif kind == "para" and _details_open_summary(block[1]) is not None:
+            summary = _details_open_summary(block[1]) or "詳細"
+            inner: list[str] = []
+            index += 1
+            while index < len(blocks):
+                if blocks[index][0] == "para" and _COLON_CONTAINER_CLOSE_RE.match(blocks[index][1]):
+                    break
+                inner.append(_terminal_block_source(blocks[index]))
+                index += 1
+            label = _terminal_inline(_lite_inline(summary), color, footnotes)
+            out.append(_terminal_sgr(f"▸ {label}", "1", color))
+            body = _terminal_render("\n".join(inner), color, width, renderers, footnotes)
+            out.extend("  " + line if line else "" for line in body)
+        else:
+            lines = [block[1]]
+            while index + 1 < len(blocks) and blocks[index + 1][0] == "para":
+                lines.append(blocks[index + 1][1])
+                index += 1
+            joined = "\n".join(lines).strip()
+            if joined.startswith("$$") and joined.endswith("$$") and len(joined) > 4:
+                expr = _terminal_math_text(" ".join(joined[2:-2].split()))
+                out.append("    " + _terminal_clean(expr))
+            elif len(lines) >= 2 and _is_table_start(lines, 0):
+                rows = [_split_table_row(lines[0])]
+                aligns = _table_alignments(lines[1])
+                rows.extend(_split_table_row(line) for line in lines[2:] if _looks_like_table_row(line))
+                out.extend(_terminal_table(rows, aligns, color, footnotes))
+                rest = [line for line in lines[2:] if not _looks_like_table_row(line)]
+                out.extend(_terminal_inline(_lite_inline(line), color, footnotes) for line in rest)
+            else:
+                out.extend(_terminal_inline(_lite_inline(line), color, footnotes) for line in lines)
+        index += 1
+    while out and not out[-1]:
+        out.pop()
+    return out
 
 
 # === SECTION: dialects ===

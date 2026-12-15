@@ -38,6 +38,7 @@ __all__ = [
     "common_ancestors",
     "conductance",
     "core_numbers",
+    "critical_path",
     "cycle_basis",
     "dag_inventory",
     "dag_longest_paths",
@@ -80,6 +81,7 @@ __all__ = [
     "maximal_cliques",
     "maximum_clique",
     "maximum_flow",
+    "maximum_independent_set",
     "maximum_k_cut",
     "minimum_cost_maximum_flow",
     "minimum_spanning_forest",
@@ -870,12 +872,21 @@ def transitive_reduction(graph, predicate):
     """Unique DAG reduction pairs; never delete original assertions or evidence."""
     adj = _adjacency(graph, (predicate,), "out")
     from onto import dependency_order
-    dependency_order(adj)  # canonical cycle check; either orientation is a DAG iff the other is
-    reachable = {node: set() for node in adj}
-    for s, t in transitive_closure(graph, predicate):
-        reachable[s].add(t)
-    return [(s, t) for s in adj for t in adj[s]
-            if not any(t in reachable[other] for other in adj[s] if other != t)]
+    order = dependency_order(adj)  # prerequisites first; rejects cycles
+    rank = {node: i for i, node in enumerate(order)}
+    reachable, retained = {}, {}
+    for node in order:
+        covered, direct = set(), set()
+        # A nearer prerequisite precedes its own prerequisites in reverse
+        # topological order. Its reachability already covers redundant edges.
+        for other in sorted(adj[node], key=rank.__getitem__, reverse=True):
+            if other in covered:
+                continue
+            direct.add(other)
+            covered.add(other)
+            covered.update(reachable[other])
+        reachable[node], retained[node] = covered, direct
+    return [(s, t) for s in adj for t in adj[s] if t in retained[s]]
 
 
 def common_ancestors(graph, nodes, *, predicate, parent_direction="out"):
@@ -2159,6 +2170,10 @@ def _match_graphs(pattern, target, *, predicates, induced, match_types, max_stat
         return None
     if not pattern.nodes:
         return {}
+    # A full bijection preserves the total number of selected labelled edges.
+    # Reject this necessary invariant before consuming the search-state budget.
+    if full and sum(map(len, left.values())) != sum(map(len, right.values())):
+        return None
     empty = frozenset()
 
     def pair_matches(a, b, x, y):
@@ -2177,7 +2192,9 @@ def _match_graphs(pattern, target, *, predicates, induced, match_types, max_stat
     ro, ri = signatures(target.nodes, right)
     candidates = {a: [x for x in target.nodes
                       if (not match_types or pattern.nodes[a]["type"] == target.nodes[x]["type"])
-                      and lo[a] <= ro[x] and li[a] <= ri[x] and pair_matches(a, a, x, x)]
+                      and ((lo[a] == ro[x] and li[a] == ri[x]) if full
+                           else (lo[a] <= ro[x] and li[a] <= ri[x]))
+                      and pair_matches(a, a, x, x)]
                   for a in pattern.nodes}
     order = sorted(pattern.nodes, key=lambda n: (len(candidates[n]), -lo[n].total()-li[n].total()))
     mapping, used, states = {}, set(), 0
@@ -2354,6 +2371,91 @@ def dag_longest_paths(graph, *, predicates=None, weights=None, start=None):
             if target not in dist or candidate > dist[target]:
                 dist[target], parent[target] = candidate, source
     return _path_result(outgoing, dist, parent)
+
+def critical_path(graph, *, durations, predicates=None, direction="out"):
+    """Node-duration CPM for a finish-to-start DAG with zero edge lag.
+
+    By default edges point prerequisite -> dependent; direction="in" uses
+    dependent -> prerequisite. Repeated endpoint pairs count only once.
+    Each node needs a duration (finite nonnegative int/float or explicit None).
+    Unknown durations propagate through earliest times and prevent a global
+    completion time, slack or criticality claim. Empty graphs take zero time.
+    Exact arithmetic on input decimal spellings preserves tied paths and
+    small positive slack. Critical edges use execution direction; path count
+    counts all tied source-to-sink vertex paths without enumerating them.
+    Assumes unlimited resources; does not establish actual execution timing.
+    """
+    from fractions import Fraction
+    from onto import dependency_order
+
+    if direction not in ("out", "in"):
+        raise ValueError("critical path direction must be out or in")
+    outgoing = _adjacency(graph, predicates, direction)
+    if durations.keys() != outgoing.keys():
+        raise ValueError("duration keys must match graph nodes")
+    duration = {}
+    for node, raw in durations.items():
+        if raw is None:
+            duration[node] = None
+        else:
+            if _number(raw) < 0:
+                raise ValueError("negative node duration")
+            duration[node] = Fraction(str(raw))
+    needs = {node: set() for node in outgoing}
+    for source, targets in outgoing.items():
+        for target in targets:
+            needs[target].add(source)
+    order = dependency_order(needs)
+
+    def output(value):
+        if value is None:
+            return None
+        try:
+            return _number(float(value))
+        except OverflowError as error:
+            raise ValueError("path duration is not finite") from error
+
+    es, ef = {}, {}
+    for node in order:
+        previous = [ef[parent] for parent in needs[node]]
+        es[node] = None if None in previous else max(previous, default=Fraction(0))
+        ef[node] = (None if es[node] is None or duration[node] is None
+                    else es[node] + duration[node])
+        output(ef[node])
+
+    missing = [node for node in order if duration[node] is None]
+    total = None
+    slack = dict.fromkeys(order)
+    critical = shadowed = critical_edges = path_count = None
+    if not missing:
+        total = max(ef.values(), default=Fraction(0))
+        latest = {}
+        for node in reversed(order):
+            finish = min((latest[target] for target in outgoing[node]), default=total)
+            latest[node] = finish - duration[node]
+        critical = [node for node in order if latest[node] == es[node]]
+        shadowed = [node for node in order if latest[node] > es[node]]
+        slack = {node: output(latest[node] - es[node]) for node in order}
+        critical_set = set(critical)
+        critical_edges, counts = [], {}
+        for node in critical:
+            parents = sorted(parent for parent in needs[node]
+                             if parent in critical_set and ef[parent] == es[node])
+            critical_edges.extend((parent, node) for parent in parents)
+            counts[node] = sum(counts[parent] for parent in parents) if needs[node] else 1
+        path_count = sum(counts[node] for node in critical if not outgoing[node])
+    return {
+        "total_duration": output(total),
+        "missing_duration_nodes": missing,
+        "earliest_start": {node: output(es[node]) for node in order},
+        "earliest_finish": {node: output(ef[node]) for node in order},
+        "slack": slack,
+        "critical_nodes": critical,
+        "shadowed_nodes": shadowed,
+        "critical_edges": critical_edges,
+        "critical_path_count": path_count,
+    }
+
 
 def dag_inventory(graph, *, predicates=None):
     """Read-only DAG layers and counts in graph insertion order.
@@ -2764,11 +2866,14 @@ def maximal_cliques(graph, *, predicates=None, max_states=100000):
     """
     _integer(max_states, "max_states", 1)
     adj = _simple(graph, predicates)
-    if not adj:
+    return _maximal_cliques({n: set(adj[n]) for n in adj}, max_states)
+
+
+def _maximal_cliques(neighbors, max_states):
+    if not neighbors:
         return []
-    rank = {n: i for i, n in enumerate(adj)}
-    neighbors = {n: set(adj[n]) for n in adj}
-    stack = [(frozenset(), set(adj), set())]
+    rank = {n: i for i, n in enumerate(neighbors)}
+    stack = [(frozenset(), set(neighbors), set())]
     results = []
     states = 1
     while stack:
@@ -2794,6 +2899,23 @@ def maximum_clique(graph, *, predicates=None, max_states=100000):
     """A largest clique, with deterministic ties, using maximal_cliques."""
     cliques = maximal_cliques(graph, predicates=predicates, max_states=max_states)
     return max(cliques, key=len, default=[])
+
+
+def maximum_independent_set(graph, *, predicates=None, max_states=100000):
+    """Largest conflict-free vertex set via the shared complement-clique search.
+
+    Either edge direction represents a conflict; parallel edges do not add
+    constraints. A vertex with a selected self-loop is ineligible. The input
+    is not modified. Ties follow graph insertion order. Complement adjacency
+    can take quadratic space; the search is exponential and explicitly bounded.
+    Exceeding max_states raises, never returns an approximate optimum.
+    """
+    _integer(max_states, "max_states", 1)
+    adj = _adjacency(graph, predicates, "both")
+    eligible = {node for node in adj if node not in adj[node]}
+    complement = {node: eligible - {node} - adj[node].keys()
+                  for node in adj if node in eligible}
+    return max(_maximal_cliques(complement, max_states), key=len, default=[])
 
 
 def weighted_bipartite_matching(graph, *, costs, predicates=None, left=None):

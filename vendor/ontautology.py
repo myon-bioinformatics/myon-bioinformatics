@@ -42,7 +42,7 @@ from pathlib import Path
 
 BASIS = ("hypothesis", "derived", "observed", "proof")
 __all__ = ["BASIS", "check", "reach", "why", "order", "ladder",
-           "entailment", "evaluate_facts", "prepare_fact_evaluator", "digest", "timestamp", "parse_evidence_json", "require_sha256", "define_concepts", "roundtrip_elements", "concept_edges", "read_concept_corpora", "parse_concept_corpora",
+           "entailment", "evaluate_facts", "prepare_fact_evaluator", "digest", "timestamp", "parse_evidence_json", "read_evidence_input", "require_sha256", "define_concepts", "roundtrip_elements", "concept_edges", "read_concept_corpora", "parse_concept_corpora",
            "concept_view", "ConceptNames", "observed_elements", "distinguishing_element", "GuessGame", "exchange", "main"]
 
 
@@ -85,6 +85,32 @@ def parse_evidence_json(text):
                           parse_constant=reject_constant, parse_float=finite_float)
     except RecursionError as exc:
         raise ValueError("receipt nesting limit") from exc
+
+
+def _read_json_document(path, role):
+    """Read one UTF-8 JSON document without losing the observed input bytes."""
+    if str(path) == "-":
+        stream = getattr(sys.stdin, "buffer", sys.stdin)
+        raw = stream.read()
+        if isinstance(raw, str):
+            raw = raw.encode("utf-8")
+    else:
+        raw = Path(path).read_bytes()
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise ValueError(f"{role} is not utf-8") from error
+    try:
+        return parse_evidence_json(text), raw
+    except json.JSONDecodeError as error:
+        raise ValueError(f"{role} is not json") from error
+
+
+def read_evidence_input(path, role):
+    """Read a strict JSON document and record the SHA-256 of its original bytes."""
+    value, raw = _read_json_document(path, role)
+    return value, {"path": "-" if str(path) == "-" else Path(path).as_posix(),
+                   "role": role, "sha256": hashlib.sha256(raw).hexdigest()}
 
 
 def timestamp(value):
@@ -931,9 +957,7 @@ def _read_json(path):
     """Read one JSON document, stdin, or an explicit .jsonl#corpus-id selection."""
     text = str(path)
     if text == "-":
-        stream = getattr(sys.stdin, "buffer", sys.stdin)
-        value = stream.read()
-        return json.loads(value.decode("utf-8") if isinstance(value, bytes) else value)
+        return _read_json_document(path, "input")[0]
     filename, separator, ident = text.rpartition("#")
     if separator and Path(filename).suffix.lower() == ".jsonl":
         corpora = read_concept_corpora(filename)
@@ -942,7 +966,7 @@ def _read_json(path):
         return corpora[ident]
     if Path(path).suffix.lower() == ".jsonl":
         raise ValueError("select a concept ledger row with .jsonl#corpus-id")
-    return json.loads(Path(path).read_text(encoding="utf-8"))
+    return _read_json_document(path, "input")[0]
 
 
 def _load(path, load=None):
@@ -1129,6 +1153,9 @@ def main(argv=None, *, commands=(), load=None):
         add.add_argument("graph", type=Path,help="graph JSON")
         add.add_argument("terms", nargs="*" if name in ("order", "cycles", "define") else "+", help=terms)
     sub.add_parser("exchange", help="import/export named RDF statements and query RDF files (optional exchange extra)")
+    mermaid = sub.add_parser("mermaid", help="render an ONTO graph or OTL concept corpus as Mermaid Markdown")
+    mermaid.add_argument("file", type=Path, help=".json, .jsonl#corpus-id, .ttl, .nt, .rdf or - for stdin")
+    mermaid.add_argument("--focus", help="show only this node and its immediate neighbours")
     consequence = sub.add_parser("entails", help="check whether a conclusion follows from propositional premises")
     consequence.add_argument("input", type=Path, help="JSON with premises and conclusion, or - for stdin")
     consequence.add_argument("--ttl", action="store_true", help="write a scoped RDF result (exchange extra)")
@@ -1136,7 +1163,17 @@ def main(argv=None, *, commands=(), load=None):
     for name, text, arguments, run in commands:
         arguments(sub.add_parser(name, help=text))
         extra[name] = run
-    for command in sub.choices.values():
+    graph_parsers = ()
+    if not commands:
+        graph_parser = sub.add_parser("graph", help="graph evidence: collapse, basis, cycle, transitive, spof, cover, near, lag")
+        if args_in[:1] == ["graph"]:
+            try:
+                from tautolib import ontautology_graphs
+            except ImportError as error:
+                print(f"ontautology: {error}", file=sys.stderr)
+                return 1
+            graph_parsers = ontautology_graphs.register_commands(graph_parser)
+    for command in [*(parser for name, parser in sub.choices.items() if name != "graph"), *graph_parsers]:
         command.add_argument("-o", "--output", type=Path, help="write here instead of stdout")
     args = parser.parse_args(argv)
     try:
@@ -1146,6 +1183,18 @@ def main(argv=None, *, commands=(), load=None):
         look = False
         if args.command in extra:
             answer, look = extra[args.command](args)
+        elif args.command == "graph":
+            answer = ontautology_graphs.execute(args, read_evidence_input)
+        elif args.command == "mermaid":
+            from ontautology_shared._onto import knowledgegraph
+            if args.file.suffix.lower() == ".json" or ".jsonl#" in str(args.file) or str(args.file) == "-":
+                data = _read_json(args.file)
+                if data.get("schema") == CONCEPT_SCHEMA:
+                    data = concept_edges(data)
+                answer = knowledgegraph.graph_mermaid(data, focus=args.focus)
+            else:
+                from ontautology_shared._onto.ontology import read_graph
+                answer = knowledgegraph.rdf_graph_mermaid(read_graph(args.file), focus=args.focus)
         elif args.command == "entails":
             data = _read_json(args.input)
             answer = entailment(data["premises"], data["conclusion"])
@@ -1173,9 +1222,9 @@ def main(argv=None, *, commands=(), load=None):
                 answer = [why(edges, node) for node in args.terms]
                 look = any(not found["rows"] for found in answer)
             elif args.command == "cycles":
-                from ontautology_shared._onto import knowledgegraph
+                from ontautology_shared._onto import graph_algorithms
 
-                answer = knowledgegraph.relation_cycles([e for e in edges if not args.terms or e["kind"] in args.terms])
+                answer = graph_algorithms.relation_cycles([e for e in edges if not args.terms or e["kind"] in args.terms])
                 look = bool(answer)
             elif args.command == "order":
                 answer = order([e for e in edges if not args.terms or e["kind"] in args.terms], nodes=() if args.terms else nodes or ())
@@ -1199,5 +1248,6 @@ def main(argv=None, *, commands=(), load=None):
 
 
 if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
     raise SystemExit(main())
 

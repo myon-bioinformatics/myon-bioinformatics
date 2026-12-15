@@ -1,8 +1,10 @@
 """Dependency-free conditions over scalar, finite-set and ordered-sequence observations."""
 from __future__ import annotations
 
-import math
-import operator
+import itertools, math, operator
+
+
+EXACT_COVER_LIMIT = 18
 
 
 class ConditionError(ValueError):
@@ -112,3 +114,116 @@ def compare_conditions(facts, conditions):
             or any(not isinstance(name, str) or not name.strip() for name in conditions)):
         raise ConditionError("conditions must be a nonempty object with nonblank string IDs")
     return {name: compare_condition(facts, condition) for name, condition in conditions.items()}
+
+
+def _as_sets(universe, candidate_sets):
+    if isinstance(universe, str) or not isinstance(universe, (list, tuple)):
+        raise ValueError("universe must be a list")
+    if not isinstance(candidate_sets, dict):
+        raise ValueError("candidate_sets must be an object")
+    seen, elements = set(), []
+    for element in universe:
+        if not isinstance(element, str):
+            raise ValueError("universe elements must be strings")
+        if element not in seen:
+            seen.add(element)
+            elements.append(element)
+    sets = {}
+    for name, members in candidate_sets.items():
+        if not isinstance(name, str) or not name:
+            raise ValueError("set names must be non-empty strings")
+        if isinstance(members, str) or not isinstance(members, (list, tuple)):
+            raise ValueError(f"{name} must list its elements")
+        cleaned = []
+        for member in members:
+            if not isinstance(member, str):
+                raise ValueError(f"{name} elements must be strings")
+            cleaned.append(member)
+        sets[name] = set(cleaned)
+    return elements, sets
+
+
+def _exact_cover(names, sets, target):
+    # Only the attainable universe can ever be covered; irrelevant sets
+    # cannot belong to a minimum-cardinality maximum cover.
+    relevant = {name: sets[name] & target for name in names}
+    names = [name for name in names if relevant[name]]
+    target = set().union(*(relevant[name] for name in names))
+    for size in range(len(names)):
+        for combo in itertools.combinations(names, size):
+            covered = set()
+            for name in combo:
+                covered |= relevant[name]
+            if covered == target:
+                return list(combo)
+    return names
+
+
+def _greedy_cover(names, sets, target):
+    remaining = set(target)
+    chosen = []
+    while remaining:
+        ranked = []
+        for name in names:
+            if name in chosen:
+                continue
+            gain = len(sets[name] & remaining)
+            if gain:
+                ranked.append((-gain, name))
+        if not ranked:
+            break
+        ranked.sort()
+        best = ranked[0][1]
+        chosen.append(best)
+        remaining -= sets[best]
+    return chosen
+
+
+def set_cover_min(universe, candidate_sets, *, limit=None):
+    """Minimum set cover for a small instance, otherwise greedy.
+
+    Names are sorted, then ``itertools.combinations`` walks them. A combination
+    that covers the whole universe stops the search, so a full cover is a
+    minimum-size set and ties take the first combination. When nothing covers
+    the universe, the chosen set is the one that covers the most elements; an
+    equal count keeps the earlier combination. The returned ``cover`` list is
+    that choice, sorted. ``limit`` is the largest number of candidate sets
+    solved exactly (default ``EXACT_COVER_LIMIT``). Each candidate also lists
+    the universe elements that no other candidate contains.
+    """
+    if limit is None:
+        limit = EXACT_COVER_LIMIT
+    if isinstance(limit, bool) or not isinstance(limit, int) or limit < 0:
+        raise ValueError("limit must be a non-negative integer")
+    elements, sets = _as_sets(universe, candidate_sets)
+    names = sorted(sets)
+    target = set(elements)
+    if len(names) > limit:
+        chosen = _greedy_cover(names, sets, target)
+        method = "greedy"
+    else:
+        chosen = _exact_cover(names, sets, target)
+        method = "exact"
+    covered = set()
+    for name in chosen:
+        covered |= sets[name] & target
+    owners = {element: [] for element in elements}
+    for name in names:
+        for element in sets[name]:
+            if element in owners:
+                owners[element].append(name)
+    unique = {name: [] for name in names}
+    for element in elements:
+        found = owners[element]
+        if len(found) == 1:
+            unique[found[0]].append(element)
+    for name in unique:
+        unique[name].sort()
+    return {
+        "complete": target <= covered,
+        "cover": sorted(chosen),
+        "method": method,
+        "size": len(chosen),
+        "uncovered": sorted(target - covered),
+        "unique": unique,
+    }
