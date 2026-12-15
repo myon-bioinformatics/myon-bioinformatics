@@ -295,12 +295,14 @@ def run_check(command: str, audit: dict, expected_main: str | None = None) -> bo
     unchanged = not dirty() and sha("HEAD") == commit and sha("HEAD^{tree}") == tree
     if report is not None and report.is_symlink():
         report.unlink()
-    if unchanged and report is not None and report.is_file():
+    if unchanged and report is not None and report.is_file() and report.stat().st_size:
         audit["junit_commit_sha"] = commit
     if exit_code:
         raise GuardError("check failed (exit " + str(exit_code) + ")")
     if not unchanged:
         raise GuardError("check changed repository contents or HEAD")
+    if report is not None and audit["junit_commit_sha"] != commit:
+        raise GuardError("required candidate JUnit is missing or empty")
     audit["validated_commit_sha"] = commit
     audit["validated_tree_sha"] = tree
     return True
