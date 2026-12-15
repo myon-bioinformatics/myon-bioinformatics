@@ -601,9 +601,10 @@ def _cartesian(svg: _Svg, fig: Figure, box, theme: dict) -> None:
                 got += keys if lay.get(_axis_key(ref), {}).get('type') == 'category' else _cell_edges(keys)
             fx['heat'] = fy['heat'] = True
     for s in lay.get('shapes', []):
-        for ref, keys in ((s.get('xref', 'x'), ('x0', 'x1')), (s.get('yref', 'y'), ('y0', 'y1'))):
+        for axis in ('x', 'y'):
+            ref = s.get(axis + 'ref', axis)
             if ref in vals:
-                vals[ref] += [s.get(k) for k in keys]
+                vals[ref] += _shape_axis_values(s, axis)
     axes = {}
     for xr, yr in pairs:
         for ref in (xr, yr):
@@ -936,17 +937,40 @@ def _ref_pos(ref: str, value, full: dict, horizontal: bool) -> float:
     return full[ref].pos(value)
 
 
+def _shape_axis_values(s: dict, axis: str) -> list:
+    """Data coordinates only: pixel offsets must not expand the axis range."""
+    if s.get(axis + 'sizemode') == 'pixel':
+        return [s.get(axis + 'anchor', 0)]
+    return [s.get(axis + suffix) for suffix in ('0', '1')]
+
+
+def _shape_extent(s: dict, axis: str, full: dict) -> tuple[float, float]:
+    horizontal = axis == 'x'
+    ref = s.get(axis + 'ref', axis)
+    if s.get(axis + 'sizemode') == 'pixel':
+        anchor = _ref_pos(ref, s.get(axis + 'anchor', 0), full, horizontal)
+        direction = 1 if horizontal else -1  # positive Plotly y offsets point up
+        return tuple(anchor + direction * float(s.get(axis + k, 0)) for k in ('0', '1'))
+    return tuple(_ref_pos(ref, s.get(axis + k, 0), full, horizontal) for k in ('0', '1'))
+
+
 def _shape(svg: _Svg, s: dict, full: dict) -> None:
-    xr, yr = s.get('xref', 'x'), s.get('yref', 'y')
-    a, b = _ref_pos(xr, s.get('x0', 0), full, True), _ref_pos(xr, s.get('x1', 0), full, True)
-    c, d = _ref_pos(yr, s.get('y0', 0), full, False), _ref_pos(yr, s.get('y1', 0), full, False)
+    a, b = _shape_extent(s, 'x', full)
+    c, d = _shape_extent(s, 'y', full)
     line = s.get('line', {})
     color, width = line.get('color', '#444'), line.get('width', 2)
-    if s.get('type', 'line') == 'rect':
+    kind = s.get('type', 'line')
+    if kind in ('rect', 'circle'):
         extra = f' fill-opacity="{_n(s.get("opacity", 1))}"'
         if width:
-            extra += f' stroke="{escape(color)}" stroke-width="{_n(width)}"'
-        svg.rect(min(a, b), min(c, d), abs(b - a), abs(d - c), s.get('fillcolor', 'rgba(0,0,0,0)'), extra)
+            extra += f' stroke="{escape(color)}" stroke-width="{_n(width)}"{_dash(line.get("dash"), width)}'
+        fill = s.get('fillcolor', 'rgba(0,0,0,0)')
+        if kind == 'rect':
+            svg.rect(min(a, b), min(c, d), abs(b - a), abs(d - c), fill, extra)
+        else:
+            svg.raw(f'<ellipse cx="{_n((a + b) / 2)}" cy="{_n((c + d) / 2)}" '
+                    f'rx="{_n(abs(b - a) / 2)}" ry="{_n(abs(d - c) / 2)}" '
+                    f'fill="{escape(fill)}"{extra}/>')
     else:
         svg.line(a, c, b, d, color, width, line.get('dash'))
 
