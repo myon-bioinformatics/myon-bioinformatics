@@ -1,8 +1,8 @@
 """Fail-closed push gate for reusable-follow-main (Python 3.12+, stdlib only).
 
-The checked Git tree must equal the pushed tree. On concurrent main updates we
-replan native history on the latest base and check the new commit. Only ordinary
-vendor candidates may reuse a check by exact tree identity. No forced pushes.
+The checked Git commit and tree must equal the pushed commit and tree. On
+concurrent main updates we replan native history or rebase ordinary vendor
+changes on the latest base and check the new commit. No forced pushes.
 """
 from __future__ import annotations
 
@@ -334,8 +334,8 @@ def publication_check_accounting(record: dict, *, scheduled_main: bool) -> dict:
 
     Earlier candidates remain separate even if they share the final tree.
     Only the last successful check can support the gate's publication claim.
-    Existing non-history tree-only reuse is reported separately from exact
-    commit evidence. Preview checks are intentional, not discarded work.
+    The historical tree-only category is retained in the receipt with zero
+    new checks; the gate requires exact commit identity. Preview checks are intentional, not discarded work.
     """
     totals = {name: {"check_runs": 0, "elapsed_ms": 0} for name in
               ("published_exact", "published_tree_only", "not_published", "preview")}
@@ -349,8 +349,6 @@ def publication_check_accounting(record: dict, *, scheduled_main: bool) -> dict:
                 and record["validated_commit_sha"] == record["final_commit_sha"]):
             if check["commit_sha"] == record["final_commit_sha"]:
                 category = "published_exact"
-            elif not record["preserve_history"]:
-                category = "published_tree_only"
         totals[category]["check_runs"] += 1
         totals[category]["elapsed_ms"] += check["elapsed_ms"]
     return totals
@@ -461,10 +459,10 @@ def main(argv: list[str] | None = None) -> int:
                         commit_candidate(amend=True)
                     if dirty():
                         raise GuardError("regeneration left an uncommitted change")
-                    if sha("HEAD^{tree}") != record["validated_tree_sha"]:
+                    # Equal trees do not prove equal commit-sensitive checks.
+                    if (sha("HEAD") != record["validated_commit_sha"]
+                            or sha("HEAD^{tree}") != record["validated_tree_sha"]):
                         run_check(os.environ.get("CHECK", ""), record)
-                    else:
-                        record["validated_commit_sha"] = sha("HEAD")
             # Fetch before the expensive native check. A push race starts another
             # bounded attempt; ancestry-sensitive checks never reuse tree-only results.
             if native_replan and record["validated_commit_sha"] != sha("HEAD"):
@@ -480,8 +478,9 @@ def main(argv: list[str] | None = None) -> int:
                     record["conflict_phase"] = "during_check"
                     record["retry_count"] += 1
                     continue
-            if dirty() or sha("HEAD^{tree}") != record["validated_tree_sha"]:
-                raise GuardError("final tree differs from validated tree")
+            if (dirty() or sha("HEAD") != record["validated_commit_sha"]
+                    or sha("HEAD^{tree}") != record["validated_tree_sha"]):
+                raise GuardError("final commit or tree differs from validated candidate")
             verify_vendor_publication(remote, args, record)
             record["final_commit_sha"] = sha("HEAD")
             record["final_tree_sha"] = sha("HEAD^{tree}")

@@ -365,15 +365,24 @@ class FollowMainGuardTests(unittest.TestCase):
         self.assertIn("concurrent.txt",
                       git(self.repo, "ls-tree", "-r", "--name-only", "HEAD"))
 
-    def test_empty_commit_rebase_skips_second_check(self):
+    def test_empty_commit_rebase_rechecks_exact_commit(self):
         self.add()
         self.concurrent_commit(empty=True)
-        p, a = self.run_gate()
+        p, a = self.run_gate(check='printf "<testsuite name=\\\"%s\\\"/>\\n" "$(git rev-parse HEAD)" > "$RUNNER_TEMP/follow-main-junit.xml"', junit=True)
         self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertEqual(a["check_runs"], 1)
-        self.assert_check_accounting(a, published_tree_only=1)
+        self.assertEqual(a["check_runs"], 2)
+        first, second = a["check_history"]
+        self.assertEqual(first["tree_sha"], second["tree_sha"])
+        self.assertNotEqual(first["commit_sha"], second["commit_sha"])
+        self.assertEqual(second["commit_sha"], a["validated_commit_sha"])
+        self.assertEqual(a["validated_commit_sha"], a["junit_commit_sha"])
+        self.assertEqual(a["junit_commit_sha"], a["final_commit_sha"])
+        self.assertEqual(self.remote_head(), a["final_commit_sha"])
+        self.assertEqual((self.root / "follow-main-junit.xml").read_text().strip(),
+                         f'<testsuite name="{a["final_commit_sha"]}"/>')
+        self.assert_check_accounting(a, not_published=1, published_exact=1)
         self.assertEqual((self.root / "gate-output").read_text(),
-                         f'result_commit_sha={a["final_commit_sha"]}\nresult_tree_sha={a["final_tree_sha"]}\n')
+                         f'tested_commit_sha={a["final_commit_sha"]}\nresult_commit_sha={a["final_commit_sha"]}\nresult_tree_sha={a["final_tree_sha"]}\n')
 
     def test_regeneration_failure_blocks_push(self):
         self.add()
