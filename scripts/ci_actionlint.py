@@ -69,6 +69,15 @@ def select(root, env):
     root = root.resolve()
     explicit = env.get("EXPLICIT_PATHS", "")
     event = env.get("EVENT_NAME", "")
+    expected_commit = env.get("CHECKOUT_COMMIT_SHA", "")
+    expected_tree = env.get("CHECKOUT_TREE_SHA", "")
+    if env.get("REQUIRE_SYNCHRONIZED_CHECKOUT") == "true" or expected_commit or expected_tree:
+        if event != "schedule":
+            raise ValueError("synchronized checkout is schedule-only")
+        if _git(root, "rev-parse", "HEAD").strip() != _sha(expected_commit):
+            raise ValueError("synchronized checkout commit mismatch")
+        if _git(root, "rev-parse", "HEAD^{tree}").strip() != _sha(expected_tree):
+            raise ValueError("synchronized checkout tree mismatch")
     if explicit.strip() == "*":
         return _existing(root, _git(root, "ls-files", "-z", "--", *WORKFLOWS).split("\0"))
     if explicit.strip():

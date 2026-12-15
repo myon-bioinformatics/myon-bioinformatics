@@ -9,6 +9,22 @@ on:
         type: string
         default: ""
 
+      require-synchronized-checkout:
+        description: "Require the exact synchronized commit and tree for a scheduled full check."
+        required: false
+        type: boolean
+        default: false
+      checkout-commit-sha:
+        description: "Exact synchronized caller commit SHA (schedule only)."
+        required: false
+        type: string
+        default: ""
+      checkout-tree-sha:
+        description: "Exact synchronized caller tree SHA (schedule only)."
+        required: false
+        type: string
+        default: ""
+
       enforce-rfp:
         description: "Fail on RFP findings after the selected workflows have migrated; otherwise explicitly audit."
         type: boolean
@@ -25,6 +41,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          ref: ${{ inputs.checkout-commit-sha }}
 
       - name: Checkout workflow adapter at the calling workflow revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -49,6 +66,9 @@ jobs:
         env:
           EXPLICIT_PATHS: ${{ inputs.paths }}
           EVENT_NAME: ${{ github.event_name }}
+          REQUIRE_SYNCHRONIZED_CHECKOUT: ${{ inputs.require-synchronized-checkout }}
+          CHECKOUT_COMMIT_SHA: ${{ inputs.checkout-commit-sha }}
+          CHECKOUT_TREE_SHA: ${{ inputs.checkout-tree-sha }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PUSH_BEFORE_SHA: ${{ github.event.before }}
