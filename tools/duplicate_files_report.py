@@ -25,6 +25,8 @@ IGNORE = ("README.md", "LICENSE", "LICENSE.md", "LICENSE.txt", "__init__.py", "c
           # The one-line CLAUDE.md, version pins, and test snapshots of siblings frozen on purpose (AGENTS.md is locked
           # to the parent's template, or a repository's own).
           "CLAUDE.md", ".python-version", "fixtures/repos/sources/*", "tests/fixtures/siblings/*")
+# This audit inventories the whole fleet in one bounded operation.
+FLEET_MAX_ITEMS = 15_000
 LOCK_PATHS = ("vendor.lock.json", "tool/python/vendor.lock.json", "python/vendor.lock.json")
 GUIDE_DEMOS = "docs/guide-demos.jsonl"
 
@@ -299,7 +301,7 @@ def run(identity, output, summary=None, owner="myon-bioinformatics", timeout=900
     output.parent.mkdir(parents=True, exist_ok=True)
     ghi = load_identity(identity)
     try:
-        with ghi.operation(timeout=timeout):
+        with ghi.operation(max_items=FLEET_MAX_ITEMS, timeout=timeout):
             report = collect(ghi, owner, timeout=timeout)
     except (ghi.Error, ValueError, OSError) as exc:
         # The whole scan failed (listing, budget): the report says so instead of counting nothing as clean.
