@@ -69,6 +69,8 @@ def select(root, env):
     root = root.resolve()
     explicit = env.get("EXPLICIT_PATHS", "")
     event = env.get("EVENT_NAME", "")
+    if explicit.strip() == "*":
+        return _existing(root, _git(root, "ls-files", "-z", "--", *WORKFLOWS).split("\0"))
     if explicit.strip():
         return _existing(root, explicit.split())
     if event == "pull_request":

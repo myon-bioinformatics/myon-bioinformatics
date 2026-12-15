@@ -161,10 +161,15 @@ they cover the same shared library. Omit shared configuration and fixtures
 from the map to require a full run when they change.
 
 Run only selected suites when `run_all` is exactly `false`. Run the full suite
-in all other cases, including pushes, manual runs, invalid maps, unmapped
+in all other cases, including default pushes, manual runs, invalid maps, unmapped
 paths and diffs the action cannot reliably inspect.
-`suite_selection_reason` explains which branch was taken. The existing
-documentation, product, and workflow outputs remain available to callers.
+`suite_selection_reason` explains which branch was taken. Public repositories may set
+`select_push: true` alongside `suite_paths`. The action uses the caller's
+latest successful push among 30 recent runs on the same branch as the
+base for all gates. The base must be an ancestor of the previous tip.
+Cancelled and failed pushes never advance it. Public API failures, force
+pushes and missing evidence require full CI. Keep a separate concurrency
+group for scheduled full runs. The existing documentation, product, and workflow outputs remain available to callers.
 
 
 The Linux pytest and desktop vendor-portability jobs run the `py_launch.cjs` suite on Python 3.15 and Node 26, sharing setup and JUnit upload (Python starts Node through cli_args, which owns its own tests). The Linux stdlib-floor job runs the stdlib smoke on 3.12 only. The redundant cross-product of older Python and latest Node is removed; desktop coverage uses the current interpreter. All produced reports are collected by the existing failure-identity job.

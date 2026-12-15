@@ -2099,3 +2099,63 @@ def test_follow_main_agents_drift_only_skips_an_unchanged_template_on_the_check_
     assert follow("push", "") == "follow=true"
     (tools / "templates/agents/Repo.md").write_text("moved\n")
     assert follow("schedule", "7 0-6 * * *") == "follow=true"
+
+
+def test_explicit_inventory_includes_workflows_from_interrupted_push(repo, tmp_path):
+    result, files, _ = select(repo, tmp_path, EVENT_NAME="push", EXPLICIT_PATHS="*")
+    assert result.returncode == 0, result.stderr
+    assert files == [".github/workflows/existing.yml"]
+
+
+def test_push_selection_since_success(repo, tmp_path, monkeypatch, capsys):
+    import runpy
+
+    action = ROOT / ".github/actions/classify-changes"
+    base = git(repo, "rev-parse", "HEAD")
+    write(repo, "world/test.py")
+    before = commit(repo)
+    write(repo, "front/test.py")
+    head = commit(repo)
+    monkeypatch.chdir(repo)
+    path = ".github/workflows/ci.yml"
+    for key, value in dict(GITHUB_REPOSITORY="owner/site", GITHUB_REF="refs/heads/main",
+                           GITHUB_WORKFLOW_REF=f"owner/site/{path}@refs/heads/main",
+                           PUSH_BEFORE_SHA=before, PUSH_HEAD_SHA=head).items():
+        monkeypatch.setenv(key, value)
+    adapter = runpy.run_path(str(action / "push_base.py"))
+    ghi = runpy.run_path(str(ROOT / "vendor/gh_identity.py"))
+    runs = [dict(id=i, run_attempt=1, workflow_id=10, event="push", head_branch="main",
+                 head_sha=sha, status="completed", conclusion=conclusion)
+            for i, (sha, conclusion) in enumerate(
+                [(before, "cancelled"), (before, "failure"), (base, "success")], 1)]
+    responses = [{"path": path, "id": 10}, {"workflow_runs": runs}]
+    with patch.dict(adapter["main"].__globals__, run_path=lambda _: ghi):
+        token = ghi["_REQUEST"].set(Mock(side_effect=responses))
+        try:
+            adapter["main"]()
+        finally:
+            ghi["_REQUEST"].reset(token)
+    baseline = capsys.readouterr().out.strip()
+    assert baseline == base
+    for change in ({"event": "pull_request"}, {"head_branch": "other"}, {"head_sha": head},
+                   {"head_sha": "bad"}, {"status": "in_progress"}):
+        with pytest.raises((ValueError, subprocess.CalledProcessError)):
+            adapter["push_base"]({"workflow_path": path, "runs": [runs[-1] | change]},
+                                 path, "main", before, head)
+    # Exercise the real composite shell and Git diff with a controlled history lookup.
+    shim = tmp_path / "python3"
+    shim.write_text(f'#!/bin/bash\nif [[ "$3" == */push_base.py ]]; then echo "{baseline}"; '
+                    f'else exec "{sys.executable}" "$@"; fi\n')
+    shim.chmod(0o755)
+    out = tmp_path / "output"
+    env = dict(os.environ, PATH=str(tmp_path) + ":" + os.environ["PATH"],
+               GITHUB_OUTPUT=str(out), RUNNER_TEMP=str(tmp_path), ACTION_PATH=str(action),
+               SUITE_PATHS='{"world":["world/"],"front":["front/"]}', FORCE_HEAVY_PATHS="",
+               EVENT_NAME="push", PUSH_FORCED="false", SELECT_PUSH="true")
+    subprocess.run(["bash", "-c", classifier_script()], env=env, check=True)
+    assert 'selected_suites=["front","world"]' in out.read_text()
+    assert "run_all=false" in out.read_text()
+    out.unlink()
+    shim.write_text("#!/bin/bash\nexit 1\n")
+    subprocess.run(["bash", "-c", classifier_script()], env=env, check=True)
+    assert "run_all=true" in out.read_text() and "workflow_changed=true" in out.read_text()

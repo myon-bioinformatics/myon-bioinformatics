@@ -8,6 +8,10 @@ on:
         required: false
         type: string
         default: ""
+      select_push:
+        description: Select suites since the last successful push for this public workflow
+        type: boolean
+        default: false
       suite_paths:
         description: 'Optional JSON object mapping suite names to exact paths or directory prefixes ending in /.'
         required: false
@@ -32,7 +36,7 @@ on:
         description: "Number of changed paths observed, including both sides of a rename."
         value: ${{ jobs.changes.outputs.changed_count }}
       selected_suites:
-        description: JSON array of suite names selected for a pull request.
+        description: JSON array of suite names selected for a pull request or opted-in push.
         value: ${{ jobs.changes.outputs.selected_suites }}
       run_all:
         description: Run the full suite when selection is unavailable or unsafe.
@@ -64,5 +68,6 @@ jobs:
         uses: myon-bioinformatics/myon-bioinformatics/.github/actions/classify-changes@main
         with:
           force_heavy_paths: ${{ inputs.force_heavy_paths }}
+          select_push: ${{ inputs.select_push }}
           suite_paths: ${{ inputs.suite_paths }}
           product_paths: ${{ inputs.product_paths }}

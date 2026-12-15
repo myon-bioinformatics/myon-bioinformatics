@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       paths:
-        description: "Optional newline- or space-separated workflow paths. If omitted on pull_request/push, changed workflow files are detected automatically."
+        description: "Optional newline- or space-separated workflow paths, or * for all tracked workflows. If omitted on pull_request/push, changed workflow files are detected automatically."
         required: false
         type: string
         default: ""

@@ -4,6 +4,9 @@ inputs:
   force_heavy_paths:
     description: Exact paths or prefixes that require heavy jobs
     default: ''
+  select_push:
+    description: Select suites since the last successful push for this public workflow
+    default: 'false'
   suite_paths:
     description: 'Optional JSON object mapping suite names to exact paths or directory prefixes ending in /.'
     default: ''
@@ -24,7 +27,7 @@ outputs:
     description: "Number of changed paths observed, including both sides of a rename."
     value: ${{ steps.classify.outputs.changed_count }}
   selected_suites:
-    description: JSON array of suite names selected for a pull request.
+    description: JSON array of suite names selected for a pull request or opted-in push.
     value: ${{ steps.classify.outputs.selected_suites }}
   run_all:
     description: Run the full suite when selection is unavailable or unsafe.
@@ -40,6 +43,7 @@ runs:
       shell: bash
       env:
         FORCE_HEAVY_PATHS: ${{ inputs.force_heavy_paths }}
+        SELECT_PUSH: ${{ inputs.select_push }}
         SUITE_PATHS: ${{ inputs.suite_paths }}
         PRODUCT_PATHS: ${{ inputs.product_paths }}
         ACTION_PATH: ${{ github.action_path }}
@@ -83,6 +87,14 @@ runs:
           write_fail_open_outputs
           echo "Diff base $BASE unavailable (force-push?); heavy jobs remain enabled."
           exit 0
+        fi
+
+        if [[ "$EVENT_NAME" == push && "${SELECT_PUSH:-}" == true && -n "$SUITE_PATHS" ]]; then
+          if ! BASE=$(python3 -I -S "$ACTION_PATH/push_base.py") || [[ ! "$BASE" =~ ^[0-9a-f]{40}$ ]]; then
+            write_fail_open_outputs
+            exit 0
+          fi
+          echo "Successful push baseline: $BASE"
         fi
 
         if ! git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
@@ -201,7 +213,7 @@ runs:
 
         if [[ -z "$SUITE_PATHS" ]]; then
           write_full_suite_outputs no_mapping
-        elif [[ "$EVENT_NAME" != pull_request ]]; then
+        elif [[ "$EVENT_NAME" != pull_request && "${SELECT_PUSH:-}" != true ]]; then
           write_full_suite_outputs not_pull_request
         elif [[ "$force_full_suite" == true ]]; then
           write_full_suite_outputs forced_path
