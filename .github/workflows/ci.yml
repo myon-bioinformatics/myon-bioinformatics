@@ -143,8 +143,20 @@ jobs:
         run: python -S tests/stdlib_runtime_smoke.py
       - name: Verify committed uv.lock matches pyproject.toml
         run: uv lock --check
+      # The four longest files (about half of the suite's time) run beside the rest, not before it.
+      # tests/test_workflows.py keeps the two lists equal, so every test file runs exactly once.
+      - name: Run the long test files with JUnit
+        id: pytest_long
+        background: true
+        run: >-
+          uv run pytest -q tests/test_pages_guide_cache.py tests/test_js_adopt.py tests/test_tools.py
+          tests/test_follow_main_guard.py --junitxml=reports/junit-long.xml
       - name: Run tests with JUnit
-        run: uv run pytest -q --junitxml=reports/junit.xml
+        run: >-
+          uv run pytest -q --ignore=tests/test_pages_guide_cache.py --ignore=tests/test_js_adopt.py
+          --ignore=tests/test_tools.py --ignore=tests/test_follow_main_guard.py --junitxml=reports/junit.xml
+      # The long files join here: their failure fails this job.
+      - wait: pytest_long
       - name: Exercise JavaScript launcher with JUnit
         if: ${{ !cancelled() && steps.launcher_node.outcome == 'success' && steps.launcher_python.outcome == 'success' }}
         run: node --test --test-reporter=junit --test-reporter-destination=reports/launcher-node.xml tests/py_launch.test.cjs
@@ -286,7 +298,7 @@ jobs:
       actions: read
     uses: ./.github/workflows/reusable-junit-identity.yml
     with:
-      expected-reports: '["junit-parent-py3.15/junit.xml","junit-vendor-windows-latest-py3.15/vendor.xml","junit-vendor-macos-latest-py3.15/vendor.xml","junit-parent-py3.15/launcher-node.xml","junit-vendor-windows-latest-py3.15/launcher-node.xml","junit-vendor-macos-latest-py3.15/launcher-node.xml"]'
+      expected-reports: '["junit-parent-py3.15/junit.xml","junit-parent-py3.15/junit-long.xml","junit-vendor-windows-latest-py3.15/vendor.xml","junit-vendor-macos-latest-py3.15/vendor.xml","junit-parent-py3.15/launcher-node.xml","junit-vendor-windows-latest-py3.15/launcher-node.xml","junit-vendor-macos-latest-py3.15/launcher-node.xml"]'
       output-artifact: parent-python-failure-identity
       producer-failed: ${{ contains(needs.*.result, 'failure') }}
       commit-sha: ${{ github.sha }}

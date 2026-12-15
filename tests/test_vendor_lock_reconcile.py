@@ -323,7 +323,7 @@ def test_reconciliation_does_not_repeat_canonical_pytest_suite():
     assert "uv run pytest" not in reconciliation
     assert "python -S tools/vendor_lock_reconcile.py" in reconciliation
     assert "duplicate_files_report.py" in reconciliation
-    assert "run: uv run pytest -q --junitxml=reports/junit.xml" in ci
+    assert ci.count("uv run pytest -q") == 3 and ci.count("--junitxml=reports/junit.xml") == 1
     for path in ("**.py", "tests/**", "vendor-catalog.json", "vendor-consumers.jsonl",
                  "child-heads.json", "docs/vendor-registration-review.json",
                  ".github/workflows/vendor-lock-reconciliation.yml"):

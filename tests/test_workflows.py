@@ -661,6 +661,7 @@ def test_stdlib_smoke_runs_in_existing_supported_python_jobs():
     assert "if" not in check_lock
     assert json.loads(jobs["failure-identity"]["with"]["expected-reports"]) == [
         "junit-parent-py3.15/junit.xml",
+        "junit-parent-py3.15/junit-long.xml",
         "junit-vendor-windows-latest-py3.15/vendor.xml",
         "junit-vendor-macos-latest-py3.15/vendor.xml",
         "junit-parent-py3.15/launcher-node.xml",
@@ -1957,7 +1958,16 @@ def test_wrapper_coverage_is_in_primary_ci_without_retired_duplicate_lane():
     primary = yaml.safe_load((WORKFLOWS / "ci.yml").read_text(encoding="utf-8"))
     steps = primary["jobs"]["pytest"]["steps"]
     assert any("py_compile" in s.get("run", "") and "gh_ops.py" in s["run"] for s in steps)
-    assert any(s.get("run") == "uv run pytest -q --junitxml=reports/junit.xml" for s in steps)
+    # The whole suite still runs once: the long files beside the rest, every test file in exactly one of the two.
+    rest = next(s for s in steps if s.get("name") == "Run tests with JUnit")["run"].split()
+    long = next(s for s in steps if s.get("id") == "pytest_long")
+    files = [a for a in long["run"].split() if a.startswith("tests/")]
+    assert long["background"] is True and "if" not in long and len(set(files)) == len(files) >= 1
+    assert all((ROOT / f).is_file() for f in files)
+    assert long["run"].split() == ["uv", "run", "pytest", "-q", *files, "--junitxml=reports/junit-long.xml"]
+    assert rest == ["uv", "run", "pytest", "-q", *(f"--ignore={f}" for f in files), "--junitxml=reports/junit.xml"]
+    assert steps[steps.index(long) + 2] == {"wait": "pytest_long"}
+    assert steps.index(long) + 2 < next(i for i, s in enumerate(steps) if "upload-artifact" in s.get("uses", ""))
     assert "Verify adopted action lockfile with official generator" not in (WORKFLOWS / "actionlint.yml").read_text()
 
 
