@@ -312,6 +312,46 @@ def test_scheduled_workflow_inspects_tracked_files(repo, tmp_path):
     assert files == [".github/workflows/existing.yml"] and "count=1" in output
 
 
+def test_synchronized_actionlint_workflow_contract():
+    data = yaml.load(WORKFLOW.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+    inputs = data["on"]["workflow_call"]["inputs"]
+    assert inputs["require-synchronized-checkout"]["default"] == "false"
+    steps = data["jobs"]["actionlint"]["steps"]
+    assert steps[0]["with"]["ref"] == "${{ inputs.checkout-commit-sha }}"
+    env = next(step["env"] for step in steps if step.get("id") == "files")
+    assert env["REQUIRE_SYNCHRONIZED_CHECKOUT"] == "${{ inputs.require-synchronized-checkout }}"
+    assert env["CHECKOUT_COMMIT_SHA"] == "${{ inputs.checkout-commit-sha }}"
+    assert env["CHECKOUT_TREE_SHA"] == "${{ inputs.checkout-tree-sha }}"
+
+
+@pytest.mark.parametrize("case", ["valid", "missing", "missing-tree", "missing-commit",
+                                  "wrong-tree", "same-tree-wrong-commit", "wrong-event"])
+def test_synchronized_actionlint_selection(repo, tmp_path, case):
+    head = git(repo, "rev-parse", "HEAD")
+    tree = git(repo, "rev-parse", "HEAD^{tree}")
+    env = dict(EVENT_NAME="schedule", REQUIRE_SYNCHRONIZED_CHECKOUT="true",
+               CHECKOUT_COMMIT_SHA=head, CHECKOUT_TREE_SHA=tree)
+    if case == "missing":
+        env.update(CHECKOUT_COMMIT_SHA="", CHECKOUT_TREE_SHA="")
+    elif case == "missing-tree":
+        env["CHECKOUT_TREE_SHA"] = ""
+    elif case == "missing-commit":
+        env["CHECKOUT_COMMIT_SHA"] = ""
+    elif case == "wrong-tree":
+        env["CHECKOUT_TREE_SHA"] = "1" * 40
+    elif case == "same-tree-wrong-commit":
+        git(repo, "commit", "--allow-empty", "-qm", "same tree")
+        assert git(repo, "rev-parse", "HEAD^{tree}") == tree
+    elif case == "wrong-event":
+        env["EVENT_NAME"] = "push"
+    result, files, output = select(repo, tmp_path, **env)
+    if case == "valid":
+        assert result.returncode == 0, result.stderr
+        assert files == [".github/workflows/existing.yml"] and "count=1" in output
+    else:
+        assert result.returncode != 0 and "count=" not in output
+
+
 # ═══ · change detection rollout ══════════════════════════════════════════════════════════════════════════
 # Execute the actual reusable classifier with controlled Git diff output.
 
