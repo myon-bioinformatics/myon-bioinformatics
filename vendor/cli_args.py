@@ -522,30 +522,93 @@ def _run_bounded_with_bytes(command: Command, data: bytes | None, *, cwd: str | 
                             timeout: float | None, env: Mapping[str, str] | None,
                             limit: int, encoding: str = "utf-8") -> tuple[CommandResult, bytes, bytes]:
     """Read two pipes concurrently with a shared byte cap; stop noisy children."""
-    process = subprocess.Popen(
+    captured = [bytearray(), bytearray()]
+    timed_out = limited = False
+    with subprocess.Popen(
         command.argv, cwd=cwd, env=env, stdin=subprocess.PIPE if data is not None else None,
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, shell=False,
-    )
+    ) as process:
+        try:
+            drain = _drain_pipes if os.name == "posix" else _drain_threaded
+            limited = drain(process, data, captured, limit, timeout)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+        finally:
+            # Popen.__exit__ closes the pipes and reaps the child even on setup errors.
+            if process.returncode is None:
+                process.kill()
+    return _command_result_with_bytes(
+        command, None if timed_out or limited else process.returncode,
+        bytes(captured[0]), bytes(captured[1]), True,
+        timed_out=timed_out, output_limited=limited, encoding=encoding)
+
+
+def _drain_pipes(process, data, captured, remaining, timeout):
+    """POSIX pipes are selectable. One deadline covers I/O and exit after EOF."""
+    import selectors
+    import time
+
+    deadline = None if timeout is None else time.monotonic() + timeout
+    with selectors.DefaultSelector() as ready:
+        for index, stream in enumerate((process.stdout, process.stderr)):
+            ready.register(stream, selectors.EVENT_READ, index)
+        if data:
+            pending = memoryview(data)
+            os.set_blocking(process.stdin.fileno(), False)
+            ready.register(process.stdin, selectors.EVENT_WRITE)
+        elif process.stdin is not None:
+            process.stdin.close()
+        while ready.get_map():
+            wait = None if deadline is None else deadline - time.monotonic()
+            if wait is not None and wait <= 0:
+                raise subprocess.TimeoutExpired(process.args, timeout)
+            for key, _ in ready.select(wait):
+                if key.fileobj is process.stdin:
+                    try:
+                        written = os.write(key.fd, pending[:65536])
+                    except BlockingIOError:
+                        continue
+                    except BrokenPipeError:
+                        pass
+                    else:
+                        pending = pending[written:]
+                        if pending:
+                            continue
+                else:
+                    chunk = os.read(key.fd, min(65536, remaining + 1))
+                    if chunk:
+                        captured[key.data].extend(chunk[:remaining])
+                        if len(chunk) > remaining:
+                            return True
+                        remaining -= len(chunk)
+                        continue
+                ready.unregister(key.fileobj)
+                key.fileobj.close()
+    process.wait(timeout=None if deadline is None else max(0, deadline - time.monotonic()))
+    return False
+
+
+def _drain_threaded(process, data, captured, remaining, timeout):
+    """Anonymous Windows pipes cannot be registered with a socket selector."""
     lock = Lock()
     limited = Event()
-    captured = [bytearray(), bytearray()]
-    remaining = [limit]
 
     def reader(stream, index):
+        nonlocal remaining
         try:
             while True:
                 # BufferedReader.read(size) may wait for size/EOF even after a
                 # smaller flushed write. read1() returns available pipe bytes
                 # from one underlying read so cap+1 is detected promptly.
-                chunk = stream.read1(min(4096, remaining[0] + 1) if not limited.is_set() else 4096)
+                chunk = stream.read1(min(4096, remaining + 1) if not limited.is_set() else 4096)
                 if not chunk:
                     break
                 with lock:
                     if limited.is_set():
                         continue
-                    size = min(len(chunk), remaining[0])
+                    size = min(len(chunk), remaining)
                     captured[index].extend(chunk[:size])
-                    remaining[0] -= size
+                    remaining -= size
                     if size < len(chunk):
                         limited.set()
                         try:
@@ -573,26 +636,20 @@ def _run_bounded_with_bytes(command: Command, data: bytes | None, *, cwd: str | 
                Thread(target=reader, args=(process.stderr, 1), daemon=True)]
     if data is not None:
         workers.append(Thread(target=writer, daemon=True))
-    for worker in workers:
-        worker.start()
-    timed_out = False
+    started = []
     try:
+        for worker in workers:
+            worker.start()
+            started.append(worker)
         process.wait(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        timed_out = True
+    except BaseException:
         process.kill()
         process.wait()
-    for worker in workers:
-        worker.join()
-    return _command_result_with_bytes(
-        command,
-        None if timed_out or limited.is_set() else process.returncode,
-        bytes(captured[0]), bytes(captured[1]),
-        True,
-        timed_out=timed_out,
-        output_limited=limited.is_set(),
-        encoding=encoding,
-    )
+        raise
+    finally:
+        for worker in started:
+            worker.join()
+    return limited.is_set()
 
 
 def run_command(command: Command, *, cwd: str | os.PathLike[str] | None = None,
