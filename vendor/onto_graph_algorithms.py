@@ -46,6 +46,7 @@ __all__ = [
     "degree_counts",
     "delta_stepping",
     "density",
+    "dependency_report",
     "depth_first",
     "dijkstra",
     "directed_cycle",
@@ -887,6 +888,54 @@ def transitive_reduction(graph, predicate):
             covered.update(reachable[other])
         reachable[node], retained[node] = covered, direct
     return [(s, t) for s in adj for t in adj[s] if t in retained[s]]
+
+
+def dependency_report(graph, *, relation):
+    """Count repeated assertions and witness alternate paths for one relation.
+
+    Read typed nodes and original edge occurrences before Graph.link collapses
+    duplicates. Witnesses use only edges of the DAG reduction. A cycle leaves
+    reduction undefined. Reachability alone cannot justify removing a contract.
+    """
+    from onto import Graph
+    from ontolib.knowledgegraph import build_graph
+
+    if not isinstance(relation, str) or not relation.strip():
+        raise ValueError("select one nonempty dependency relation")
+    data = build_graph(graph["nodes"], graph["edges"])
+    typed = Graph()
+    for node in data["nodes"]:
+        if not isinstance(node.get("type"), str) or not node["type"].strip():
+            raise ValueError("each dependency node needs a type")
+        typed.add(node["id"], node["type"])
+    counts = Counter()
+    for edge in data["edges"]:
+        if not isinstance(edge.get("relation"), str) or not edge["relation"].strip():
+            raise ValueError("each dependency edge needs a relation")
+        if edge["relation"] == relation:
+            s, t = edge["source"], edge["target"]
+            counts[s, t] += 1
+            typed.link(s, relation, t)
+    duplicates = [{"source": s, "target": t, "count": n}
+                  for (s, t), n in counts.items() if n > 1]
+    try:
+        retained = transitive_reduction(typed, relation)
+    except CycleError as error:
+        # dependency_order sorts prerequisites first, opposite the supplied arrows.
+        return {"relation": relation, "duplicates": duplicates,
+                "cycle": error.args[1][::-1], "redundant": None}
+
+    reduced = {node: {} for node in typed.nodes}
+    for s, t in retained:
+        reduced[s][t] = 1
+    redundant = []
+    for source in reduced:
+        targets = [t for t in typed.out(source) if t not in reduced[source]]
+        if targets:
+            parents = _dijkstra(reduced, source)["predecessor"]
+            redundant.extend({"source": source, "target": t, "path": _restore_path(parents, source, t)}
+                             for t in targets)
+    return {"relation": relation, "duplicates": duplicates, "cycle": None, "redundant": redundant}
 
 
 def common_ancestors(graph, nodes, *, predicate, parent_direction="out"):
