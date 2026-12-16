@@ -1,5 +1,35 @@
 # Nano environments: current screening and opt-in setup
 
+## Local nano acceptance across the fleet
+
+[The shared NagoyAction pipeline](../tests/nano-acceptance.toml) selects existing
+functional tests for each repository in `child-heads.json`. Keep trusted
+checkouts under their repository names in one directory. From that directory,
+with Python 3.12+ and uv already available:
+
+```sh
+python -B -S NagoyAction/nagoyaction.py run myon-bioinformatics/tests/nano-acceptance.toml --offline --receipt nano.jsonl
+```
+
+Append `--only DRAgoWing FluidFullSpeedSimulation` to run just those checkouts.
+The parent and NagoyAction are still required. Use a fresh receipt path per
+run and retain the checkout SHAs alongside it. The receipt records commands
+and exit codes, not source identity or individual test outcomes. A missing
+checkout or failed command stops the run. Check the unittest summaries too:
+zero tests, skips and unexecuted repositories are not acceptance evidence.
+
+uv selects the working directory and an installed interpreter without syncing
+project dependencies. Set `UV_PYTHON` to the installed Python used for the
+run when multiple interpreters are present. Use a clean environment without
+`PYTHONPATH`. Python `-S` excludes site packages. Neither that flag nor uv's
+offline mode sandboxes child code. Tests may use local tools such as Git
+and Bash. Review changes to the selected tests before running them.
+
+This covers selected local behavior, including spatial coordinates, temporal
+data, document conversion and static observations. Keep browser operations,
+recording, full version matrices and Aoi integration in the existing PR/main
+checks. A local pass never waives a required check.
+
 ## Scope and result
 
 The 2026-10-31 `current_snapshot` in

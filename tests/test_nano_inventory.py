@@ -1,5 +1,5 @@
 """Offline checks for descriptive screening data; never install or fetch sources."""
-import json, unittest
+import json, tomllib, unittest
 from pathlib import Path, PurePosixPath
 
 
@@ -11,6 +11,21 @@ class NanoInventoryTests(unittest.TestCase):
     def setUpClass(cls):
         cls.catalog = json.loads((ROOT / "docs/stdlib-shrink-queue.json").read_text())
         cls.snapshot = cls.catalog["current_snapshot"]
+
+    def test_nano_acceptance_covers_the_registered_fleet(self):
+        heads = json.loads((ROOT / "child-heads.json").read_text())["heads"]
+        pipeline = tomllib.loads((ROOT / "tests/nano-acceptance.toml").read_text())
+        steps = pipeline["step"]
+        self.assertCountEqual(["myon-bioinformatics/" + step["name"] for step in steps], heads.keys())
+        for step in steps:
+            with self.subTest(repository=step["name"]):
+                command = step["run"]
+                self.assertEqual(command[:12], [
+                    "uv", "--directory", step["name"], "run", "--no-project", "--offline",
+                    "--no-config", "python", "-B", "-S", "-m", "unittest"])
+                self.assertTrue(command[12:])
+                for target in command[12:]:
+                    self.assertRegex(target, r"^tests\.(?:python\.)?test_\w+(?:\.\w+)*$")
 
     def test_historical_contract_is_retained(self):
         self.assertEqual(self.catalog["schema"], "stdlib-shrink-queue/1")

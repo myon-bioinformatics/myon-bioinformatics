@@ -1,0 +1,127 @@
+# Run from trusted sibling checkouts with NagoyAction. See docs/nano-environments.md.
+name = "nano-acceptance"
+root = "../.."
+
+[requires]
+python = "3.12"
+tools = ["uv"]
+
+[[step]]
+name = "Aoi"
+run = ["uv", "--directory", "Aoi", "run", "--no-project", "--offline", "--no-config", "python", "-B", "-S", "-m", "unittest", "tests.test_aoi_cli_args"]
+
+[[step]]
+name = "ascii_artist"
+run = ["uv", "--directory", "ascii_artist", "run", "--no-project", "--offline", "--no-config", "python", "-B", "-S", "-m", "unittest", "tests.test_algorithm_frame"]
+
+[[step]]
+name = "BlueProbe"
+run = ["uv", "--directory", "BlueProbe", "run", "--no-project", "--offline", "--no-config", "python", "-B", "-S", "-m", "unittest", "tests.test_dom_wave"]
+
+[[step]]
+name = "BrowserTestKit"
+run = ["uv", "--directory", "BrowserTestKit", "run", "--no-project", "--offline", "--no-config", "python", "-B", "-S", "-m", "unittest", "tests.python.test_image_scanline_wave"]
+
+[[step]]
+name = "CaChereCyCle"
+run = ["uv", "--directory", "CaChereCyCle", "run", "--no-project", "--offline", "--no-config", "python", "-B", "-S", "-m", "unittest", "tests.test_binary_cache.BinaryCacheTests", "tests.test_zip_verification"]
+
+[[step]]
+name = "cli_args"
+run = ["uv", "--directory", "cli_args", "run", "--no-project", "--offline", "--no-config", "python", "-B", "-S", "-m", "unittest", "tests.test_runtime_compatibility"]
+
+[[step]]
+name = "DRAgoWing"
+run = ["uv", "--directory", "DRAgoWing", "run", "--no-project", "--offline", "--no-config", "python", "-B", "-S", "-m", "unittest", "tests.test_spatial_figure", "tests.test_figure_text"]
+
+[[step]]
+name = "Err-o-RoadRunner"
+run = ["uv", "--directory", "Err-o-RoadRunner", "run", "--no-project", "--offline", "--no-config", "python", "-B", "-S", "-m", "unittest", "tests.test_actions_log"]
+
+[[step]]
+name = "FluidFullSpeedSimulation"
+run = ["uv", "--directory", "FluidFullSpeedSimulation", "run", "--no-project", "--offline", "--no-config", "python", "-B", "-S", "-m", "unittest", "tests.test_daniell_cell"]
+
+[[step]]
+name = "gh_identity"
+run = ["uv", "--directory", "gh_identity", "run", "--no-project", "--offline", "--no-config", "python", "-B", "-S", "-m", "unittest", "tests.test_core"]
+
+[[step]]
+name = "Ironmate"
+run = ["uv", "--directory", "Ironmate", "run", "--no-project", "--offline", "--no-config", "python", "-B", "-S", "-m", "unittest", "tests.test_json_boundaries", "tests.test_mathml"]
+
+[[step]]
+name = "MAKIMONO"
+run = ["uv", "--directory", "MAKIMONO", "run", "--no-project", "--offline", "--no-config", "python", "-B", "-S", "-m", "unittest", "tests.test_mutant_source"]
+
+[[step]]
+name = "markdown"
+run = ["uv", "--directory", "markdown", "run", "--no-project", "--offline", "--no-config", "python", "-B", "-S", "-m", "unittest", "tests.test_code_block_info"]
+
+[[step]]
+name = "myon-bioinformatics"
+run = ["uv", "--directory", "myon-bioinformatics", "run", "--no-project", "--offline", "--no-config", "python", "-B", "-S", "-m", "unittest", "tests.test_runtime_plan", "tests.test_nano_inventory"]
+
+[[step]]
+name = "myon-bioinformatics.github.io"
+run = ["uv", "--directory", "myon-bioinformatics.github.io", "run", "--no-project", "--offline", "--no-config", "python", "-B", "-S", "-m", "unittest", "tests.test_publish_composition"]
+
+[[step]]
+name = "NagoyAction"
+run = ["uv", "--directory", "NagoyAction", "run", "--no-project", "--offline", "--no-config", "python", "-B", "-S", "-m", "unittest", "tests.test_dependency_execution"]
+
+[[step]]
+name = "nvd_nist_known_vulns"
+run = ["uv", "--directory", "nvd_nist_known_vulns", "run", "--no-project", "--offline", "--no-config", "python", "-B", "-S", "-m", "unittest", "tests.test_nvd_nist_known_vulns.QueryScopeTests"]
+
+[[step]]
+name = "OneLaunchNumerousModules"
+run = ["uv", "--directory", "OneLaunchNumerousModules", "run", "--no-project", "--offline", "--no-config", "python", "-B", "-S", "-m", "unittest", "tests.test_olnm.TestOfflineDial"]
+
+[[step]]
+name = "OnTautoLogy"
+run = ["uv", "--directory", "OnTautoLogy", "run", "--no-project", "--offline", "--no-config", "python", "-B", "-S", "-m", "unittest", "tests.test_concepts"]
+
+[[step]]
+name = "ONTO"
+run = ["uv", "--directory", "ONTO", "run", "--no-project", "--offline", "--no-config", "python", "-B", "-S", "-m", "unittest", "tests.test_graph"]
+
+[[step]]
+name = "PySaiyanWeBoo"
+run = ["uv", "--directory", "PySaiyanWeBoo", "run", "--no-project", "--offline", "--no-config", "python", "-B", "-S", "-m", "unittest", "tests.test_render_market"]
+
+[[step]]
+name = "PythDRagoras"
+run = ["uv", "--directory", "PythDRagoras", "run", "--no-project", "--offline", "--no-config", "python", "-B", "-S", "-m", "unittest", "tests.test_coordinate_error"]
+
+[[step]]
+name = "QueRyu"
+run = ["uv", "--directory", "QueRyu", "run", "--no-project", "--offline", "--no-config", "python", "-B", "-S", "-m", "unittest", "tests.test_task_queue"]
+
+[[step]]
+name = "SakAnalytics"
+run = ["uv", "--directory", "SakAnalytics", "run", "--no-project", "--offline", "--no-config", "python", "-B", "-S", "-m", "unittest", "tests.test_log_scale"]
+
+[[step]]
+name = "SciSeqInfSuites"
+run = ["uv", "--directory", "SciSeqInfSuites", "run", "--no-project", "--offline", "--no-config", "python", "-B", "-S", "-m", "unittest", "tests.test_calculus"]
+
+[[step]]
+name = "TalkCompress"
+run = ["uv", "--directory", "TalkCompress", "run", "--no-project", "--offline", "--no-config", "python", "-B", "-S", "-m", "unittest", "tests.test_numeric_rows"]
+
+[[step]]
+name = "TaxOntOy"
+run = ["uv", "--directory", "TaxOntOy", "run", "--no-project", "--offline", "--no-config", "python", "-B", "-S", "-m", "unittest", "tests.test_semantic_similarity"]
+
+[[step]]
+name = "TopOntoLogy"
+run = ["uv", "--directory", "TopOntoLogy", "run", "--no-project", "--offline", "--no-config", "python", "-B", "-S", "-m", "unittest", "tests.test_graph_xray"]
+
+[[step]]
+name = "xprobe"
+run = ["uv", "--directory", "xprobe", "run", "--no-project", "--offline", "--no-config", "python", "-B", "-S", "-m", "unittest", "tests.test_factor_popcount"]
+
+[[step]]
+name = "yourself"
+run = ["uv", "--directory", "yourself", "run", "--no-project", "--offline", "--no-config", "python", "-B", "-S", "-m", "unittest", "tests.test_core"]
