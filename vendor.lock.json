@@ -40,16 +40,16 @@
     {
       "repository": "myon-bioinformatics/markdown",
       "ref": "main",
-      "commit": "404279e2208774258a785679b068154555ba1f0c",
+      "commit": "cc797e335fd8a5588b73ad0f7b4582015aa708a0",
       "source": "markdown.py",
       "destination": "vendor/markdown.py",
-      "blob_sha": "b68450f37c74e77c4ef7681cf2275d2179dbbd3f",
-      "sha256": "05b2d73d36e3a6995194b555e44403025b150b747fcc6ccd9e8ef68076c8739a"
+      "blob_sha": "42858978dd5a2cd56611b91b7fcb94fc983b897d",
+      "sha256": "e2c43b952509385a7f541eb35207ca9c10b6c9310778018c82026492a0a84ed0"
     },
     {
       "repository": "myon-bioinformatics/markdown",
       "ref": "main",
-      "commit": "404279e2208774258a785679b068154555ba1f0c",
+      "commit": "cc797e335fd8a5588b73ad0f7b4582015aa708a0",
       "source": "LICENSE",
       "destination": "vendor/markdown-LICENSE",
       "blob_sha": "4ec4989b801bf1a3df6184d21f79e6e7ed5931f6",
@@ -112,7 +112,7 @@
     {
       "repository": "myon-bioinformatics/ONTO",
       "ref": "main",
-      "commit": "cb7a89edcadaadd092c119622ab2bb88ccb40042",
+      "commit": "b749287d0bf583ebf18bb44268326b53111c8ba9",
       "source": "ontolib/ontology.py",
       "destination": "vendor/onto_ontology.py",
       "blob_sha": "2b2a43cdad235ee2f3fba6367e1ca876e4646510",
@@ -121,16 +121,16 @@
     {
       "repository": "myon-bioinformatics/ONTO",
       "ref": "main",
-      "commit": "cb7a89edcadaadd092c119622ab2bb88ccb40042",
+      "commit": "b749287d0bf583ebf18bb44268326b53111c8ba9",
       "source": "ontolib/graph_algorithms.py",
       "destination": "vendor/onto_graph_algorithms.py",
-      "blob_sha": "bc2b4202e58d39c9d66568ef5ffd7e3e4a319f15",
-      "sha256": "2c80c85840fe6b146c23d095f67fc6577681f7b6708826ba72798cae258f238b"
+      "blob_sha": "2f5b16b56c8b7bbb1c783cae38e07be01a1eb9fb",
+      "sha256": "2d3b064205f4661148077ddf28cf20d3d69351fd02cf883e7e7c66e9103670ba"
     },
     {
       "repository": "myon-bioinformatics/ONTO",
       "ref": "main",
-      "commit": "cb7a89edcadaadd092c119622ab2bb88ccb40042",
+      "commit": "b749287d0bf583ebf18bb44268326b53111c8ba9",
       "source": "LICENSE",
       "destination": "vendor/ONTO-LICENSE",
       "blob_sha": "4ec4989b801bf1a3df6184d21f79e6e7ed5931f6",

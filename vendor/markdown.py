@@ -639,25 +639,25 @@ def _markdown_doctest_source(content: str) -> str:
 # Structure extraction
 # ---------------------------------------------------------------------------
 
-def extract_sections(content: str) -> list[dict[str, Any]]:
-    """List ATX headings (``level`` + ``title``), without their body text.
+def extract_sections(content: str, *, line_numbers: bool = False) -> list[dict[str, Any]]:
+    """List ATX headings (level and title), optionally with one-based line numbers.
 
     For heading-delimited sections that keep each section's body, use
     ``split_sections()`` instead.
     """
     sections: list[dict[str, Any]] = []
-    for line, live in zip(content.splitlines(), _live_text(content).splitlines()):
-        # Headings inside fenced code are code, not structure.
+    for number, (line, live) in enumerate(zip(content.splitlines(), _live_text(content).splitlines()), 1):
         if not live.strip():
             continue
         match = _HEADING_RE.match(live)
         if match:
-            sections.append(
-                {
-                    "level": len(match.group(1)),
-                    "title": line[match.start(2):match.end(2)].strip(),
-                }
-            )
+            heading = {
+                "level": len(match.group(1)),
+                "title": line[match.start(2):match.end(2)].strip(),
+            }
+            if line_numbers:
+                heading["line"] = number
+            sections.append(heading)
     return sections
 
 
