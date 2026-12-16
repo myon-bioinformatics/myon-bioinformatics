@@ -158,9 +158,9 @@
       "optional": {
         "repository_created_at": "2026-10-26T06:48:13Z"
       },
-      "pull_number": 326,
+      "pull_number": 328,
       "repository_id": 1434007693,
-      "sha": "6e692be91c4cc5afc4408249d0356c5e19ccc456"
+      "sha": "0f92190bc08db112d208ea46640234da8c3f8242"
     },
     "myon-bioinformatics/TaxOntOy": {
       "optional": {
@@ -221,9 +221,9 @@
       "optional": {
         "repository_created_at": "2023-05-10T05:58:52Z"
       },
-      "pull_number": 571,
+      "pull_number": 573,
       "repository_id": 638795008,
-      "sha": "ac1ced774028c73839810b49418823033d501dd3"
+      "sha": "0cb9a8afa7c147e78d201fde66676446d5b1c14d"
     },
     "myon-bioinformatics/nvd_nist_known_vulns": {
       "optional": {
