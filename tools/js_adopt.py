@@ -21,7 +21,7 @@ tarball, checks it against the registry's `dist.integrity` (sha512) before readi
 extracts one regular file. The lock keeps the tarball URL and integrity next to the file's own
 sha256 / SRI; the CDN form is jsDelivr's npm mirror of the same file.
 An optional --npm-cache-provider PATH uses a trusted, caller-pinned CCCC
-(cacherecycle.py) BinaryCache in ROOT/.js-adopt-cache. Only integrity-checked
+(canonical source `cccc.py`) BinaryCache in ROOT/.js-adopt-cache. Only integrity-checked
 tarballs are retained; metadata and tarball integrity are checked on every
 adoption, and check --remote always downloads independently. The caller
 owns this workspace and its lifetime.
