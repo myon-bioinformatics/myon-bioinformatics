@@ -119,6 +119,30 @@
             "records.py",
             "scripts/benchmark_record_selection.py"
           ]
+        },
+        {
+          "owner": "myon-bioinformatics/markdown",
+          "source": "markdown.py",
+          "vendor": "vendor/markdown/markdown.py",
+          "canonical_symbols": [
+            "table",
+            "make_link"
+          ],
+          "retired_symbols": [
+            {
+              "glob": "dragowing.py",
+              "kind": "function",
+              "name": "md_cell"
+            }
+          ]
+        },
+        {
+          "owner": "myon-bioinformatics/SakAnalytics",
+          "source": "sakalib/metrics.py",
+          "vendor": "vendor/sakanalytics/metrics.py",
+          "canonical_symbols": [
+            "validate_numeric_matrix"
+          ]
         }
       ]
     },
@@ -466,6 +490,42 @@
               "name": "AttrNames"
             }
           ]
+        },
+        {
+          "owner": "myon-bioinformatics/CaChereCyCle",
+          "source": "cacherecycle.py",
+          "vendor": "pswlib/cacherecycle.py",
+          "canonical_symbols": [
+            "spell",
+            "spell_alphabet",
+            "unspell",
+            "png_encode",
+            "png_decode",
+            "resize_pixels"
+          ],
+          "retired_symbols": [
+            {
+              "glob": "pysaiyanweboo.py",
+              "kind": "function",
+              "name": "_rgba_png"
+            }
+          ]
+        },
+        {
+          "owner": "myon-bioinformatics/BrowserTestKit",
+          "source": "btklib/rgba.py",
+          "vendor": "pswlib/rgba.py",
+          "canonical_symbols": [
+            "metrics",
+            "tile"
+          ],
+          "retired_symbols": [
+            {
+              "glob": "tests/test_pages.py",
+              "kind": "function",
+              "name": "contract_errors"
+            }
+          ]
         }
       ]
     },
@@ -484,6 +544,93 @@
               "glob": "sakalib/moshimo_pool.py",
               "kind": "function",
               "name": "_mcc"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "consumer": "myon-bioinformatics/BrowserTestKit",
+      "owners": [
+        {
+          "owner": "myon-bioinformatics/BrowserTestKit",
+          "source": "btklib/rgba.py",
+          "canonical_symbols": [
+            "metrics",
+            "tile"
+          ],
+          "retired_symbols": [
+            {
+              "glob": "btklib/browser_matrix.py",
+              "kind": "function",
+              "name": "metrics"
+            },
+            {
+              "glob": "btklib/browser_matrix.py",
+              "kind": "function",
+              "name": "tile"
+            }
+          ]
+        },
+        {
+          "owner": "myon-bioinformatics/cli_args",
+          "source": "cli_args.py",
+          "vendor": "vendor/cli_args.py",
+          "canonical_symbols": [
+            "load_vendored",
+            "run_command"
+          ],
+          "retired_symbols": [
+            {
+              "glob": "btklib/image_backend.py",
+              "kind": "function",
+              "name": "_load_path"
+            }
+          ]
+        },
+        {
+          "owner": "myon-bioinformatics/Ironmate",
+          "source": "ironlib/xml_structure.py",
+          "vendor": "btklib/xml_structure.py",
+          "canonical_symbols": [
+            "ordered_relationship_members"
+          ],
+          "retired_symbols": [
+            {
+              "glob": "btklib/mirror_check.py",
+              "kind": "function",
+              "name": "_xml_structure"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "consumer": "myon-bioinformatics/CaChereCyCle",
+      "owners": [
+        {
+          "owner": "myon-bioinformatics/CaChereCyCle",
+          "source": "cacherecycle.py",
+          "canonical_symbols": [
+            "png_encode",
+            "png_decode",
+            "resize_pixels"
+          ],
+          "retired_symbols": [
+            {
+              "glob": "cacherecycle.py",
+              "kind": "function",
+              "name": "_png_encode"
+            },
+            {
+              "glob": "cacherecycle.py",
+              "kind": "function",
+              "name": "_png_decode"
+            },
+            {
+              "glob": "cacherecycle.py",
+              "kind": "function",
+              "name": "_resize_pixels"
             }
           ]
         }

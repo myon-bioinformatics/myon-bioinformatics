@@ -21,24 +21,24 @@
         ],
         "repository_created_at": "2026-09-23T23:16:23Z"
       },
-      "pull_number": 340,
       "repository_id": 1384313653,
-      "sha": "1e0b722ef10d2e6c4704d91dfe5d6203a009e1cb"
+      "sha": "7239f34bd101e47b9f97d6566c0d8d6bc030a866"
     },
     "myon-bioinformatics/CaChereCyCle": {
       "optional": {
         "repository_created_at": "2026-11-24T05:05:20Z"
       },
+      "pull_number": 84,
       "repository_id": 1469676116,
-      "sha": "aacb963f06a6300ca3fa17bee9a46b338a7cbe35"
+      "sha": "fec0961e6603b612eaf90886c3f3c4eb32c1ff46"
     },
     "myon-bioinformatics/DRAgoWing": {
       "optional": {
         "repository_created_at": "2026-10-17T21:45:31Z"
       },
-      "pull_number": 230,
+      "pull_number": 233,
       "repository_id": 1423772286,
-      "sha": "2bddcda4e0133c4a94ccba425fcde75120bd6b74"
+      "sha": "58cbe11923725714094ed9f7c2f0d1473f82eebe"
     },
     "myon-bioinformatics/Err-o-RoadRunner": {
       "optional": {
@@ -110,9 +110,9 @@
         ],
         "repository_created_at": "2026-09-22T23:31:31Z"
       },
-      "pull_number": 504,
+      "pull_number": 522,
       "repository_id": 1382466695,
-      "sha": "f6ae972fdff9383d744593b342ba874bdb928771"
+      "sha": "ee086f029113cf90c4e5f4b787ac0f2ed6303ca2"
     },
     "myon-bioinformatics/PythDRagoras": {
       "optional": {
@@ -209,9 +209,9 @@
       "optional": {
         "repository_created_at": "2023-05-10T05:58:52Z"
       },
-      "pull_number": 558,
+      "pull_number": 560,
       "repository_id": 638795008,
-      "sha": "d0818b0bc845f66279f48326c8686a1820dcad98"
+      "sha": "b8b381e6a130e01571b0764ea43f8bbb4ef9ab24"
     },
     "myon-bioinformatics/nvd_nist_known_vulns": {
       "optional": {
