@@ -143,6 +143,15 @@
           "canonical_symbols": [
             "validate_numeric_matrix"
           ]
+        },
+        {
+          "owner": "myon-bioinformatics/Ironmate",
+          "source": "ironlib/json_structure.py",
+          "vendor": "vendor/ironmate/ironlib/json_structure.py",
+          "canonical_symbols": [
+            "parse_json",
+            "iter_jsonl"
+          ]
         }
       ]
     },
@@ -255,6 +264,26 @@
               "glob": "ironlib/pptx_mapping.py",
               "kind": "function",
               "name": "_write_connector"
+            }
+          ]
+        },
+        {
+          "owner": "myon-bioinformatics/Ironmate",
+          "source": "ironlib/json_structure.py",
+          "canonical_symbols": [
+            "parse_json",
+            "iter_jsonl"
+          ],
+          "retired_symbols": [
+            {
+              "glob": "ironlib/xml_structure.py",
+              "kind": "function",
+              "name": "_unique"
+            },
+            {
+              "glob": "ironlib/xml_structure.py",
+              "kind": "function",
+              "name": "_read_json_data"
             }
           ]
         }
@@ -525,6 +554,14 @@
               "kind": "function",
               "name": "contract_errors"
             }
+          ]
+        },
+        {
+          "owner": "myon-bioinformatics/Ironmate",
+          "source": "ironlib/json_structure.py",
+          "vendor": "pswlib/json_structure.py",
+          "canonical_symbols": [
+            "parse_json"
           ]
         }
       ]

@@ -657,6 +657,22 @@
           "reason": "reviewed_consumer_use"
         }
       }
+    },
+    {
+      "repository": "myon-bioinformatics/Ironmate",
+      "commit": "0802279b09fde22ef584895f16b8316d8c886d4c",
+      "source": "ironlib/json_structure.py",
+      "reason": "Ironmate validates JSON values and JSON Lines for PSWB document blocks, DRAgoWing records and matrix input.",
+      "consumers": {
+        "myon-bioinformatics/DRAgoWing": {
+          "enrollment": "enrolled",
+          "reason": "reviewed_consumer_use"
+        },
+        "myon-bioinformatics/PySaiyanWeBoo": {
+          "enrollment": "enrolled",
+          "reason": "reviewed_consumer_use"
+        }
+      }
     }
   ]
 }

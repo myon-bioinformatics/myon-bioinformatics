@@ -231,6 +231,19 @@ def test_retired_gh_identity_is_not_reenrolled():
         assert rows[0]["destination"] is None
 
 
+def test_json_structure_reader_matches_both_adopted_packages():
+    targets = {
+        "myon-bioinformatics/PySaiyanWeBoo": "pswlib/json_structure.py",
+        "myon-bioinformatics/DRAgoWing": "vendor/ironmate/ironlib/json_structure.py",
+    }
+    plan = vendor_fleet_plan.plan(load("vendor-catalog.json"), load_registry(),
+                                  active_consumers=list(targets))
+    rows = [row for row in plan["rows"] if row["tool_repository"] == IRONMATE
+            and row["source"] == "ironlib/json_structure.py"]
+    assert {row["consumer"]: row["destination"] for row in rows} == targets
+    assert all((row["action"], row["enrollment"]) == ("registered", "enrolled") for row in rows)
+
+
 def test_ironmate_screenshot_receipt_uses_canonical_btk_registration():
     registry, catalog = load_registry(), load("vendor-catalog.json")
     entries = vendor_consumers.get_consumer(registry, IRONMATE)["entries"]
