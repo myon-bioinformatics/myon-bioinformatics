@@ -1437,7 +1437,8 @@ def test_pages_guide_dir_keeps_the_front_page_and_puts_the_guide_one_folder_down
                               capture_output=True).returncode != 0
 
 
-def test_pages_guide_brand_reads_the_store_and_leaves_no_index(tmp_path):
+@pytest.mark.parametrize("module", ["cacherecycle", "cccc"])
+def test_pages_guide_brand_reads_the_store_and_leaves_no_index(tmp_path, module):
     """♻️ guide_brand writes icon.png, favicon.png and the square sizes from CaChereCyCle main."""
     doc, build, _ = _pages()
     store = next(s for s in build["steps"] if s.get("with", {}).get("repository") == "myon-bioinformatics/CaChereCyCle")
@@ -1449,10 +1450,14 @@ def test_pages_guide_brand_reads_the_store_and_leaves_no_index(tmp_path):
     (tmp_path / "bin/uv").write_text(_RENDERER, encoding="utf-8")
     (tmp_path / "bin/uv").chmod(0o755)
     (tmp_path / ".cacherecycle").mkdir()
-    (tmp_path / ".cacherecycle/cacherecycle.py").write_text(  # stands in for sync: each NAME holds its SPEC
-        "import sys, pathlib\nargs = sys.argv[2:]\nout = pathlib.Path(args[args.index('--cache') + 1])\n"
-        "for item in args[:args.index('--cache')]:\n    name, spec = item.split('=')\n    (out / name).write_text(spec)\n"
-        "(out / '.cacherecycle.json').write_text('{}')\n", encoding="utf-8")
+    provider = tmp_path / ".cacherecycle"
+    declaration = f'[project.scripts]\ncacherecycle = "{module}:main"\n'
+    (provider / "pyproject.toml").write_text(declaration, encoding="utf-8")
+    (provider / f"{module}.py").write_text(  # stands in for sync: each NAME holds its SPEC
+        "import sys, pathlib\ndef main():\n"
+        "    args = sys.argv[2:]\n    out = pathlib.Path(args[args.index('--cache') + 1])\n"
+        "    for item in args[:args.index('--cache')]:\n        name, spec = item.split('=')\n        (out / name).write_text(spec)\n"
+        "    (out / '.cacherecycle.json').write_text('{}')\n", encoding="utf-8")
     (tmp_path / "guide.page.json").write_text('{"schema": "pswb-page/1", "title": "W", "icon": "./icon.png"}', encoding="utf-8")
     env = {**os.environ, "PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}", "PSWB": "pinned",
            "GITHUB_OUTPUT": str(tmp_path / "github-output"),
@@ -1465,8 +1470,8 @@ def test_pages_guide_brand_reads_the_store_and_leaves_no_index(tmp_path):
     assert not (site / ".cacherecycle.json").exists()                       # the cache index is not published
 
     # The store repository itself must use the checked-out revision, not its old external pin.
-    (tmp_path / "cacherecycle.py").write_text((tmp_path / ".cacherecycle/cacherecycle.py").read_text(encoding="utf-8"), encoding="utf-8")
-    (tmp_path / ".cacherecycle/cacherecycle.py").unlink()
+    (provider / "pyproject.toml").rename(tmp_path / "pyproject.toml")
+    (provider / f"{module}.py").rename(tmp_path / f"{module}.py")
     subprocess.run(["bash", "-e", "-o", "pipefail", "-c", _pages_command(guide)], cwd=tmp_path,
                    env={**env, "GUIDE_BRAND": "CaChereCyCle", "GUIDE_REPOSITORY": "myon-bioinformatics/CaChereCyCle"}, check=True)
     assert (site / "icon.png").read_text() == "CaChereCyCle.icon"

@@ -22,11 +22,28 @@ for pair in "${pairs[@]}"; do
 done
 if [ -n "$GUIDE_BRAND" ]; then
   # ♻️ The icon and favicon from the store; sizes are made there (averaged when shrinking) and kept as they are.
-  store_cli=.cacherecycle/cacherecycle.py
+  store_root=.cacherecycle
   if [ "$GUIDE_REPOSITORY" = "myon-bioinformatics/CaChereCyCle" ]; then
-    store_cli=cacherecycle.py
+    store_root=.
   fi
-  python3 -S "$store_cli" sync "icon.png=$GUIDE_BRAND.icon" "favicon.png=$GUIDE_BRAND.favicon" \
+  # Resolve the one declared console entry of the checked-out provider, not a filename alias.
+  python3 -S -c '
+from pathlib import Path
+from importlib import import_module
+import sys, tomllib
+root = Path(sys.argv.pop(1)).resolve()
+with (root / "pyproject.toml").open("rb") as config:
+    entry = tomllib.load(config)["project"]["scripts"]["cacherecycle"]
+module, function = entry.split(":", 1)
+if not module.isidentifier() or not function.isidentifier():
+    raise ValueError("Invalid CaChereCyCle console entry")
+script = root / (module + ".py")
+if not script.is_file():
+    raise FileNotFoundError(script)
+sys.path.insert(0, str(root))
+sys.argv[0] = str(script)
+sys.exit(getattr(import_module(module), function)())
+' "$store_root" sync "icon.png=$GUIDE_BRAND.icon" "favicon.png=$GUIDE_BRAND.favicon" \
     "icon-180.png=$GUIDE_BRAND.icon@180:opaque" "icon-192.png=$GUIDE_BRAND.icon@192:opaque" \
     "icon-512.png=$GUIDE_BRAND.icon@512:opaque" --cache "$site"
   rm -f "$site/.cacherecycle.json"
