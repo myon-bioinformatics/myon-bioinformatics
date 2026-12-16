@@ -1,0 +1,38 @@
+name: Weekly note
+
+# 🗓️ Every Monday (00:07 JST): docs/weekly-view.md, last week's merged pull requests across myon-bioinformatics.
+on:
+  schedule:
+    - cron: '7 15 * * 0'
+  push:
+    branches:
+      - main
+    paths:
+      - 'scripts/weekly_note.py'
+      - 'scripts/publish_weekly_note.sh'
+      - '.github/workflows/weekly-note.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: weekly-note-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  weekly-note:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Write last week's note
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 -S scripts/weekly_note.py --output docs/weekly-view.md
+
+      - name: Commit the note when it changed
+        run: bash scripts/publish_weekly_note.sh
