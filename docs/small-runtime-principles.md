@@ -146,9 +146,9 @@ crosses an arbitrary line count.
 
 Examples observed on 2026-12-02: QueRyu's `queryu.py` owns verified cache/tar;
 `queryulib` retains question/graph-specific work. CaChereCyCle's
-`cacherecycle.py` is the store/spell owner, not a second QueRyu cache.
+`cccc.py` (renamed from `cacherecycle.py` in [CCCC #85](https://github.com/myon-bioinformatics/CaChereCyCle/pull/85)) is the store/spell owner, not a second QueRyu cache.
 Linux package installation is an optional CI specialist owned by CCCC
-`ci/nano_apt.py`; it is not imported into the copyable `cacherecycle.py`,
+`ci/nano_apt.py`; it is not imported into the copyable `cccc.py`,
 while parent governance owns only strict distribution and source pins.
 BlueProbe retains domain parsers in `probelib`; NagoyAction's `nagoyalib`
 contains optional inbox/research work; DRAgoWing's `draglib` contains native
@@ -300,7 +300,7 @@ line.
   conditional GET, cache/provenance, verified bytes and offline retrieval
   (`PoliteFetcher.get_bytes`, `Cache.put_bytes`, `queryu.py blob`).
   [CaChereCyCle (CCCC)](https://github.com/myon-bioinformatics/CaChereCyCle)
-  owns verified reusable assets/derived bytes (`cacherecycle.py get/sync`,
+  owns verified reusable assets/derived bytes (`cccc.py get/sync`,
   `verify_stream`, archive primitives) and its optional `ci/nano_apt.py`.
   Reuse these before inventing curl/download/cache/asset generation logic.
   Keep GitHub artifact transport and native dependency caches where they
