@@ -18,7 +18,7 @@ def test_inventory_is_valid_and_has_no_size_based_policy():
     assert {"QueRyu", "BlueProbe", "NagoyAction", "DRAgoWing",
             "FluidFullSpeedSimulation", "CaChereCyCle", "SciSeqInfSuites"} <= set(repos)
     assert repos["CaChereCyCle"]["layout"] == "core-plus-specialists"
-    assert repos["CaChereCyCle"]["entries"] == ["cacherecycle.py"]
+    assert repos["CaChereCyCle"]["entries"] == ["cccc.py"]
     assert "ci" in repos["CaChereCyCle"]["specialists"]
     assert repos["SciSeqInfSuites"]["layout"] == "core-plus-specialists"
     assert repos["SciSeqInfSuites"]["entries"] == ["ssis.py"]

@@ -55,6 +55,6 @@ Apply the [portable rich Markdown policy](https://github.com/myon-bioinformatics
 
 ## 🎯 CaChereCyCle: own role and boundaries
 
-- 🎯 Role: byte integrity, verified storage and archives (`cacherecycle.py`: `verify_stream`, `BinaryCache`, `inflate_verified`, `archive_write`; specialists in `cccclib/`). Shared apt preparation is `ci/nano_apt.py` (Linux).
+- 🎯 Role: byte integrity, verified storage and archives (`cccc.py`: `verify_stream`, `BinaryCache`, `inflate_verified`, `archive_write`; specialists in `cccclib/`). Shared apt preparation is `ci/nano_apt.py` (Linux).
 - ✅ Required when: a cache is restored, or an artifact is stored or distributed.
 - 🚫 Not here: network acquisition and provenance (QueRyu), fleet source pins and enrollment (parent).

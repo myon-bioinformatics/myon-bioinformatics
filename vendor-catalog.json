@@ -620,8 +620,8 @@
     },
     {
       "repository": "myon-bioinformatics/CaChereCyCle",
-      "commit": "fec0961e6603b612eaf90886c3f3c4eb32c1ff46",
-      "source": "cacherecycle.py",
+      "commit": "86750ac63c02e170b60da8f1bccf861fdc23b49f",
+      "source": "cccc.py",
       "reason": "CaChereCyCle #84 provides bounded PNG I/O, icon sampling and spell encoding for PySaiyanWeBoo while retaining DigestReader for SakAnalytics compressed skill-plan replay.",
       "consumers": {
         "myon-bioinformatics/SakAnalytics": {
