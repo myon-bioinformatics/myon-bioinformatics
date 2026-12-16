@@ -55,6 +55,6 @@ Apply the [portable rich Markdown policy](https://github.com/myon-bioinformatics
 
 ## 🎯 FluidFullSpeedSimulation: own role and boundaries
 
-- 🎯 Role: scientific acceptance of conservation, delay and discretization (`fluidfullspeedsimulation.py`: `run_experiment`, `verify_all`; specialists in `fluidlib/`).
+- 🎯 Role: scientific acceptance of conservation, delay and discretization (`ffss.py`: `run_experiment`, `verify_all`; specialists in `fluidlib/`).
 - ✅ Required when: FFSS consumers or numeric experiments are affected.
 - 🚫 Not here: CI timing. Keep flow schematics distinct from measured CI numbers.

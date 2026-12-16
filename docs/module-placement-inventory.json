@@ -83,7 +83,7 @@
       "name": "FluidFullSpeedSimulation",
       "layout": "core-plus-specialists",
       "entries": [
-        "fluidfullspeedsimulation.py"
+        "ffss.py"
       ],
       "specialists": [
         "fluidlib"
@@ -133,7 +133,7 @@
       "name": "CaChereCyCle",
       "layout": "core-plus-specialists",
       "entries": [
-        "cacherecycle.py"
+        "cccc.py"
       ],
       "specialists": [
         "ci"

@@ -172,7 +172,7 @@
         },
         {
           "owner": "myon-bioinformatics/CaChereCyCle",
-          "source": "cacherecycle.py",
+          "source": "cccc.py",
           "vendor": "vendor/cacherecycle.py",
           "canonical_symbols": [
             "temporary_compressed",
@@ -522,7 +522,7 @@
         },
         {
           "owner": "myon-bioinformatics/CaChereCyCle",
-          "source": "cacherecycle.py",
+          "source": "cccc.py",
           "vendor": "pswlib/cacherecycle.py",
           "canonical_symbols": [
             "spell",

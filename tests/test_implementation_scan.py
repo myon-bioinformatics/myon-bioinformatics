@@ -178,7 +178,7 @@ def test_queryu_retired_archive_implementations_use_locked_cccc(tmp_path):
     policies = scanner.read_contract(ROOT / "docs/implementation-ownership.json")["policies"]
     queryu = next(p for p in policies if p["consumer"] == "myon-bioinformatics/QueRyu")
     owner = next(o for o in queryu["owners"] if o["owner"] == "myon-bioinformatics/CaChereCyCle")
-    assert owner["source"] == "cacherecycle.py"
+    assert owner["source"] == "cccc.py"
     assert owner["vendor"] == "vendor/cacherecycle.py"
     root = tmp_path / "queryu"
     (root / "vendor").mkdir(parents=True)
