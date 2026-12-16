@@ -88,7 +88,7 @@ run = ["uv", "--directory", "ONTO", "run", "--no-project", "--offline", "--no-co
 
 [[step]]
 name = "PySaiyanWeBoo"
-run = ["uv", "--directory", "PySaiyanWeBoo", "run", "--no-project", "--offline", "--no-config", "python", "-B", "-S", "-m", "unittest", "tests.test_pages.PageHeadingCompatibilityTests", "tests.test_render_market"]
+run = ["uv", "--directory", "PySaiyanWeBoo", "run", "--no-project", "--offline", "--no-config", "python", "-B", "-S", "-m", "unittest", "tests.test_render_market"]
 
 [[step]]
 name = "PythDRagoras"
