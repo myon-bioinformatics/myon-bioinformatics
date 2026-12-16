@@ -1207,38 +1207,12 @@ def edit_ooxml_part(source, destination, member, rules, *, validate=None, source
         publish_replaced_members(original, destination, {member: result}, validate=validate)
 
 
-def _unique(pairs):
-    result = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError("duplicate JSON key")
-        result[key] = value
-    return result
-
-
 JSON_DATA_SCHEMA = "ironmate-json-data/1"
-
-
-def _read_json_data(text):
-    # Preserve every JSON number token instead of rounding through float.
-    # A tuple is reserved for numbers; decoded JSON arrays are always lists.
-    def reject_constant(token):
-        raise ValueError("non-finite JSON constant: " + token)
-
-    try:
-        return json.loads(text, object_pairs_hook=_unique,
-                          parse_int=lambda token: (token,),
-                          parse_float=lambda token: (token,),
-                          parse_constant=reject_constant)
-    except RecursionError as exc:
-        raise ValueError("JSON nesting limit exceeded") from exc
 
 
 def _json_scalar(value):
     if type(value) is tuple:
         return value[0]
-    if type(value) is str:
-        value.encode("utf-8")  # reject unpaired surrogates
     if value is not None and type(value) not in (str, bool):
         raise ValueError("expected a JSON scalar")
     return json.dumps(value, ensure_ascii=True, allow_nan=False)
@@ -1252,6 +1226,8 @@ def json_data_to_xml(raw, *, jsonl=False):
     whitespace nor the string-escape spelling of the original is preserved.
     Existing XML size, depth and node limits apply. No files are written.
     """
+    from .json_structure import iter_jsonl, parse_json
+
     if type(jsonl) is not bool or type(raw) is not bytes or len(raw) > MAX_JSON_BYTES:
         raise ValueError("expected bounded JSON bytes and a boolean jsonl mode")
     if not raw:
@@ -1262,7 +1238,8 @@ def json_data_to_xml(raw, *, jsonl=False):
     # Include both the document node and the root element.
     if count + 2 > MAX_NODES:
         raise ValueError("XML node limit exceeded")
-    records = BytesIO(raw) if jsonl else (raw,)
+    records = (iter_jsonl(BytesIO(raw), preserve_numbers=True) if jsonl
+               else (parse_json(raw, preserve_numbers=True),))
 
     nodes = 1  # native DOM document node
 
@@ -1285,16 +1262,11 @@ def json_data_to_xml(raw, *, jsonl=False):
             return element("array", {}, [encode(item, depth + 1) for item in value])
         return element("scalar", {"json": _json_scalar(value)}, [])
 
-    def encode_record(record):
-        if not record.strip():
-            raise ValueError("empty JSON record")
-        return encode(_read_json_data(record.decode("utf-8")), 2)
-
     attrs = {"schema": JSON_DATA_SCHEMA}
     if jsonl:
         attrs["count"] = str(count)
     root = element("jsonl" if jsonl else "json", attrs,
-                   [encode_record(record) for record in records])
+                   [encode(record, 2) for record in records])
     return structure_to_xml({"schema": SCHEMA, "children": [root]})
 
 
@@ -1306,6 +1278,8 @@ def xml_to_json_data(raw, *, jsonl=False):
     scalar tokens and the complete output. The small container assembly keeps
     numeric tokens exact without a lossy float conversion.
     """
+    from .json_structure import parse_json
+
     if type(jsonl) is not bool:
         raise ValueError("jsonl mode must be a boolean")
 
@@ -1322,7 +1296,7 @@ def xml_to_json_data(raw, *, jsonl=False):
         name, attrs = node["name"], node["attributes"]
         children = elements(node["children"])
         if name == "scalar" and set(attrs) == {"json"} and not children:
-            value = _read_json_data(attrs["json"])
+            value = parse_json(attrs["json"], preserve_numbers=True)
             return _json_scalar(value)
         if name == "array" and not attrs:
             return "[" + ",".join(decode(child) for child in children) + "]"
@@ -1331,7 +1305,7 @@ def xml_to_json_data(raw, *, jsonl=False):
             for member in children:
                 if member["name"] != "member" or set(member["attributes"]) != {"key"}:
                     raise ValueError("invalid JSON object member")
-                key = _read_json_data(member["attributes"]["key"])
+                key = parse_json(member["attributes"]["key"], preserve_numbers=True)
                 values = elements(member["children"])
                 if type(key) is not str or key in seen or len(values) != 1:
                     raise ValueError("duplicate or invalid JSON object member")
@@ -1354,7 +1328,7 @@ def xml_to_json_data(raw, *, jsonl=False):
         raise ValueError("invalid JSON data root or record count")
     lines = [decode(record) for record in records]
     for line in lines:
-        _read_json_data(line)
+        parse_json(line, preserve_numbers=True)
     result = ("\n".join(lines) + "\n").encode("utf-8")
     if len(result) > MAX_JSON_BYTES:
         raise ValueError("JSON output size limit exceeded")
@@ -1462,20 +1436,16 @@ def main(argv=None):
         elif args.mode == "profile":
             report = xml_profile(raw, external_doctype=args.external_doctype)
             result = (json.dumps(report, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
-        elif args.mode == "mathml":
-            from ironlib.mathml import formula
+        elif args.mode in ("mathml", "from-json"):
+            from ironlib.json_structure import parse_json
 
-            try:
-                spec = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique)
-            except RecursionError as exc:
-                raise ValueError("formula JSON nesting limit exceeded") from exc
-            result = (formula(spec) + "\n").encode("utf-8")
-        elif args.mode == "from-json":
-            try:
-                tree = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique)
-            except RecursionError as exc:
-                raise ValueError("JSON nesting limit exceeded") from exc
-            result = structure_to_xml(tree)
+            value = parse_json(raw)
+            if args.mode == "mathml":
+                from ironlib.mathml import formula
+
+                result = (formula(value) + "\n").encode("utf-8")
+            else:
+                result = structure_to_xml(value)
         else:
             report = xml_to_structure(raw)
             result = (json.dumps(report, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
