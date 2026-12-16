@@ -197,10 +197,14 @@ def latest_main_run(repo, workflow_id):
             if row["id"] in seen:
                 return None, "run_listing_changed"
             seen.add(row["id"])
-            if row.get("event") in SKIPPED_EVENTS:
+            if not isinstance(row.get("event"), str) or not row["event"].strip():
+                return None, "run_identity_unverified"
+            if row["event"] in SKIPPED_EVENTS:
                 continue
             attempt = row.get("run_attempt")
-            if (type(attempt) is not int or attempt < 1 or not row.get("event")):
+            if (type(attempt) is not int or attempt < 1
+                    or not isinstance(row.get("head_sha"), str)
+                    or not re.fullmatch(r"[0-9a-f]{40}", row["head_sha"])):
                 return None, "run_identity_unverified"
             conclusion = row.get("conclusion")
             while conclusion == "cancelled":
@@ -217,7 +221,7 @@ def latest_main_run(repo, workflow_id):
                     return None, failure_code(error)
                 if (prior.get("repository") != repo or prior.get("run_id") != row["id"]
                         or prior.get("attempt") != attempt or prior.get("workflow_id") != workflow_id
-                        or not row.get("head_sha") or prior.get("head_sha") != row["head_sha"]
+                        or prior.get("head_sha") != row["head_sha"]
                         or prior.get("event") != row["event"] or prior.get("status") != "completed"):
                     return None, "run_attempt_identity_unverified"
                 conclusion = prior.get("conclusion")

@@ -700,6 +700,8 @@ def test_declared_transport_exact_members_and_one_archive(tmp_path, monkeypatch,
     with zipfile.ZipFile(stream, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("pptx-web-review/review-manifest.json", raw)
         archive.writestr("small.json", b"{}")
+        archive.writestr("same.json", b"{}")
+        archive.writestr("other.json", b"[]")
         archive.writestr("invalid.json", b"not json")
     data = stream.getvalue()
     head = "a" * 40
@@ -729,7 +731,9 @@ def test_declared_transport_exact_members_and_one_archive(tmp_path, monkeypatch,
             "marp-openxml-observations/pptx-web-review/review-manifest.json",
             "marp-openxml-observations/small.json",
             "marp-openxml-observations/invalid.json",
-            "marp-openxml-observations/missing.json"]),
+            "marp-openxml-observations/missing.json",
+            "marp-openxml-observations/same.json",
+            "marp-openxml-observations/other.json"]),
     }.items():
         monkeypatch.setenv(key, value)
     dispatcher.pack_declared_artifacts()
@@ -746,5 +750,11 @@ def test_declared_transport_exact_members_and_one_archive(tmp_path, monkeypatch,
     assert rows[1]["status"] == "no_saving"
     assert rows[2]["status"] == "invalid_or_unavailable_member"
     assert rows[3]["status"] == "missing_or_duplicate"
+    assert rows[4]["search_reused"] and rows[4]["status"] == "no_saving"
+    assert rows[4]["member"] == "same.json"
+    assert rows[4]["source_sha256"] == rows[1]["source_sha256"]
+    assert "elapsed_ms" in rows[4]
+    assert "search_reused" not in rows[5]
+    assert rows[5]["source_sha256"] != rows[1]["source_sha256"]
     assert len(list(Path("transport-extra").glob("*.packet.json"))) == 1
     assert repeated not in json.dumps(report)
