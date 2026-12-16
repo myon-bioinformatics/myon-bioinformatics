@@ -81,7 +81,7 @@
       },
       "pull_number": 193,
       "repository_id": 1423491480,
-      "sha": "6b57edd6c5247ea9bdae8f1d78ee57d32fc6d8f8"
+      "sha": "a8274a02b076ecbd1246e006acf2d93591ddc23a"
     },
     "myon-bioinformatics/ONTO": {
       "optional": {
@@ -158,7 +158,7 @@
       },
       "pull_number": 322,
       "repository_id": 1434007693,
-      "sha": "3bfe2346366aed5e1e146b6a842d757121ec9ff3"
+      "sha": "6e692be91c4cc5afc4408249d0356c5e19ccc456"
     },
     "myon-bioinformatics/TaxOntOy": {
       "optional": {
