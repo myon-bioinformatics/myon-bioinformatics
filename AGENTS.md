@@ -268,6 +268,38 @@ cross-repository tests were checked; and what remains unverified. Keep the
 section concise and factual. Leave the next agent a reproducible invocation
 or concrete next step rather than an abstract list of repositories.
 
+### Procuring components and handing off timeline features
+
+- **Start with the fleet, not a new implementation.** Use the
+  [30-repository responsibility table](docs/fleet-records.md) to shortlist
+  actual providers before designing new code. Verify each selected API against
+  its source, tests and at least one real caller or CLI invocation at a named
+  revision. Record what can be used as-is, what needs the upstream owner to
+  take it on, and what is genuinely absent.
+- **Separate the contracts.** FFSS owns simulation, domain state transitions
+  and observation-point selection. ascii_artist owns presentation of ordered
+  frames, checklists and display durations, not physical time. DRAgoWing owns
+  graph and coordinate rendering; use ONTO for graph structure and
+  connectivity. Markdown and PSWB document and assemble the output from those
+  contracts; do not infer missing observations, redo the calculation, or
+  duplicate a renderer there. Use existing specialists for reusable math and
+  validation rather than growing the simulator or presentation layer.
+- **Finish the handoff.** Put a missing shared capability and its unit
+  tests in the canonical provider. Consumers use the established fixed-SHA
+  distribution path, perform only local composition/adaptation and end-to-end
+  checks, and remove the superseded implementation once the real callers
+  pass. Verify the installed or vendored artifact against that exact upstream
+  revision, not merely the import name or a green provider badge.
+- **Prove the outputs are preserved.** For a behavior-preserving handoff,
+  compare generated manuscripts byte for byte and exercise every affected
+  fixture frame in HTML and the terminal. Check order, highlighted state and
+  display-duration bounds (individual and total) independently of the
+  simulation's time/step/turn axis. Document intentional output changes and
+  their acceptance checks; keep counts and receipts in the PR, not in this
+  standing rule. See the [provider handoff](https://github.com/myon-bioinformatics/ascii_artist/pull/254)
+  and [consumer verification](https://github.com/myon-bioinformatics/FluidFullSpeedSimulation/pull/178)
+  as a worked example.
+
 ## Parent CI enforcement boundary
 
 - Enforcement boundary: parent CI audits recorded revisions; it is not a required check on every child PR. Missing/uninstalled child workflows remain explicitly unenforced. Do not describe green parent CI as preventing child merges or as independent reviewer approval. See `docs/parent-child-ci-decision.md`.
