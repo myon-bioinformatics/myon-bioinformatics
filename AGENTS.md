@@ -305,3 +305,34 @@ or concrete next step rather than an abstract list of repositories.
 - Enforcement boundary: parent CI audits recorded revisions; it is not a required check on every child PR. Missing/uninstalled child workflows remain explicitly unenforced. Do not describe green parent CI as preventing child merges or as independent reviewer approval. See `docs/parent-child-ci-decision.md`.
 
 - Child verification uses parent registry topology for adopted enrollment. Catalog `skipped` controls future recommendations and never invalidates an existing registered copy; source provenance and byte checks remain required.
+
+## Cross-repository CI observation ledger (hourly monitoring)
+
+- The existing SSIS/Aoi hourly development monitor is the single writer of
+  CI observation snapshots to the owner's private integration ledger. Reuse
+  its already-acquired GitHub Actions metadata and verified NagoyAction/Aoi
+  evidence; do not introduce another schedule, workflow, runner, scanner or
+  direct write from each child CI. Routine data refreshes do not redeploy
+  the Site or rerun the tests.
+- Scope: registered public, non-archived repositories only; validate canonical
+  repository ID/name, observed default-branch SHA, workflow ID, run ID,
+  attempt (unknown if not returned), event, status/conclusion, source URL and
+  observation time. A bounded or failed query remains partial/unknown. Keep
+  historic and other-head runs separate; do not substitute a green older
+  head, Pages build or unrelated inbox workflow for a required test.
+- Idempotency key: repository ID + run ID + observed attempt (null is unknown,
+  never assumed to be attempt 1). Preserve exact SHA and reject inconsistent
+  identities; refresh only newer observations. Read back persisted keys,
+  scope and status, and retry failed batches without duplicate records.
+- CI metadata is not proof of individual assertions. Aoi owns actual cross-
+  repository integration tests including C004; NagoyAction owns CI/evidence
+  collection and failure receipts; each specialist owns its computation or
+  rendering and relevant unit/contract tests. Record artifact SHA, observed
+  source SHA, scope, same/different run, numeric/negative/compression/frame
+  results separately and only when independently evidenced. Do not overwrite
+  user-maintained test records with workflow conclusions.
+- Private Site URL, credentials and private artifacts remain outside public
+  repositories. Use the existing authorized service-access boundary and
+  request secrets at runtime; never log or commit them. If authorized access
+  or evidence is unavailable, mark the missing observation explicitly rather
+  than weakening access or inferring success.
