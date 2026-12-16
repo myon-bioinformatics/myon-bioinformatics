@@ -886,6 +886,10 @@ and DRAgoWing own figure rendering; PSWB owns UI composition. The
 succeeded at commit `19d176a45562fc166587d47655f5f2f3cc443adb`; that observation
 is not proof of a future run or an adopted runtime dependency.
 
+### OLNM source checkout entry points
+
+Each of the 29 public non-archived providers other than OLNM declares its existing callable in `pyproject.toml` under `[project.entry-points."olnm.checkout"]`. Use the PEP 621 entry-point syntax, for example `ssis = "ssis:main"`. The source checkout group is specifically resolved from a trusted `OLNM_CHECKOUTS` directory. It neither installs a console script nor requires packaging a website, research checkout or fleet repository. Installed `project.scripts` remain available where supported; the same command name must resolve to the same callable in both declarations. Preserve canonical module ownership and put reusable implementation in the provider's library. Do not add wrappers purely for OLNM. Use the shared OLNM delegation test and targeted provider smoke checks to verify metadata, argument and exit-code forwarding, missing entries, and mismatches; retain specialist correctness tests at the owning repository. The hourly fleet monitor reconciles coverage with public inventory and verifies changed entries. The checkout resolver must fail clearly on missing metadata instead of guessing a filename or silently selecting another version.
+
 ### Canonical root entries as shared test and CI candidates
 
 Assume a public, non-archived repository's canonical root entry is a candidate
