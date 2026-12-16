@@ -647,7 +647,8 @@
       "owners": [
         {
           "owner": "myon-bioinformatics/CaChereCyCle",
-          "source": "cacherecycle.py",
+          "source": "cccc.py",
+          "retired_paths": ["cacherecycle.py"],
           "canonical_symbols": [
             "png_encode",
             "png_decode",
@@ -655,17 +656,17 @@
           ],
           "retired_symbols": [
             {
-              "glob": "cacherecycle.py",
+              "glob": "cccc.py",
               "kind": "function",
               "name": "_png_encode"
             },
             {
-              "glob": "cacherecycle.py",
+              "glob": "cccc.py",
               "kind": "function",
               "name": "_png_decode"
             },
             {
-              "glob": "cacherecycle.py",
+              "glob": "cccc.py",
               "kind": "function",
               "name": "_resize_pixels"
             }
