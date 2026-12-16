@@ -445,6 +445,14 @@ class LatestMainRun(HeartbeatCase):
         row.update(extra)
         return row
 
+    def test_incomplete_identity_cannot_prove_recovery(self):
+        for fields in ({"head_sha": None}, {"head_sha": "a" * 39}, {"head_sha": "z" * 40},
+                       {"event": " "}, {"event": []}):
+            with self.subTest(fields=fields):
+                rows = [self.run_(2, **fields), self.run_(1, conclusion="failure")]
+                self.assertEqual(self.lookup([{"workflow_runs": rows}]),
+                                 (None, "run_identity_unverified"))
+
     def test_pages_and_skips(self):
         found = self.lookup([{"workflow_runs": [self.run_(1, event="pull_request"), self.run_(2)]}])
         self.assertEqual(found[0]["id"], 2)
