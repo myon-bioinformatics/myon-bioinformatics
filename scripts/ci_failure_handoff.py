@@ -504,6 +504,9 @@ def pack_declared_artifacts():
         raise ValueError("at most four artifact archives per collector")
 
     rows = []
+    # Reuse only unsuccessful compression searches for byte-identical small
+    # members in this collection. At most 16 keys of 64 KiB each.
+    no_saving = {}
     remaining = 8 * 1024 * 1024
     with gh_identity.operation(max_pages=3, max_items=300,
                                max_bytes=16 * 1024 * 1024, timeout=45):
@@ -562,6 +565,9 @@ def pack_declared_artifacts():
                                     raw = stream.read(MAX_SNAPSHOT_BYTES + 1)
                                 if len(raw) != info.file_size:
                                     raise ValueError("member size mismatch")
+                                if raw in no_saving:
+                                    row.update(no_saving[raw], search_reused=True)
+                                    continue
                                 report, packet = pack_json(
                                     raw, fine_grained=True, require_zlib_saving=True)
                                 row.update(status=report["status"],
@@ -569,6 +575,11 @@ def pack_declared_artifacts():
                                            source_utf8_bytes=len(raw),
                                            source_zlib_bytes=report["source_zlib_bytes"],
                                            candidates=len(report["candidates"]))
+                                if (packet is None and report["status"] == "no_saving"
+                                        and len(raw) <= 64 * 1024):
+                                    no_saving[raw] = {key: row[key] for key in (
+                                        "status", "source_sha256", "source_utf8_bytes",
+                                        "source_zlib_bytes", "candidates")}
                                 if packet is not None:
                                     if unpack_json(packet) != raw:
                                         raise ValueError("packet roundtrip mismatch")
