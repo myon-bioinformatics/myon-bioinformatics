@@ -419,6 +419,56 @@ def integration_status(name, open_prs):
                     else "既定ブランチの検証状況を確認"}
 
 
+# Public producer receipt contract. Projection only, not another test runner.
+INTEGRATION_CHECKS = (
+    "source_sha", "artifact_hash", "scope", "run_relation", "analysis", "negative",
+    "compression", "frames", "c004_same", "c004_other", "regression", "failure_evidence",
+)
+
+
+def integration_receipt(value):
+    """Keep producer facts separate from observed CI; never infer a test pass."""
+    if not isinstance(value, dict):
+        raise ValueError("integration receipt must be an object")
+    fields = {"run_id", "attempt", "artifact_run_id", "artifact_attempt", "scope",
+              "artifact_scope", "artifact_source_sha", "artifact_sha256", "checks"}
+    if value.keys() - fields:
+        raise ValueError("unknown integration receipt field")
+    result = {}
+    for key in ("run_id", "attempt", "artifact_run_id", "artifact_attempt"):
+        item = value.get(key)
+        if item is not None and (type(item) is not int or item < 1):
+            raise ValueError(f"invalid integration receipt {key}")
+        result[key] = item
+    for key in ("scope", "artifact_scope"):
+        item = value.get(key)
+        if item is not None and (not isinstance(item, str) or not item.strip()):
+            raise ValueError(f"invalid integration receipt {key}")
+        result[key] = item
+    for key, size in (("artifact_source_sha", 40), ("artifact_sha256", 64)):
+        item = value.get(key)
+        if item is not None and (not isinstance(item, str) or not re.fullmatch(r"[0-9a-f]{%d}" % size, item)):
+            raise ValueError(f"invalid integration receipt {key}")
+        result[key] = item
+    checks = value.get("checks", {})
+    if not isinstance(checks, dict) or checks.keys() - set(INTEGRATION_CHECKS):
+        raise ValueError("unknown integration check")
+    result["checks"] = {}
+    for key in INTEGRATION_CHECKS:
+        check = checks.get(key, {"status": "unknown"})
+        if not isinstance(check, dict) or check.keys() - {"status", "detail"} or check.get("status") not in ("pass", "fail", "unknown", "na"):
+            raise ValueError(f"invalid integration check {key}")
+        detail = check.get("detail")
+        if detail is not None and not isinstance(detail, str):
+            raise ValueError(f"invalid integration check detail {key}")
+        if check["status"] != "unknown" and not (detail and detail.strip()):
+            raise ValueError(f"integration check {key} requires producer evidence or reason")
+        if key in ("c004_same", "c004_other") and check["status"] == "na":
+            raise ValueError("C004 check cannot be declared not applicable; omit for other tests")
+        result["checks"][key] = {"status": check["status"], "detail": detail}
+    return result
+
+
 def explain_integrations(rows, pins, parent_heads, evidence=None):
     """Deterministic explanations from observed refs, never compatibility inference.
 
@@ -466,9 +516,20 @@ def explain_integrations(rows, pins, parent_heads, evidence=None):
                 raise ValueError("integration evidence requires a full SHA")
             if not isinstance(report.get("facts", []), list) or not all(isinstance(x, str) for x in report.get("facts", [])):
                 raise ValueError("integration evidence facts must be strings")
-            row["evidence"].append({"sha": report["sha"], "current": bool(sha and report["sha"] == sha),
-                                    "command": str(report.get("command", "")), "result": str(report.get("result", "")),
-                                    "facts": report.get("facts", []), "source": str(report.get("source", ""))})
+            record = {"sha": report["sha"], "current": bool(sha and report["sha"] == sha),
+                      "command": str(report.get("command", "")), "result": str(report.get("result", "")),
+                      "facts": report.get("facts", []), "source": str(report.get("source", ""))}
+            if "receipt" in report:
+                # Public immutable commit/file or exact Actions attempt, not a Site URL.
+                if not re.fullmatch(r"https://github\.com/myon-bioinformatics/[A-Za-z0-9_.-]+/(?:blob/[0-9a-f]{40}/[^\s?#]+|commit/[0-9a-f]{40}|actions/runs/[1-9][0-9]*/attempts/[1-9][0-9]*)", record["source"]):
+                    raise ValueError("integration receipt requires an immutable public evidence URL")
+                record["receipt"] = integration_receipt(report["receipt"])
+                action = re.fullmatch(r"https://github\.com/myon-bioinformatics/([^/]+)/actions/runs/([1-9][0-9]*)/attempts/([1-9][0-9]*)", record["source"])
+                if action and (action[1].casefold() != name.casefold() or
+                               int(action[2]) != record["receipt"]["run_id"] or
+                               int(action[3]) != record["receipt"]["attempt"]):
+                    raise ValueError("integration receipt Actions URL identity mismatch")
+            row["evidence"].append(record)
     return rows
 
 
