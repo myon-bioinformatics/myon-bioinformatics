@@ -714,7 +714,14 @@ def test_stdlib_smoke_runs_in_existing_supported_python_jobs():
         assert "if" not in jobs[name]
     check_lock = next(step for step in jobs["pytest"]["steps"] if step.get("run") == "uv lock --check")
     assert "if" not in check_lock
-    assert json.loads(jobs["failure-identity"]["with"]["expected-reports"]) == [
+    reports = jobs["failure-identity"]["with"]["expected-reports"]
+    match = re.fullmatch(
+        r"\$\{\{ github\.event_name == 'schedule' && '([^']+)' \|\| '([^']+)' \}\}",
+        reports,
+    )
+    assert match is not None
+    scheduled_reports, routine_reports = map(json.loads, match.groups())
+    assert scheduled_reports == [
         "junit-parent-py3.15/junit.xml",
         "junit-parent-py3.15/junit-long.xml",
         "junit-vendor-windows-latest-py3.15/vendor.xml",
@@ -723,6 +730,27 @@ def test_stdlib_smoke_runs_in_existing_supported_python_jobs():
         "junit-vendor-windows-latest-py3.15/launcher-node.xml",
         "junit-vendor-macos-latest-py3.15/launcher-node.xml",
     ]
+    assert routine_reports == [report for report in scheduled_reports if "macos-latest" not in report]
+    # The scheduled and routine JUnit inventories must match their producer lanes.
+    matrix = jobs["vendor-portability"]["strategy"]["matrix"]["include"]
+    match = re.fullmatch(
+        r"\$\{\{ fromJSON\(github\.event_name == 'schedule' && '([^']+)' \|\| '([^']+)'\) \}\}",
+        matrix,
+    )
+    assert match is not None
+    scheduled_lanes, routine_lanes = map(json.loads, match.groups())
+    assert scheduled_lanes == [
+        {"os": "windows-latest", "python": "3.15"},
+        {"os": "macos-latest", "python": "3.15"},
+    ]
+    assert routine_lanes == scheduled_lanes[:1]
+    for lanes, inventory in ((scheduled_lanes, scheduled_reports), (routine_lanes, routine_reports)):
+        assert {item for item in inventory if item.startswith("junit-vendor-")} == {
+            f"junit-vendor-{lane['os']}-py{lane['python']}/{report}"
+            for lane in lanes
+            for report in ("vendor.xml", "launcher-node.xml")
+        }
+
 
 
 def test_launchers_share_primary_ci_and_keep_runtime_evidence():
