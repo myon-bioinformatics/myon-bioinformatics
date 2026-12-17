@@ -1445,7 +1445,7 @@ def main(argv=None) -> int:
         return tool.main(argv[1:])
     ap = argparse.ArgumentParser(description="📥 取得元からページを集め、観測データセットを作る",
                                  epilog="🧰 tools: 🗃️ share · 📦 blob · 🧹 post · 😀 emoji · ask · suggest · graph-query (require queryulib)（python queryu.py <tool> --help）")
-    ap.add_argument("--source", required=True, help="取得元の名前。html_source は BlueProbe 組み込み、ほかは <name>.py のモジュール")
+    ap.add_argument("--source", required=True, help="取得元モジュール（例: probelib.npb_calendar）。pages(scope) と parse(html, url) が必要")
     ap.add_argument("--years", required=True, help="例: 2012-2025")
     ap.add_argument("--cache", type=Path, default=None,
                     help="生ページのキャッシュ。省略時は取ったページをこの実行の中だけで使い、何も書かない")
@@ -1472,7 +1472,14 @@ def main(argv=None) -> int:
             raise
         ap.exit(2, "BlueProbe が必要です。Aoi では python aoi.py queryu …（aoi.py が場所を入れる）、単独では BlueProbe の checkout を PYTHONPATH に渡してください。\n")
 
-    source = load_source(args.source)
+    try:
+        source = load_source(args.source)
+    except ModuleNotFoundError as exc:
+        if exc.name and (exc.name == args.source or args.source.startswith(exc.name + ".")):
+            ap.error(f"取得元モジュールが見つかりません: {args.source}（例: probelib.npb_calendar）")
+        raise
+    if not all(callable(getattr(source, name, None)) for name in ("pages", "parse")):
+        ap.error(f"取得元 {args.source} には pages(scope) と parse(html, url) が必要です")
     years = _years(args.years)
     if not years:
         ap.error("--years の終了年は開始年以上にする")

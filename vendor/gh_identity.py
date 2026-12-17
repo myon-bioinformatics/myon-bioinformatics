@@ -294,9 +294,9 @@ def pages_bounded(path,transport="auto",timeout=30,*,max_pages=20,requester=None
 # ---------------------------------------------------------------------------
 def capabilities(rate_limit=False,transport="auto",timeout=30):
  """Local tool facts; rate_limit=True adds one network read of the API quota (opt-in)."""
- versions=tool_versions(("git","gh"))
+ versions,presence=_tool_versions_with_presence(("git","gh"))
  o={"schema":"gh-identity-capabilities/1","observed_at":now(),"python":sys.version.split()[0],
-    "gh":gh_available(),"git":shutil.which("git") is not None,"token_present":bool(token()),
+    "gh":presence["gh"],"git":presence["git"],"token_present":bool(token()),
     "git_version":versions.get("git"),"gh_version":versions.get("gh")}
  if rate_limit:
   try:o["rate_limit"]=globals()["rate_limit"](transport=transport,timeout=timeout)
@@ -6882,8 +6882,15 @@ def local_position(root="."):
 
 def tool_versions(commands=(), *, include_python=False, timeout=5.0, stdout_only=False):
     """Observe allowlisted versions. stdout_only excludes diagnostic streams."""
+    return _tool_versions_with_presence(commands, include_python=include_python,
+                                        timeout=timeout, stdout_only=stdout_only)[0]
+
+
+def _tool_versions_with_presence(commands, *, include_python=False, timeout=5.0, stdout_only=False):
+    """Observe presence and version together, without repeating PATH discovery."""
     if isinstance(commands, (str, bytes)):
         raise TypeError("commands must be a sequence of command names")
+    commands = tuple(commands)
     unknown = [command for command in commands if command not in _RM_TOOL_ARGS]
     if unknown:
         raise ValueError("unsupported tooling command: " + ", ".join(map(str, unknown)))
@@ -6893,8 +6900,10 @@ def tool_versions(commands=(), *, include_python=False, timeout=5.0, stdout_only
         match = _RM_TOOL_PATTERNS["python"].fullmatch(platform.python_version())
         if match:
             observed["python"] = match.group("v")
-    for command in commands:
+    presence = {}
+    for command in dict.fromkeys(commands):
         executable = shutil.which(command)
+        presence[command] = bool(executable)
         if not executable:
             continue
         try:
@@ -6911,7 +6920,7 @@ def tool_versions(commands=(), *, include_python=False, timeout=5.0, stdout_only
         match = _RM_TOOL_PATTERNS[command].fullmatch(first)
         if match and len(match.group("v")) <= 32:
             observed[command] = match.group("v")
-    return observed
+    return observed, presence
 
 
 
