@@ -100,17 +100,32 @@ def test_native_actionlint_reuses_verifier_before_running(tmp_path, monkeypatch)
     assert events == []
 
 
-def test_collector_parallel_checkouts_keep_separate_paths_and_join_before_use():
+def test_collector_checkouts_are_serial_and_dispatcher_is_available_before_providers():
     workflow = ROOT / ".github/workflows/reusable-junit-identity.yml"
     data = yaml.safe_load(workflow.read_text(encoding="utf-8"))
     steps = data["jobs"]["collect"]["steps"]
-    group = next(step for step in steps if "parallel" in step)
-    assert set(group) == {"parallel"}
-    checkouts = group["parallel"]
-    assert {step["with"]["path"] for step in checkouts} == {
-        "shared-xprobe", "shared-ironmate", "shared-collector",
-    }
-    assert len(checkouts) == 3
+    # Separate paths do not isolate runner event context. The hosted collector
+    # failed when multiple checkout actions parsed that context concurrently.
+    assert not any(
+        member.get("uses", "").startswith("actions/checkout@")
+        for step in steps for member in step.get("parallel", [])
+    )
+    assert not any(
+        step.get("background")
+        for step in steps if step.get("uses", "").startswith("actions/checkout@")
+    )
+    checkouts = [
+        step for step in steps
+        if step.get("with", {}).get("path") in {
+            "shared-collector", "shared-xprobe", "shared-ironmate",
+        }
+    ]
+    assert [step["with"]["path"] for step in checkouts] == [
+        "shared-collector", "shared-xprobe", "shared-ironmate",
+    ]
+    assert [steps.index(step) for step in checkouts] == list(
+        range(steps.index(checkouts[0]), steps.index(checkouts[0]) + 3)
+    )
     for step in checkouts:
         assert step["uses"] == "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
         assert step["with"]["persist-credentials"] is False
@@ -123,10 +138,10 @@ def test_collector_parallel_checkouts_keep_separate_paths_and_join_before_use():
         else:
             assert step["if"] == "${{ !inputs.log-only }}"
     runtime = next(step for step in steps if step.get("uses", "").startswith("astral-sh/setup-uv@"))
-    assert steps.index(runtime) < steps.index(group)
+    assert steps.index(runtime) < steps.index(checkouts[0])
     for step_id in ("layout", "import_reports"):
         consumer = next(step for step in steps if step.get("id") == step_id)
-        assert steps.index(group) < steps.index(consumer)
+        assert steps.index(checkouts[-1]) < steps.index(consumer)
     importer = next(step for step in steps if step.get("id") == "import_reports")
     assert importer["if"] == "${{ !inputs.log-only && always() }}"
 
