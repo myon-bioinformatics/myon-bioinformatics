@@ -391,6 +391,32 @@ not a blanket requirement to create a pool in every module.
   paths and browser contexts per worker; do not share mutable output or
   publish before successful aggregation. Thread timeouts cannot forcibly
   stop running threads; process termination does not guarantee descendant cleanup.
+- Remove proven duplicate initialization before adding concurrency. Review the
+  existing 30-repository inventory, not merely the repository where a duplicate
+  was found. Reuse an interpreter, immutable parsed input, or browser process
+  only inside a finite execution scope with identical initialization options.
+  Do not share mutable document/profile state, process-global configuration
+  that changes the observation, credentials, or stale environment receipts.
+  A no-change result is valid when the runtime is already reused or its
+  initialization is necessary; do not add a cache, wrapper, workflow, or
+  runtime merely to touch every repository.
+- BrowserTestKit owns real browser observation. Feed complete provider-produced
+  HTML with its original publication root and assets to the existing preview
+  path; batch same-engine previews with a fresh disposable browser context for
+  each target when supported by the locked revision. Preserve order, errors,
+  source and artifact identity, timeout and release. Keep independent launches
+  for cross-engine/option comparisons, process isolation, or other conditions
+  that require them. Compare named CSS regions using BTK's raw geometry and
+  overlays; thresholds and propositions remain with the existing responsible
+  provider. Geometry agreement is not proof of clickability, content equivalence,
+  animation parity or correct network/storage behavior.
+- Use independent execution as the correctness reference. Compare identical
+  inputs, options, viewport and budget in repeated matched trials. Reuse
+  yourself for resource measurements, NagoyAction for the existing estimated
+  compute-joule model, and SakAnalytics for paired summaries. Distinguish
+  largest individual RSS, simultaneous process-tree memory and host/cgroup
+  memory; label estimates, scope and missing observations. A faster aggregate
+  is not a RAM reduction unless the comparable memory observation decreases.
 - Compare serial and parallel outputs (order or canonical digest), negative
   cases, cancellation/cleanup, peak aggregate resources and wall time in
   comparable environments. Keep all failures visible to the existing JUnit
