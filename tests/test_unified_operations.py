@@ -839,3 +839,40 @@ class SubtreePublicationCollectionTests(unittest.TestCase):
         exported = view_data(snap, evidence, {'weeks': []}, [])
         self.assertEqual(exported['subtree_publication'], snap['subtree_publication'])
         observe.assert_called_once()
+
+class IntegrationReceiptMigrationTests(unittest.TestCase):
+    def test_public_receipt_projection_preserves_unknown_and_exact_identity(self):
+        from ci_status import integration_receipt
+        from scripts.unified_operations import integration_receipt_observations, _integrations, integration_audit_markdown
+        sha = 'a' * 40
+        receipt = integration_receipt(dict(run_id=7, attempt=2, artifact_run_id=7,
+            artifact_attempt=1, artifact_source_sha='b' * 40, scope='full', artifact_scope='partial',
+            checks={'negative': {'status': 'fail', 'detail': '<invalid>'}}))
+        records = [{'repository': 'Aoi', 'head_sha': sha, 'evidence': [
+            {'sha': sha, 'current': True, 'receipt': receipt, 'source': 'https://github.com/myon-bioinformatics/Aoi/actions/runs/7/attempts/2'}]}]
+        run = dict(repository='Aoi', run_id=7, attempt=2, head_sha=sha, current_main=True,
+                   status='completed', conclusion='success')
+        for runs, state in (([run], 'match'), ([dict(run, attempt=1)], 'unknown'),
+                            ([dict(run, head_sha='b' * 40)], 'different'),
+                            ([dict(run, current_main=False)], 'historical'), ([run, run], 'unknown'),
+                            ([], 'unknown')):
+            projected = integration_receipt_observations(records, {'runs': runs})
+            r = projected[0]['evidence'][0]
+            self.assertEqual(r['ci_observation']['state'], state)
+            self.assertEqual(r['receipt']['checks']['negative']['status'], 'fail')
+            self.assertEqual(r['receipt']['checks']['frames']['status'], 'unknown')
+            self.assertEqual(r['artifact_identity'], {'sha': 'different', 'scope': 'different', 'run': 'different'})
+        self.assertNotIn('ci_observation', records[0]['evidence'][0])
+        projected = integration_receipt_observations(records, {'runs': [run]})
+        html = _integrations(pswb, projected)
+        self.assertIn('integration-audit.md', html)
+        self.assertIn('提供元報告:失敗', html)
+        self.assertIn('&lt;invalid&gt;', html)
+        self.assertIn('未検証', html)
+        self.assertNotIn('<invalid>', html)
+        from ci_status import _load_vendor_module
+        markdown = integration_audit_markdown({'integrations': projected}, _load_vendor_module('markdown').table)
+        self.assertIn('producer_status', markdown)
+        self.assertIn('negative', markdown)
+        self.assertIn('fail', markdown)
+        self.assertIn('unknown', markdown)
