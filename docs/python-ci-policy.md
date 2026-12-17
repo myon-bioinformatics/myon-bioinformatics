@@ -173,3 +173,10 @@ group for scheduled full runs. The existing documentation, product, and workflow
 
 
 The Linux pytest and desktop vendor-portability jobs run the `py_launch.cjs` suite on Python 3.15 and Node 26, sharing setup and JUnit upload (Python starts Node through cli_args, which owns its own tests). The Linux stdlib-floor job runs the stdlib smoke on 3.12 only. The redundant cross-product of older Python and latest Node is removed; desktop coverage uses the current interpreter. All produced reports are collected by the existing failure-identity job.
+
+
+## Ubuntu-first routine CI
+
+Ubuntu is the primary development and CI platform. Routine PR and push checks retain the full applicable Ubuntu product tests, the supported Python floor (3.12) and latest tested interpreter (3.15), Node 26, required gates and evidence. Generic macOS repetitions belong in existing scheduled full runs; keep targeted macOS checks on relevant platform, filesystem, architecture, browser, packaging or native-runtime changes where those contracts actually differ. Do not eliminate a platform-specific acceptance condition or a required check by changing a matrix. Keep Windows coverage unchanged unless its own evidence justifies a separate reduction. Do not introduce new workflows or a runner engine for this separation.
+
+For the parent Python CI, the existing weekly schedule (`0 14 * * 1`) retains the Windows and macOS vendor/launcher lanes; PRs and pushes retain Windows and the Ubuntu checks. Each event's JUnit expected-reports list must match its selected matrix. Confirm actual scheduled macOS execution separately rather than inferring it from a successful Ubuntu PR. Measure wall clock, runner sum and queue separately, with unchanged test commands and candidate SHA scope.

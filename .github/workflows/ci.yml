@@ -215,11 +215,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-latest
-            python: "3.15"
-          - os: macos-latest
-            python: "3.15"
+        # macOS portability is exercised on the existing weekly full run.
+        include: ${{ fromJSON(github.event_name == 'schedule' && '[{"os":"windows-latest","python":"3.15"},{"os":"macos-latest","python":"3.15"}]' || '[{"os":"windows-latest","python":"3.15"}]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -299,7 +296,7 @@ jobs:
       actions: read
     uses: ./.github/workflows/reusable-junit-identity.yml
     with:
-      expected-reports: '["junit-parent-py3.15/junit.xml","junit-parent-py3.15/junit-long.xml","junit-vendor-windows-latest-py3.15/vendor.xml","junit-vendor-macos-latest-py3.15/vendor.xml","junit-parent-py3.15/launcher-node.xml","junit-vendor-windows-latest-py3.15/launcher-node.xml","junit-vendor-macos-latest-py3.15/launcher-node.xml"]'
+      expected-reports: ${{ github.event_name == 'schedule' && '["junit-parent-py3.15/junit.xml","junit-parent-py3.15/junit-long.xml","junit-vendor-windows-latest-py3.15/vendor.xml","junit-vendor-macos-latest-py3.15/vendor.xml","junit-parent-py3.15/launcher-node.xml","junit-vendor-windows-latest-py3.15/launcher-node.xml","junit-vendor-macos-latest-py3.15/launcher-node.xml"]' || '["junit-parent-py3.15/junit.xml","junit-parent-py3.15/junit-long.xml","junit-vendor-windows-latest-py3.15/vendor.xml","junit-parent-py3.15/launcher-node.xml","junit-vendor-windows-latest-py3.15/launcher-node.xml"]' }}
       output-artifact: parent-python-failure-identity
       producer-failed: ${{ contains(needs.*.result, 'failure') }}
       commit-sha: ${{ github.sha }}
