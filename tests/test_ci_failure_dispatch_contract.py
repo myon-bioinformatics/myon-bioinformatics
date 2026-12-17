@@ -31,7 +31,7 @@ class SharedHandoffContract(unittest.TestCase):
             self.assertIn("run: python -S shared-collector/scripts/ci_failure_handoff.py " + command, lane)
             self.assertNotIn("python - <<'PY'", lane)
         self.assertEqual(workflow.count("run: python -S shared-collector/scripts/ci_failure_handoff.py"), 6)
-        checkout = workflow.split("          - name: Checkout shared CI handoff dispatcher\n", 1)[1]
+        checkout = workflow.split("      - name: Checkout shared CI handoff dispatcher\n", 1)[1]
         checkout = checkout.split("\n      - name: ", 1)[0]
         self.assertIn("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", checkout)
         self.assertIn("repository: ${{ job.workflow_repository }}", checkout)
