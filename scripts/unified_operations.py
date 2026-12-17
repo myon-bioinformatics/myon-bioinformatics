@@ -650,6 +650,60 @@ def ontology_export(snapshot, records, dependencies, repository_counts=None):
     return export
 
 
+def integration_receipt_observations(integrations, workflows):
+    """Join exact producer receipt identities to already collected CI metadata.
+
+    A matching run is not an assertion result. Missing attempts, old heads,
+    ambiguous rows and bounded absent runs never become successful checks.
+    """
+    indexed = {}
+    for run in workflows.get('runs', []):
+        indexed.setdefault((run.get('repository'), run.get('run_id'), run.get('attempt')), []).append(run)
+    result = []
+    for integration in integrations:
+        row = dict(integration)
+        if 'evidence' not in row:
+            result.append(row)
+            continue
+        row['evidence'] = []
+        for source in integration.get('evidence') or []:
+            record = dict(source)
+            receipt = record.get('receipt')
+            if receipt is not None:
+                run_id, attempt = receipt.get('run_id'), receipt.get('attempt')
+                candidates = indexed.get((row['repository'], run_id, attempt), [])
+                match = {'state': 'unknown', 'reason': 'run/attempt未取得', 'run': None}
+                if type(run_id) is int and type(attempt) is int:
+                    if len(candidates) != 1:
+                        match['reason'] = '取得範囲外・未取得または重複'
+                    else:
+                        run = candidates[0]
+                        match['run'] = {k: run.get(k) for k in ('run_id', 'attempt', 'head_sha', 'status', 'conclusion', 'url', 'checked')}
+                        if not _full_sha(run.get('head_sha')):
+                            match['reason'] = 'CI対象SHA未取得'
+                        elif run['head_sha'] != record['sha']:
+                            match.update(state='different', reason='CI対象SHA不一致')
+                        elif not record.get('current') or not run.get('current_main'):
+                            match.update(state='historical', reason='同一run/attempt/SHA・旧または未確定main')
+                        else:
+                            match.update(state='match', reason='同一run/attempt/SHA（CI結論のみ）')
+                record['ci_observation'] = match
+                # Compare identity fields only; numerics, contents and scope semantics
+                # belong to the producer's verified checks.
+                def relation(a, b):
+                    return 'unknown' if a is None or b is None else 'match' if a == b else 'different'
+                artifact_run, artifact_attempt = receipt.get('artifact_run_id'), receipt.get('artifact_attempt')
+                record['artifact_identity'] = {
+                    'sha': relation(record['sha'], receipt.get('artifact_source_sha')),
+                    'scope': relation(receipt.get('scope'), receipt.get('artifact_scope')),
+                    'run': ('different' if relation(run_id, artifact_run) == 'different' else
+                            relation(attempt, artifact_attempt) if relation(run_id, artifact_run) == 'match' else 'unknown'),
+                }
+            row['evidence'].append(record)
+        result.append(row)
+    return result
+
+
 def view_data(snapshot, evidence, history, operations, previous=None):
     records = evidence.get('records', [])
     current = {r['id'] for r in snapshot['records']}
@@ -743,7 +797,7 @@ def view_data(snapshot, evidence, history, operations, previous=None):
             'main_workflows': main_workflows,
             'subtree_publication': snapshot.get('subtree_publication'),
             'ci_failure_evidence': snapshot.get('ci_failure_evidence'),
-            'pswb_migration': migration, 'integrations': snapshot.get('integrations', []),
+            'pswb_migration': migration, 'integrations': integration_receipt_observations(snapshot.get('integrations', []), main_workflows),
             'transfer_registry': snapshot.get('transfer_registry', {'status':'未取得'}),
             'catalog': snapshot.get('catalog_observation', {'status': '未取得'}),
             'plan': plan,
@@ -1158,7 +1212,29 @@ def _integrations(ui, rows):
 
     def record(x):
         where = '現在SHAの記録' if x.get('current') else '過去SHAの記録'
-        return f"<p>{where} · <code>{_e(x.get('sha'))}</code>" + small(f"{x.get('command')}: {x.get('result')}", x.get('source'), *(x.get('facts') or [])) + '</p>'
+        summary = f"<p>{where} · <code>{_e(x.get('sha'))}</code>" + small(f"{x.get('command')}: {x.get('result')}", x.get('source'), *(x.get('facts') or [])) + '</p>'
+        receipt = x.get('receipt')
+        if receipt is None:
+            return summary + '<p><small>構造化証跡は未取得。CI・従来の記録のみ。</small></p>'
+        labels = {'source_sha': '観測元SHA', 'artifact_hash': '成果物SHA-256', 'scope': '実行スコープ',
+                  'run_relation': '同一run / 別run', 'analysis': '解析値', 'negative': '破損入力',
+                  'compression': '圧縮・復元', 'frames': 'DRAW / BTK全フレーム',
+                  'c004_same': 'C004同一run', 'c004_other': 'C004別run判定不能',
+                  'regression': '横断回帰', 'failure_evidence': '失敗時環境証跡'}
+        verdict = {'pass': '提供元報告:成功', 'fail': '提供元報告:失敗', 'unknown': '未検証', 'na': '対象外'}
+        observation = x['ci_observation']
+        run = observation.get('run') or {}
+        facts = [('観測 run / attempt', f"{_e(receipt.get('run_id'))} / {_e(receipt.get('attempt'))}"),
+                 ('成果物 run / attempt', f"{_e(receipt.get('artifact_run_id'))} / {_e(receipt.get('artifact_attempt'))}"),
+                 ('実行スコープ', receipt.get('scope')), ('成果物スコープ', receipt.get('artifact_scope')),
+                 ('成果物内の観測元SHA', receipt.get('artifact_source_sha')), ('成果物SHA-256', receipt.get('artifact_sha256')),
+                 ('SHA / scope / run・attempt 照合', ' / '.join(x['artifact_identity'].values()))]
+        return (summary + f"<p>{_link(x.get('source'), '公開証跡')} · {_tag(ui, observation['reason'])}"
+                + ' · ' + _link(run.get('url'), run.get('conclusion') or run.get('status') or 'CI未取得') + '</p>'
+                + _plain(ui, ('項目', '値'), facts)
+                + _plain(ui, ('個別検査', '提供元の報告', '根拠 / 次の確認'),
+                         [(labels[k], verdict[c['status']], c.get('detail') or '提供元で再検証')
+                          for k, c in receipt['checks'].items()]))
 
     def merge(m):
         return '<p>' + _link(m.get('url'), f"#{m.get('number')} {m.get('title')}") + small(f"{m.get('merged_at')} · {m.get('merge_commit_sha')}") + '</p>'
@@ -1170,9 +1246,9 @@ def _integrations(ui, rows):
                       _e(r.get('branch') or '未取得') + small(r.get('head_sha') or '未取得', _when(r.get('checked_at'))),
                       _tag(ui, states.get(r.get('ci'), r.get('ci'))) + checks,
                       _e(r.get('next')) + small(*(r.get('explanations') or []))
-                      + '<details><summary>🔗 参照・検証記録</summary>' + ''.join(map(reference, r.get('references') or [])) + ''.join(map(record, r.get('evidence') or [])) + '</details>'
+                      + '<details><summary>🔗 参照・検証記録</summary>' + ''.join(map(reference, r.get('references') or [])) + (''.join(map(record, r.get('evidence') or [])) or '<p>構造化証跡は未取得。</p>') + '</details>'
                       + f'<details><summary>🔀 直近のマージ {len(merged)}</summary>' + ''.join(map(merge, merged)) + '</details>'))
-    return ('<h2 id="integration-summary">🔀 統合後の確認</h2><p><small>オープンPRゼロと検証完了は別。履歴は直近に更新された closed PR 最大30件のうち既定ブランチへマージされたもの'
+    return ('<h2 id="integration-summary">🔀 統合後の確認</h2><p><a href="integration-audit.md" download>↓ Markdown 横断試験監査</a></p><p><small>オープンPRゼロと検証完了は別。履歴は直近に更新された closed PR 最大30件のうち既定ブランチへマージされたもの'
             '（マージ順で、依存ではない）。CI成功は観測したチェックの結果。</small></p>'
             + _grid(ui, ('リポジトリ / open PR', '既定ブランチ / SHA / 🕒', 'CI', '次 / マージ履歴'), table, label='統合後の確認'))
 
@@ -1613,6 +1689,33 @@ def dashboard_page(ui, data, *, verdicts, theme='green', head=''):
     return site_chrome(ui, page)                # 🧰 the views' names are ☰'s and 🏠's list; the site's other pages are the header's and 🚪's
 
 
+def integration_audit_markdown(data, markdown_table):
+    """Export the same public projection using the existing Markdown table renderer."""
+    rows = []
+    for integration in data['integrations']:
+        for record in integration.get('evidence') or [{}]:
+            receipt = record.get('receipt') or {}
+            checks = receipt.get('checks') or {}
+            obs = record.get('ci_observation') or {}
+            for key, check in checks.items() if checks else [('receipt', {'status': 'unknown'})]:
+                rows.append((integration['repository'], integration.get('head_sha'), record.get('sha'),
+                             receipt.get('run_id'), receipt.get('attempt'), receipt.get('scope'),
+                             receipt.get('artifact_source_sha'), receipt.get('artifact_sha256'),
+                             receipt.get('artifact_run_id'), receipt.get('artifact_attempt'),
+                             receipt.get('artifact_scope'), key, check['status'], check.get('detail'),
+                             obs.get('state'), (obs.get('run') or {}).get('conclusion'),
+                             (record.get('artifact_identity') or {}).get('sha'), (record.get('artifact_identity') or {}).get('scope'),
+                             (record.get('artifact_identity') or {}).get('run'),
+                             record.get('source'), integration.get('next')))
+    headers = ('repo', 'main_sha', 'source_sha', 'run', 'attempt', 'scope',
+               'artifact_source_sha', 'artifact_sha256', 'artifact_run', 'artifact_attempt',
+               'artifact_scope', 'check', 'producer_status', 'detail', 'ci_identity', 'ci_conclusion',
+               'artifact_sha_match', 'artifact_scope_match', 'artifact_run_match', 'source', 'next')
+    return ('# 横断試験監査\n\nCI結論と提供元の個別検査は独立。未取得は成功ではない。\n\n'
+            + markdown_table(headers, [tuple('未取得' if v is None else str(v).replace('\n', ' ').replace('\r', ' ') for v in row)
+                                      for row in rows]) + '\n')
+
+
 def write_workspace(snapshot, evidence, history, stage, source_root, previous=None, ui=None, head=''):
     """🛰️ index.html, unified-data.json and ontautology-snapshot.json in ``stage``; ``ui`` is PySaiyanWeBoo."""
     folder = Path(source_root) / 'site/ui'
@@ -1626,6 +1729,9 @@ def write_workspace(snapshot, evidence, history, stage, source_root, previous=No
         data['development_tasks'] = load_development_tasks(task_snapshot)
     ui = ui or importlib.import_module('pysaiyanweboo')
     verdicts = prepare_queue(data)
+    from ci_status import _load_vendor_module
+    (Path(stage) / 'integration-audit.md').write_text(
+        integration_audit_markdown(data, _load_vendor_module('markdown').table), encoding='utf-8')
     (Path(stage) / 'index.html').write_text(dashboard_page(ui, data, verdicts=verdicts, head=head), encoding='utf-8')
     (Path(stage) / 'unified-data.json').write_text(json.dumps(data, ensure_ascii=False), encoding='utf-8')
     (Path(stage) / 'ontautology-snapshot.json').write_text(
