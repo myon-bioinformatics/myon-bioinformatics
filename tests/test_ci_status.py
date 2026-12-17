@@ -638,6 +638,27 @@ class IntegrationExplanationTests(unittest.TestCase):
         self.assertIn('更新', row['next'])
 
 
+    def test_structured_receipt_is_not_ci_proof(self):
+        import ci_status as ci
+        sha = 'a' * 40
+        row = {'repository': 'Aoi', 'head_sha': sha, 'ci': 'COMPLETE'}
+        source = 'https://github.com/myon-bioinformatics/Aoi/actions/runs/7/attempts/2'
+        report = dict(sha=sha, source=source, receipt=dict(run_id=7, attempt=2, checks={
+            'negative': {'status': 'pass', 'detail': 'producer rejects tampered input'}}))
+        ci.explain_integrations([row], [], {}, {'Aoi': [report]})
+        receipt = row['evidence'][0]['receipt']
+        self.assertEqual(receipt['checks']['negative']['status'], 'pass')
+        self.assertEqual(receipt['checks']['c004_other']['status'], 'unknown')
+        self.assertIsNone(receipt['artifact_sha256'])
+        for bad in (dict(report, source='https://private.example.test/receipt'),
+                    dict(report, receipt=dict(report['receipt'], attempt=1)),
+                    dict(report, receipt=dict(report['receipt'], checks={'analysis': {'status': 'pass'}})),
+                    dict(report, receipt=dict(report['receipt'], artifact_sha256='short')),
+                    dict(report, receipt=dict(report['receipt'], checks={'c004_other': {'status': 'na', 'detail': 'skip'}}))):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                ci.explain_integrations([row], [], {}, {'Aoi': [bad]})
+
+
 class ProviderMainVerificationTests(unittest.TestCase):
     provider = "myon-bioinformatics/PythDRagoras"
     sha = "a" * 40

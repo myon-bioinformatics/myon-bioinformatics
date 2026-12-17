@@ -492,9 +492,8 @@ and the boundary with the full pytest suite.
 
 [Open the parent repository audit dashboard](https://myon-bioinformatics.github.io/myon-bioinformatics/).
 
-関連する運用台帳: [横断試験管理（Integration Ledger）](https://integration-ledger-ssis-aoi.frolickingchameleon.chatgpt.site)（所有者限定・ChatGPT 認証が必要）。
-SSIS → PythDRagoras → NagoyAction → DRAgoWing → OnTautoLogy → Aoi の観測元・成果物 SHA、実行スコープ、run/attempt、解析値、破損入力、圧縮・復元、BTK 全フレーム照合、C004、CI 証跡を比較・追跡し、P0〜P3 の再検証キューを管理する。Markdown + TOON を中心に CSV/TSV/JSONL を交換し、Excel・Base64 は証跡として保持する。
-既存の毎時監視による CI 観測と個別試験の成功判定は独立させ、未取得・未検証の結果を成功で補わない。台帳の記録や認証情報は公開リポジトリに転記しない。
+横断試験監査は親リポジトリの既存の「▥ リポジトリ概要」→「🔀 統合後の確認」に集約する。SSIS・PythDRagoras・NagoyAction・DRAW・OnTo系・Aoi・BTKを含む監査対象の観測元SHA、成果物SHA、実行スコープ、run/attempt、解析値、破損入力、圧縮・復元、全フレーム、C004、CI証跡は提供元の公開証跡から確認する。Markdownの監査表と既存統合JSONを出力する。
+CI観測と個別試験の成功判定は独立とし、未取得・未検証を成功で補わない。Sitesは試作環境とし、公開Pages・定期監視の実行に必要としない。私的な台帳記録や認証情報は公開リポジトリへ転記しない。
 
 Generated, not hand-written: `.github/workflows/pages.yml` (push to `main`, daily 06:17 JST, or manual) runs
 
