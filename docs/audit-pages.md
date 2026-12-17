@@ -47,6 +47,71 @@ PRではPython標準unittestを実行します（Nodeは使いません）。同
 - 🧩 ページは PySaiyanWeBoo の `formatlab` 部品。`tools/format-lab/build.py` が CLI と 📦 オフライン ZIP を並べて書く。
 - 📱 `PptxBenchmarkTests.test_format_lab_in_a_phone_browser`：公開版と ZIP 版で 🔗 危険なリンクを落とすプレビュー、📦 `pptx_bench.py` の記録と PNG の照合を確かめる。`PSWB_GIFS=フォルダ` で GIF を残す。
 
+
+## 横断試験監査（Sites試作からの移管）
+
+既存の「▥ リポジトリ概要」→「🔀 統合後の確認」に統合する。ページ・JS・CSS・CI・データベースは追加しない。
+Sites の `worker/logic.js` / `worker/ci-ui.js` の判定境界を取り込み、保存・描画・取得処理は親の既存監査と PSWB へ委譲する。
+数値比較、ハッシュの再計算、圧縮復元、フレームの実照合、C004 の検証はそれぞれの提供元が実行する。
+例えば Aoi の `scripts/c004_evidence.py` は同じrun/attemptとソースを確認し、JUnitと原本ハッシュの全件照合を担う。
+親側は再実行せず、その公開証跡を参照する。CIとの照合は既に取得した run の repository・run ID・attempt・head SHA に限り、
+最新mainの判定を過去のrunで補わない。null attempt・欠落・重複・不一致を成功と扱わない。
+
+既存の任意入力 `site/integration-evidence.json` の repo 別 report（sha, command, result, facts, source）に
+`receipt` を任意追加できる。既存の report はそのまま読める。新規専用台帳は不要。
+`sha` はその repo の観測対象コミット、`artifact_source_sha` は成果物に記録されたコミット、
+`artifact_sha256` は成果物内容のSHA-256である。ハッシュの書式確認や一致は内容の再ハッシュではない。
+`run_id`、`attempt`、`artifact_run_id`、`artifact_attempt` は正整数またはnull、
+`scope`、`artifact_scope` は元の実行範囲（未取得はnull）。
+`source` は公開の固定コミット・ファイルまたは正確なActions attemptのURLを使う。
+個別の `checks` は提供元の報告（pass/fail/unknown/na）と根拠の `detail`。unknown以外には根拠・理由が必要。
+C004専用項目は対象試験で省略しない。通常試験では値を作らず省略しunknownとして保持する。
+
+構造の説明用TOON（実測ではない。JSONのreceiptと同じキー）:
+
+```toon
+run_id: null
+attempt: null
+artifact_run_id: null
+artifact_attempt: null
+scope: null
+artifact_scope: null
+artifact_source_sha: null
+artifact_sha256: null
+checks:
+  source_sha:
+    status: unknown
+  artifact_hash:
+    status: unknown
+  scope:
+    status: unknown
+  run_relation:
+    status: unknown
+  analysis:
+    status: unknown
+  negative:
+    status: unknown
+  compression:
+    status: unknown
+  frames:
+    status: unknown
+  c004_same:
+    status: unknown
+  c004_other:
+    status: unknown
+  regression:
+    status: unknown
+  failure_evidence:
+    status: unknown
+```
+
+出力は既存 `unified-data.json` の integrations/evidence/receipt と
+`integration-audit.md`（既存Markdownライブラリの表）の同じ投影である。
+TOONを扱う場合は既存のPortfolioのコーデックで変換し、独自TOON/CSV/TSV/Base64デコーダーは移植しない。
+生のExcel・添付・Base64・原本は提供元の成果物として維持する。私的なSites台帳の内容は公開しない。
+古いSitesのD1/R2・認証・12 repo固定ホワイトリスト・専用UI・同期APIは親への移管対象外。
+観測範囲は既存の公開非archived repo監査に従う。監視やPages生成がSitesアクセス不能で止まってはならない。
+
 ## CI失敗の根拠
 
 「優先確認」のmain失敗行とPR詳細の実行イベントから、該当するErr-o-RoadRunnerの収録ケースを開けます。「失敗コーパスの履歴」では、現在の監査対象に出ていない過去のrunもリポジトリ名・run ID・ケース名で検索できます。JUnit、保存済みトリアージ、原本欠損の台帳はコーパスのコミットに固定したリンクで参照します。トリアージの判定は保存済み出力に基づきます。
