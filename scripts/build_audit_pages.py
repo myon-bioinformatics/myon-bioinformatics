@@ -5,6 +5,7 @@ No writes to GitHub. On any incomplete observation the deployed site is retained
 """
 from __future__ import annotations
 import argparse
+import contextlib
 import copy
 from collections import Counter
 from functools import partial
@@ -17,6 +18,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.request
 import zipfile
@@ -40,6 +42,61 @@ THEME = 'green'  # the PySaiyanWeBoo token theme of every page this build draws 
 PSWB_TARGETS = (('Aoi', 188), ('markdown', 149), ('ascii_artist', 78),
                 ('MAKIMONO', 209), ('myon-bioinformatics.github.io', 109),
                 ('BrowserTestKit', 170), ('PySaiyanWeBoo', 141), (ci.OWNER, 262))
+
+
+class _Timings:
+    """Phase wall-clock + request counts; one JSON line per finished phase.
+
+    Emitted as each phase finishes so a failed build still leaves the
+    completed phases (and where the time went) in the log. Timings live
+    only in the log / final JSON line, never in the snapshot or history.
+    """
+
+    def __init__(self, clock=time.perf_counter, emit=print):
+        self.clock, self.emit = clock, emit
+        self.started = clock()
+        self.phases, self.current = [], None
+        self.repositories = {}
+
+    @contextlib.contextmanager
+    def phase(self, name):
+        start, self.current = self.clock(), {'name': name, 'requests': 0, 'request_seconds': 0.0}
+        failed = False
+        try:
+            yield
+        except BaseException:
+            failed = True
+            raise
+        finally:
+            row = {**self.current, 'seconds': round(self.clock() - start, 3)}
+            row['request_seconds'] = round(row['request_seconds'], 3)
+            if failed:
+                row['failed'] = True
+            self.phases.append(row)
+            self.current = None
+            self.emit(json.dumps({'phase': row}, ensure_ascii=False))
+
+    def note_request(self, seconds):
+        if self.current is not None:
+            self.current['requests'] += 1
+            self.current['request_seconds'] += seconds
+
+    def record_repository(self, section, repository, seconds):
+        self.repositories.setdefault(section, []).append(
+            {'repository': repository, 'seconds': round(seconds, 3)})
+
+    def summary(self):
+        slowest = {}
+        for section, rows in self.repositories.items():
+            slowest[section] = {
+                'repositories': len(rows),
+                'total_seconds': round(sum(r['seconds'] for r in rows), 3),
+                'slowest': sorted(rows, key=lambda r: -r['seconds'])[:5],
+            }
+        return {'schema': 'build-timings/1',
+                'total_seconds': round(self.clock() - self.started, 3),
+                'phases': self.phases,
+                'slowest_repositories': slowest}
 
 
 def pswb_migration(snapshot, fetch):
@@ -406,130 +463,180 @@ def write_github_evidence(snapshot, stage, *, source_root, observe_details=False
 
 
 def build(out, *, repos=None, previous=None, previous_history=None, source_root=ROOT, fleet=None,
-          observe_details=False, pages_links_manifest=None):
+          observe_details=False, pages_links_manifest=None, timings=None):
+    timings = timings if timings is not None else _Timings()
+    # Count every ghi.request (ci_status internals and the fetch partials
+    # created below alike) against the current phase; restore afterwards.
+    # The vendored gh_identity module itself is unchanged. Attribution via
+    # timings.current assumes the current serial build; parallelising the
+    # observation would need a contextvar here.
+    original_request = ci.ghi.request
+
+    def counted_request(*args, **kwargs):
+        start = timings.clock()
+        try:
+            return original_request(*args, **kwargs)
+        finally:
+            timings.note_request(timings.clock() - start)
+
+    ci.ghi.request = counted_request
+    try:
+        return _build(out, repos=repos, previous=previous, previous_history=previous_history,
+                      source_root=source_root, fleet=fleet, observe_details=observe_details,
+                      pages_links_manifest=pages_links_manifest, timings=timings)
+    finally:
+        ci.ghi.request = original_request
+
+
+def _build(out, *, repos, previous, previous_history, source_root, fleet,
+           observe_details, pages_links_manifest, timings):
     out = Path(out)
-    before = previous_json(previous)
-    if before is not None and before.get('schema') != 'parent-audit/1':
-        raise ValueError('invalid previous audit schema')
-    old_history = previous_json(previous_history)
-    names = public_repositories(repos)
-    snapshot = ci.audit(names, records_path=source_root / 'site/records.jsonl', previous=before, strict=True,
-                        dependency_path=source_root / 'site/dependencies.json')
-    ensure_complete(snapshot)
+    with timings.phase('previous'):
+        before = previous_json(previous)
+        if before is not None and before.get('schema') != 'parent-audit/1':
+            raise ValueError('invalid previous audit schema')
+        old_history = previous_json(previous_history)
+    with timings.phase('inventory'):
+        names = public_repositories(repos)
+    with timings.phase('audit'):
+        snapshot = ci.audit(names, records_path=source_root / 'site/records.jsonl', previous=before, strict=True,
+                            dependency_path=source_root / 'site/dependencies.json', timings=timings)
+        ensure_complete(snapshot)
     snapshot['integrations'] = []
-    for name in names:
-        count = sum(r['kind'] == 'pr' and r['repository'] == name for r in snapshot['records'])
-        try:
-            snapshot['integrations'].append(ci.integration_status(name, count))
-        except (ValueError, KeyError, RuntimeError, OSError) as exc:
-            snapshot['integrations'].append({'repository': name, 'open_prs': count, 'ci': 'UNKNOWN',
-                                             'error': type(exc).__name__, 'next': '既定ブランチの観測を再試行'})
+    with timings.phase('integrations'):
+        for name in names:
+            count = sum(r['kind'] == 'pr' and r['repository'] == name for r in snapshot['records'])
+            start = timings.clock()
+            try:
+                snapshot['integrations'].append(ci.integration_status(name, count))
+            except (ValueError, KeyError, RuntimeError, OSError) as exc:
+                snapshot['integrations'].append({'repository': name, 'open_prs': count, 'ci': 'UNKNOWN',
+                                                 'error': type(exc).__name__, 'next': '既定ブランチの観測を再試行'})
+            finally:
+                timings.record_repository('integrations', name, timings.clock() - start)
 
-    # Bind the registry to the observed parent SHA, never a mutable local/PR copy.
-    parent = next((r for r in snapshot['integrations'] if r['repository'] == ci.OWNER), None)
-    parent_heads = {}
-    if parent and parent.get('head_sha'):
-        try:
-            import base64
-            content = ci.ghi.request("GET", f"/repos/{ci.OWNER}/{ci.OWNER}/contents/child-heads.json?ref={parent['head_sha']}")
-            parent_heads = json.loads(base64.b64decode(content['content']))['heads']
-        except (ValueError, KeyError, RuntimeError, OSError):
-            parent_heads = {}
-    evidence_path = source_root / 'site/integration-evidence.json'
-    evidence = json.loads(evidence_path.read_text(encoding='utf-8')) if evidence_path.exists() else {}
-    if not isinstance(evidence, dict):
-        raise ValueError('integration evidence must be an object')
-    ci.explain_integrations(snapshot['integrations'], snapshot.get('vendor_pins', []), parent_heads, evidence)
-    snapshot['source'] = f'https://github.com/{ci.OWNER}/{ci.OWNER}'
-    fleet_graph = None
-    if fleet is not None:
-        produce = fleet if getattr(fleet, 'takes_snapshot', False) else (lambda names, before, snapshot=None: fleet(names, before))
-        snapshot['fleet'], fleet_graph = split_fleet(produce(names, (before or {}).get('fleet'), snapshot=snapshot))
-    snapshot['pswb_migration'] = pswb_migration(snapshot, partial(ci.ghi.request, "GET"))
-    from scripts.unified_operations import (collect_c004_producer_steps, collect_failure_evidence, collect_main_runs, collect_pages_inspections,
-                                            collect_repository_counts, collect_subtree_publication, collect_transfer_registry)
-    snapshot['repository_counts'] = collect_repository_counts(snapshot, partial(ci.ghi.request, "GET"))
-
-    if observe_details:
+    with timings.phase('explain_integrations'):
+        # Bind the registry to the observed parent SHA, never a mutable local/PR copy.
+        parent = next((r for r in snapshot['integrations'] if r['repository'] == ci.OWNER), None)
+        parent_heads = {}
         if parent and parent.get('head_sha'):
             try:
                 import base64
-                content = ci.ghi.request("GET", f"/repos/{ci.OWNER}/{ci.OWNER}/contents/vendor-catalog.json?ref={parent['head_sha']}")
-                catalog = json.loads(base64.b64decode(content['content']))
-                snapshot['catalog_observation'] = {'ref': parent['head_sha'], 'blob': content['sha'],
-                                                   'tools': len(catalog['tools']), 'status': '取得済み',
-                                                   'adoption': '親main版を取得。利用側の採用変更・再生成は別確認。'}
-            except (ValueError, KeyError, RuntimeError, OSError, TypeError) as exc:
-                snapshot['catalog_observation'] = {'status': '取得不能', 'error': type(exc).__name__}
-    history = weekly_history(snapshot, old_history)
-    snapshot['main_workflows'] = collect_main_runs(snapshot, partial(ci.ghi.request, "GET"))
-    snapshot['c004_producer_steps'] = collect_c004_producer_steps(snapshot, partial(ci.ghi.request, "GET"))
+                content = ci.ghi.request("GET", f"/repos/{ci.OWNER}/{ci.OWNER}/contents/child-heads.json?ref={parent['head_sha']}")
+                parent_heads = json.loads(base64.b64decode(content['content']))['heads']
+            except (ValueError, KeyError, RuntimeError, OSError):
+                parent_heads = {}
+        evidence_path = source_root / 'site/integration-evidence.json'
+        evidence = json.loads(evidence_path.read_text(encoding='utf-8')) if evidence_path.exists() else {}
+        if not isinstance(evidence, dict):
+            raise ValueError('integration evidence must be an object')
+        ci.explain_integrations(snapshot['integrations'], snapshot.get('vendor_pins', []), parent_heads, evidence)
+        snapshot['source'] = f'https://github.com/{ci.OWNER}/{ci.OWNER}'
+    fleet_graph = None
+    if fleet is not None:
+        with timings.phase('fleet'):
+            produce = fleet if getattr(fleet, 'takes_snapshot', False) else (lambda names, before, snapshot=None: fleet(names, before))
+            snapshot['fleet'], fleet_graph = split_fleet(produce(names, (before or {}).get('fleet'), snapshot=snapshot))
+    with timings.phase('pswb_migration'):
+        snapshot['pswb_migration'] = pswb_migration(snapshot, partial(ci.ghi.request, "GET"))
+    with timings.phase('collect_counts'):
+        from scripts.unified_operations import (collect_c004_producer_steps, collect_failure_evidence, collect_main_runs, collect_pages_inspections,
+                                                collect_repository_counts, collect_subtree_publication, collect_transfer_registry)
+        snapshot['repository_counts'] = collect_repository_counts(snapshot, partial(ci.ghi.request, "GET"))
+
     if observe_details:
-        snapshot['subtree_publication'] = collect_subtree_publication(snapshot, ci.observe_subtree_publication)
-        snapshot['pages_inspections'] = collect_pages_inspections(snapshot, partial(ci.ghi.request, "GET"))
+        with timings.phase('catalog'):
+            if parent and parent.get('head_sha'):
+                try:
+                    import base64
+                    content = ci.ghi.request("GET", f"/repos/{ci.OWNER}/{ci.OWNER}/contents/vendor-catalog.json?ref={parent['head_sha']}")
+                    catalog = json.loads(base64.b64decode(content['content']))
+                    snapshot['catalog_observation'] = {'ref': parent['head_sha'], 'blob': content['sha'],
+                                                       'tools': len(catalog['tools']), 'status': '取得済み',
+                                                       'adoption': '親main版を取得。利用側の採用変更・再生成は別確認。'}
+                except (ValueError, KeyError, RuntimeError, OSError, TypeError) as exc:
+                    snapshot['catalog_observation'] = {'status': '取得不能', 'error': type(exc).__name__}
+    with timings.phase('history'):
+        history = weekly_history(snapshot, old_history)
+    with timings.phase('collect_main_runs'):
+        snapshot['main_workflows'] = collect_main_runs(snapshot, partial(ci.ghi.request, "GET"))
+    with timings.phase('collect_c004'):
+        snapshot['c004_producer_steps'] = collect_c004_producer_steps(snapshot, partial(ci.ghi.request, "GET"))
+    if observe_details:
+        with timings.phase('collect_subtree'):
+            snapshot['subtree_publication'] = collect_subtree_publication(snapshot, ci.observe_subtree_publication)
+        with timings.phase('collect_pages'):
+            snapshot['pages_inspections'] = collect_pages_inspections(snapshot, partial(ci.ghi.request, "GET"))
     if pages_links_manifest is not None:
         from scripts.audit_pages_links import audit as audit_pages_links
-        snapshot['pages_links'] = audit_pages_links(pages_links_manifest)
-    snapshot['transfer_registry'] = collect_transfer_registry(snapshot, partial(ci.ghi.request, "GET"))
-    failure_evidence = collect_failure_evidence(snapshot) if observe_details else None
+        with timings.phase('pages_links'):
+            snapshot['pages_links'] = audit_pages_links(pages_links_manifest)
+    with timings.phase('collect_transfer'):
+        snapshot['transfer_registry'] = collect_transfer_registry(snapshot, partial(ci.ghi.request, "GET"))
+    with timings.phase('collect_failure_evidence'):
+        failure_evidence = collect_failure_evidence(snapshot) if observe_details else None
     # Build away from the destination. No partial generation overwrites a good local output.
     out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='audit-build-', dir=out.parent) as directory:
         stage = Path(directory) / 'dist'
-        ci.write_audit_site(snapshot, stage)
-        (stage / 'index.html').rename(stage / 'report.html')
-        for asset in (source_root / 'site/ui').iterdir():
-            if asset.is_file():
-                shutil.copyfile(asset, stage / asset.name)
-        evidence = write_github_evidence(snapshot, stage, source_root=source_root, observe_details=observe_details)
-        from scripts.unified_operations import write_workspace
-        workspace_snapshot = dict(snapshot, ci_failure_evidence=failure_evidence)
-        write_workspace(workspace_snapshot, evidence, history, stage, source_root, previous=before,
-                                    ui=ci._load_pysaiyanweboo(), head=favicon_link_tags())
-        # 🗃️ The format lab (PySaiyanWeBoo's formatlab component) with its CLIs and offline ZIP.
-        if (source_root / 'tools/format-lab').is_dir():
-            subprocess.run([sys.executable, source_root / 'tools/format-lab/build.py',
-                            stage / 'tools/format-lab'], check=True)
-        ui = ci._load_pysaiyanweboo()
-        ledger = source_root / 'site/nano-environment-benchmarks.md'
-        publish_benchmark_ledger(stage, ledger, ui)
-        # 🗜️ compaction.html: the pswb-page/1 data in site/ui, drawn by PSWB (its 🧾 journal keeps the reader's records in the browser).
-        compaction = source_root / 'site/ui/compaction.page.json'
-        if compaction.exists():
-            (stage / 'compaction.html').write_text(ui.page_document(json.loads(compaction.read_text(encoding='utf-8'))), encoding='utf-8')
-        from scripts.unified_operations import SITE_PAGES, site_chrome
-        for _, name in SITE_PAGES[1:]:                      # 🧰 one header, side and foot for the site (🏠 index.html has its own from dashboard_page)
-            if (stage / name).exists():
-                (stage / name).write_text(site_chrome(ui, (stage / name).read_text(encoding='utf-8'), name), encoding='utf-8')
-        for name in ('scroll.js', 'records.js'):
-            (stage / ('pswb-' + name)).write_text(ui.js_source(name), encoding='utf-8')
-        (stage / 'history.json').write_text(json.dumps(history, ensure_ascii=False) + '\n', encoding='utf-8')
-        if fleet_graph is not None:  # the whole graph as JSON-LD for agents and other tools
-            (stage / 'fleet.jsonld').write_text(json.dumps(fleet_graph, ensure_ascii=False) + '\n', encoding='utf-8')
-        (stage / '.nojekyll').touch()
-        publish_brand_assets(stage, source_root)
-        progress = source_root / 'site/progress.json'
-        (stage / 'progress.json').write_text(progress.read_text(encoding='utf-8') if progress.exists() else '{}\n', encoding='utf-8')
-        with zipfile.ZipFile(stage / 'pages-source.zip', 'w', zipfile.ZIP_DEFLATED) as archive:
-            # No tokens, credentials, local records or generated data in downloadable source.
-            for path in sorted((source_root / 'site/ui').iterdir()):
-                if path.is_file():
-                    archive.write(path, f'site/ui/{path.name}')
-            for name in ('pswb-scroll.js', 'pswb-records.js'):
-                archive.write(stage / name, 'site/ui/' + name)
-            archive.write(source_root / 'scripts/build_audit_pages.py', 'scripts/build_audit_pages.py')
-            unified = source_root / 'scripts/unified_operations.py'
-            if unified.exists():
-                archive.write(unified, 'scripts/unified_operations.py')
-            archive.write(source_root / 'docs/audit-pages.md', 'docs/audit-pages.md')
-            archive.write(ledger, 'site/' + ledger.name)
-            captured = source_root / 'site/evidence/observations.json.gz'
-            if captured.exists():
-                archive.write(captured, 'site/evidence/observations.json.gz')
-        # Publication is a single Pages artifact; all validation has finished before copying it.
-        if out.exists():
-            shutil.rmtree(out)
-        shutil.copytree(stage, out)
+        with timings.phase('generate_site'):
+            ci.write_audit_site(snapshot, stage)
+            (stage / 'index.html').rename(stage / 'report.html')
+            for asset in (source_root / 'site/ui').iterdir():
+                if asset.is_file():
+                    shutil.copyfile(asset, stage / asset.name)
+        with timings.phase('generate_workspace'):
+            evidence = write_github_evidence(snapshot, stage, source_root=source_root, observe_details=observe_details)
+            from scripts.unified_operations import write_workspace
+            workspace_snapshot = dict(snapshot, ci_failure_evidence=failure_evidence)
+            write_workspace(workspace_snapshot, evidence, history, stage, source_root, previous=before,
+                                        ui=ci._load_pysaiyanweboo(), head=favicon_link_tags())
+        with timings.phase('generate_pages'):
+            # 🗃️ The format lab (PySaiyanWeBoo's formatlab component) with its CLIs and offline ZIP.
+            if (source_root / 'tools/format-lab').is_dir():
+                subprocess.run([sys.executable, source_root / 'tools/format-lab/build.py',
+                                stage / 'tools/format-lab'], check=True)
+            ui = ci._load_pysaiyanweboo()
+            ledger = source_root / 'site/nano-environment-benchmarks.md'
+            publish_benchmark_ledger(stage, ledger, ui)
+            # 🗜️ compaction.html: the pswb-page/1 data in site/ui, drawn by PSWB (its 🧾 journal keeps the reader's records in the browser).
+            compaction = source_root / 'site/ui/compaction.page.json'
+            if compaction.exists():
+                (stage / 'compaction.html').write_text(ui.page_document(json.loads(compaction.read_text(encoding='utf-8'))), encoding='utf-8')
+            from scripts.unified_operations import SITE_PAGES, site_chrome
+            for _, name in SITE_PAGES[1:]:                      # 🧰 one header, side and foot for the site (🏠 index.html has its own from dashboard_page)
+                if (stage / name).exists():
+                    (stage / name).write_text(site_chrome(ui, (stage / name).read_text(encoding='utf-8'), name), encoding='utf-8')
+            for name in ('scroll.js', 'records.js'):
+                (stage / ('pswb-' + name)).write_text(ui.js_source(name), encoding='utf-8')
+            (stage / 'history.json').write_text(json.dumps(history, ensure_ascii=False) + '\n', encoding='utf-8')
+            if fleet_graph is not None:  # the whole graph as JSON-LD for agents and other tools
+                (stage / 'fleet.jsonld').write_text(json.dumps(fleet_graph, ensure_ascii=False) + '\n', encoding='utf-8')
+            (stage / '.nojekyll').touch()
+            publish_brand_assets(stage, source_root)
+            progress = source_root / 'site/progress.json'
+            (stage / 'progress.json').write_text(progress.read_text(encoding='utf-8') if progress.exists() else '{}\n', encoding='utf-8')
+        with timings.phase('generate_zip'):
+            with zipfile.ZipFile(stage / 'pages-source.zip', 'w', zipfile.ZIP_DEFLATED) as archive:
+                # No tokens, credentials, local records or generated data in downloadable source.
+                for path in sorted((source_root / 'site/ui').iterdir()):
+                    if path.is_file():
+                        archive.write(path, f'site/ui/{path.name}')
+                for name in ('pswb-scroll.js', 'pswb-records.js'):
+                    archive.write(stage / name, 'site/ui/' + name)
+                archive.write(source_root / 'scripts/build_audit_pages.py', 'scripts/build_audit_pages.py')
+                unified = source_root / 'scripts/unified_operations.py'
+                if unified.exists():
+                    archive.write(unified, 'scripts/unified_operations.py')
+                archive.write(source_root / 'docs/audit-pages.md', 'docs/audit-pages.md')
+                archive.write(ledger, 'site/' + ledger.name)
+                captured = source_root / 'site/evidence/observations.json.gz'
+                if captured.exists():
+                    archive.write(captured, 'site/evidence/observations.json.gz')
+            # Publication is a single Pages artifact; all validation has finished before copying it.
+            if out.exists():
+                shutil.rmtree(out)
+            shutil.copytree(stage, out)
     return snapshot
 
 
@@ -547,17 +654,19 @@ def main(argv=None):
     def produce(names, before, snapshot=None):
         return fleet_report(names, before, scoped=scoped, snapshot=snapshot)
     produce.takes_snapshot = True  # build() passes this build's audit snapshot (PR dependencies, CI per head)
+    timings = _Timings()
     try:
         snapshot = build(args.out, repos=args.repos.split(',') if args.repos else None,
                          previous=args.previous, previous_history=args.previous_history,
                          fleet=None if args.no_fleet else produce, observe_details=True,
-                         pages_links_manifest=args.pages_links_manifest)
+                         pages_links_manifest=args.pages_links_manifest, timings=timings)
     except (OSError, ValueError, RuntimeError, KeyError) as exc:
         # Reuse the public audit's bounded, token-redacted error detail; keep the
         # failure boundary and existing deployment unchanged.
         print(f'audit build failed: {type(exc).__name__}: {ci._detail(exc)}; deployment retained', file=sys.stderr)
         return 2
-    print(json.dumps({'generated_at': snapshot['generated_at'], 'summary': snapshot['summary'], 'output': args.out}))
+    print(json.dumps({'generated_at': snapshot['generated_at'], 'summary': snapshot['summary'], 'output': args.out,
+                      'timings': timings.summary()}))
     return 0
 
 
