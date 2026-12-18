@@ -446,7 +446,7 @@ def build(out, *, repos=None, previous=None, previous_history=None, source_root=
         produce = fleet if getattr(fleet, 'takes_snapshot', False) else (lambda names, before, snapshot=None: fleet(names, before))
         snapshot['fleet'], fleet_graph = split_fleet(produce(names, (before or {}).get('fleet'), snapshot=snapshot))
     snapshot['pswb_migration'] = pswb_migration(snapshot, partial(ci.ghi.request, "GET"))
-    from scripts.unified_operations import (collect_failure_evidence, collect_main_runs, collect_pages_inspections,
+    from scripts.unified_operations import (collect_c004_producer_steps, collect_failure_evidence, collect_main_runs, collect_pages_inspections,
                                             collect_repository_counts, collect_subtree_publication, collect_transfer_registry)
     snapshot['repository_counts'] = collect_repository_counts(snapshot, partial(ci.ghi.request, "GET"))
 
@@ -463,6 +463,7 @@ def build(out, *, repos=None, previous=None, previous_history=None, source_root=
                 snapshot['catalog_observation'] = {'status': '取得不能', 'error': type(exc).__name__}
     history = weekly_history(snapshot, old_history)
     snapshot['main_workflows'] = collect_main_runs(snapshot, partial(ci.ghi.request, "GET"))
+    snapshot['c004_producer_steps'] = collect_c004_producer_steps(snapshot, partial(ci.ghi.request, "GET"))
     if observe_details:
         snapshot['subtree_publication'] = collect_subtree_publication(snapshot, ci.observe_subtree_publication)
         snapshot['pages_inspections'] = collect_pages_inspections(snapshot, partial(ci.ghi.request, "GET"))

@@ -204,6 +204,55 @@ def collect_main_runs(snapshot, fetch):
     return {'runs': results, 'errors': errors, 'scope': '各repoの既定ブランチ直近30 run内、workflow/eventの最新。失敗jobは現mainの最新attemptのみ。ログ本文・必須チェックは未取得。'}
 
 
+def collect_c004_producer_steps(snapshot, fetch):
+    """Observe Aoi's exact main-push job attempt, without downloading artifacts."""
+    base = {'state': 'unknown', 'archive_verification': 'not_checked', 'scopes': []}
+    if snapshot.get('owner') != 'myon-bioinformatics' or 'Aoi' not in snapshot.get('repositories', []):
+        return dict(base, reason='outside_audit_scope')
+    runs = [r for r in snapshot.get('main_workflows', {}).get('runs', [])
+            if (r.get('repository'), r.get('workflow_id'), r.get('event')) == ('Aoi', 373831807, 'push')
+            and r.get('current_main') is True and r.get('head_sha') == r.get('main_sha')]
+    if len(runs) != 1:
+        return dict(base, reason='unique_current_ci_not_observed')
+    run = runs[0]
+    head, run_id, attempt = (run.get(k) for k in ('head_sha', 'run_id', 'attempt'))
+    if not _full_sha(head) or any(type(n) is not int or n < 1 for n in (run_id, attempt)):
+        return dict(base, reason='invalid_run_identity')
+    base.update(head_sha=head, run_id=run_id, attempt=attempt,
+                url=f'https://github.com/myon-bioinformatics/Aoi/actions/runs/{run_id}/attempts/{attempt}')
+    if run.get('status') != 'completed':
+        return dict(base, reason='run_not_completed')
+    root = '/repos/myon-bioinformatics/Aoi'
+    try:
+        page = fetch(f'{root}/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100')
+        jobs = page['jobs']
+        if not isinstance(jobs, list) or page['total_count'] != len(jobs):
+            return dict(base, reason='incomplete_jobs_listing')
+        if fetch(f'{root}/git/ref/heads/main')['object']['sha'] != head:
+            return dict(base, reason='main_changed')
+        required = ('Run real offline C004 with the verified source set',
+                    'Match required C004 cases and original receipts to this checkout',
+                    'Preserve original C004 receipts and analysis even on test failure')
+        for version in ('3.12', '3.15'):
+            candidates = [j for j in jobs if j['name'] == f'C004 vacuum real integration (Python {version})']
+            scope = {'python': version, 'state': 'unknown'}
+            if len(candidates) == 1:
+                job = candidates[0]
+                jid = job.get('id')
+                if (job.get('run_id'), job.get('run_attempt'), job.get('head_sha')) == (run_id, attempt, head) and type(jid) is int and jid > 0:
+                    scope['job_url'] = f'https://github.com/myon-bioinformatics/Aoi/actions/runs/{run_id}/job/{jid}'
+                    steps = [[s.get('conclusion') for s in job.get('steps', []) if s.get('name') == label]
+                             for label in required]
+                    if steps == [['success']] * len(required) and job.get('conclusion') == 'success':
+                        scope['state'] = 'producer_steps_succeeded'
+                    elif any(v in (['failure'], ['timed_out'], ['cancelled'], ['skipped']) for v in steps):
+                        scope['state'] = 'producer_steps_not_successful'
+            base['scopes'].append(scope)
+    except (ValueError, KeyError, RuntimeError, OSError, TypeError):
+        return dict(base, reason='producer_job_metadata_unavailable', scopes=[])
+    return dict(base, state='observed')
+
+
 def collect_subtree_publication(snapshot, observe):
     """Reuse the existing bounded schedule listing; do not discover runs again."""
     result = {'schema': 'fleet-subtree-publication/1', 'repository': 'myon-bioinformatics/Aoi',
@@ -796,6 +845,7 @@ def view_data(snapshot, evidence, history, operations, previous=None):
             'pages_links': snapshot.get('pages_links'),
             'main_workflows': main_workflows,
             'subtree_publication': snapshot.get('subtree_publication'),
+            'c004_producer_steps': snapshot.get('c004_producer_steps'),
             'ci_failure_evidence': snapshot.get('ci_failure_evidence'),
             'pswb_migration': migration, 'integrations': integration_receipt_observations(snapshot.get('integrations', []), main_workflows),
             'transfer_registry': snapshot.get('transfer_registry', {'status':'未取得'}),
@@ -1711,8 +1761,16 @@ def integration_audit_markdown(data, markdown_table):
                'artifact_source_sha', 'artifact_sha256', 'artifact_run', 'artifact_attempt',
                'artifact_scope', 'check', 'producer_status', 'detail', 'ci_identity', 'ci_conclusion',
                'artifact_sha_match', 'artifact_scope_match', 'artifact_run_match', 'source', 'next')
+    c004 = data.get('c004_producer_steps') or {}
+    producer = ''
+    if c004 and c004.get('reason') != 'outside_audit_scope':
+        scopes = ', '.join(f"Python {r['python']}: {r['state']}" for r in c004['scopes'])
+        outcome = scopes or c004.get('reason', 'unknown')
+        run = f" ([run / attempt]({c004['url']}))" if c004.get('url') else ''
+        producer = (f"### Aoi C004 提供元のCIステップ{run}\n\n"
+                    f"{outcome}。成果物ZIPの取得・原本の独立照合は未実施。\n\n")
     return ('# 横断試験監査\n\nCI結論と提供元の個別検査は独立。未取得は成功ではない。\n\n'
-            + markdown_table(headers, [tuple('未取得' if v is None else str(v).replace('\n', ' ').replace('\r', ' ') for v in row)
+            + producer + markdown_table(headers, [tuple('未取得' if v is None else str(v).replace('\n', ' ').replace('\r', ' ') for v in row)
                                       for row in rows]) + '\n')
 
 
