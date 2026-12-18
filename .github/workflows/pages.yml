@@ -90,7 +90,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: >-
           uv run --locked --only-group pages python scripts/build_audit_pages.py
-          --repos cli_args,xprobe --previous '' --previous-history ''
+          --repos cli_args,xprobe,Aoi --previous '' --previous-history ''
           --out /tmp/audit-live-smoke
       - name: Verify generated dashboard artifact
         run: bash scripts/pages_workflow.sh parent-smoke

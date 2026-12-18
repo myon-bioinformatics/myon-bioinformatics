@@ -876,3 +876,36 @@ class IntegrationReceiptMigrationTests(unittest.TestCase):
         self.assertIn('negative', markdown)
         self.assertIn('fail', markdown)
         self.assertIn('unknown', markdown)
+
+
+class C004ProducerAuditTests(unittest.TestCase):
+    def test_exact_attempt_only_and_archive_not_verified(self):
+        from scripts.unified_operations import collect_c004_producer_steps, integration_audit_markdown
+        head = 'b' * 40
+        run = dict(repository='Aoi', workflow_id=373831807, event='push', current_main=True,
+                   head_sha=head, main_sha=head, run_id=19, attempt=2, status='completed')
+        snapshot = dict(owner='myon-bioinformatics', repositories=['Aoi'], main_workflows={'runs': [run]})
+        labels = ('Run real offline C004 with the verified source set',
+                  'Match required C004 cases and original receipts to this checkout',
+                  'Preserve original C004 receipts and analysis even on test failure')
+        jobs = [dict(name=f'C004 vacuum real integration (Python {v})', id=i, run_id=19, run_attempt=i,
+                     head_sha=head, conclusion='success',
+                     steps=[dict(name=label, conclusion='success') for label in labels])
+                for v, i in [('3.12', 1), ('3.15', 2)]]
+
+        def fetch(path):
+            if path.endswith('/git/ref/heads/main'):
+                return {'object': {'sha': head}}
+            self.assertTrue(path.endswith('/runs/19/attempts/2/jobs?per_page=100'))
+            return {'total_count': 2, 'jobs': jobs}
+
+        observed = collect_c004_producer_steps(snapshot, fetch)
+        self.assertEqual(observed['archive_verification'], 'not_checked')
+        self.assertEqual([s['state'] for s in observed['scopes']], ['unknown', 'producer_steps_succeeded'])
+        report = integration_audit_markdown({'integrations': [], 'c004_producer_steps': observed},
+                                            lambda headers, rows: '')
+        self.assertIn('独立照合は未実施', report)
+        jobs[1]['steps'][1]['conclusion'] = 'skipped'
+        self.assertEqual(collect_c004_producer_steps(snapshot, fetch)['scopes'][1]['state'],
+                         'producer_steps_not_successful')
+
