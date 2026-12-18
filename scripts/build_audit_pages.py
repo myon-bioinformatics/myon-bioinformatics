@@ -60,6 +60,7 @@ class _Timings:
 
     @contextlib.contextmanager
     def phase(self, name):
+        parent = self.current
         start, self.current = self.clock(), {'name': name, 'requests': 0, 'request_seconds': 0.0}
         failed = False
         try:
@@ -73,8 +74,31 @@ class _Timings:
             if failed:
                 row['failed'] = True
             self.phases.append(row)
-            self.current = None
+            if 'git' in row:
+                git_seconds = sum(g['seconds'] for g in row['git'].values())
+                row['outside_git_seconds'] = round(max(0, row['seconds'] - git_seconds), 3)
+                for bucket in row['git'].values():
+                    bucket['seconds'] = round(bucket['seconds'], 3)
+            self.current = parent
             self.emit(json.dumps({'phase': row}, ensure_ascii=False))
+
+    @contextlib.contextmanager
+    def git_operation(self, kind):
+        """Aggregate Git subprocess wall time without logging arguments or paths."""
+        row = self.current
+        outcome = {'failed': True}
+        if row is None:
+            yield outcome
+            return
+        start = self.clock()
+        try:
+            yield outcome
+        finally:
+            bucket = row.setdefault('git', {}).setdefault(
+                kind, {'calls': 0, 'seconds': 0.0, 'nonzero_or_exception': 0})
+            bucket['calls'] += 1
+            bucket['seconds'] += self.clock() - start
+            bucket['nonzero_or_exception'] += int(outcome['failed'])
 
     def note_request(self, seconds):
         if self.current is not None:
@@ -301,7 +325,7 @@ def weekly_history(snapshot, previous):
     return {'schema': 'parent-audit-history/1', 'weeks': weeks[-13:]}
 
 
-def fleet_report(names, previous, *, source_root=ROOT, scoped=False, snapshot=None):
+def fleet_report(names, previous, *, source_root=ROOT, scoped=False, snapshot=None, timings=None):
     """The vendor_fleet_plan report for the same public inventory (anonymous blob-less clones).
 
     snapshot: this build's parent-audit/1 snapshot, whose PR dependencies and CI per head join the evidence
@@ -311,9 +335,12 @@ def fleet_report(names, previous, *, source_root=ROOT, scoped=False, snapshot=No
     import vendor_fleet_plan as fleet
     try:
         with tempfile.TemporaryDirectory(prefix='fleet-') as checkouts:
-            analysed = fleet.Fleet(source_root, checkouts, fetch=True, repos=names if scoped else None)
+            kwargs = {'git_observer': timings.git_operation} if timings is not None else {}
+            analysed = fleet.Fleet(source_root, checkouts, fetch=True, repos=names if scoped else None, **kwargs)
             return fleet.report(analysed, previous=previous, listing=[{'name': n} for n in names], snapshot=snapshot)
     except Exception as exc:  # noqa: BLE001 - reported on the page, never a reason to retain stale observations
+        if timings is not None and timings.current is not None:
+            timings.current['degraded'] = True
         return {'schema': fleet.REPORT_SCHEMA, 'status': 'unavailable', 'error': type(exc).__name__}
 
 
@@ -536,7 +563,10 @@ def _build(out, *, repos, previous, previous_history, source_root, fleet,
     if fleet is not None:
         with timings.phase('fleet'):
             produce = fleet if getattr(fleet, 'takes_snapshot', False) else (lambda names, before, snapshot=None: fleet(names, before))
-            snapshot['fleet'], fleet_graph = split_fleet(produce(names, (before or {}).get('fleet'), snapshot=snapshot))
+            with timings.phase('fleet_report'):
+                report = produce(names, (before or {}).get('fleet'), snapshot=snapshot)
+            with timings.phase('fleet_projection'):
+                snapshot['fleet'], fleet_graph = split_fleet(report)
     with timings.phase('pswb_migration'):
         snapshot['pswb_migration'] = pswb_migration(snapshot, partial(ci.ghi.request, "GET"))
     with timings.phase('collect_counts'):
@@ -652,7 +682,7 @@ def main(argv=None):
     scoped = bool(args.repos)
 
     def produce(names, before, snapshot=None):
-        return fleet_report(names, before, scoped=scoped, snapshot=snapshot)
+        return fleet_report(names, before, scoped=scoped, snapshot=snapshot, timings=timings)
     produce.takes_snapshot = True  # build() passes this build's audit snapshot (PR dependencies, CI per head)
     timings = _Timings()
     try:
