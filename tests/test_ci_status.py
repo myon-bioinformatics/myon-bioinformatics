@@ -567,6 +567,47 @@ class DependencyTests(unittest.TestCase):
         with patch.object(ci.ghi, "request", side_effect=lambda method, path: get(method, path) if '/source' not in path else (_ for _ in ()).throw(OSError())):
             self.assertEqual({r['freshness'] for r in ci.observe_vendor_pins('consumer')}, {'unknown'})
 
+    def test_vendor_pin_audit_shares_only_successful_provider_observations(self):
+        source = ci.OWNER + '/source'
+        pin = 'a' * 40
+        revisions = {'a': 'b' * 40, 'b': 'c' * 40, 'c': 'd' * 40}
+        content = base64.b64encode(json.dumps(dict(schema='vendor-lock/1', files=[
+            dict(repository=source, commit=pin, ref=pin, destination='vendor/x')])).encode()).decode()
+
+        def get(method, path):
+            self.assertEqual(method, 'GET')
+            suffix = path.split('/', 3)[3]
+            name, _, action = suffix.partition('/')
+            if action.startswith('contents/'):
+                self.assertTrue(action.endswith('?ref=' + revisions[name]))
+                return dict(content=content)
+            if action.startswith('git/ref/'):
+                return dict(object=dict(sha=pin if name == 'source' else revisions[name]))
+            return dict(default_branch='trunk', private=False, visibility='public', archived=False)
+
+        with patch.object(ci.ghi, 'request', side_effect=get) as request:
+            baseline = [row for name in revisions for row in ci.observe_vendor_pins(name)]
+            self.assertEqual(request.call_count, 15)
+        with (patch.object(ci.ghi, 'request', side_effect=get) as request,
+              patch.object(ci, 'audit_repository', return_value=([], False))):
+            snapshot = ci.audit(revisions, strict=True, with_conventions=False)
+            self.assertEqual(snapshot['vendor_pins'], baseline)
+            self.assertEqual(request.call_count, 11)
+            ci.audit(revisions, strict=True, with_conventions=False)
+            self.assertEqual(request.call_count, 22)
+
+        transient = iter((False, True))
+        def sometimes(method, path):
+            if path == f'/repos/{source}/git/ref/heads/main' and not next(transient):
+                raise OSError('temporarily unavailable')
+            return get(method, path)
+
+        with (patch.object(ci.ghi, 'request', side_effect=sometimes) as request,
+              patch.object(ci, 'audit_repository', return_value=([], False))):
+            snapshot = ci.audit(revisions, strict=True, with_conventions=False)
+        self.assertEqual([row['freshness'] for row in snapshot['vendor_pins']], ['unknown', 'match', 'match'])
+        self.assertEqual(request.call_count, 13)
+
     def test_inaccessible_lock_is_not_an_empty_success(self):
         responses = [
             dict(default_branch="main", private=False, visibility="public", archived=False),

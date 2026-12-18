@@ -245,8 +245,12 @@ def dependency_plan(records):
             "ready": [k for k in order if k not in waiting and not nodes[k].get("merged")]}
 
 
-def observe_vendor_pins(name):
-    """Observe immutable lock bytes and main tips. Freshness is not compatibility."""
+def observe_vendor_pins(name, *, provider_tips=None):
+    """Observe lock bytes against the first successful provider tips in this audit.
+
+    Only provider observations are shared; consumer revisions and later
+    freshness rechecks still use their original uncached requests.
+    """
     if ghi is None:
         raise RuntimeError("GHI unavailable")
     full = repository(name)
@@ -261,17 +265,23 @@ def observe_vendor_pins(name):
     if lock.get("schema") != "vendor-lock/1" or not isinstance(lock.get("files"), list):
         raise ValueError("unsupported vendor lock")
     tips, rows = {}, []
+    shared = {} if provider_tips is None else provider_tips
     for entry in lock["files"]:
         source = repository(entry["repository"])
         # Restrict sources to the same public owner; do not expose unavailable sources.
-        if source not in tips:
+        if source in shared:
+            tips[source] = shared[source]
+        elif source not in tips:
             try:
                 if source.split('/')[0] != OWNER:
                     raise ValueError("outside public scope")
                 info = ghi.request("GET", f"/repos/{source}")
                 if info.get("private") is not False or info.get("visibility") != "public" or info.get("archived"):
                     raise ValueError("unavailable source")
-                tips[source] = ghi.request("GET", f"/repos/{source}/git/ref/heads/main")["object"]["sha"]
+                tip = ghi.request("GET", f"/repos/{source}/git/ref/heads/main")["object"]["sha"]
+                tips[source] = tip
+                if isinstance(tip, str) and re.fullmatch(r"[0-9a-fA-F]{40}", tip):
+                    shared[source] = tip
             except (OSError, ValueError, KeyError, RuntimeError):
                 tips[source] = None
         pin = entry.get("commit")
@@ -371,11 +381,12 @@ def audit(repos=None, *, records_path=None, previous=None, ignored_checks=IGNORE
     plan["unknown_owners"] = sorted(set(edges) - {r["id"] for r in graph_records})
     pins = []
     if strict:
+        provider_tips = {}
         for name in names:
             try:
                 pins.extend(_timed_repository(
                     timings, "vendor_pins", name,
-                    lambda name=name: observe_vendor_pins(name)))
+                    lambda name=name: observe_vendor_pins(name, provider_tips=provider_tips)))
             except (ValueError, KeyError, RuntimeError, OSError):
                 pins.append({"repository": name, "freshness": "unknown", "compatibility": "not_assessed"})
     notes = load_records(records_path)
