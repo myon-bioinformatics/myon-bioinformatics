@@ -1,7 +1,8 @@
 name: Reusable repository heartbeat
 
 # Each repository calls this from its own scheduled CI: stalled PRs, piled-up
-# issues and failures on main, with at most one issue per check. Pull requests
+# issues, failures on main and expected main runs that are missing (#502), with
+# at most one issue per check. Pull requests
 # pass write: false and only plan. The result travels on as an artifact that the
 # caller can declare in its failure-identity transport-artifacts.
 on:
@@ -62,10 +63,20 @@ jobs:
           ref: ${{ job.workflow_sha }}
           path: shared-heartbeat
           persist-credentials: false
+          # The parent's expected-run classifiers (#502) and the providers they load.
           sparse-checkout: |
             /scripts/repo_heartbeat.py
             /scripts/heartbeat_energy.py
+            /tools/ci_status.py
+            /tools/fleet_records.py
+            /tools/repo_cli.py
             /vendor/gh_identity.py
+            /vendor/cli_args.py
+            /vendor/ontautology.py
+            /vendor/onto_ontology.py
+            /vendor/onto_graph_algorithms.py
+            /vendor/pythdragoras_conditions.py
+            /vendor/queryu.py
           sparse-checkout-cone-mode: false
       - name: Checkout the existing NagoyAction energy API
         if: ${{ inputs.energy-workflow-id > 0 }}
@@ -81,7 +92,7 @@ jobs:
       - name: Observe this repository
         env:
           GH_TOKEN: ${{ github.token }}
-          PYTHONPATH: shared-heartbeat/vendor:shared-nagoyaction
+          PYTHONPATH: shared-heartbeat/vendor:shared-heartbeat/tools:shared-nagoyaction
           THRESHOLDS: ${{ inputs.thresholds }}
           HANDOFF_ARTIFACT: ${{ inputs.handoff-artifact }}
           ENERGY_WORKFLOW_ID: ${{ inputs.energy-workflow-id }}

@@ -363,8 +363,8 @@ classifier. Missing, ambiguous, partial, unavailable, or wrong-head results
 stay unverifiable. The bounded history may be incomplete for frequent
 schedules. This API does not evaluate cron, establish its own trigger facts,
 or prove a scheduled occurrence was missed. It is for automatic callers and
-tests, not an operator procedure; full scheduled caller integration remains
-tracked in #502.
+tests, not an operator procedure; its scheduled caller is the `missing-runs`
+check of each repository's heartbeat below.
 
 When a verified follow-main push used GitHub's `GITHUB_TOKEN`, automatic push CI
 is not expected: record `automatic_event_delivered: false` *only* after checking the
@@ -414,8 +414,27 @@ marker so that a retry cannot post twice. Normal and recovered states write noth
 requests pass `write: false` and only plan. An unverifiable observation of PRs or issues, or a failed write, fails
 the job, so the caller's failure-identity job routes it to Err-o-RoadRunner as a producer failure.
 The `repo-heartbeat/1` JSON is uploaded as the `repo-heartbeat` artifact for the caller's
-`transport-artifacts`. `observe_scheduled_heartbeat()` is not called yet: it needs
-independently verified trigger facts and occurrence windows, which this caller does not establish.
+`transport-artifacts`.
+
+`missing-runs` (#502) connects `observe_heartbeat()` / `observe_scheduled_heartbeat()` to this
+scheduled caller, so no one runs the CLI. Only public, non-archived repositories are observed. It
+resolves the latest main commit and tree, reads each listed workflow file at that commit and takes
+its `push` filters and `schedule` crons from `ci_status.workflow_facts`. A push is delivered only
+when some workflow has a push run on that head; its check suite's `before`/`after` give the pushed
+diff for `paths`/`paths-ignore` (GitHub's pattern rules, ordered `!` negation). Without such a run,
+as after a `GITHUB_TOKEN` (bot) push, delivery stays unverifiable and nothing is claimed missing.
+Elapsed time runs from the earliest push run of the head. A schedule's occurrence is the latest one
+whose grace has closed; the adjacent occurrences come from the crons (UTC, numeric fields, at most
+32 days back), and overlapping windows, other or several candidate runs and another head stay
+unverifiable. Grace is `push_grace_minutes` (60) and `schedule_grace_minutes` (120) in
+`DEFAULT_THRESHOLDS`; a caller changes them with the `thresholds` input. `expected_run_missing`,
+`required_verification_missing` (all attempts cancelled, skipped or neutral) and
+`schedule_disabled_inactivity` (GitHub stopped the schedule) are anomalies with the key
+`workflow_id:run_id`, the run being the push evidence or the schedule occurrence (0 if none).
+Failed runs stay with `main-failures` and its Err-o-RoadRunner receipt. Every per-workflow
+observation, the head, its push evidence and the grace are kept in the artifact; unverifiable
+expectations are listed with their reason and never fail the job. A follow-main candidate is not
+read here, so a bot-pushed head is not treated as independently verified.
 
 
 ### Observe CI time and estimated energy in heartbeat (opt-in)

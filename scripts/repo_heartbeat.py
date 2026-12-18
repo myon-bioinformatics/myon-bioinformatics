@@ -26,7 +26,7 @@ BOT = "github-actions[bot]"
 MAX_WRITES = 5
 # Thresholds are constants here; a caller overrides them with --thresholds JSON.
 DEFAULT_THRESHOLDS = {"stalled_pr_days": 14, "issue_stale_days": 30, "issue_pileup_threshold": 10,
-                      "ci_energy_rise_percent": 20}
+                      "ci_energy_rise_percent": 20, "push_grace_minutes": 60, "schedule_grace_minutes": 120}
 FAILED = ("failure", "timed_out", "startup_failure")
 SKIPPED_EVENTS = ("pull_request", "pull_request_target", "dynamic")
 KEYS = re.compile(r"<!-- repo-heartbeat-keys:([a-z-]+):([0-9:,]*) -->")
@@ -240,19 +240,26 @@ def latest_main_run(repo, workflow_id):
     return None, "latest_run_not_in_pages"
 
 
-def observe_main_failures(context):
-    repo, handoff_artifact = context["repository"], context["handoff_artifact"]
+def list_workflows(repo):
+    """Non-deleted workflows once per run, shared by the checks that read them."""
     try:
         listing = ghi.workflows(repo, max_items=MAX_WORKFLOWS, max_pages=2)
     except (ghi.Error, OSError) as error:
-        return dict(unverifiable(failure_code(error)), partial=True, unverified_workflows=[])
+        return None, failure_code(error)
     if not listing["complete"]:
-        return dict(unverifiable("workflow_listing_incomplete"), partial=True, unverified_workflows=[])
-    subjects, unread = [], []
+        return None, "workflow_listing_incomplete"
     # GitHub's own dynamic/... workflows only ever produce runs whose event is
     # dynamic, which is skipped below, so they are not looked up.
-    workflows = [row for row in listing["workflows"]
-                 if row["state"] != "deleted" and not row["path"].startswith("dynamic/")]
+    return [row for row in listing["workflows"]
+            if row["state"] != "deleted" and not row["path"].startswith("dynamic/")], None
+
+
+def observe_main_failures(context):
+    repo, handoff_artifact = context["repository"], context["handoff_artifact"]
+    workflows = context["workflows"]
+    if workflows is None:
+        return dict(unverifiable(context["workflow_reason"]), partial=True, unverified_workflows=[])
+    subjects, unread = [], []
     for workflow in workflows:
         row, reason = latest_main_run(repo, workflow["id"])
         if reason is not None:
@@ -278,12 +285,268 @@ def observe_main_failures(context):
     return result
 
 
+# Expected-run heartbeat (#502): this scheduled caller establishes trigger facts,
+# grace and the exact schedule occurrence from the workflow file at the main head,
+# then hands them to the unchanged ci_status/fleet_records classifiers.
+CRON_FIELDS = ((0, 59), (0, 23), (1, 31), (1, 12), (0, 6))
+CRON_SEARCH_MINUTES = 32 * 24 * 60  # Daily and weekly schedules; longer ones stay unverifiable.
+
+
+def cron_fields(expression):
+    """Five UTC cron fields as sets of numbers, or None for any form not read here."""
+    parts = expression.split() if isinstance(expression, str) else []
+    if len(parts) != 5:
+        return None
+    fields = []
+    for text, (low, high) in zip(parts, CRON_FIELDS):
+        values = set()
+        for item in text.split(","):
+            match = re.fullmatch(r"(\*|(\d+)(?:-(\d+))?)(?:/(\d+))?", item)
+            if not match:
+                return None
+            start = low if match.group(1) == "*" else int(match.group(2))
+            end = high if match.group(1) == "*" else int(match.group(3) or (high if match.group(4) else start))
+            step = int(match.group(4) or 1)
+            if high == 6 and end == 7:
+                values.add(0)
+                end = 6
+            if not low <= start <= end <= high or step < 1:
+                return None
+            values.update(range(start, end + 1, step))
+        fields.append((values, text == "*"))
+    return fields
+
+
+def cron_hit(fields, moment):
+    (minutes, _), (hours, _), (days, any_day), (months, _), (weekdays, any_weekday) = fields
+    if moment.minute not in minutes or moment.hour not in hours or moment.month not in months:
+        return False
+    day, weekday = moment.day in days, (moment.weekday() + 1) % 7 in weekdays
+    # Both day fields restricted: either matches (cron semantics).
+    return day or weekday if not any_day and not any_weekday else day and weekday
+
+
+def schedule_window(crons, now, grace_seconds):
+    """Latest occurrence whose grace has closed, with its neighbours, as ci_status expects."""
+    parsed = [cron_fields(expression) for expression in crons]
+    if not parsed or None in parsed:
+        return None
+
+    def search(moment, step):
+        for _ in range(CRON_SEARCH_MINUTES):
+            if any(cron_hit(fields, moment) for fields in parsed):
+                return moment
+            moment += step
+        return None
+
+    minute = timedelta(minutes=1)
+    grace = timedelta(seconds=grace_seconds)
+    start = search((now - grace).replace(second=0, microsecond=0), -minute)
+    previous = start and search(start - minute, -minute)
+    following = start and search(start + minute, minute)
+    if previous is None or following is None:
+        return None
+    iso = lambda moment: moment.isoformat().replace("+00:00", "Z")
+    return {"scheduled_at": iso(start), "window_end": iso(start + grace),
+            "previous_window_end": iso(previous + grace), "next_scheduled_at": iso(following)}
+
+
+def filter_match(patterns, value):
+    """GitHub filter pattern cheat sheet: * ** ? + [] and ordered ! negation; None if unreadable."""
+    matched = False
+    for pattern in patterns:
+        negate = pattern.startswith("!")
+        body, out, index = pattern[1:] if negate else pattern, [], 0
+        while index < len(body):
+            if body.startswith("**", index):
+                out.append(".*")
+                index += 2
+                continue
+            char = body[index]
+            out.append("[^/]*" if char == "*" else char if char in "?+[]" else re.escape(char))
+            index += 1
+        try:
+            if re.fullmatch("".join(out), value):
+                matched = not negate
+        except re.error:
+            return None
+    return matched
+
+
+def push_trigger(push, files):
+    """(event_enabled, filters_match) for a push to main; None where not established."""
+    if push is None:
+        return False, None
+    filters = push["filters"]
+    if (not push["complete"] or {"branches", "branches-ignore"} <= set(filters)
+            or {"paths", "paths-ignore"} <= set(filters)):
+        return None, None
+    if "branches" in filters:
+        enabled = filter_match(filters["branches"], "main")
+    elif "branches-ignore" in filters:
+        enabled = filter_match(filters["branches-ignore"], "main")
+        enabled = None if enabled is None else not enabled
+    else:
+        # Only tags declared: pushes to branches do not trigger it.
+        enabled = not ({"tags", "tags-ignore"} & set(filters))
+    if "paths" not in filters and "paths-ignore" not in filters:
+        return enabled, True
+    files = files()
+    if files is None:
+        return enabled, None
+    hits = [filter_match(filters.get("paths") or filters["paths-ignore"], name) for name in files]
+    if None in hits:
+        return enabled, None
+    return enabled, any(hits) if "paths" in filters else not all(hits)
+
+
+def push_files(repo, head_sha, run_id):
+    """Changed files of the delivered push, from the check suite of its push run; None if not proven."""
+    try:
+        run = ghi.request("GET", f"repos/{repo}/actions/runs/{run_id}")
+        suite_id = run.get("check_suite_id") if isinstance(run, dict) else None
+        if run.get("head_sha") != head_sha or run.get("event") != "push" or type(suite_id) is not int:
+            return None
+        suite = ghi.request("GET", f"repos/{repo}/check-suites/{suite_id}")
+        before = suite.get("before") if isinstance(suite, dict) else None
+        if (suite.get("after") != head_sha or suite.get("head_branch") != "main" or not isinstance(before, str)
+                or not re.fullmatch(r"[0-9a-f]{40}", before) or set(before) == {"0"}):
+            return None
+        diff = ghi.compare_refs(repo, before, head_sha, max_items=250)
+    except (ghi.Error, OSError, ValueError, AttributeError):
+        return None
+    if diff["status"] != "ahead" or not diff["files_complete"] or diff["head_sha"] != head_sha:
+        return None
+    return sorted({name for row in diff["files"] for name in (row["filename"], row["previous_filename"]) if name})
+
+
+def push_delivery(repo, head_sha):
+    """Independent evidence that GitHub delivered the push of head_sha: any push run on it."""
+    try:
+        listing = ghi.run_history(repo, max_items=100, max_pages=1, head_sha=head_sha, branch="main", event="push")
+    except (ghi.Error, OSError) as error:
+        return {"delivered": None, "reason": failure_code(error)}
+    rows = sorted((when(row["created_at"]), row["run_id"]) for row in listing["runs"]
+                  if when(row["created_at"]) is not None and type(row["run_id"]) is int)
+    if not rows:
+        # Absence alone cannot tell a GITHUB_TOKEN (bot) push from a lost event.
+        return {"delivered": None, "reason": "push_delivery_unverified" if listing["complete"]
+                else "push_history_incomplete"}
+    return {"delivered": True, "reason": None, "at": rows[0][0], "run_id": rows[0][1]}
+
+
+def observe_missing_runs(context):
+    """Expected push/schedule runs at the main head: missing, unverified or disabled."""
+    repo, now, thresholds = context["repository"], context["now"], context["thresholds"]
+    workflows = context["workflows"]
+    if workflows is None:
+        return dict(unverifiable(context["workflow_reason"]), partial=True, unverified_workflows=[])
+    import ci_status  # The parent's classifiers; fetched beside this file by the reusable workflow.
+    try:
+        meta = ghi.request("GET", f"repos/{repo}")
+        head = ghi.resolve_ref(repo, "main", include_tree=True)
+    except (ghi.Error, OSError) as error:
+        return dict(unverifiable(failure_code(error)), partial=True, unverified_workflows=[])
+    if not isinstance(meta, dict) or meta.get("private") is not False or meta.get("archived") is not False:
+        # Public, non-archived development repositories only.
+        return dict(observed([], [], False), reason="out_of_scope", unverified_workflows=[])
+    sha = head["sha"]
+    cache = {}
+    # ci_status loads its own gh_identity copy; its errors are provider errors too.
+    errors = (ghi.Error, OSError, ValueError, *((ci_status.ghi.Error,) if ci_status.ghi else ()))
+
+    def once(key, compute):
+        if key not in cache:
+            cache[key] = compute()
+        return cache[key]
+
+    subjects, unread, observations = [], [], []
+    push_grace, schedule_grace = thresholds["push_grace_minutes"] * 60, thresholds["schedule_grace_minutes"] * 60
+    for workflow in workflows:
+        wid, path = workflow["id"], workflow["path"]
+        try:
+            text = ghi.remote_file(repo, path, sha)["text"]
+        except (ghi.Error, OSError, ValueError) as error:
+            if failure_code(error) == "not_found_or_inaccessible":
+                # Listed by GitHub but absent from this public head: it cannot be triggered.
+                observations.append({"workflow_id": wid, "workflow": path, "event": None, "head_sha": sha,
+                                     "state": "not_applicable", "reason": "workflow_file_absent", "run_id": None})
+            else:
+                unread.append({"workflow_id": wid, "workflow": path, "reason": failure_code(error)})
+            continue
+        facts = ci_status.workflow_facts(text or "")
+
+        def record(event, run_id, result):
+            row = {"workflow_id": wid, "workflow": path, "event": event, "head_sha": sha,
+                   "state": result["state"], "reason": result["reason"],
+                   "run_id": result.get("occurrence_run_id") or run_id}
+            observations.append(row)
+            if result["state"] == "not_collected":
+                subjects.append(dict(row, key=f"{wid}:{row['run_id'] or 0}"))
+            elif result["state"] == "unverifiable":
+                unread.append({"workflow_id": wid, "workflow": path, "event": event, "reason": result["reason"]})
+
+        if facts["push"] is not None:
+            delivery = once("delivery", lambda: push_delivery(repo, sha))
+            enabled, matched = push_trigger(facts["push"], lambda: once("files", lambda: delivery["delivered"] and push_files(
+                repo, sha, delivery["run_id"]) or None))
+            if workflow["state"] != "active":
+                enabled = False  # Disabled by its owner: not expected.
+            trigger = {key: value for key, value in (("event_enabled", enabled), ("filters_match", matched),
+                                                     ("automatic_event_delivered", delivery["delivered"]))
+                       if value is not None}
+            elapsed = (now - delivery["at"]).total_seconds() if delivery["delivered"] else None
+            try:
+                result = ci_status.observe_heartbeat(repo, wid, sha, trigger_facts=trigger,
+                                                     elapsed_seconds=elapsed, grace_seconds=push_grace)
+            except errors as error:
+                result = {"state": "unverifiable", "reason": failure_code(error)}
+            if result["reason"] == "expectation_unknown":
+                # Name the fact that was not established instead of the generic verdict.
+                result = dict(result, reason="push_trigger_unverified" if enabled is None
+                              else delivery["reason"] if not delivery["delivered"] else "push_filters_unverified")
+            record("push", delivery.get("run_id"), result)
+        if facts["schedule"] is not None and workflow["state"] == "disabled_inactivity":
+            # GitHub itself stopped delivering this schedule.
+            record("schedule", None, {"state": "not_collected", "reason": "schedule_disabled_inactivity"})
+        elif facts["schedule"] is not None and workflow["state"] == "active":
+            window = facts["schedule"]["complete"] and schedule_window(facts["schedule"]["crons"], now,
+                                                                       schedule_grace)
+            if not window:
+                result = {"state": "unverifiable", "reason": "schedule_window_unverified"}
+            else:
+                try:
+                    result = ci_status.observe_scheduled_heartbeat(
+                        repo, wid, sha, trigger_facts={"event_enabled": True, "filters_match": True,
+                                                       "automatic_event_delivered": True},
+                        occurrence_window=window, grace_seconds=schedule_grace, now=now)
+                except errors as error:
+                    result = {"state": "unverifiable", "reason": failure_code(error)}
+            record("schedule", None, result)
+    subjects.sort(key=lambda row: (row["workflow_id"], row["event"]))
+    keys = [row.pop("key") for row in subjects]
+    if subjects:
+        result = observed(subjects, keys, True)
+    elif unread:
+        result = unverifiable("expected_runs_unverified")
+    else:
+        result = observed(subjects, keys, False)
+    # Unverifiable expectations are recorded, never healthy, but alone they do not fail the job.
+    return dict(result, partial=True, unverified_workflows=unread, observations=observations,
+                head={"sha": sha, "tree": head["root_tree_sha"], **({"push_run_id": cache["delivery"].get("run_id"),
+                      "push_delivery": cache["delivery"]["reason"] or "observed"} if "delivery" in cache else {})},
+                grace_seconds={"push": push_grace, "schedule": schedule_grace})
+
+
 # One row per issue condition, in write-priority order. A new condition (for
 # example an energy rise over the previous period) adds a row, an observe
 # function returning observed()/unverifiable(), and its threshold above.
 CONDITIONS = (
     {"check": "main-failures", "title": "🫀 Heartbeat: main の失敗", "observe": observe_main_failures,
      "intro": "main で未解消の失敗が観測された workflow があります。"},
+    {"check": "missing-runs", "title": "🫀 Heartbeat: 期待した実行の欠落", "observe": observe_missing_runs,
+     "intro": "main の最新 commit で期待された実行が猶予（push {push_grace_minutes} 分・schedule {schedule_grace_minutes} 分）を過ぎても観測できない、"
+              "または検証が成立していない workflow があります。"},
     {"check": "stalled-prs", "title": "🫀 Heartbeat: 停滞している PR", "observe": observe_stalled_prs,
      "intro": "{stalled_pr_days} 日以上更新されていない、ドラフトでない open PR があります。"},
     {"check": "issue-pileup", "title": "🫀 Heartbeat: 溜まっている issue", "observe": observe_issue_pileup,
@@ -311,7 +574,7 @@ ENERGY_CONDITION = {"check": "ci-energy-rise", "title": "🫀 Heartbeat: CI の�
 TITLES = tuple(condition["title"] for condition in (*CONDITIONS, ENERGY_CONDITION))
 
 
-def describe(check, subject, handoff_artifact):
+def describe(check, subject, handoff_artifact, repository=None):
     if check == "ci-energy-rise":
         p, c = subject["previous"], subject["current"]
         root = f"https://github.com/{subject['repository']}/actions/runs"
@@ -325,6 +588,11 @@ def describe(check, subject, handoff_artifact):
                 f"wall基準 {before['wall_estimated_joules']:.9g} J → {after['wall_estimated_joules']:.9g} J "
                 f"({wall_percent})、実行時間 {before['wall_seconds']:.6g} 秒 → {after['wall_seconds']:.6g} 秒 "
                 f"（{after['scope']}、計測区間のみ）")
+    if check == "missing-runs":
+        run = subject["run_id"]
+        evidence = f"、根拠 run [{run}](https://github.com/{repository}/actions/runs/{run})" if run else ""
+        return (f"- [{subject['workflow']}](https://github.com/{repository}/blob/{subject['head_sha']}/{subject['workflow']})"
+                f"（{subject['event']}、{subject['head_sha']}）: {subject['reason']}{evidence}")
     if check != "main-failures":
         return f"- #{subject['number']}（最終更新 {subject['updated_at']}）"
     line = (f"- [{subject['workflow']} の run {subject['run_id']}]({subject['url']})"
@@ -339,7 +607,7 @@ def describe(check, subject, handoff_artifact):
 def render(condition, result, args, run_url):
     check = condition["check"]
     lines = [condition["intro"].format(**args.thresholds), ""]
-    lines += [describe(check, subject, args.handoff_artifact) for subject in result["subjects"]]
+    lines += [describe(check, subject, args.handoff_artifact, args.repository) for subject in result["subjects"]]
     lines += ["", f"観測した run: {run_url}", keys_marker(check, result["keys"])]
     # Generated text never carries an active mention.
     return "\n".join(lines).replace("@", "＠")
@@ -447,8 +715,10 @@ def main(argv=None, now=None):
     now = datetime.now(timezone.utc) if now is None else now
     run_url = f"https://github.com/{args.repository}/actions/runs/{args.run_id}"
     rows, reason = list_issues(args.repository)
+    workflows, workflow_reason = list_workflows(args.repository)
     context = {"repository": args.repository, "now": now, "thresholds": args.thresholds,
                "issues": rows, "issue_reason": reason, "handoff_artifact": args.handoff_artifact,
+               "workflows": workflows, "workflow_reason": workflow_reason,
                "energy_workflow_id": args.energy_workflow_id, "energy_event": args.energy_event}
     conditions = (*CONDITIONS, ENERGY_CONDITION) if args.energy_workflow_id else CONDITIONS
     results = {condition["check"]: condition["observe"](context) for condition in conditions}
