@@ -58,16 +58,16 @@
     {
       "repository": "myon-bioinformatics/QueRyu",
       "ref": "main",
-      "commit": "e94a6066e9732751eed109c51147d0f006254697",
+      "commit": "bc4a31e0ac059dd98d0336ed9db866f8f261cec6",
       "source": "queryu.py",
       "destination": "vendor/queryu.py",
-      "blob_sha": "dfed417283974ed672a329ef0d1d06ec5ff56204",
-      "sha256": "fc559aa1dc518a6eaaad5eae0464cc7ade01653ac7e6c60090e5a955319572fd"
+      "blob_sha": "dd1de8d789a05bc5738a583ec3a69a3191f699a7",
+      "sha256": "bcf78eec19abc9da1c1d03bc8d61081273222a0d4ab19d4ca7bd9cc52a599dec"
     },
     {
       "repository": "myon-bioinformatics/QueRyu",
       "ref": "main",
-      "commit": "e94a6066e9732751eed109c51147d0f006254697",
+      "commit": "bc4a31e0ac059dd98d0336ed9db866f8f261cec6",
       "source": "LICENSE",
       "destination": "vendor/QueRyu-LICENSE",
       "blob_sha": "4ec4989b801bf1a3df6184d21f79e6e7ed5931f6",

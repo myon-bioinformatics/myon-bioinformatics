@@ -946,19 +946,29 @@ def fetch_many(cache: _Cache, requests: list[tuple[str, str, str]], *, client, w
 def verify_cache(cache: _Cache, entries: list[dict] | None = None) -> dict:
     """Verify stored gzip bodies and recorded sha256/bytes for entries in cache.
 
-    Calls ``cache.body_bytes(entry)`` for every entry referencing a body blob.
-    Returns a dictionary summarizing total, verified, corrupted counts and error details.
+    Verify each distinct successful (file, sha256, bytes) receipt once within
+    this read-only scan of the immutable cache. All history rows still count
+    independently; invalid receipts and failed reads are never reused. A new
+    call reads the cache again. Concurrent external mutation is not isolated.
+    Returns total, verified, corrupted counts and error details.
     """
     if entries is None:
         entries = _share_query(cache, history=True)
     total = verified = corrupted = 0
     errors = []
+    checked = set()
     for entry in entries:
         if not entry.get("file"):
             continue
         total += 1
+        file, digest, size = entry.get("file"), entry.get("sha256"), entry.get("bytes")
+        # Exact types avoid e.g. True colliding with a previously verified size 1.
+        identity = (file, digest, size) if type(file) is str and type(digest) is str and type(size) is int else None
         try:
-            cache.body_bytes(entry)
+            if identity is None or identity not in checked:
+                cache.body_bytes(entry)
+                if identity is not None:
+                    checked.add(identity)
             verified += 1
         except (CacheIntegrityError, OSError) as error:
             corrupted += 1
