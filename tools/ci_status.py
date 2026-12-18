@@ -13,7 +13,7 @@ Use --verify-workflow for exact Actions attempt evidence or --heartbeat for one 
 Both output formats include the UTC observation timestamp. Exception text is omitted
 unless ``--explain`` is set; that flag adds detail (token values removed) and hint.
 """
-import argparse, base64, datetime, graphlib, importlib, json, os, re, sys, urllib.request
+import argparse, base64, datetime, graphlib, importlib, json, os, re, sys, time, urllib.request
 from html import escape
 from pathlib import Path; from urllib.parse import quote
 
@@ -311,18 +311,34 @@ def diff_snapshots(current, previous):
     return {"new": sorted(set(after) - set(before)), "gone": sorted(set(before) - set(after)), "changed": sorted(changed)}
 
 
-def audit(repos=None, *, records_path=None, previous=None, ignored_checks=IGNORED_CHECKS, with_conventions=True, strict=False, dependency_path=None):
+def _timed_repository(timings, section, name, observe):
+    """Run one repository observation, recording its wall-clock if asked."""
+    if timings is None:
+        return observe()
+    clock = getattr(timings, "clock", time.perf_counter)
+    start = clock()
+    try:
+        return observe()
+    finally:
+        timings.record_repository(section, name, clock() - start)
+
+
+def audit(repos=None, *, records_path=None, previous=None, ignored_checks=IGNORED_CHECKS, with_conventions=True, strict=False, dependency_path=None, timings=None):
     """Cross-repository audit snapshot: every open PR and Issue with CI, dependencies, conflicts, user records and naming drift."""
     names = list(repos) if repos else organization_repositories()
     records, errors, truncated, findings = [], [], [], []
     for name in names:
         try:
-            rows, partial = audit_repository(name, ignored_checks, strict=True) if strict else audit_repository(name, ignored_checks)
+            rows, partial = _timed_repository(
+                timings, "audit_repository", name,
+                lambda name=name: audit_repository(name, ignored_checks, strict=True) if strict else audit_repository(name, ignored_checks))
             records.extend(rows)
             if partial:
                 truncated.append(name)
             if with_conventions:
-                found, _truncated_tree = conventions_repository(name)
+                found, _truncated_tree = _timed_repository(
+                    timings, "conventions_repository", name,
+                    lambda name=name: conventions_repository(name))
                 findings.extend(found)
                 if _truncated_tree and name not in truncated:
                     truncated.append(name)
@@ -357,7 +373,9 @@ def audit(repos=None, *, records_path=None, previous=None, ignored_checks=IGNORE
     if strict:
         for name in names:
             try:
-                pins.extend(observe_vendor_pins(name))
+                pins.extend(_timed_repository(
+                    timings, "vendor_pins", name,
+                    lambda name=name: observe_vendor_pins(name)))
             except (ValueError, KeyError, RuntimeError, OSError):
                 pins.append({"repository": name, "freshness": "unknown", "compatibility": "not_assessed"})
     notes = load_records(records_path)

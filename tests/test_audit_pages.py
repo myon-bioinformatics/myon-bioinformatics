@@ -527,3 +527,65 @@ class DevelopmentTasksPublicationTests(unittest.TestCase):
         self.assertNotIn('<script>alert', html)
         self.assertIn('&lt;script&gt;alert(1)&lt;/script&gt;', html)
         self.assertIn('ChatGPTの自動化API・GitHubの現在状態と同期しない', html)
+
+
+class BuildTimingsTests(unittest.TestCase):
+    def _timings(self, ticks):
+        values = iter(ticks)
+        emitted = []
+        return build._Timings(clock=lambda: next(values), emit=emitted.append), emitted
+
+    def test_phase_lines_are_emitted_as_each_phase_finishes_including_failures(self):
+        timings, emitted = self._timings([0.0, 1.0, 3.5, 4.0, 9.0, 10.0])
+        with timings.phase('audit'):
+            timings.note_request(0.25)
+            timings.note_request(0.5)
+        with self.assertRaises(ValueError):
+            with timings.phase('generate'):
+                raise ValueError('boom')
+        rows = [json.loads(line)['phase'] for line in emitted]
+        self.assertEqual(rows, [
+            {'name': 'audit', 'requests': 2, 'request_seconds': 0.75, 'seconds': 2.5},
+            {'name': 'generate', 'requests': 0, 'request_seconds': 0.0, 'seconds': 5.0, 'failed': True},
+        ])
+        summary = timings.summary()
+        self.assertEqual(summary['schema'], 'build-timings/1')
+        self.assertEqual(summary['total_seconds'], 10.0)
+        self.assertEqual(summary['phases'], rows)
+
+    def test_slowest_repositories_are_aggregated_per_section(self):
+        timings, _emitted = self._timings([0.0, 1.0])
+        for index in range(7):
+            timings.record_repository('audit_repository', f'Repo{index}', float(index))
+        section = timings.summary()['slowest_repositories']['audit_repository']
+        self.assertEqual(section['repositories'], 7)
+        self.assertEqual(section['total_seconds'], 21.0)
+        self.assertEqual([r['repository'] for r in section['slowest']],
+                         ['Repo6', 'Repo5', 'Repo4', 'Repo3', 'Repo2'])
+
+    def test_audit_records_repository_sections_when_timings_given(self):
+        recorded = []
+
+        class Recorder:
+            clock = staticmethod(lambda: 0.0)
+
+            def record_repository(self, section, repository, seconds):
+                recorded.append((section, repository))
+
+        with patch.object(ci, 'audit_repository', return_value=([], False)), \
+                patch.object(ci, 'conventions_repository', return_value=([], False)), \
+                patch.object(ci, 'observe_vendor_pins', return_value=[]):
+            ci.audit(['Demo'], strict=True, timings=Recorder())
+        self.assertEqual(recorded, [('audit_repository', 'Demo'),
+                                    ('conventions_repository', 'Demo'),
+                                    ('vendor_pins', 'Demo')])
+
+    def test_main_final_json_carries_timings(self):
+        out = io.StringIO()
+        with patch.object(build, 'build', return_value=snapshot()) as mocked, \
+                patch('sys.stdout', out):
+            self.assertEqual(build.main(['--out', 'dist', '--no-fleet']), 0)
+        self.assertIn('timings', mocked.call_args.kwargs)
+        final = json.loads(out.getvalue())
+        self.assertEqual(final['timings']['schema'], 'build-timings/1')
+        self.assertEqual(final['timings']['phases'], [])
