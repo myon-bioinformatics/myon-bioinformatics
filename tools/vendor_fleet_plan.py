@@ -214,7 +214,7 @@ class Fleet:
     missing public repository once into ``checkouts/.fleet-cache`` (anonymous).
     """
 
-    def __init__(self, parent_root=ROOT, checkouts=None, *, fetch=False, at="main", repos=None):
+    def __init__(self, parent_root=ROOT, checkouts=None, *, fetch=False, at="main", repos=None, git_observer=None):
         self.parent_root = Path(parent_root).resolve()
         self.checkouts = Path(checkouts).resolve() if checkouts else None
         self.fetch = fetch
@@ -225,6 +225,7 @@ class Fleet:
         self.recorded = {}  # at="heads": the parent's child-heads.json revisions (set by load_records)
         self._cache = {}
         self._fetched = set()
+        self._git_observer = git_observer
 
     def _memo(self, key, compute):
         if key in self._cache:
@@ -233,10 +234,21 @@ class Fleet:
         value = self._cache[key] = compute()
         return value
 
+    def _git_subprocess(self, kind, command, timeout):
+        def run():
+            return subprocess.run(command, env=clean_env(), stdin=subprocess.DEVNULL,
+                                  capture_output=True, timeout=timeout, check=False)
+        if self._git_observer is None:
+            return run()
+        with self._git_observer(kind) as outcome:
+            done = run()
+            outcome["failed"] = done.returncode != 0
+            return done
+
     def run(self, directory, *args, timeout=600):
         self.stats["git_calls"] += 1
-        return subprocess.run(["git", "-C", str(directory), "-c", "core.hooksPath=", *args], env=clean_env(),
-                              stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout, check=False)
+        kind = "fetch" if args[:1] == ("fetch",) or (args[:1] == ("-c",) and args[2:3] == ("fetch",)) else "other_git"
+        return self._git_subprocess(kind, ["git", "-C", str(directory), "-c", "core.hooksPath=", *args], timeout)
 
     def selected(self, repo):
         return self.only is None or repo in self.only
@@ -265,9 +277,9 @@ class Fleet:
             target = self.checkouts / ".fleet-cache" / (repo + ".git")
             target.parent.mkdir(parents=True, exist_ok=True)
             self.stats["clones"] += 1
-            done = subprocess.run(["git", "-c", "core.hooksPath=", "clone", "--quiet", "--bare", "--filter=blob:none",
+            done = self._git_subprocess("clone", ["git", "-c", "core.hooksPath=", "clone", "--quiet", "--bare", "--filter=blob:none",
                                    "--depth", "1", "--no-tags", f"https://github.com/{OWNER}/{repo}.git", str(target)],
-                                  env=clean_env(), stdin=subprocess.DEVNULL, capture_output=True, timeout=600, check=False)
+                                  600)
             if done.returncode:
                 shutil.rmtree(target, ignore_errors=True)
                 self.unavailable[repo] = "public clone failed (missing, private or unreachable)"

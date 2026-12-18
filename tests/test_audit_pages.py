@@ -535,6 +535,41 @@ class BuildTimingsTests(unittest.TestCase):
         emitted = []
         return build._Timings(clock=lambda: next(values), emit=emitted.append), emitted
 
+    def test_fleet_git_buckets_and_nested_scope_include_failures(self):
+        import subprocess
+        import vendor_fleet_plan as fleet
+        now = [0.0]
+        timings = build._Timings(clock=lambda: now[0], emit=lambda _line: None)
+        def git(command, **kwargs):
+            now[0] += 2
+            if 'ls-tree' in command:
+                raise subprocess.TimeoutExpired(command, kwargs['timeout'])
+            return subprocess.CompletedProcess(command, int('fetch' in command), b'', b'')
+
+        with tempfile.TemporaryDirectory() as folder, patch.object(fleet.subprocess, 'run', side_effect=git) as mock:
+            context = fleet.Fleet(folder, folder, fetch=True, git_observer=timings.git_operation)
+            with timings.phase('fleet'):
+                with timings.phase('fleet_report'):
+                    self.assertIsNotNone(context.location('Demo'))
+                    context.run(folder, '-c', 'fetch.negotiationAlgorithm=noop', 'fetch')
+                    with self.assertRaises(subprocess.TimeoutExpired):
+                        context.run(folder, 'ls-tree')
+                    now[0] += 3
+                with timings.phase('fleet_projection'):
+                    now[0] += 4
+            self.assertEqual(mock.call_count, 3)
+        report, projection, overall = timings.summary()['phases']
+        self.assertEqual(report['seconds'], 9)
+        self.assertEqual(report['outside_git_seconds'], 3)
+        self.assertEqual(report['git'], {
+            'clone': {'calls': 1, 'seconds': 2, 'nonzero_or_exception': 0},
+            'fetch': {'calls': 1, 'seconds': 2, 'nonzero_or_exception': 1},
+            'other_git': {'calls': 1, 'seconds': 2, 'nonzero_or_exception': 1},
+        })
+        self.assertEqual((projection['seconds'], overall['seconds']), (4, 13))
+        self.assertNotIn('git', projection)
+        self.assertNotIn('git', overall)
+
     def test_phase_lines_are_emitted_as_each_phase_finishes_including_failures(self):
         timings, emitted = self._timings([0.0, 1.0, 3.5, 4.0, 9.0, 10.0])
         with timings.phase('audit'):
