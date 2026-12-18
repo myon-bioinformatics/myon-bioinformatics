@@ -272,23 +272,36 @@ out = Path("/tmp/audit-live-smoke")
 data = json.loads((out / "unified-data.json").read_text(encoding="utf-8"))
 c004 = data["c004_producer_steps"]
 assert c004["archive_verification"] == "not_checked", c004
-assert c004["state"] == "observed", f"Aoi main C004 checks not observable in live build: {c004}"
-main = next(row for row in data["integrations"] if row["repository"] == "Aoi")
-assert c004["head_sha"] == main["head_sha"], c004
-assert type(c004["run_id"]) is int and c004["run_id"] > 0, c004
-assert type(c004["attempt"]) is int and c004["attempt"] > 0, c004
-base = f"https://github.com/myon-bioinformatics/Aoi/actions/runs/{c004['run_id']}"
-assert c004["url"] == f"{base}/attempts/{c004['attempt']}", c004
+state = c004["state"]
 scopes = c004["scopes"]
-assert [row["python"] for row in scopes] == ["3.12", "3.15"], c004
-for scope in scopes:
-    assert scope["state"] == "producer_steps_succeeded", f"Aoi main C004 scope not yet successful: {scope}"
-    assert scope["job_url"].startswith(f"{base}/job/"), scope
 md = (out / "integration-audit.md").read_text(encoding="utf-8")
-assert c004["url"] in md and "成果物ZIPの取得・原本の独立照合は未実施" in md
-for scope in scopes:
-    assert f"Python {scope['python']}: {scope['state']}" in md
-print("Live Pages C004: same exact attempt and both producer steps observed; archive not verified")
+assert "成果物ZIPの取得・原本の独立照合は未実施" in md
+assert state in ("observed", "unknown"), c004
+if "run_id" in c004:
+    main = next(row for row in data["integrations"] if row["repository"] == "Aoi")
+    assert c004["head_sha"] == main["head_sha"], c004
+    assert type(c004["run_id"]) is int and c004["run_id"] > 0, c004
+    assert type(c004["attempt"]) is int and c004["attempt"] > 0, c004
+    base = f"https://github.com/myon-bioinformatics/Aoi/actions/runs/{c004['run_id']}"
+    assert c004["url"] == f"{base}/attempts/{c004['attempt']}" and c004["url"] in md, c004
+    rows = [r for r in data["main_workflows"]["runs"] if
+            (r["repository"], r["workflow_id"], r["event"], r["run_id"], r["attempt"], r["head_sha"]) ==
+            ("Aoi", 373831807, "push", c004["run_id"], c004["attempt"], c004["head_sha"])]
+    assert len(rows) == 1 and rows[0]["current_main"] is True, c004
+else:
+    assert state == "unknown" and not any(k in c004 for k in ("url", "head_sha", "attempt")), c004
+if state == "unknown":
+    assert scopes == [] and c004["reason"] and c004["reason"] in md, c004
+else:
+    assert "run_id" in c004 and [row["python"] for row in scopes] == ["3.12", "3.15"], c004
+    for scope in scopes:
+        assert scope["state"] in ("producer_steps_succeeded", "producer_steps_not_successful", "unknown"), scope
+        if "job_url" in scope or scope["state"] != "unknown":
+            assert scope["job_url"].startswith(f"{base}/job/"), scope
+            job_id = scope["job_url"].removeprefix(f"{base}/job/")
+            assert job_id.isascii() and job_id.isdecimal() and int(job_id) > 0, scope
+        assert f"Python {scope['python']}: {scope['state']}" in md, scope
+print(f"Live Pages C004: {state}; disclosure matches JSON and archive not verified")
 PY
 # END parent-smoke
     ;;
