@@ -436,6 +436,24 @@ class ConventionTests(unittest.TestCase):
         self.assertEqual(ci.workflow_facts("name: X\non: [push, workflow_dispatch]\njobs:\n  a:\n")["events"], ["push", "workflow_dispatch"])
         self.assertEqual(ci.workflow_facts("name: X\non:\n  workflow_dispatch:\n    inputs:\n      x:\n        type: string\njobs:\n  a:\n")["events"], ["workflow_dispatch"])
         self.assertEqual(ci.workflow_facts(LABEL_TEXT)["workflow_run"], ["Tests", "Shared Python launcher"])
+        self.assertEqual((facts["push"], facts["schedule"]), (None, None))
+
+    def test_workflow_facts_push_filters_and_schedules(self):
+        text = ("name: X\non:\n  push:\n    branches: [main]\n    paths-ignore:\n      - 'docs/**'\n"
+                "      - \"*.md\"  # prose\n  schedule:\n    - cron: \"30 7 * * *\"\n"
+                "    - cron: '30 0-6,8-23 * * *'  # the parent's hourly check\n  workflow_dispatch:\njobs:\n  a:\n")
+        facts = ci.workflow_facts(text)
+        self.assertEqual(facts["push"], {"filters": {"branches": ["main"], "paths-ignore": ["docs/**", "*.md"]},
+                                         "complete": True})
+        self.assertEqual(facts["schedule"], {"crons": ["30 7 * * *", "30 0-6,8-23 * * *"], "complete": True})
+        self.assertEqual(ci.workflow_facts("on: [push, pull_request]\n")["push"], {"filters": {}, "complete": True})
+        for text in ("on:\n  push:\n    branches:\n      - main\n    types: [x]\n",
+                     "on:\n  push: {branches: [main]}\n",
+                     "on:\n  push:\n    paths: &shared\n"):
+            with self.subTest(text=text):
+                self.assertFalse(ci.workflow_facts(text)["push"]["complete"])
+        self.assertEqual(ci.workflow_facts("on:\n  schedule:\n    - cron: ${{ x }}\n")["schedule"],
+                         {"crons": [], "complete": False})
 
     def test_check_conventions_reports_every_rule_once(self):
         paths = [".github/workflows/tests.yml", ".github/workflows/Studio_Pages.yml", ".github/workflows/label.yml",

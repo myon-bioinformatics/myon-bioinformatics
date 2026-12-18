@@ -626,14 +626,66 @@ def workflow_facts(text):
                 triggers = [re.sub(r"^\s*-\s*", "", x).strip().strip("'\"") for x in listed.group(1).splitlines()]
     on_block = re.search(r"^(?:on|\"on\"|'on'|true):[ \t]*(.*)\n((?:  \S.*\n|[ \t]*\n|\s{3,}.*\n)*)", text, re.M)
     events = []
+    bodies = {}
     if on_block:
         inline = on_block.group(1).strip()
         if inline:
             events = [x.strip() for x in inline.strip("[]").split(",") if x.strip()]
+            bodies = {event: ("", []) for event in events}
         else:
             events = re.findall(r"^  ([A-Za-z_]+):", on_block.group(2), re.M)
+            current = None
+            for line in on_block.group(2).splitlines():
+                if not line.strip() or line.lstrip().startswith("#"):
+                    continue
+                for cut in (m.start() for m in re.finditer(r"\s#", line)):
+                    if line[:cut].count('"') % 2 == 0 and line[:cut].count("'") % 2 == 0:
+                        line = line[:cut].rstrip()
+                        break
+                head = re.match(r"^  ([A-Za-z_]+):[ \t]*(.*)$", line)
+                if head:
+                    current = head.group(1)
+                    bodies[current] = (head.group(2).strip(), [])
+                elif current is not None:
+                    bodies[current][1].append(line)
     return {"name": name.group(1).strip().strip("'\"") if name else None, "jobs": jobs, "job_names": job_names,
-            "workflow_run": triggers, "events": events}
+            "workflow_run": triggers, "events": events,
+            "push": _push_filters(*bodies["push"]) if "push" in bodies else None,
+            "schedule": _schedule_crons(*bodies["schedule"]) if "schedule" in bodies else None}
+
+
+_PUSH_FILTERS = ("branches", "branches-ignore", "tags", "tags-ignore", "paths", "paths-ignore")
+
+
+def _push_filters(inline, lines):
+    """push filters of one ``on:`` block; complete is False for any form not read here."""
+    filters, key, complete = {}, None, inline in ("", "{}", "null", "~")
+    for line in lines:
+        entry = re.match(r"^    ([a-z-]+):[ \t]*(.*)$", line)
+        item = re.match(r"^\s{6,}-\s*(.+?)\s*$", line)
+        if entry and entry.group(1) in _PUSH_FILTERS and entry.group(1) not in filters:
+            key, value = entry.group(1), entry.group(2).strip()
+            filters[key] = [x.strip().strip("'\"") for x in value[1:-1].split(",") if x.strip()] \
+                if value.startswith("[") and value.endswith("]") else []
+            complete = complete and (not value or value.startswith("["))
+        elif item and key is not None:
+            filters[key].append(item.group(1).strip("'\""))
+        else:
+            complete = False
+    return {"filters": filters, "complete": complete}
+
+
+def _schedule_crons(inline, lines):
+    """cron strings of one ``schedule:`` list; complete is False for any other form."""
+    crons = []
+    complete = inline == ""
+    for line in lines:
+        match = re.match(r"^\s+-\s*cron:\s*([\"'])(.+?)\1\s*$", line)
+        if match:
+            crons.append(match.group(2))
+        else:
+            complete = False
+    return {"crons": crons, "complete": complete and bool(crons)}
 
 
 def check_conventions(repo, paths, workflows):
