@@ -1134,7 +1134,7 @@ def verify_workflow(name, workflow, head_sha, event, run_id, attempt, required_j
 # New/renamed providers require an explicit declaration here. The common
 # verifier and follow-main updater never infer success from a job-name pattern.
 _PROVIDER_MAIN_JOBS = {
-    "aoi": ("pytest (Python 3.15)",),
+    "aoi": ("pytest (Python 3.15, main)", "pytest (Python 3.15, heavy)"),
     "ascii_artist": ("test (3.12)", "test (3.15)", "Python result parity"),
     "blueprobe": ("test (3.12)", "test (3.15)"),
     "browsertestkit": ("Stdlib and base package / Python 3.12",
@@ -1145,13 +1145,15 @@ _PROVIDER_MAIN_JOBS = {
     "cli_args": ("test (3.15)", "Python result parity"),
     "dragowing": ("pytest (Python 3.12)", "pytest (Python 3.15)"),
     "err-o-roadrunner": ("pytest (Python 3.15)", "Python result parity"),
+    # macOS portability remains in the daily full schedule (FFSS #188);
+    # this policy verifies the exact main-push run, never a schedule at another SHA.
     "fluidfullspeedsimulation": ("pytest (Python 3.15)", "Compare CLI results against Python 3.15",
                                  "runtime / runtime (ubuntu-latest, 3.12)",
-                                 "runtime / runtime (windows-latest, 3.15)",
-                                 "runtime / runtime (macos-latest, 3.15)"),
+                                 "runtime / runtime (windows-latest, 3.15)"),
     "gh_identity": ("test", "Python result parity"),
     "ironmate": ("test",),
-    "makimono": ("test (3.12.15, 26.15.1)", "test (3.15, 26.15.1)"),
+    "makimono": ("test (3.12.15, 26.15.1)", "test (3.15, 26.15.1)",
+                 "test (3.15, 26.15.1, browser_modules)"),
     "markdown": ("test (3.15)", "Python result parity"),
     "myon-bioinformatics": ("pytest (3.15)", "Stdlib floor (Python 3.12)"),
     "myon-bioinformatics.github.io": ("static", "Python result parity"),
@@ -1163,7 +1165,8 @@ _PROVIDER_MAIN_JOBS = {
     "queryu": ("pytest (Python 3.12)", "pytest (Python 3.15)"),
     "sakanalytics": ("pytest (Python 3.x)", "Python result parity"),
     "sciseqinfsuites": ("unittest (Python 3.12, stdlib only)", "unittest (Python 3.15, stdlib only)"),
-    "talkcompress": ("pytest (Python 3.15)", "Python result parity"),
+    "talkcompress": ("pytest (Python 3.15, main)", "pytest (Python 3.15, heavy)",
+                     "Python result parity", "pytest (Python 3.15, Chromium, SVG L2 pixels)"),
     "xprobe": ("pytest (ubuntu-latest, Python 3.15)", "Python result parity"),
     "yourself": ("pytest (ubuntu-latest, Python 3.15)", "Python result parity"),
 }
