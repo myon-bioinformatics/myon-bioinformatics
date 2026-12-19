@@ -767,7 +767,7 @@ def test_launchers_share_primary_ci_and_keep_runtime_evidence():
     for name in ("pytest", "vendor-portability"):
         steps = jobs[name]["steps"]
         node = next(s for s in steps if s.get("id") == "launcher_node")
-        assert node["with"]["node-version"] == "26.15.0"
+        assert node["with"]["node-version"] == "26.15.1"
         py = next(s for s in steps if s.get("id") == "launcher_python")
         if name == "vendor-portability":
             assert py["env"]["UV_PYTHON_PREFERENCE"] == "only-managed"
