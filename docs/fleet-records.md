@@ -241,7 +241,7 @@ keep their meaning; the evidence relations are:
 
 Each relation carries `lock` (the record asserting it), `basis`, `method`, and when they apply `compare`,
 `state`, `pin` (recorded commit), `sha256`, `observed_at`, `value` (verdict, classification, counts, history).
-Dependency edges additionally carry `registered`: whether `vendor-consumers.json` registers that copy.
+Dependency edges additionally carry `registered`: whether `vendor-consumers.jsonl` registers that copy.
 
 ### Basis, comparison, state
 
@@ -280,7 +280,7 @@ Candidates by format name conventions (`RECORD_PATTERNS`), then by content. Noth
 | `tests/fixtures/corpus.jsonl` (XML rows only) | `observed_in` run→case, `derived_from` case→golden | JUnit keys, tree paths, and explicitly recorded classifications; local goldens provide separate FOUND / NOT FOUND / HINT counts | unknown attempt, classification, or content is not inferred; non-JUnit rows are counted separately |
 | `cycles/*/outputs/ledger.jsonl` | `derived_from` data→judgement (by sha256 in the cycle), definition→judgement (TOML entry at `code_version` vs now), `supports` / `contradicts` | data hash, definition entry | definitions not present at `code_version` (moved histories) |
 | Input bundles, provenance and source receipts (`path`/`sha256`/`git_blob`/`repository`/`revision`) | `derived_from` file→record, in the repository the item names | sha256 or blob against that repository's current tree; logical names by hash | paths the record does not place in any repository (installed packages, exports) |
-| `vendor-consumers.json` `locked_ci` | `tested_by` copy→workflow | workflow sha256 | — |
+| `vendor-consumers.jsonl` `locked_ci` | `tested_by` copy→workflow | workflow sha256 | — |
 | `ci_status` `parent-audit/1` (`--audit`) | `depends_on` PR→PR, CI state per head | current head only | runs not observed for that head |
 
 Relations naming a repository outside the public, non-archived inventory are dropped and only counted
@@ -819,7 +819,7 @@ summaryは `/2` のみを受け入れ、`kind` の省略補完と未知のkind�
 
 `query_complete` は指定queryの取得完了と件数の証跡であり、参照先の内容、対処の成功、製品への適用性を保証しない。`select_cpe_records` は完了証跡を確認してID・件数を集計する既存APIであり、詳細はreaderが返すCVEレコードで読む。`parse_cpe_name` も構文・属性の解析までで、適用性の照合は行わない。NVDへの掲載をソフトウェア品質の格付けや推奨と解釈せず、一般のリリース情報はその製品の公式リリース資料から取得する。
 
-現行の[consumer registry](../vendor-consumers.json)にNVDの外部runtime consumerは登録されていない。[catalog](../vendor-catalog.json)の旧Ironmate利用は `no_runtime_consumer` として除外され、[Ironmateのテスト](https://github.com/myon-bioinformatics/Ironmate/blob/d5a9250cc6350fce9af8dcae598eba8725318fd5/tests/test_tooling.py)もNVDのvendor・旧fixtureの撤去を確認する。今回の受入範囲は正規提供元のAPI・CLI・JSONL readerまでで、別repoへの導入済みとは数えない。実consumerが採用する際に、その利用経路と既存の配布・来歴契約で回帰確認する。
+現行の[consumer registry](../vendor-consumers.jsonl)にNVDの外部runtime consumerは登録されていない。[catalog](../vendor-catalog.json)の旧Ironmate利用は `no_runtime_consumer` として除外され、[Ironmateのテスト](https://github.com/myon-bioinformatics/Ironmate/blob/d5a9250cc6350fce9af8dcae598eba8725318fd5/tests/test_tooling.py)もNVDのvendor・旧fixtureの撤去を確認する。今回の受入範囲は正規提供元のAPI・CLI・JSONL readerまでで、別repoへの導入済みとは数えない。実consumerが採用する際に、その利用経路と既存の配布・来歴契約で回帰確認する。
 
 NVDのCIは、Linuxの2環境とWindows/macOSの3環境で重複していたunittest実行を撤去し、各環境のpytestを1回にした。標準ライブラリだけで実CLIが動く命題は、既存の `CliProcessTests` が一時ディレクトリから `python -S` を起動して検証する。親の [`fleet_check.python_floor` @ e997e71](https://github.com/myon-bioinformatics/myon-bioinformatics/blob/e997e717976cd19a3a97957ad809617a04057a78/fleet_check.py) もrunner名の固定を撤去し、project/lock/matrixの版整合性と失敗を隠さない契約に責任を限定した。NVDはその正規ソースを既存vendor経路で採用している。vendor検証が成功していれば独立したGHI検査の失敗後もnative pytestを実行し、元の失敗とJUnitを既存collectorへ渡す。未検証vendor・キャンセルでは実行しない。実行回数の削減から未測定の速度倍率を主張しない。
 
