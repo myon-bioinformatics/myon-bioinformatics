@@ -760,7 +760,12 @@ class ProviderMainVerificationTests(unittest.TestCase):
         # Independent observations of the actual CI job names, not generated
         # from the policy under test. No generic green job may replace a lane.
         observed = {
+            "Aoi": ("pytest (Python 3.15, main)", "pytest (Python 3.15, heavy)"),
+            "TalkCompress": ("pytest (Python 3.15, main)", "pytest (Python 3.15, heavy)",
+                             "Python result parity", "pytest (Python 3.15, Chromium, SVG L2 pixels)"),
             "ascii_artist": ("test (3.12)", "test (3.15)", "Python result parity"),
+            "MAKIMONO": ("test (3.12.15, 26.15.1)", "test (3.15, 26.15.1)",
+                         "test (3.15, 26.15.1, browser_modules)"),
             "markdown": ("test (3.15)", "Python result parity"),
             "BrowserTestKit": ("Stdlib and base package / Python 3.12",
                                "Images and development / Python 3.12", "python",
@@ -769,8 +774,7 @@ class ProviderMainVerificationTests(unittest.TestCase):
             "FluidFullSpeedSimulation": ("pytest (Python 3.15)",
                                         "Compare CLI results against Python 3.15",
                                         "runtime / runtime (ubuntu-latest, 3.12)",
-                                        "runtime / runtime (windows-latest, 3.15)",
-                                        "runtime / runtime (macos-latest, 3.15)"),
+                                        "runtime / runtime (windows-latest, 3.15)"),
         }
         for provider, names in observed.items():
             with patch.object(self, "provider", "myon-bioinformatics/" + provider):
@@ -779,7 +783,7 @@ class ProviderMainVerificationTests(unittest.TestCase):
                 self.assertEqual(good["state"], "success")
                 self.assertEqual(set(good["required_jobs"]), set(names))
                 for missing in names:
-                    for mutation in ("missing", "skipped", "duplicate"):
+                    for mutation in ("missing", "skipped", "failed", "duplicate"):
                         with self.subTest(provider=provider, job=missing, mutation=mutation):
                             discovery, workflow, run, jobs = self.evidence(names + ("changes",))
                             target = next(row for row in jobs["jobs"] if row["name"] == missing)
@@ -787,15 +791,26 @@ class ProviderMainVerificationTests(unittest.TestCase):
                                 jobs["jobs"].remove(target)
                             elif mutation == "skipped":
                                 target["conclusion"] = "skipped"
+                            elif mutation == "failed":
+                                target["conclusion"] = "failure"
                             else:
                                 jobs["jobs"].append(dict(target, job_id=99))
                             jobs["count"] = len(jobs["jobs"])
                             result, _, _ = self.observe(discovery, workflow, run, jobs)
                             self.assertNotEqual(result["state"], "success")
-                            if mutation != "skipped":
+                            if mutation in ("missing", "duplicate"):
                                 self.assertEqual(result["unverified_job"], {
                                     "name": missing, "matches": 0 if mutation == "missing" else 2})
                                 self.assertEqual(len(result["jobs"]), jobs["count"])
+
+    def test_makimono_old_node_lane_cannot_replace_current_lane(self):
+        with patch.object(self, "provider", "myon-bioinformatics/MAKIMONO"):
+            old = ("test (3.12.15, 26.15.0)", "test (3.15, 26.15.0)",
+                   "test (3.15, 26.15.0, browser_modules)")
+            report, _, _ = self.observe(*self.evidence(old))
+            self.assertEqual(report["state"], "unknown")
+            self.assertEqual(report["unverified_job"], {
+                "name": "test (3.12.15, 26.15.1)", "matches": 0})
 
     def test_all_registered_providers_have_nonempty_ci_policy(self):
         root = Path(ci.__file__).resolve().parents[1]
