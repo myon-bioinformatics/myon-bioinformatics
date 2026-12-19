@@ -1730,12 +1730,13 @@ def dashboard_page(ui, data, *, verdicts, theme='green', head=''):
     documents = [{'source': f'index.html#{name}', 'title': title, 'about': about,
                   'document': ui.render_document(trusted_html='<main class="ui-page">' + ui.page_heading(title, lead=about, level=2) + draw() + '</main>', title=title)}
                  for name, title, about, draw in views]
-    parts = ui.component_parts('views', documents, at='index.html', home={'title': '🛰️', 'about': data.get('coverage') or ''})
-    heading = ui.page_heading('🛰️ 継続監査', eyebrow='myon-bioinformatics', stamp={'label': '🕒', 'value': _when(data.get('built_at'))})
+    title = '🛰️ 継続監査'                       # 🏷️ the tab reads the same as the h1 (🏠 sets document.title from it)
+    parts = ui.component_parts('views', documents, at='index.html', home={'title': title, 'about': data.get('coverage') or ''})
+    heading = ui.page_heading(title, eyebrow='myon-bioinformatics', stamp={'label': '🕒', 'value': _when(data.get('built_at'))})
     body = ('<div class="ui-page">' + heading + '</div>' + parts['html'] + '<footer class="ui-page"><p><a href="unified-data.json">💾 JSON</a></p>'
             + f"<small>🔒 外部変更なし · {_e(data.get('coverage'))}</small></footer>"
             '<script type="module" src="pswb-records.js"></script>' + ui.module_script(parts['js']) + '<script type="module" src="pswb-scroll.js"></script>')
-    page = ui.render_document(trusted_html=body, title='継続監査', theme=theme, css=ui.bundled_css() + parts['css']).replace('</title>', '</title>' + head, 1)
+    page = ui.render_document(trusted_html=body, title=title, theme=theme, css=ui.bundled_css() + parts['css']).replace('</title>', '</title>' + head, 1)
     return site_chrome(ui, page)                # 🧰 the views' names are ☰'s and 🏠's list; the site's other pages are the header's and 🚪's
 
 

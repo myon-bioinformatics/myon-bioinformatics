@@ -147,7 +147,8 @@ class PublicationTests(unittest.TestCase):
             for path in ('index.html','compaction.html','pswb-scroll.js','pswb-records.js','data.json','report.html','history.json','pages-source.zip','.nojekyll'):
                 self.assertTrue((out/path).is_file(),path)
             html=(out/'index.html').read_text()
-            self.assertIn('<title>継続監査</title>', html)
+            self.assertIn('<title>🛰️ 継続監査</title>', html)                                     # 🏷️ the tab: icon and words
+            self.assertIn('<section id="home" data-ui-view data-title="🛰️ 継続監査"', html)              # 🏠 sets the same title
             self.assertIn('<section id="overview" data-ui-view', html)
             # 🧰 The site's pages. 🔎 BlueProbe reads each built page's DOM (no browser, so every run): the shared header and
             # 🚪 once, the 🚪 leading to every page of the site from where it is with this one marked, and every table in its
