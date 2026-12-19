@@ -1,0 +1,154 @@
+{
+  "Aoi": [
+    {
+      "sha": "e564b04d0741051bbb886822165ef371a7b42d1c",
+      "command": "C004 vacuum real integration (Python 3.12) / verify-c004",
+      "result": "Producer verified 12 required cases; 16 passed, 102 subtests passed. Historical Aoi main SHA; not the currently observed main.",
+      "facts": [
+        "Verified tree cbb336a1d47c536f8607b7d351a6d1549f4ea3cb. External fixed refs: SSIS 40ca898aef7441c72c6cd69520ce6bdaa1d79b0b; FFSS 493e4babc8d1d8a1297bfa4ae331554bae4f5df0; OnTautoLogy 3a05bbbba21b13f872557a2257d9db701a5af26c; TalkCompress 031ebd863e5c149c79a8607f6902d343c5786a3e.",
+        "Job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50504119176/job/155833840023",
+        "Original evidence archive: https://github.com/myon-bioinformatics/Aoi/actions/runs/50504119176/artifacts/17316116886",
+        "JUnit: https://github.com/myon-bioinformatics/Aoi/actions/runs/50504119176/artifacts/17316251496",
+        "GitHub artifact metadata: nonexpired at observation; expiry 2027-03-19T15:19:51Z. Archive digest is GitHub metadata, not an independently downloaded/rehashed ZIP. Internal archive scope and source SHA were not reread.",
+        "Source: https://github.com/myon-bioinformatics/Aoi/blob/e564b04d0741051bbb886822165ef371a7b42d1c/tests/test_ssis_vacuum_real_integration.py ; verifier: https://github.com/myon-bioinformatics/Aoi/blob/e564b04d0741051bbb886822165ef371a7b42d1c/scripts/c004_evidence.py",
+        "Observed 2026-12-20 JST; later main df874b5683e06d3276fbc7cce2c9aaaca2e922d1 has no observed dedicated C004 run in queried push/schedule/workflow_dispatch events. Do not transfer these pass verdicts to that SHA."
+      ],
+      "source": "https://github.com/myon-bioinformatics/Aoi/actions/runs/50504119176/attempts/1",
+      "receipt": {
+        "run_id": 50504119176,
+        "attempt": 1,
+        "artifact_run_id": 50504119176,
+        "artifact_attempt": 1,
+        "scope": "C004 vacuum real integration (Python 3.12)",
+        "artifact_scope": null,
+        "artifact_source_sha": null,
+        "artifact_sha256": "34c20ad85ff205d7d0c6613bdd1847071ed78dfe085ed18f35e06833e89ef914",
+        "checks": {
+          "source_sha": {
+            "status": "pass",
+            "detail": "Producer verifier printed exact commit and tree; artifact metadata also identifies the same run head."
+          },
+          "scope": {
+            "status": "pass",
+            "detail": "Producer verifier reconciled required JUnit case IDs and original receipt indexes, and checked external fixed checkout SHAs. ZIP internals not independently inspected."
+          },
+          "regression": {
+            "status": "pass",
+            "detail": "16 passed and 102 subtests passed; verifier confirmed all 12 required C004 cases with no failed/skipped required cases."
+          },
+          "analysis": {
+            "status": "pass",
+            "detail": "Fixed isolated two-atom fixture: stride-one accepted states, independent SSIS radial energy/gradient, midpoint, final minimum and convergence assertions."
+          },
+          "negative": {
+            "status": "pass",
+            "detail": "Required bad PDB/forcefield and nine tampered-receipt subcases reject before later output; not a claim about every possible invalid input."
+          },
+          "compression": {
+            "status": "pass",
+            "detail": "Required TalkCompress case checks exact restored source bytes, corrupt packet rejection, and identical replay verdict for the tested records."
+          },
+          "frames": {
+            "status": "pass",
+            "detail": "All recorded stride-one frames, graph nodes and embedded HTML observation arrays matched; no claim of actual browser playback."
+          },
+          "run_relation": {
+            "status": "pass",
+            "detail": "Saved-run replay and different-run negative are required and passed."
+          },
+          "c004_same": {
+            "status": "pass",
+            "detail": "Saved same-run proposition replay preserves original verdict bytes; energy-decrease proposition is asserted in the real pipeline."
+          },
+          "c004_other": {
+            "status": "pass",
+            "detail": "Identical observations from distinct runs yield reason different_run, verdict null and observation null."
+          },
+          "artifact_hash": {
+            "status": "unknown",
+            "detail": "GitHub metadata supplies the archive digest; independent archive rehash not performed."
+          },
+          "failure_evidence": {
+            "status": "unknown",
+            "detail": "Successful producer run retained original receipts and negative-case diagnostics; actual failing CI attempt and retry retention not observed."
+          }
+        }
+      }
+    },
+    {
+      "sha": "e564b04d0741051bbb886822165ef371a7b42d1c",
+      "command": "C004 vacuum real integration (Python 3.15) / verify-c004",
+      "result": "Producer verified 12 required cases; 16 passed, 102 subtests passed. Historical Aoi main SHA; not the currently observed main.",
+      "facts": [
+        "Verified tree cbb336a1d47c536f8607b7d351a6d1549f4ea3cb. External fixed refs: SSIS 40ca898aef7441c72c6cd69520ce6bdaa1d79b0b; FFSS 493e4babc8d1d8a1297bfa4ae331554bae4f5df0; OnTautoLogy 3a05bbbba21b13f872557a2257d9db701a5af26c; TalkCompress 031ebd863e5c149c79a8607f6902d343c5786a3e.",
+        "Job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50504119176/job/155833839982",
+        "Original evidence archive: https://github.com/myon-bioinformatics/Aoi/actions/runs/50504119176/artifacts/17316620876",
+        "JUnit: https://github.com/myon-bioinformatics/Aoi/actions/runs/50504119176/artifacts/17316207939",
+        "GitHub artifact metadata: nonexpired at observation; expiry 2027-03-19T15:19:51Z. Archive digest is GitHub metadata, not an independently downloaded/rehashed ZIP. Internal archive scope and source SHA were not reread.",
+        "Source: https://github.com/myon-bioinformatics/Aoi/blob/e564b04d0741051bbb886822165ef371a7b42d1c/tests/test_ssis_vacuum_real_integration.py ; verifier: https://github.com/myon-bioinformatics/Aoi/blob/e564b04d0741051bbb886822165ef371a7b42d1c/scripts/c004_evidence.py",
+        "Observed 2026-12-20 JST; later main df874b5683e06d3276fbc7cce2c9aaaca2e922d1 has no observed dedicated C004 run in queried push/schedule/workflow_dispatch events. Do not transfer these pass verdicts to that SHA."
+      ],
+      "source": "https://github.com/myon-bioinformatics/Aoi/actions/runs/50504119176/attempts/1",
+      "receipt": {
+        "run_id": 50504119176,
+        "attempt": 1,
+        "artifact_run_id": 50504119176,
+        "artifact_attempt": 1,
+        "scope": "C004 vacuum real integration (Python 3.15)",
+        "artifact_scope": null,
+        "artifact_source_sha": null,
+        "artifact_sha256": "1baf353a2879ba0f2ff288839770e8de0e291303920d39788198fe19994792f3",
+        "checks": {
+          "source_sha": {
+            "status": "pass",
+            "detail": "Producer verifier printed exact commit and tree; artifact metadata also identifies the same run head."
+          },
+          "scope": {
+            "status": "pass",
+            "detail": "Producer verifier reconciled required JUnit case IDs and original receipt indexes, and checked external fixed checkout SHAs. ZIP internals not independently inspected."
+          },
+          "regression": {
+            "status": "pass",
+            "detail": "16 passed and 102 subtests passed; verifier confirmed all 12 required C004 cases with no failed/skipped required cases."
+          },
+          "analysis": {
+            "status": "pass",
+            "detail": "Fixed isolated two-atom fixture: stride-one accepted states, independent SSIS radial energy/gradient, midpoint, final minimum and convergence assertions."
+          },
+          "negative": {
+            "status": "pass",
+            "detail": "Required bad PDB/forcefield and nine tampered-receipt subcases reject before later output; not a claim about every possible invalid input."
+          },
+          "compression": {
+            "status": "pass",
+            "detail": "Required TalkCompress case checks exact restored source bytes, corrupt packet rejection, and identical replay verdict for the tested records."
+          },
+          "frames": {
+            "status": "pass",
+            "detail": "All recorded stride-one frames, graph nodes and embedded HTML observation arrays matched; no claim of actual browser playback."
+          },
+          "run_relation": {
+            "status": "pass",
+            "detail": "Saved-run replay and different-run negative are required and passed."
+          },
+          "c004_same": {
+            "status": "pass",
+            "detail": "Saved same-run proposition replay preserves original verdict bytes; energy-decrease proposition is asserted in the real pipeline."
+          },
+          "c004_other": {
+            "status": "pass",
+            "detail": "Identical observations from distinct runs yield reason different_run, verdict null and observation null."
+          },
+          "artifact_hash": {
+            "status": "unknown",
+            "detail": "GitHub metadata supplies the archive digest; independent archive rehash not performed."
+          },
+          "failure_evidence": {
+            "status": "unknown",
+            "detail": "Successful producer run retained original receipts and negative-case diagnostics; actual failing CI attempt and retry retention not observed."
+          }
+        }
+      }
+    }
+  ]
+}
