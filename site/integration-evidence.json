@@ -9,9 +9,11 @@
         "Job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50504119176/job/155833840023",
         "Original evidence archive: https://github.com/myon-bioinformatics/Aoi/actions/runs/50504119176/artifacts/17316116886",
         "JUnit: https://github.com/myon-bioinformatics/Aoi/actions/runs/50504119176/artifacts/17316251496",
-        "GitHub artifact metadata: nonexpired at observation; expiry 2027-03-19T15:19:51Z. Archive digest is GitHub metadata, not an independently downloaded/rehashed ZIP. Internal archive scope and source SHA were not reread.",
+        "GitHub artifact metadata: nonexpired at 2026-12-20 JST; expiry 2027-03-19T15:19:51Z. Archive digest was independently verified against the downloaded ZIP on 2026-12-20 JST.",
         "Source: https://github.com/myon-bioinformatics/Aoi/blob/e564b04d0741051bbb886822165ef371a7b42d1c/tests/test_ssis_vacuum_real_integration.py ; verifier: https://github.com/myon-bioinformatics/Aoi/blob/e564b04d0741051bbb886822165ef371a7b42d1c/scripts/c004_evidence.py",
-        "Observed 2026-12-20 JST; later main df874b5683e06d3276fbc7cce2c9aaaca2e922d1 has no observed dedicated C004 run in queried push/schedule/workflow_dispatch events. Do not transfer these pass verdicts to that SHA."
+        "Observed 2026-12-20 JST; later main df874b5683e06d3276fbc7cce2c9aaaca2e922d1 has no observed dedicated C004 run in queried push/schedule/workflow_dispatch events. Do not transfer these pass verdicts to that SHA.",
+        "Independent archive inspection on 2026-12-20 JST: Python 3.12, SHA-256 equals GitHub digest; ZIP CRC valid; 12 distinct evidence indexes, 92 referenced payload files with matching size and SHA-256, zero missing/extra payload files; separate embedded JUnit has 16 testcase elements, suite tests=118, errors=failures=skipped=0. Every index identifies the original Aoi commit/tree, run 50504119176 attempt 1 and the same four external checkout commit/tree records. No claim of latest-main test execution.",
+        "Saved analytic comparison has 81 consecutive observations (steps 0–80); all stored energy and gradient verdicts true. Maximum absolute energy difference 4.440892098500626e-16 kJ/mol; maximum gradient difference 2.4868995751603507e-14 kJ/(mol nm). Final distance difference 2.8959170117470734e-08 nm. Archive inspection is not a new physics calculation or browser replay."
       ],
       "source": "https://github.com/myon-bioinformatics/Aoi/actions/runs/50504119176/attempts/1",
       "receipt": {
@@ -21,7 +23,7 @@
         "artifact_attempt": 1,
         "scope": "C004 vacuum real integration (Python 3.12)",
         "artifact_scope": null,
-        "artifact_source_sha": null,
+        "artifact_source_sha": "e564b04d0741051bbb886822165ef371a7b42d1c",
         "artifact_sha256": "34c20ad85ff205d7d0c6613bdd1847071ed78dfe085ed18f35e06833e89ef914",
         "checks": {
           "source_sha": {
@@ -30,7 +32,7 @@
           },
           "scope": {
             "status": "pass",
-            "detail": "Producer verifier reconciled required JUnit case IDs and original receipt indexes, and checked external fixed checkout SHAs. ZIP internals not independently inspected."
+            "detail": "Producer verifier reconciled required JUnit case IDs and external fixed checkout SHAs. Independent archive inspection confirms 12 distinct indexes, 92 payloads and embedded JUnit. No exact workflow scope label is stored in index; artifact_scope remains null."
           },
           "regression": {
             "status": "pass",
@@ -65,8 +67,8 @@
             "detail": "Identical observations from distinct runs yield reason different_run, verdict null and observation null."
           },
           "artifact_hash": {
-            "status": "unknown",
-            "detail": "GitHub metadata supplies the archive digest; independent archive rehash not performed."
+            "status": "pass",
+            "detail": "Downloaded original ZIP; independently recomputed SHA-256 equals published digest, CRC valid, all 92 indexed file lengths and digests match (12 indexes)."
           },
           "failure_evidence": {
             "status": "unknown",
@@ -84,9 +86,11 @@
         "Job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50504119176/job/155833839982",
         "Original evidence archive: https://github.com/myon-bioinformatics/Aoi/actions/runs/50504119176/artifacts/17316620876",
         "JUnit: https://github.com/myon-bioinformatics/Aoi/actions/runs/50504119176/artifacts/17316207939",
-        "GitHub artifact metadata: nonexpired at observation; expiry 2027-03-19T15:19:51Z. Archive digest is GitHub metadata, not an independently downloaded/rehashed ZIP. Internal archive scope and source SHA were not reread.",
+        "GitHub artifact metadata: nonexpired at 2026-12-20 JST; expiry 2027-03-19T15:19:51Z. Archive digest was independently verified against the downloaded ZIP on 2026-12-20 JST.",
         "Source: https://github.com/myon-bioinformatics/Aoi/blob/e564b04d0741051bbb886822165ef371a7b42d1c/tests/test_ssis_vacuum_real_integration.py ; verifier: https://github.com/myon-bioinformatics/Aoi/blob/e564b04d0741051bbb886822165ef371a7b42d1c/scripts/c004_evidence.py",
-        "Observed 2026-12-20 JST; later main df874b5683e06d3276fbc7cce2c9aaaca2e922d1 has no observed dedicated C004 run in queried push/schedule/workflow_dispatch events. Do not transfer these pass verdicts to that SHA."
+        "Observed 2026-12-20 JST; later main df874b5683e06d3276fbc7cce2c9aaaca2e922d1 has no observed dedicated C004 run in queried push/schedule/workflow_dispatch events. Do not transfer these pass verdicts to that SHA.",
+        "Independent archive inspection on 2026-12-20 JST: Python 3.15, SHA-256 equals GitHub digest; ZIP CRC valid; 12 distinct evidence indexes, 92 referenced payload files with matching size and SHA-256, zero missing/extra payload files; separate embedded JUnit has 16 testcase elements, suite tests=118, errors=failures=skipped=0. Every index identifies the original Aoi commit/tree, run 50504119176 attempt 1 and the same four external checkout commit/tree records. No claim of latest-main test execution.",
+        "Saved analytic comparison has 81 consecutive observations (steps 0–80); all stored energy and gradient verdicts true. Maximum absolute energy difference 4.440892098500626e-16 kJ/mol; maximum gradient difference 2.4868995751603507e-14 kJ/(mol nm). Final distance difference 2.8959170117470734e-08 nm. Archive inspection is not a new physics calculation or browser replay."
       ],
       "source": "https://github.com/myon-bioinformatics/Aoi/actions/runs/50504119176/attempts/1",
       "receipt": {
@@ -96,7 +100,7 @@
         "artifact_attempt": 1,
         "scope": "C004 vacuum real integration (Python 3.15)",
         "artifact_scope": null,
-        "artifact_source_sha": null,
+        "artifact_source_sha": "e564b04d0741051bbb886822165ef371a7b42d1c",
         "artifact_sha256": "1baf353a2879ba0f2ff288839770e8de0e291303920d39788198fe19994792f3",
         "checks": {
           "source_sha": {
@@ -105,7 +109,7 @@
           },
           "scope": {
             "status": "pass",
-            "detail": "Producer verifier reconciled required JUnit case IDs and original receipt indexes, and checked external fixed checkout SHAs. ZIP internals not independently inspected."
+            "detail": "Producer verifier reconciled required JUnit case IDs and external fixed checkout SHAs. Independent archive inspection confirms 12 distinct indexes, 92 payloads and embedded JUnit. No exact workflow scope label is stored in index; artifact_scope remains null."
           },
           "regression": {
             "status": "pass",
@@ -140,8 +144,8 @@
             "detail": "Identical observations from distinct runs yield reason different_run, verdict null and observation null."
           },
           "artifact_hash": {
-            "status": "unknown",
-            "detail": "GitHub metadata supplies the archive digest; independent archive rehash not performed."
+            "status": "pass",
+            "detail": "Downloaded original ZIP; independently recomputed SHA-256 equals published digest, CRC valid, all 92 indexed file lengths and digests match (12 indexes)."
           },
           "failure_evidence": {
             "status": "unknown",
