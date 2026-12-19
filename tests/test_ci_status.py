@@ -761,6 +761,7 @@ class ProviderMainVerificationTests(unittest.TestCase):
         # from the policy under test. No generic green job may replace a lane.
         observed = {
             "ascii_artist": ("test (3.12)", "test (3.15)", "Python result parity"),
+            "MAKIMONO": ("test (3.12.15, 26.15.1)", "test (3.15, 26.15.1)"),
             "markdown": ("test (3.15)", "Python result parity"),
             "BrowserTestKit": ("Stdlib and base package / Python 3.12",
                                "Images and development / Python 3.12", "python",

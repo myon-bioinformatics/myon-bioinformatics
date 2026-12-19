@@ -1151,7 +1151,7 @@ _PROVIDER_MAIN_JOBS = {
                                  "runtime / runtime (macos-latest, 3.15)"),
     "gh_identity": ("test", "Python result parity"),
     "ironmate": ("test",),
-    "makimono": ("test (3.12.15, 26.15.0)", "test (3.15, 26.15.0)"),
+    "makimono": ("test (3.12.15, 26.15.1)", "test (3.15, 26.15.1)"),
     "markdown": ("test (3.15)", "Python result parity"),
     "myon-bioinformatics": ("pytest (3.15)", "Stdlib floor (Python 3.12)"),
     "myon-bioinformatics.github.io": ("static", "Python result parity"),
