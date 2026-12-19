@@ -438,6 +438,211 @@ def structure_to_xml(tree):
     return result
 
 
+
+# 🌳 Nested notation: one element per line, children indented below it, like YAML.
+#
+#   math display=block        ← name, then attributes (bare or "JSON-quoted")
+#     mfrac                   ← a trailing ":" is optional for a parent
+#       mrow [mi: a, mo: +, mi: b]   ← [ ] lists children on one line
+#       mi: c                 ← "name: text" is an element holding text
+#     | some text             ← "| text" is a text child (mixed content)
+#   # a whole-line comment
+#
+# Any XML vocabulary (MathML, SVG, XHTML, ...) is written the same way; the
+# result goes through structure_to_xml, so the usual reparse and limits apply.
+_NESTED_NAME = re.compile(r"[^\W\d][\w.\-]*(?::[^\W\d][\w.\-]*)?")
+_NESTED_BARE = re.compile(r'[^\s\[\],"]+')
+
+
+def nested_to_structure(text):
+    """Read the nested notation into the ordered JSON tree (``ironmate-xml-structure/1``)."""
+    if type(text) is not str or len(text.encode("utf-8")) > MAX_XML_BYTES:
+        raise ValueError("nested markup requires bounded text")
+    decoder = json.JSONDecoder()
+
+    def fail(number, message):
+        raise ValueError(f"line {number}: {message}")
+
+    def quoted(line, at, number):
+        try:
+            value, end = decoder.raw_decode(line, at)
+        except json.JSONDecodeError:
+            fail(number, "unterminated quoted text")
+        if type(value) is not str:
+            fail(number, "quoted text must be a string")
+        return value, end
+
+    def skip(line, at):
+        while at < len(line) and line[at] == " ":
+            at += 1
+        return at
+
+    def add_text(children, value):
+        if not value:
+            return
+        if children and children[-1]["kind"] == "text":
+            children[-1]["text"] += value
+        else:
+            children.append({"kind": "text", "text": value})
+
+    def element(line, at, number, depth, flow):
+        if depth > MAX_DEPTH:
+            fail(number, "nesting too deep")
+        match = _NESTED_NAME.match(line, at)
+        if not match:
+            fail(number, "expected an element name, '| text' or quoted text")
+        node = {"kind": "element", "name": match.group(), "attributes": {}, "children": []}
+        at = skip(line, match.end())
+        while at < len(line) and line[at] not in ":[],":
+            key = _NESTED_NAME.match(line, at)
+            if not key or line[key.end():key.end() + 1] != "=":
+                fail(number, "expected name=value")
+            at = key.end() + 1
+            if line[at:at + 1] == '"':
+                value, at = quoted(line, at, number)
+            else:
+                bare = _NESTED_BARE.match(line, at)
+                if not bare:
+                    fail(number, f"missing value for {key.group()}")
+                value, at = bare.group(), bare.end()
+                if value.endswith(":") and (at == len(line) or line[at] == " "):
+                    value, at = value[:-1], at - 1  # "x=1: text" separates text
+            if key.group() in node["attributes"]:
+                fail(number, f"duplicate attribute {key.group()}")
+            node["attributes"][key.group()] = value
+            at = skip(line, at)
+        if line[at:at + 1] == "[":
+            at = items(line, at + 1, number, depth + 1, node["children"])
+        elif line[at:at + 1] == ":":
+            at = skip(line, at + 1)
+            if line[at:at + 1] == '"':
+                value, at = quoted(line, at, number)
+            elif flow:
+                end = at
+                while end < len(line) and line[end] not in ",]":
+                    end += 1
+                value, at = line[at:end].strip(), end
+            else:
+                value, at = line[at:].strip(), len(line)
+            add_text(node["children"], value)
+        return node, skip(line, at)
+
+    def items(line, at, number, depth, children):
+        at = skip(line, at)
+        if line[at:at + 1] == "]":
+            return at + 1
+        while True:
+            if line[at:at + 1] == '"':
+                value, at = quoted(line, at, number)
+                add_text(children, value)
+                at = skip(line, at)
+            else:
+                node, at = element(line, at, number, depth, True)
+                children.append(node)
+            if line[at:at + 1] == "]":
+                return at + 1
+            if line[at:at + 1] != ",":
+                fail(number, "expected ',' or ']'")
+            at = skip(line, at + 1)
+
+    top = []
+    stack = [[-1, top, None]]  # indent, children, indent of those children
+    for number, raw in enumerate(text.splitlines(), 1):
+        content = raw.lstrip(" ")
+        if not content.strip() or content.startswith("#"):
+            continue
+        if content[0] == "\t":
+            fail(number, "indent with spaces, not tabs")
+        indent = len(raw) - len(content)
+        while stack[-1][0] >= indent:
+            stack.pop()
+        parent = stack[-1]
+        if parent[2] is None:
+            parent[2] = indent
+        elif parent[2] != indent:
+            fail(number, "indentation does not match the lines above")
+        if len(stack) > MAX_DEPTH:
+            fail(number, "nesting too deep")
+        content = content.rstrip()
+        if content[0] in '|"':
+            value = content[1:].strip() if content[0] == "|" else content
+            if value.startswith('"'):
+                rest = value
+                value, end = quoted(rest, 0, number)
+                if rest[end:].strip():
+                    fail(number, "text after quoted text")
+            add_text(parent[1], value)
+            continue
+        node, end = element(content, 0, number, len(stack), False)
+        if end != len(content):
+            fail(number, f"unexpected {content[end]!r}")
+        parent[1].append(node)
+        stack.append([indent, node["children"], None])
+    return {"schema": SCHEMA, "children": top}
+
+
+def nested_to_xml(text):
+    """Nested notation → XML bytes, reparsed and checked like any structure."""
+    return structure_to_xml(nested_to_structure(text))
+
+
+def xml_to_nested(raw):
+    """XML → nested notation, one element per line (the reverse of nested_to_xml).
+
+    Whitespace-only text between elements and comments are dropped; CDATA
+    becomes text; a processing instruction is refused.
+    """
+    def scalar(value, flow=False):
+        if (value == value.strip() and "\n" not in value and "\r" not in value
+                and not value.startswith(('"', "|", "#")) and not (flow and ("," in value or "]" in value))):
+            return value
+        return json.dumps(value, ensure_ascii=False)
+
+    def attribute(value):
+        bare = _NESTED_BARE.fullmatch(value)
+        return value if bare and not value.endswith(":") else json.dumps(value, ensure_ascii=False)
+
+    def content(children):
+        result = []
+        for node in children:
+            if node["kind"] == "pi":
+                raise ValueError("processing instructions have no nested form")
+            if node["kind"] == "comment" or (node["kind"] in ("text", "cdata") and not node["text"].strip()):
+                continue
+            result.append(node if node["kind"] == "element" else {"kind": "text", "text": node["text"]})
+        return result
+
+    lines = []
+
+    def emit(node, depth):
+        pad = "  " * depth
+        if node["kind"] == "text":
+            lines.append(f"{pad}| {scalar(node['text'])}")
+            return
+        head = pad + node["name"] + "".join(
+            f" {key}={attribute(value)}" for key, value in node["attributes"].items())
+        children = content(node["children"])
+        if len(children) == 1 and children[0]["kind"] == "text":
+            lines.append(f"{head}: {scalar(children[0]['text'])}")
+            return
+        leaves = [child for child in children if child["kind"] == "element" and not child["attributes"]
+                  and [grand["kind"] for grand in content(child["children"])] in ([], ["text"])]
+        if children and len(leaves) == len(children):  # short leaves fit on one line: mrow [mi: a, mo: +]
+            flow = head + " [" + ", ".join(
+                leaf["name"] + "".join(f": {scalar(grand['text'], True)}" for grand in content(leaf["children"]))
+                for leaf in leaves) + "]"
+            if len(flow) <= 100:
+                lines.append(flow)
+                return
+        lines.append(head)
+        for child in children:
+            emit(child, depth + 1)
+
+    for node in content(xml_to_structure(raw)["children"]):
+        emit(node, 0)
+    return "\n".join(lines) + "\n"
+
+
 def _native_signature(children):
     """Compare ordered DOM content and actual namespaces (not JSON or byte spelling)."""
     result = []
@@ -1339,9 +1544,9 @@ def main(argv=None):
     from ironlib.ironmate_cli import ToolParser, guard
 
     parser = ToolParser(prog="ironmate.py xml", tool="ironmate.py xml", description=__doc__)
-    parser.add_argument("mode", choices=("extract", "edit", "diff", "to-json", "from-json", "profile", "inventory", "inspect-package", "mathml"))
+    parser.add_argument("mode", choices=("extract", "edit", "diff", "to-json", "from-json", "to-nested", "from-nested", "profile", "inventory", "inspect-package", "mathml"))
     parser.add_argument("source", help="input file or - for stdin")
-    parser.add_argument("--part", help="exact XML member of a package (not from-json or mathml)")
+    parser.add_argument("--part", help="exact XML member of a package (not from-json, from-nested or mathml)")
     parser.add_argument("--package-format", choices=("ooxml", "odf", "epub"),
                         help="package family for --part (default: ooxml)")
     parser.add_argument("--external-doctype", help="profile only: expected root of an inert external DTD")
@@ -1399,7 +1604,7 @@ def main(argv=None):
                 raise ValueError("inspect-package requires an OOXML package file without --part")
             raw = None
         elif args.part is not None:
-            if args.mode in ("from-json", "mathml") or args.source == "-":
+            if args.mode in ("from-json", "from-nested", "mathml") or args.source == "-":
                 raise ValueError("--part requires a package file and an XML operation")
             raw = read_xml_package_part(args.source, args.part, package_format=package_format)
         else:
@@ -1436,6 +1641,10 @@ def main(argv=None):
         elif args.mode == "profile":
             report = xml_profile(raw, external_doctype=args.external_doctype)
             result = (json.dumps(report, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+        elif args.mode == "to-nested":
+            result = xml_to_nested(raw).encode("utf-8")
+        elif args.mode == "from-nested":
+            result = nested_to_xml(raw.decode("utf-8"))
         elif args.mode in ("mathml", "from-json"):
             from ironlib.json_structure import parse_json
 
