@@ -136,6 +136,9 @@ def import_reports():
                 summary["complete"] = False
             elif relative in expected:
                 valid.add(relative)
+                # Bind the exact bounded bytes already parsed, not a second read.
+                # This is collector evidence, not a producer attempt attestation.
+                item["collected_sha256"] = hashlib.sha256(raw).hexdigest()
         except (OSError, ValueError, UnicodeError, RuntimeError) as error:
             item["error"] = type(error).__name__
             summary["complete"] = False
@@ -152,6 +155,7 @@ def import_reports():
                         # Run-level artifact selection may include reports from
                         # earlier producer attempts after a partial rerun.
                         timing_rows.append({"report_id": report_id, **junit_timing(parsed_root),
+                                            "collected_sha256": item["collected_sha256"],
                                             "producer_attempt": None})
                     except (ValueError, TypeError, OverflowError, RuntimeError) as exc:
                         timing_errors.append({"report_id": report_id, "error": type(exc).__name__})
