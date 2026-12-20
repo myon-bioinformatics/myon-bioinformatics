@@ -2257,3 +2257,17 @@ def test_push_selection_since_success(repo, tmp_path, monkeypatch, capsys):
     shim.write_text("#!/bin/bash\nexit 1\n")
     subprocess.run(["bash", "-c", classifier_script()], env=env, check=True)
     assert "run_all=true" in out.read_text() and "workflow_changed=true" in out.read_text()
+
+
+def test_consolidated_document_changes_trigger_existing_checks():
+    """Documentation-only changes must still exercise the exact data and npm contracts."""
+    for name, required in (
+        ("ci.yml", {"docs/cross-repository-use-cases.md", "docs/tooling-policy.md"}),
+        ("npm-git-package.yml", {"docs/tooling-policy.md"}),
+    ):
+        workflow = yaml.load((ROOT / ".github/workflows" / name).read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+        triggers = workflow["on"]
+        for event in ("pull_request", "push"):
+            paths = triggers[event]["paths"]
+            assert required <= set(paths)
+            assert "docs/npm-git-source-migration.md" not in paths

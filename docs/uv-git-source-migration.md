@@ -101,7 +101,7 @@ are not exported by that package, so they remain raw-fetch candidates.
 
 | Repository | Source |
 | --- | --- |
-| myon-bioinformatics | `py_launch.cjs` (npm Git package; see `docs/npm-git-source-migration.md`) |
+| myon-bioinformatics | `py_launch.cjs` (npm Git package; see [the npm Git distribution contract](tooling-policy.md#npm-git-distribution-for-shared-node-tools)) |
 | browser-test-kit | `scripts/interaction.mjs` |
 | browser-test-kit | `scripts/browser_execution.mjs` |
 | gh_identity, Ironmate, and this parent | `LICENSE` next to a locked tool |

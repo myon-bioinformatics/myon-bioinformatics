@@ -36,7 +36,7 @@ reviewed set below.
 
 Local Git observations are owned by the locked gh_identity module. The former
 `git_inspector.py` re-export shim and its active catalog entry were subsequently
-removed; see `docs/git-inspector.md` for the canonical operations.
+removed; see [the Git observation contract](tooling-policy.md#shared-git-observations) for the canonical operations.
 
 `tools/apply_repo_patches.py` applies local mailboxes with `git am` and
 refuses fetch, push, and pull-request creation. Org search finds only this
