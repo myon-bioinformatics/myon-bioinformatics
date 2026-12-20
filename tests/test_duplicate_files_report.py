@@ -333,8 +333,12 @@ def test_stale_pins_are_listed_by_name():
 
 def test_lock_row_whose_source_left_the_upstream_is_stuck():
     # 🧊 the upstream moved tool.py away: the consumer's row has nothing to follow
+    def following(method, path, **kw):
+        if path == f"repos/me/consumer/contents/vendor.lock.json?ref={CC}":
+            return lock([{**entry("vendor/tool.py", UP_OLD), "ref": "main"}])
+        return fake(method, path, **kw)
     with patch.dict(TREES, {CU: [blob("lib/tool.py", UP_NEW), blob("README.md", b"r")]}):
-        report = scan()
+        report = scan(following)
     assert report["stuck"] == [{"repository": "me/consumer", "destination": "vendor/tool.py", "source": "me/up:tool.py"}]
     group = report["groups"][0]
     assert "stuck_source" in group["warnings"] and report["counts"]["stuck"] == 1
@@ -347,6 +351,28 @@ def test_lock_row_whose_source_left_the_upstream_is_stuck():
             return lock([entry("vendor/tool.py", UP_OLD, repository="other/up")])
         return fake(method, path, **kw)
     assert scan(foreign)["stuck"] == []
+
+
+@pytest.mark.parametrize("historical_state", ["verified", "unavailable", "wrong_hash", "modified_copy"])
+def test_removed_main_path_with_immutable_fixture(historical_state):
+    dest = "vendor/tool.py"
+    pinned = entry(dest, UP_OLD)
+    proof = {"commit": OLD, "blob_sha": pinned["blob_sha"], "sha256": pinned["sha256"]}
+    if historical_state == "wrong_hash":
+        proof["sha256"] = hashlib.sha256(OTHER).hexdigest()
+    source_error = g.Error("http_403") if historical_state == "unavailable" else None
+    consumer_tree = TREES[CC]
+    if historical_state == "modified_copy":
+        consumer_tree = [blob(dest, OTHER) if item["path"] == dest else item for item in consumer_tree]
+    with patch.dict(TREES, {CU: [blob("lib/tool.py", UP_NEW)], CC: consumer_tree}), \
+         patch.object(g, "remote_file", return_value=proof, side_effect=source_error) as read:
+        report = scan()
+    read.assert_called_once_with("me/up", "tool.py", OLD, timeout=30)
+    assert report["stuck"] == []
+    assert report["complete"] is (historical_state == "verified")
+    if historical_state != "verified":
+        expected = "pinned_source_unverified" if source_error else "pinned_source_identity_mismatch"
+        assert report["errors"][0]["detail"] == expected
 
 
 def heads(mapping):

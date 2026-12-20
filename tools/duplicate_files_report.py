@@ -175,12 +175,35 @@ def collect(ghi, owner, *, ignore=IGNORE, min_repos=2, lock_paths=LOCK_PATHS, ti
         if found:
             tracked.add((full, path))
             pointed.setdefault(upstream(*found[:2]) or found[:2], []).append(full)
-    def lost(row):
+    historical = {}
+
+    def lost(consumer, dest, row):
         source = upstream(row["repository"], row["source"])
-        return source is not None and source not in blobs
+        if source is None or source in blobs:
+            return False
+        # An immutable fixture need not exist on today's default branch. Verify
+        # its original bytes; a missing or inaccessible pin is not a success.
+        if row.get("ref") != row["commit"]:
+            return True
+        key = (source[0], row["commit"], source[1])
+        if key not in historical:
+            try:
+                historical[key] = ghi.remote_file(key[0], key[2], key[1], timeout=timeout)
+            except (ghi.Error, ValueError) as exc:
+                historical[key] = getattr(exc, "code", str(exc))
+        proof = historical[key]
+        if isinstance(proof, str):
+            errors.append({"repository": consumer, "detail": "pinned_source_unverified",
+                           "destination": dest, "source": row["source"], "reason": proof})
+        elif (proof["commit"], proof["blob_sha"], proof["sha256"], blobs.get((consumer, dest))) != (
+                row["commit"], row["blob_sha"], row["sha256"], row["blob_sha"]):
+            errors.append({"repository": consumer, "detail": "pinned_source_identity_mismatch",
+                           "destination": dest, "source": row["source"]})
+        return False
 
     stuck = [{"repository": consumer, "destination": dest, "source": f"{row['repository']}:{row['source']}"}
-             for consumer, entries in sorted(locks.items()) for dest, row in sorted(entries.items()) if lost(row)]
+             for consumer, entries in sorted(locks.items()) for dest, row in sorted(entries.items())
+             if lost(consumer, dest, row)]
     gone = {(s["repository"], s["destination"]) for s in stuck}
     holders = {}
     for rows in copies.values():
