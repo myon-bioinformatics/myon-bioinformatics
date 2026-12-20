@@ -5,12 +5,12 @@ requires-python = ">=3.12"
 [[package]]
 name = "blueprobe"
 version = "0.1.0"
-source = { git = "https://github.com/myon-bioinformatics/BlueProbe?rev=main#5f4c438b488317af22ebbf19fb9e862fc184242e" }
+source = { git = "https://github.com/myon-bioinformatics/BlueProbe?rev=main#e0b2dee110fc8ef0dd04f1c4c2016d5783389558" }
 
 [[package]]
 name = "browsertestkit"
 version = "0.1.0"
-source = { git = "https://github.com/myon-bioinformatics/BrowserTestKit?rev=main#89504b253a795c5cd5033d91d4e33cc6c7289f57" }
+source = { git = "https://github.com/myon-bioinformatics/BrowserTestKit?rev=main#43547a7d1bcd192cb4fc4f5933c66b8d3feec17f" }
 
 [[package]]
 name = "colorama"
@@ -225,7 +225,7 @@ wheels = [
 [[package]]
 name = "pysaiyanweboo"
 version = "0.1.0"
-source = { git = "https://github.com/myon-bioinformatics/PySaiyanWeBoo?rev=main#c574a412631f12fc9b2e2c9073132970b23489da" }
+source = { git = "https://github.com/myon-bioinformatics/PySaiyanWeBoo?rev=main#e0d3116d4b5132715b07c686616d65ed3f814602" }
 
 [[package]]
 name = "pytest"

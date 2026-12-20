@@ -1,7 +1,8 @@
 """Bounded, namespace-preserving XML structure interchange (not RDF semantics).
 
 The JSON tree preserves qualified names, namespace declarations, attributes,
-ordered children and mixed text. It is not a byte-preserving XML archive.
+ordered children and mixed text, as JSON (to-json) or as a TOON original (to-toon).
+It is not a byte-preserving XML archive.
 """
 from __future__ import annotations
 
@@ -1544,9 +1545,9 @@ def main(argv=None):
     from ironlib.ironmate_cli import ToolParser, guard
 
     parser = ToolParser(prog="ironmate.py xml", tool="ironmate.py xml", description=__doc__)
-    parser.add_argument("mode", choices=("extract", "edit", "diff", "to-json", "from-json", "to-nested", "from-nested", "profile", "inventory", "inspect-package", "mathml"))
+    parser.add_argument("mode", choices=("extract", "edit", "diff", "to-json", "from-json", "to-toon", "from-toon", "to-nested", "from-nested", "profile", "inventory", "inspect-package", "mathml"))
     parser.add_argument("source", help="input file or - for stdin")
-    parser.add_argument("--part", help="exact XML member of a package (not from-json, from-nested or mathml)")
+    parser.add_argument("--part", help="exact XML member of a package (not from-json, from-toon, from-nested or mathml)")
     parser.add_argument("--package-format", choices=("ooxml", "odf", "epub"),
                         help="package family for --part (default: ooxml)")
     parser.add_argument("--external-doctype", help="profile only: expected root of an inert external DTD")
@@ -1604,14 +1605,14 @@ def main(argv=None):
                 raise ValueError("inspect-package requires an OOXML package file without --part")
             raw = None
         elif args.part is not None:
-            if args.mode in ("from-json", "from-nested", "mathml") or args.source == "-":
+            if args.mode in ("from-json", "from-toon", "from-nested", "mathml") or args.source == "-":
                 raise ValueError("--part requires a package file and an XML operation")
             raw = read_xml_package_part(args.source, args.part, package_format=package_format)
         else:
             if args.mode == "extract":
                 raise ValueError("extract requires --part")
             limit = (64 * 1024 if args.mode == "mathml" else
-                     MAX_JSON_BYTES if args.mode == "from-json" else MAX_XML_BYTES)
+                     MAX_JSON_BYTES if args.mode in ("from-json", "from-toon") else MAX_XML_BYTES)
             if args.source == "-":
                 raw = sys.stdin.buffer.read(limit + 1)
             else:
@@ -1645,6 +1646,13 @@ def main(argv=None):
             result = xml_to_nested(raw).encode("utf-8")
         elif args.mode == "from-nested":
             result = nested_to_xml(raw.decode("utf-8"))
+        elif args.mode in ("to-toon", "from-toon"):
+            # 📜 The same ordered tree as to-json/from-json, written as a TOON original; structure_to_xml
+            # reparses and refuses a tree that would not come back unchanged, so only round-trippable XML is written.
+            from ironlib.json_structure import dump_toon, parse_toon
+
+            result = (dump_toon(xml_to_structure(raw)).encode("utf-8") if args.mode == "to-toon"
+                      else structure_to_xml(parse_toon(raw)))
         elif args.mode in ("mathml", "from-json"):
             from ironlib.json_structure import parse_json
 
