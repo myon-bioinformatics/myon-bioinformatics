@@ -11,7 +11,10 @@ def select_layout():
     import json
     import os
     import re
+    require_id = os.environ.get("REQUIRE_ARTIFACT_ID") == "true"
     if os.environ.get("LOG_ONLY") == "true":
+        if require_id:
+            raise SystemExit("log-only cannot select a raw artifact ID")
         try:
             empty = json.loads(os.environ.get("EXPECTED_REPORTS", "")) == []
         except (TypeError, ValueError):
@@ -29,8 +32,18 @@ def select_layout():
             name = ""
     except (ValueError, TypeError):
         name = ""
+    artifact_id = os.environ.get("RAW_ARTIFACT_ID", "")
+    if require_id:
+        # The pinned action converts IDs to JavaScript numbers. Reject lists,
+        # partial numeric strings, unsafe integers and ambiguous layouts.
+        if (not name or not re.fullmatch(r"[1-9][0-9]{0,15}", artifact_id)
+                or int(artifact_id) > 2**53 - 1
+                or any(not isinstance(path, str) or "/" not in path for path in paths)):
+            raise SystemExit("exact selection requires one valid artifact ID and one artifact layout")
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
         output.write("single_artifact=" + name + "\n")
+        if require_id:
+            output.write("artifact_id=" + artifact_id + "\n")
 
 
 def import_reports():
@@ -102,7 +115,15 @@ def import_reports():
     investigation_reports = []
     has_failures = False
     report_root = Path("reports").absolute()
-    for path in itertools.islice(Path("reports").rglob("*.xml"), 101):
+    require_id = os.environ.get("REQUIRE_ARTIFACT_ID") == "true"
+    selected_id = os.environ.get("SELECTED_ARTIFACT_ID") or None
+    exact_failed = require_id and (not selected_id or os.environ.get("RAW_DOWNLOAD_OUTCOME") != "success")
+    if require_id:
+        summary["selected_artifact_id"] = None if exact_failed else selected_id
+    # A digest mismatch may leave extracted files behind. Never import them
+    # in exact-ID mode, and never replace a missing ID with a name match.
+    paths = () if exact_failed else Path("reports").rglob("*.xml")
+    for path in itertools.islice(paths, 101):
         count += 1
         if count > 100:
             summary["complete"] = False
@@ -163,7 +184,7 @@ def import_reports():
         if total_bytes > 20_000_000:
             break
     if not count:
-        summary.update(complete=False, error="no_reports")
+        summary.update(complete=False, error="exact_artifact_download_failed" if exact_failed else "no_reports")
     summary["missing_reports"] = sorted(set(expected) - valid)
     summary["unexpected_reports"] = unexpected
     if summary["missing_reports"]:
@@ -184,6 +205,8 @@ def import_reports():
               "complete": timing_complete, "provider_available": junit_timing is not None,
               "collection_complete": summary["complete"], "reports": timing_rows,
               "errors": timing_errors, "missing_reports": summary["missing_reports"]}
+    if require_id:
+        timing["selected_artifact_id"] = summary["selected_artifact_id"]
     (output / "timing.json").write_text(json.dumps(timing, sort_keys=True, indent=2, allow_nan=False),
                                         encoding="utf-8")
     if os.environ.get("GITHUB_OUTPUT"):
