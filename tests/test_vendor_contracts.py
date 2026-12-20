@@ -7,6 +7,7 @@ import json
 import subprocess
 import sys
 import unittest
+from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError
@@ -88,6 +89,75 @@ dependencies = []
 py-modules = ["xprobe"]
 """
 ENV = dispatch.Env((3, 12, 0), False, False, True, 26)
+
+class VendorDispatchTransportTests(unittest.TestCase):
+    class Response(BytesIO):
+        status = 200
+
+    def test_get_recovers_connection_reset_and_wrapped_timeout(self):
+        for error in (ConnectionResetError(104, "Connection reset by peer"),
+                      dispatch.URLError(TimeoutError("temporary timeout"))):
+            with self.subTest(error=error), patch.object(dispatch, "urlopen",
+                    side_effect=[error, self.Response(b"verified")]) as fetch, \
+                    patch.object(dispatch.time, "sleep") as sleep:
+                self.assertEqual(dispatch.http_get("https://example.invalid/source"), (200, b"verified"))
+                self.assertEqual(fetch.call_count, 2)
+                self.assertEqual(fetch.call_args_list[0], fetch.call_args_list[1])
+                sleep.assert_called_once_with(1)
+
+    def test_get_recovers_response_read_reset(self):
+        class Broken(self.Response):
+            def read(self, *args):
+                raise ConnectionResetError(104, "Connection reset by peer")
+        with patch.object(dispatch, "urlopen",
+                side_effect=[Broken(), self.Response(b"complete")]) as fetch, \
+                patch.object(dispatch.time, "sleep"):
+            self.assertEqual(dispatch.http_get("https://example.invalid/source"), (200, b"complete"))
+            self.assertEqual(fetch.call_count, 2)
+
+    def test_get_retries_transient_http_but_preserves_final_status(self):
+        url = "https://example.invalid/source"
+        def unavailable():
+            return HTTPError(url, 503, "temporary", None, BytesIO(b"unavailable"))
+        for outcomes, expected, calls in (
+            ([unavailable(), self.Response(b"ok")], (200, b"ok"), 2),
+            ([unavailable(), unavailable(), unavailable()], (503, b"unavailable"), 3),
+        ):
+            with self.subTest(calls=calls), patch.object(dispatch, "urlopen",
+                    side_effect=outcomes) as fetch, patch.object(dispatch.time, "sleep") as sleep:
+                self.assertEqual(dispatch.http_get(url), expected)
+                self.assertEqual(fetch.call_count, calls)
+                self.assertEqual([c.args[0] for c in sleep.call_args_list], [1, 2][:calls-1])
+
+    def test_get_rejects_persistent_transport_and_does_not_retry_access_or_limits(self):
+        url = "https://example.invalid/source"
+        reset = ConnectionResetError(104, "Connection reset by peer")
+        with patch.object(dispatch, "urlopen", side_effect=reset) as fetch, \
+                patch.object(dispatch.time, "sleep") as sleep:
+            with self.assertRaises(ConnectionResetError):
+                dispatch.http_get(url)
+            self.assertEqual(fetch.call_count, 3)
+            self.assertEqual([c.args[0] for c in sleep.call_args_list], [1, 2])
+        for status in (400, 403, 404, 429):
+            with self.subTest(status=status), patch.object(dispatch, "urlopen", side_effect=
+                    HTTPError(url, status, "client error", None, BytesIO(b"unchanged"))) as fetch, \
+                    patch.object(dispatch.time, "sleep") as sleep:
+                self.assertEqual(dispatch.http_get(url), (status, b"unchanged"))
+                fetch.assert_called_once()
+                sleep.assert_not_called()
+        with patch.object(dispatch, "urlopen", side_effect=dispatch.URLError("certificate invalid")) as fetch, \
+                patch.object(dispatch.time, "sleep") as sleep:
+            with self.assertRaises(dispatch.URLError):
+                dispatch.http_get(url)
+            fetch.assert_called_once()
+            sleep.assert_not_called()
+        with patch.object(dispatch, "MAX_BYTES", 2), patch.object(dispatch, "urlopen",
+                return_value=self.Response(b"too large")) as fetch, patch.object(dispatch.time, "sleep") as sleep:
+            with self.assertRaisesRegex(RuntimeError, "response exceeds byte limit"):
+                dispatch.http_get(url)
+            fetch.assert_called_once()
+            sleep.assert_not_called()
+
 
 class VendorCICheckoutTests(unittest.TestCase):
     def test_verified_checkout_and_runtime(self):

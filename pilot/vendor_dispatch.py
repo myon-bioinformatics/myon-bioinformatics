@@ -19,7 +19,7 @@ are printed, not stored. ``vendor.lock.json`` stays the enrolled digest record.
 """
 from __future__ import annotations
 
-import argparse, hashlib, json, os, re, shutil, subprocess, sys, tempfile
+import argparse, hashlib, json, os, re, shutil, subprocess, sys, tempfile, time
 from pathlib import Path; from typing import NamedTuple; from urllib.error import HTTPError, URLError; from urllib.parse import quote; from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -127,16 +127,31 @@ def raw_url(repository, sha, source):
 
 def http_get(url):
     request = Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/vnd.github+json"})
-    try:
-        with urlopen(request, timeout=30) as response:
-            data = response.read(MAX_BYTES + 1)
-            status = response.status
-    except HTTPError as error:
-        data = error.read(MAX_BYTES + 1)
-        status = error.code
-    if len(data) > MAX_BYTES:
-        raise RuntimeError("response exceeds byte limit")
-    return status, data
+    # Standalone driver: child CI can sparse-checkout this file alone.
+    # Retry only transient GET transport/server failures, not access or validation errors.
+    for attempt, delay in enumerate((0, 1, 2), start=1):
+        if delay:
+            time.sleep(delay)
+        try:
+            try:
+                with urlopen(request, timeout=30) as response:
+                    data = response.read(MAX_BYTES + 1)
+                    status = response.status
+            except HTTPError as error:
+                with error:
+                    data = error.read(MAX_BYTES + 1)
+                    status = error.code
+        except (ConnectionError, TimeoutError, URLError) as error:
+            reason = error.reason if isinstance(error, URLError) else error
+            if attempt == 3 or not isinstance(reason, (ConnectionError, TimeoutError)):
+                raise
+            print(f"vendor dispatch GET retry {attempt}/3: {type(reason).__name__}", file=sys.stderr)
+            continue
+        if len(data) > MAX_BYTES:
+            raise RuntimeError("response exceeds byte limit")
+        if status not in (500, 502, 503, 504) or attempt == 3:
+            return status, data
+        print(f"vendor dispatch GET retry {attempt}/3: HTTP {status}", file=sys.stderr)
 
 
 def _python_satisfies(specifier, version):
