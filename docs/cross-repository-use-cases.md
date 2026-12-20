@@ -64,6 +64,21 @@ The merged trees match the trees of the independently reviewed heads. After merg
 
 After #131, parent main received an automatic update touching only 2 statistics image files, [94218fa](https://github.com/myon-bioinformatics/myon-bioinformatics/commit/94218fa5c4f0f2585fbd306435545a00ba5766f8). This verification record is based on the tree after that update and keeps the image update. For Aoi and Flutter, main and unresolved review threads were also rechecked right before merging.
 
+## Wave Record Lab (Portfolio #608)
+
+[Portfolio #608](https://github.com/myon-bioinformatics/myon-bioinformatics.github.io/issues/608) の設計を、2026-10-21 の実測23件とは別に記す。以下は提案上の書き込み所有者であり、実装・公開の実証ではない。
+
+| 契約 | 所有者 | 責務 |
+| --- | --- | --- |
+| `wave.observation/1` | FFSS | 物理時刻、状態遷移、観測点 |
+| `audio.sonification/1` | SSIS | 可聴時刻、周波数解析と音への変換 |
+| `wave.topology/1` | ONTO | 接続関係のみ |
+| `render.curve/1` | DRAgoWing | 渡された座標・曲線の描画 |
+| `render.frames/1` | ascii_artist | 順序・強調・表示時間。物理時刻は持たない |
+| `bundle.manifest/1` | PSWB | 参照を束ねて表示 |
+
+下流は `id` と `sha256` で参照し、再計算・欠損補完はしない。Aoiの統合条件は軸の独立、表示時間の境界と総和、描画値と欠損の保持、参照の一致、同じ入力から同じ出力を再現できること。
+
 ## Machine-readable observations
 
 One TOON document (`cross-repository-use-cases/1`), the data model of the former `cross-repository-use-cases.json`: read with `parse_toon` and write with `dump_toon` from the locked Ironmate `vendor/json_structure.py`.

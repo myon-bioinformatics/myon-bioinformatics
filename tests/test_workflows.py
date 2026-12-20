@@ -2264,6 +2264,7 @@ def test_consolidated_document_changes_trigger_existing_checks():
     for name, required in (
         ("ci.yml", {"docs/cross-repository-use-cases.md", "docs/tooling-policy.md"}),
         ("npm-git-package.yml", {"docs/tooling-policy.md"}),
+        ("pages.yml", {"docs/audit-pages.md"}),
     ):
         workflow = yaml.load((ROOT / ".github/workflows" / name).read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
         triggers = workflow["on"]
