@@ -1535,8 +1535,6 @@ def test_pages_parent_checkout_is_only_for_the_cache_helper():
 
 def test_parent_audit_dashboard_does_not_render_a_guide_page():
     doc = yaml.safe_load((ROOT / ".github/workflows/pages.yml").read_text(encoding="utf-8"))
-    for event in ("pull_request", "push"):
-        assert "docs/audit-pages.md" in doc["on"][event]["paths"]
     deploy = doc["jobs"]["deploy"]
     assert deploy["uses"] == "./.github/workflows/reusable-pages-static.yml"
     assert deploy["with"] == {"artifact_path": "site/dist", "build": "uv run --locked --only-group pages python scripts/build_audit_pages.py"}
@@ -2266,6 +2264,7 @@ def test_consolidated_document_changes_trigger_existing_checks():
     for name, required in (
         ("ci.yml", {"docs/cross-repository-use-cases.md", "docs/tooling-policy.md"}),
         ("npm-git-package.yml", {"docs/tooling-policy.md"}),
+        ("pages.yml", {"docs/audit-pages.md"}),
     ):
         workflow = yaml.load((ROOT / ".github/workflows" / name).read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
         triggers = workflow["on"]
