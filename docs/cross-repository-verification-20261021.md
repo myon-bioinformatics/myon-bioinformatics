@@ -1,6 +1,6 @@
 # Remaining repository reuse verification, 2026-10-21
 
-This supplements [the 23-role inventory](cross-repository-use-cases.json). Two
+This supplements [the 23-role inventory](cross-repository-use-cases.md#machine-readable-observations). Two
 separate read-only reviewer agents checked existing connections; implementations
 were made separately and independently reviewed. Tests are focused selections,
 not a claim that every repository command or live service was exercised.

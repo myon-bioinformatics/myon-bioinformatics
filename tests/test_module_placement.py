@@ -99,10 +99,37 @@ def test_cli_reports_checked_repo_and_missing_repo(tmp_path):
     assert proc.returncode == 1 and "missing checkout" in proc.stdout
 
 
+def _use_cases():
+    """The one ```toon fence of the use-case Markdown, read through the locked Ironmate parse_toon."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    from repo_cli import load_cli_args
+    load = load_cli_args().load_vendored
+    markdown = load("myon_bioinformatics_markdown", ROOT / "vendor/markdown.py")
+    toon = load("myon_bioinformatics_json_structure", ROOT / "vendor/json_structure.py")
+    prose = (ROOT / "docs/cross-repository-use-cases.md").read_text(encoding="utf-8")
+    blocks = [block["code"] for block in markdown.extract_code_blocks(prose) if block["language"] == "toon"]
+    assert len(blocks) == 1
+    return prose, blocks[0], toon
+
+
+def test_use_cases_are_one_lossless_toon_document():
+    """23 entries, the union of 22 keys and the four top-level fields read back unchanged."""
+    _prose, block, toon = _use_cases()
+    data = toon.parse_toon(block)
+    assert list(data) == ["schema", "observed_date", "scope", "entries", "verification_scope"]
+    assert data["schema"] == "cross-repository-use-cases/1"
+    assert len(data["entries"]) == 23
+    assert len({row["repository"] for row in data["entries"]}) == 23
+    assert len(set().union(*data["entries"])) == 22
+    assert toon.parse_toon(toon.dump_toon(data)) == data
+    assert toon.dump_toon(data) == block + "\n"
+    assert not (ROOT / "docs/cross-repository-use-cases.json").exists()
+
+
 def test_quer_yu_use_case_retires_missing_cache_share_entrypoint():
     """The historical inventory keeps evidence, but advertises the current CLI."""
-    source = ROOT / "docs/cross-repository-use-cases.json"
-    data = json.loads(source.read_text(encoding="utf-8"))
+    prose, block, toon = _use_cases()
+    data = toon.parse_toon(block)
     items = [row for row in data["entries"]
              if row["repository"] == "myon-bioinformatics/QueRyu"]
     assert len(items) == 1
@@ -113,7 +140,5 @@ def test_quer_yu_use_case_retires_missing_cache_share_entrypoint():
     assert item["entrypoint_source_sha"] == "22fee9ced062c723dc717053f60c6a6c002ff9a2"
     assert data["observed_date"] == "2026-10-21"
     assert item["observed_head"] != item["entrypoint_source_sha"]
-    prose = (ROOT / "docs/cross-repository-use-cases.md").read_text(encoding="utf-8")
     assert "`" + expected + "`" in prose
     assert "cache_share.py" not in prose
-    assert "cache_share.py" not in source.read_text(encoding="utf-8")
