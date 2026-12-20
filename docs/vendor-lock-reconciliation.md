@@ -117,6 +117,11 @@ The parent CI proves the read-only reconciliation, not candidate compatibility.
 Any candidate promotion must go through a separately reviewed child PR and
 its actual lock/materialization/pytest or platform CI.
 
+## Portfolio lock observation (2026-12-20)
+
+[Portfolio `d217b1d`](https://github.com/myon-bioinformatics/myon-bioinformatics.github.io/commit/d217b1dfe3fa68a6a570276a180cdc8d5ce707fc) での固定版の観測。[vendor.lock.json](https://github.com/myon-bioinformatics/myon-bioinformatics.github.io/blob/d217b1dfe3fa68a6a570276a180cdc8d5ce707fc/vendor.lock.json) のDRAW描画本体は `6baf4816` で、#262の `74d7119` を含む。別のファイルは `fa4c8c00` に残るため、全ファイルが旧版という意味ではない。
+PSWBの `LICENSE` は `a29a40ad`、[pswb-assets.lock.json](https://github.com/myon-bioinformatics/myon-bioinformatics.github.io/blob/d217b1dfe3fa68a6a570276a180cdc8d5ce707fc/pswb-assets.lock.json) の生成元は `c1106bce`。別の対象なので、SHAの不一致だけでは採用品の不整合と判定しない。ここではロック記録と履歴だけを照合し、全採用バイトの再検証、差し替えは行っていない。
+
 ## Downstream contract and limitations
 
 Reports carry exact `consumer`, `lock_path`, resolved `commit`,

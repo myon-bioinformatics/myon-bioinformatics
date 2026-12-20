@@ -346,6 +346,17 @@ mainへの包含、固定mainのvendor-consumers.jsonと各main lockのsource/de
 新規の共通UI、PSWB変更、依存・vendor pin・公開設定変更は不要。
 
 
+## Portfolio監査の引き継ぎ
+
+この節は [親 #690](https://github.com/myon-bioinformatics/myon-bioinformatics/issues/690) の監査索引。2026-12-20 の確認時点を記録し、現行サイトの全項目を再検査したという意味ではない。
+
+| 範囲 | 確認した記録 | 継続する場所 |
+| --- | --- | --- |
+| HTML・アクセシビリティ | [Portfolio #616](https://github.com/myon-bioinformatics/myon-bioinformatics.github.io/issues/616) は終了。HTML属性のインラインイベント69件は、スクリプト内の代入を拾った誤検出と[訂正](https://github.com/myon-bioinformatics/myon-bioinformatics.github.io/issues/616#issuecomment-7865321447)されている。 | 言語混在・画像の実表示などは [Portfolio #627](https://github.com/myon-bioinformatics/myon-bioinformatics.github.io/issues/627)。 |
+| メタタグ・重複CSS | [Portfolio #624](https://github.com/myon-bioinformatics/myon-bioinformatics.github.io/pull/624) はトップと `/tools/` のメタタグを追加。 [#621の終了記録](https://github.com/myon-bioinformatics/myon-bioinformatics.github.io/issues/621#issuecomment-7866788126)では、非推奨 `align=` は誤検出、重複CSSは削減されたが `!important` がゼロになったわけではない。 | 29プロジェクト共通テンプレートのメタタグは別範囲。 |
+| Wave Record Lab | [Portfolio #608](https://github.com/myon-bioinformatics/myon-bioinformatics.github.io/issues/608) の6契約は設計段階。Aoiによる統合実証とは区別する。 | [横断ユースケース](cross-repository-use-cases.md#wave-record-lab-portfolio-608)。 |
+| 固定版 | ファイル単位のロックと生成資産のロックは区別する。 | [Portfolioの固定版記録](vendor-lock-reconciliation.md#portfolio-lock-observation-2026-12-20)。 |
+
 ## 単一の継続監査入口
 
 `write_workspace` が `index.html` に 🛰️ 継続監査を直接書く。旧ページ名（`workspace.html`・`evidence.html`・
