@@ -1,5 +1,6 @@
 """Execute the actual reusable-workflow importer against local artifacts."""
 import importlib.util
+import hashlib
 import json, os, shutil, sys
 from pathlib import Path
 import pytest
@@ -169,6 +170,7 @@ def test_malformed_and_oversized_are_not_silent(tmp_path):
     result, summary, cases = run_collection(tmp_path, {'a.xml': b'not XML secret', 'b.xml': b'x' * 4_000_001})
     assert result.returncode == 1 and not summary['complete'] and cases == []
     assert all(not row['measured'] for row in summary['reports'])
+    assert all("collected_sha256" not in row for row in summary["reports"])
     assert 'secret' not in json.dumps(summary)
 
 
@@ -266,6 +268,25 @@ def test_successful_reports_do_not_request_investigator(tmp_path):
     assert outputs['has_failures'] == 'false'
 
 
+def test_collected_digest_binds_exact_bytes_not_path_or_parsed_values(tmp_path):
+    original = b'<testsuite><testcase name="ok" time="2.5"/></testsuite>'
+    digests = []
+    ids = []
+    for i, raw in enumerate((original, original + b'\n')):
+        folder = tmp_path / str(i)
+        folder.mkdir()
+        result, summary, cases = run_collection(folder, {"job/a.xml": raw}, trace_parse=True)
+        assert result.returncode == 0 and summary["complete"] and cases == []
+        row = summary["reports"][0]
+        assert row["collected_sha256"] == hashlib.sha256(raw).hexdigest()
+        assert json.loads((folder / "parse-observation.json").read_text()) == {
+            "parses": 1, "same_root": [True],
+        }
+        digests.append(row["collected_sha256"])
+        ids.append(row["report_id"])
+    assert ids[0] == ids[1] and digests[0] != digests[1]
+
+
 def test_timing_provider_unavailable_does_not_change_failure_identity(tmp_path):
     result, summary, cases = run_collection(tmp_path, {
         "job/a.xml": b'<testsuite><testcase name="ok" time="2.5"/></testsuite>',
@@ -316,6 +337,9 @@ def test_partial_rerun_does_not_attest_producer_attempt(tmp_path, monkeypatch):
     assert timing["run_id"] == "77" and timing["collection_attempt"] == "2"
     assert timing["complete"] and timing["producer_attempts_verified"] is False
     assert "attempt" not in timing
+    assert {row["report_id"]: row["collected_sha256"] for row in timing["reports"]} == {
+        row["report_id"]: row["collected_sha256"] for row in collection["reports"]
+    }
     assert sorted((row["case_seconds"], row["producer_attempt"]) for row in timing["reports"]) == [
         (1.0, None), (2.0, None),
     ]
