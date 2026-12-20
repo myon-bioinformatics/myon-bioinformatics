@@ -38,6 +38,7 @@ on:
       - tools/fleet_records.py
       - tools/format-lab/**
       - site/**
+      - docs/audit-pages.md
       - tests/test_audit_pages.py
       - tests/test_workflows.py
       - tests/test_pages_guide_cache.py
