@@ -2314,7 +2314,7 @@ def run_parent_child_ci(registry, document, *, parent_root=".", remotes=None, to
             autofix_audit_document = validate_child_heads({
                 "schema": CHILD_HEADS_SCHEMA, "ref": ref, "heads": autofix_heads,
             })
-        autofix_audit_blocked, _, _ = _baseline_audit_blocked(
+        autofix_audit_blocked, candidate_templates, candidate_files = _baseline_audit_blocked(
             registry,
             autofix_audit_document,
             drift_candidates,
@@ -2339,6 +2339,12 @@ def run_parent_child_ci(registry, document, *, parent_root=".", remotes=None, to
             token,
             parent_root=parent_root,
         )
+        autofix_result["candidate_audit_failures"] = [
+            {**row, "sha": autofix_audit_document["heads"][row["repository"]]["sha"], "kind": kind}
+            for kind, failures in (("workflow_template", candidate_templates["failures"]),
+                                   ("adopted_child_files", candidate_files["failures"]))
+            for row in failures
+        ]
         autofix_result["heads_refresh_skipped"] = refresh_plan["skipped"]
         autofix_result["heads_dropped_unmonitored_count"] = heads_dropped_unmonitored_count
     drift_failures = len(drift) + len(missing_heads) + len(extra_heads)

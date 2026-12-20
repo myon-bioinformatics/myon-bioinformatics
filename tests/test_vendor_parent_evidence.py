@@ -481,6 +481,12 @@ def test_autofix_keeps_old_head_when_audit_fails(tmp_path, monkeypatch):
     assert captured['heads'][NAME]['sha'] == SHA
     assert any(row['reason'] == 'adopted_baseline_audit_failure'
                for row in report['heads_refresh_skipped'])
+    assert report['adopted_child_files']['failures'] == []
+    failures = report['autofix']['candidate_audit_failures']
+    assert len(failures) == 1
+    assert failures[0]['repository'] == NAME and failures[0]['sha'] == NEW
+    assert failures[0]['kind'] == 'adopted_child_files'
+    assert sync.PUBLIC_GIT_FETCH_ERROR in failures[0]['message']
 
 
 def test_autofix_records_new_head_after_child_fixes_main(tmp_path, monkeypatch):
@@ -601,6 +607,7 @@ def test_autofix_refreshes_head_when_vendor_child_ci_removed(tmp_path, monkeypat
                                       skip_source_diff=True, autofix=True, token='fixture')
     assert captured['heads'][NAME]['sha'] == NEW
     assert not any(row.get('reason') == 'workflow_removed' for row in report['heads_refresh_skipped'])
+    assert report['autofix']['candidate_audit_failures'] == []
 
 
 @pytest.mark.parametrize('fault', [None, 'file', 'both'])
