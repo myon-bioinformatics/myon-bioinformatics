@@ -70,6 +70,17 @@ artifact survives a multi-artifact expectation, its flattened paths cannot
 satisfy the expected set and collection remains incomplete; no artifact identity
 is guessed from filenames.
 
+A single-artifact producer may pass its existing upload action `artifact-id`
+output and set `require-artifact-id: true`. The shared collector test lane uses
+this mode. A missing, malformed or unavailable ID fails closed without falling
+back to name/pattern; a failed or digest-mismatched download is not imported,
+even if extraction left XML behind. A successful selection records
+`selected_artifact_id` in collection and timing evidence. This is selection
+metadata, not proof of the producer attempt or environment. The pinned download
+action lists latest artifacts; an older ID not returned by the action remains
+unavailable rather than being substituted. Existing name-based callers are
+unchanged.
+
 The collector obtains xprobe and Ironmate's XML parser from explicitly pinned,
 verified provider revisions. It parses each bounded report once with Ironmate
 and passes the resulting ElementTree to xprobe, routing and optional timing.

@@ -261,6 +261,33 @@ def test_artifact_layout_uses_exact_name_only_for_one_artifact(tmp_path, expecte
     assert output.read_text() == 'single_artifact=' + name + '\n'
 
 
+@pytest.mark.parametrize('outcome', ['failure', 'skipped', ''])
+def test_exact_artifact_failed_download_does_not_import_extracted_xml(tmp_path, monkeypatch, outcome):
+    monkeypatch.setenv('REQUIRE_ARTIFACT_ID', 'true')
+    monkeypatch.setenv('SELECTED_ARTIFACT_ID', '123')
+    monkeypatch.setenv('RAW_DOWNLOAD_OUTCOME', outcome)
+    result, summary, cases = run_collection(
+        tmp_path, {'job/a.xml': b'<testsuite><testcase name="bad"><failure/></testcase></testsuite>'})
+    assert result.returncode == 1 and not summary['complete']
+    assert summary['error'] == 'exact_artifact_download_failed'
+    assert summary['selected_artifact_id'] is None
+    assert summary['missing_reports'] == ['job/a.xml']
+    assert not cases and not summary['reports']
+
+
+def test_exact_artifact_success_does_not_attest_producer_attempt(tmp_path, monkeypatch):
+    monkeypatch.setenv('REQUIRE_ARTIFACT_ID', 'true')
+    monkeypatch.setenv('SELECTED_ARTIFACT_ID', '123')
+    monkeypatch.setenv('RAW_DOWNLOAD_OUTCOME', 'success')
+    result, summary, _ = run_collection(
+        tmp_path, {'job/a.xml': b'<testsuite><testcase name="ok"/></testsuite>'})
+    assert result.returncode == 0 and summary['complete']
+    assert summary['selected_artifact_id'] == '123'
+    timing = json.loads((tmp_path / 'identity/timing.json').read_text())
+    assert timing['selected_artifact_id'] == '123'
+    assert timing['producer_attempts_verified'] is False
+
+
 def test_successful_reports_do_not_request_investigator(tmp_path):
     result, summary, _ = run_collection(tmp_path, {'job/a.xml': b'<testsuite><testcase name="ok"/></testsuite>'})
     outputs = investigation_outputs(tmp_path)

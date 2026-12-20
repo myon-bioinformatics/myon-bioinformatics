@@ -93,6 +93,46 @@ class SharedHandoffContract(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(output.read_text(encoding="utf-8"), "single_artifact=" + expected + "\n")
 
+    def test_exact_artifact_layout_rejects_missing_invalid_or_ambiguous_id(self):
+        cases = (
+            ("123", '["one/a.xml"]', True),
+            ("9007199254740991", '["one/a.xml","one/b.xml"]', True),
+            ("", '["one/a.xml"]', False),
+            ("0", '["one/a.xml"]', False),
+            ("123,456", '["one/a.xml"]', False),
+            ("123suffix", '["one/a.xml"]', False),
+            ("9007199254740992", '["one/a.xml"]', False),
+            ("123", '["one/a.xml","two/b.xml"]', False),
+            ("123", '["../a.xml"]', False),
+        )
+        for artifact_id, expected, valid in cases:
+            with self.subTest(artifact_id=artifact_id, expected=expected), tempfile.TemporaryDirectory() as folder:
+                output = Path(folder) / "outputs"
+                env = {**os.environ, "EXPECTED_REPORTS": expected, "GITHUB_OUTPUT": str(output),
+                       "REQUIRE_ARTIFACT_ID": "true", "RAW_ARTIFACT_ID": artifact_id}
+                result = subprocess.run(
+                    [sys.executable, "-S", str(DISPATCHER), "select-layout"],
+                    cwd=folder, env=env, capture_output=True, text=True, check=False, timeout=10,
+                )
+                self.assertEqual(result.returncode == 0, valid, result.stderr)
+                if valid:
+                    self.assertEqual(output.read_text(encoding="utf-8"),
+                                     "single_artifact=one\nartifact_id=" + artifact_id + "\n")
+                else:
+                    self.assertFalse(output.exists())
+
+    def test_exact_artifact_download_is_exclusive_and_gated(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        download = workflow.split("      - name: Download raw reports\n", 1)[1].split("\n      - name: ", 1)[0]
+        self.assertIn("artifact-ids: ${{ steps.layout.outputs.artifact_id }}", download)
+        self.assertIn("name: ${{ steps.layout.outputs.artifact_id == '' &&", download)
+        self.assertIn("pattern: ${{ steps.layout.outputs.artifact_id == '' &&", download)
+        self.assertIn("digest-mismatch: error", download)
+        self.assertIn("RAW_DOWNLOAD_OUTCOME: ${{ steps.raw_download.outcome }}", workflow)
+        lane = (ROOT / ".github/workflows/junit-collector-test.yml").read_text(encoding="utf-8")
+        self.assertIn("artifact-id: ${{ needs.test.outputs.junit-artifact-id }}", lane)
+        self.assertIn("require-artifact-id: true", lane)
+
     def test_log_only_requires_no_expected_xml_and_an_actual_failed_producer(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("if: ${{ !cancelled() && (!inputs.log-only || inputs.producer-failed) }}", workflow)
