@@ -753,6 +753,154 @@
           }
         }
       }
+    },
+    {
+      "sha": "85d5bf15a6b45577eeb36021971f8d3f9ef40716",
+      "command": "C004 vacuum real integration (Python 3.12) / verify-c004",
+      "result": "12 required cases verified, 16 tests and 102 subtests passed after #499; no inference for new provider revisions.",
+      "facts": [
+        "Aoi tree 5ac1a3c0339e608cde0cec3d8b936b64b2c75265; actual SSIS pin 0d3d1ccc67c897b3caf4545406d8d1d8ee9dff9e, FFSS 8f61e1a6a60f132b20b4b7730c32fc918e1eb14d, OnTautoLogy 235b2bb6075bf9361ed5949d23d654a563f4ddd9, TalkCompress 1c2428305a28609f58d61405929bc64d9412e634. SSIS and FFSS pins are older than the observed main.",
+        "Job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50586426724/job/156090663731",
+        "Original: https://github.com/myon-bioinformatics/Aoi/actions/runs/50586426724/artifacts/17350295226",
+        "JUnit: https://github.com/myon-bioinformatics/Aoi/actions/runs/50586426724/artifacts/17349414514",
+        "Independent archive inspection 2026-12-20 JST: 185161 bytes; SHA-256 and CRC match; 12 indexes, 92 payloads; embedded and standalone JUnit byte-identical, aggregate 118, no skips/errors/failures, 18.933 s. Expiry 2027-03-20T05:32:20Z.",
+        "81 archived states, max energy difference 4.440892098500626e-16 kJ/mol, gradient 2.4868995751603507e-14 kJ/(mol nm), final distance 2.8959170117470734e-08 nm, final energy 1.270095140171179e-13 kJ/mol. Scientific grid 53/53. No new simulation or full browser replay."
+      ],
+      "source": "https://github.com/myon-bioinformatics/Aoi/actions/runs/50586426724/attempts/1",
+      "receipt": {
+        "run_id": 50586426724,
+        "attempt": 1,
+        "artifact_run_id": 50586426724,
+        "artifact_attempt": 1,
+        "scope": "C004 vacuum real integration (Python 3.12)",
+        "artifact_scope": null,
+        "artifact_source_sha": "85d5bf15a6b45577eeb36021971f8d3f9ef40716",
+        "artifact_sha256": "6517683348456eb230f24b75e28c985125accb18993f594dad71c8a43e9d7e7d",
+        "checks": {
+          "source_sha": {
+            "status": "pass",
+            "detail": "All 12 indexes agree on Aoi commit/tree and external checkout identity; older provider pins explicit."
+          },
+          "scope": {
+            "status": "pass",
+            "detail": "Required 12 cases verified, no explicit artifact scope label; embedded and standalone JUnit match."
+          },
+          "regression": {
+            "status": "pass",
+            "detail": "16 tests, 102 subtests; scientific grid 53/53 without skips."
+          },
+          "analysis": {
+            "status": "pass",
+            "detail": "81 saved observations compared, not a new independent simulation."
+          },
+          "negative": {
+            "status": "pass",
+            "detail": "Required invalid-input, tamper and provenance regression passed."
+          },
+          "compression": {
+            "status": "pass",
+            "detail": "Actual regression passed; original/restored proposition bytes independently match. Restored input files not present in archive."
+          },
+          "frames": {
+            "status": "pass",
+            "detail": "Recorded frame and Etch regression passed; browser and ASCII unverified."
+          },
+          "run_relation": {
+            "status": "pass",
+            "detail": "Saved-run regression passed; mixed reason different_run."
+          },
+          "c004_same": {
+            "status": "pass",
+            "detail": "Archived energy-decrease verdict true."
+          },
+          "c004_other": {
+            "status": "pass",
+            "detail": "Mixed-run case reports different_run; required regression passed."
+          },
+          "artifact_hash": {
+            "status": "pass",
+            "detail": "Both ZIPs match GitHub digests and CRC; 92 indexed payloads match hashes and lengths."
+          },
+          "failure_evidence": {
+            "status": "unknown",
+            "detail": "Actual failed C004 run and retry retention unobserved."
+          }
+        }
+      }
+    },
+    {
+      "sha": "85d5bf15a6b45577eeb36021971f8d3f9ef40716",
+      "command": "C004 vacuum real integration (Python 3.15) / verify-c004",
+      "result": "12 required cases verified, 16 tests and 102 subtests passed after #499; no inference for new provider revisions.",
+      "facts": [
+        "Aoi tree 5ac1a3c0339e608cde0cec3d8b936b64b2c75265; actual SSIS pin 0d3d1ccc67c897b3caf4545406d8d1d8ee9dff9e, FFSS 8f61e1a6a60f132b20b4b7730c32fc918e1eb14d, OnTautoLogy 235b2bb6075bf9361ed5949d23d654a563f4ddd9, TalkCompress 1c2428305a28609f58d61405929bc64d9412e634. SSIS and FFSS pins are older than the observed main.",
+        "Job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50586426724/job/156090663703",
+        "Original: https://github.com/myon-bioinformatics/Aoi/actions/runs/50586426724/artifacts/17350021817",
+        "JUnit: https://github.com/myon-bioinformatics/Aoi/actions/runs/50586426724/artifacts/17350021811",
+        "Independent archive inspection 2026-12-20 JST: 185174 bytes; SHA-256 and CRC match; 12 indexes, 92 payloads; embedded and standalone JUnit byte-identical, aggregate 118, no skips/errors/failures, 26.224 s. Expiry 2027-03-20T05:32:20Z.",
+        "81 archived states, max energy difference 4.440892098500626e-16 kJ/mol, gradient 2.4868995751603507e-14 kJ/(mol nm), final distance 2.8959170117470734e-08 nm, final energy 1.270095140171179e-13 kJ/mol. Scientific grid 53/53. No new simulation or full browser replay."
+      ],
+      "source": "https://github.com/myon-bioinformatics/Aoi/actions/runs/50586426724/attempts/1",
+      "receipt": {
+        "run_id": 50586426724,
+        "attempt": 1,
+        "artifact_run_id": 50586426724,
+        "artifact_attempt": 1,
+        "scope": "C004 vacuum real integration (Python 3.15)",
+        "artifact_scope": null,
+        "artifact_source_sha": "85d5bf15a6b45577eeb36021971f8d3f9ef40716",
+        "artifact_sha256": "286a5ccda00554173816f9c63697eb63f7c3dbe435a620a1da744cbfca3b2254",
+        "checks": {
+          "source_sha": {
+            "status": "pass",
+            "detail": "All 12 indexes agree on Aoi commit/tree and external checkout identity; older provider pins explicit."
+          },
+          "scope": {
+            "status": "pass",
+            "detail": "Required 12 cases verified, no explicit artifact scope label; embedded and standalone JUnit match."
+          },
+          "regression": {
+            "status": "pass",
+            "detail": "16 tests, 102 subtests; scientific grid 53/53 without skips."
+          },
+          "analysis": {
+            "status": "pass",
+            "detail": "81 saved observations compared, not a new independent simulation."
+          },
+          "negative": {
+            "status": "pass",
+            "detail": "Required invalid-input, tamper and provenance regression passed."
+          },
+          "compression": {
+            "status": "pass",
+            "detail": "Actual regression passed; original/restored proposition bytes independently match. Restored input files not present in archive."
+          },
+          "frames": {
+            "status": "pass",
+            "detail": "Recorded frame and Etch regression passed; browser and ASCII unverified."
+          },
+          "run_relation": {
+            "status": "pass",
+            "detail": "Saved-run regression passed; mixed reason different_run."
+          },
+          "c004_same": {
+            "status": "pass",
+            "detail": "Archived energy-decrease verdict true."
+          },
+          "c004_other": {
+            "status": "pass",
+            "detail": "Mixed-run case reports different_run; required regression passed."
+          },
+          "artifact_hash": {
+            "status": "pass",
+            "detail": "Both ZIPs match GitHub digests and CRC; 92 indexed payloads match hashes and lengths."
+          },
+          "failure_evidence": {
+            "status": "unknown",
+            "detail": "Actual failed C004 run and retry retention unobserved."
+          }
+        }
+      }
     }
   ]
 }
