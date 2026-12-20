@@ -34,6 +34,8 @@ on:
       - "pilot/**"
       - "docs/uv-git-source-migration.md"
       - "docs/python-ci-policy.md"
+      - "docs/cross-repository-use-cases.md"
+      - "docs/tooling-policy.md"
       - ".github/workflows/uv-git-sources.yml"
       - "tools/py_launch.cjs"
   push:
@@ -70,6 +72,8 @@ on:
       - "pilot/**"
       - "docs/uv-git-source-migration.md"
       - "docs/python-ci-policy.md"
+      - "docs/cross-repository-use-cases.md"
+      - "docs/tooling-policy.md"
       - ".github/workflows/uv-git-sources.yml"
       - "tools/py_launch.cjs"
   schedule:

@@ -1,12 +1,19 @@
 """Read-only placement inventory checks without fetching or importing child source."""
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
+# Fixed pre-migration JSON at commit 6d00941abe9ece658661d41137021f060ae70c04.
+# Canonical JSON bytes preserve all values, absent vs. present keys, number/string
+# types and the historical observation order, without retaining another document.
+OBSERVATION_DIGEST = "f7364c94c22aee1852d07d459f328eda63d13cba8aae00e43c8557a90bf7eb43"
+
+
 sys.path.insert(0, str(ROOT / "scripts"))
 import check_module_placement as placement
 
@@ -99,13 +106,18 @@ def test_cli_reports_checked_repo_and_missing_repo(tmp_path):
     assert proc.returncode == 1 and "missing checkout" in proc.stdout
 
 
-def _use_cases():
-    """The one ```toon fence of the use-case Markdown, read through the locked Ironmate parse_toon."""
+def _document_providers():
     sys.path.insert(0, str(ROOT / "tools"))
     from repo_cli import load_cli_args
     load = load_cli_args().load_vendored
     markdown = load("myon_bioinformatics_markdown", ROOT / "vendor/markdown.py")
     toon = load("myon_bioinformatics_json_structure", ROOT / "vendor/json_structure.py")
+    return markdown, toon
+
+
+def _use_cases():
+    """Read the sole TOON fence through the locked Markdown and Ironmate providers."""
+    markdown, toon = _document_providers()
     prose = (ROOT / "docs/cross-repository-use-cases.md").read_text(encoding="utf-8")
     blocks = [block["code"] for block in markdown.extract_code_blocks(prose) if block["language"] == "toon"]
     assert len(blocks) == 1
@@ -113,7 +125,7 @@ def _use_cases():
 
 
 def test_use_cases_are_one_lossless_toon_document():
-    """23 entries, the union of 22 keys and the four top-level fields read back unchanged."""
+    """23 entries, the union of 22 keys and the five top-level fields read back unchanged."""
     _prose, block, toon = _use_cases()
     data = toon.parse_toon(block)
     assert list(data) == ["schema", "observed_date", "scope", "entries", "verification_scope"]
@@ -122,6 +134,7 @@ def test_use_cases_are_one_lossless_toon_document():
     assert len({row["repository"] for row in data["entries"]}) == 23
     assert len(set().union(*data["entries"])) == 22
     assert toon.parse_toon(toon.dump_toon(data)) == data
+    assert _observation_digest(data) == OBSERVATION_DIGEST
     assert toon.dump_toon(data) == block + "\n"
     assert not (ROOT / "docs/cross-repository-use-cases.json").exists()
 
@@ -140,5 +153,77 @@ def test_quer_yu_use_case_retires_missing_cache_share_entrypoint():
     assert item["entrypoint_source_sha"] == "22fee9ced062c723dc717053f60c6a6c002ff9a2"
     assert data["observed_date"] == "2026-10-21"
     assert item["observed_head"] != item["entrypoint_source_sha"]
-    assert "`" + expected + "`" in prose
+    # The navigation prose must not restate or drift from the authoritative command.
+    assert prose.count(expected) == 1
     assert "cache_share.py" not in prose
+
+def _observation_digest(data):
+    encoded = json.dumps(data, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def test_observation_digest_rejects_changed_historical_values():
+    _prose, block, toon = _use_cases()
+    # These are valid TOON/JSON values, but cannot be substituted for evidence.
+    for update in (
+        {"entrypoint_source_sha": None},  # absent is not null
+        {"focused_tests_passed": "8"},    # integer is not a string
+        {"observed_head": "0" * 40},
+        {"source_url": "https://example.invalid/README.md"},
+    ):
+        data = toon.parse_toon(block)
+        data["entries"][0].update(update)
+        assert _observation_digest(toon.parse_toon(toon.dump_toon(data))) != OBSERVATION_DIGEST
+
+
+def test_use_case_links_are_readable_and_toon_is_strict():
+    prose, block, toon = _use_cases()
+    markdown, _ = _document_providers()
+    urls = {link["url"] for link in markdown.extract_links(prose)}
+    data = toon.parse_toon(block)
+    assert {row["source_url"] for row in data["entries"]} <= urls
+    assert "#machine-readable-observations" in urls
+    # A malformed declared length must not be silently accepted.
+    for invalid in (block.replace("entries[23]:", "entries[24]:", 1), "a: 1\na: 2"):
+        try:
+            toon.parse_toon(invalid)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("corrupt TOON was accepted")
+
+
+def test_tooling_policy_is_one_linked_document():
+    markdown, _ = _document_providers()
+    target = ROOT / "docs/tooling-policy.md"
+    text = target.read_text(encoding="utf-8")
+    sections = {
+        "git-inspector": "shared-git-observations",
+        "preflight": "repository-prerequisites",
+        "convention-discovery": "discover-files-and-production-entry-points-by-convention",
+        "pytest-brief": "pytest_briefpy",
+        "typescript-native-policy": "shared-typescript-compiler-direction",
+        "npm-git-source-migration": "npm-git-distribution-for-shared-node-tools",
+        "browser-evidence": "browser-evidence-parent-owned-contract-issue-56",
+    }
+    toc = markdown.table_of_contents(text, min_level=2, max_level=2)
+    anchors = {link["url"] for link in markdown.extract_links(toc)}
+    assert {"#" + anchor for anchor in sections.values()} <= anchors
+    rendered = markdown.markdown_to_html(text, heading_ids=True)
+    for anchor in sections.values():
+        assert rendered.count(f'id="{anchor}"') == 1
+    assert all(not (target.parent / (name + ".md")).exists() for name in sections)
+    # All seven section destinations are linked by the existing parent docs.
+    referrers = {
+        "README.md": ("git-inspector", "preflight", "convention-discovery", "pytest-brief",
+                      "typescript-native-policy", "browser-evidence"),
+        "docs/gh-ops-write-overlap.md": ("git-inspector",),
+        "docs/cross-repository-use-cases.md": ("preflight",),
+        "docs/development-roadmap.md": ("browser-evidence",),
+        "docs/uv-git-source-migration.md": ("npm-git-source-migration",),
+    }
+    for source, names in referrers.items():
+        urls = {link["url"] for link in markdown.extract_links((ROOT / source).read_text(encoding="utf-8"))}
+        prefix = "docs/" if source == "README.md" else ""
+        assert {prefix + target.name + "#" + sections[name] for name in names} <= urls
+        assert not any(name + ".md" in url for name in sections for url in urls)
