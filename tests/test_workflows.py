@@ -2279,12 +2279,20 @@ def test_consolidated_document_changes_trigger_existing_checks():
 
 def test_reusable_evidence_commit_writes_only_through_gh_ops_on_the_default_branch():
     doc = yaml.safe_load((ROOT / ".github/workflows/reusable-evidence-commit.yml").read_text(encoding="utf-8"))
-    assert doc["permissions"] == {} and set(doc[True]["workflow_call"]["inputs"]) == {"artifact", "files", "message"}
-    job = doc["jobs"]["commit"]
-    assert job["permissions"] == {"contents": "write"}
-    assert "default_branch" in job["if"] and "github.event_name != 'pull_request'" in job["if"]
+    assert doc["permissions"] == {}
+    assert set(doc[True]["workflow_call"]["inputs"]) == {"artifact", "files", "gif", "receipt", "record", "prepare", "message"}
+    record, job = doc["jobs"]["record"], doc["jobs"]["commit"]
+    # 🎞️ Recording runs the caller's code read-only; only the commit job can write, and never on a pull request.
+    assert record["permissions"] == {"contents": "read"} and job["permissions"] == {"contents": "write"}
+    for gate in (record["if"], job["if"]):
+        assert "default_branch" in gate and "github.event_name != 'pull_request'" in gate
+    assert job["needs"] == "record" and "inputs.gif == ''" in job["if"]
+    shot = record["steps"][-2]["run"]
+    assert "evidence-gif" in shot and '--plan "$RECEIPT"' in shot and "git push" not in shot
+    assert record["steps"][-1]["with"]["path"] == "${{ runner.temp }}/evidence/"
     tools = job["steps"][0]["with"]
     assert tools["ref"] == "${{ job.workflow_sha }}" and tools["persist-credentials"] is False
     assert set(tools["sparse-checkout"].split()) == {"tools/gh_ops.py", "vendor/cli_args.py", "vendor/gh_identity.py"}
+    assert "format('{0}={0} {1}={1}', inputs.gif, inputs.receipt)" in job["steps"][-1]["env"]["FILES"]
     run = job["steps"][-1]["run"]
     assert "commit-files" in run and "--allow-default-branch --write" in run and "git push" not in run
