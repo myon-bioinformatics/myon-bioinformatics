@@ -164,7 +164,7 @@ class PublicationTests(unittest.TestCase):
             for _, name in SITE_PAGES:
                 document = texts[name] if name in texts else (out / name).read_text(encoding='utf-8')
                 tree = blueprobe.HtmlTree(document)
-                self.assertEqual((len(tree.css('[data-ui-chrome]')), len(tree.css('.ui-door-foot'))), (1, 1), name)
+                self.assertEqual((len(tree.css('[data-ui-chrome]')), len(tree.css('.ui-door-foot')), len(tree.css('footer'))), (1, 1, 1), name)   # 🦶 one footer landmark (#687)
                 options = tree.css('.ui-door-foot option')
                 ways = [o.attributes.get('value') or '' for o in options]
                 pages = [way for way in ways if way.endswith('.html')]                                # 🏠 🐙 lead off the site
