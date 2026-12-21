@@ -13,22 +13,21 @@ from pathlib import Path
 from urllib.parse import quote, urlsplit
 
 
-def collect_repository_counts(snapshot, fetch):
+def collect_repository_counts(snapshot, fetch, *, map_repositories=map):
     """Count the REST inventories independently; partial reads stay unknown."""
     owner = snapshot.get('owner', 'myon-bioinformatics')
     integrations = {r['repository']: r for r in snapshot.get('integrations', [])}
-    results = []
-    for name in snapshot.get('repositories', []):
+
+    def observe(name):
         root = f'/repos/{owner}/{name}'
         row = {'repository': name, 'open_issues_count': None, 'get_issues': None,
                'issues': None, 'pull_requests': None, 'complete': False,
                'open_pr_numbers': None, 'pulls_complete': False,
                'checked': dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds'),
                'sources': []}
-        results.append(row)
         if not integrations.get(name, {}).get('head_sha'):
             row['error'] = 'main SHA unavailable'
-            continue
+            return row
         try:
             metadata_count = fetch(root)['open_issues_count']
             row['sources'].append('https://api.github.com' + root)
@@ -66,7 +65,10 @@ def collect_repository_counts(snapshot, fetch):
                        issues=sum('pull_request' not in v for v in issues),
                        prs_in_issues=sum('pull_request' in v for v in issues),
                        pull_requests=len(pulls), complete=True)
-    return results
+        return row
+
+    return list(map_repositories(observe, snapshot.get('repositories', [])))
+
 
 def _pages(fetch, path, key=None):
     """Bounded REST pagination. A partial observation must not appear complete."""
@@ -158,15 +160,16 @@ def refresh_evidence(evidence, snapshot, fetch):
     return evidence
 
 
-def collect_main_runs(snapshot, fetch):
+def collect_main_runs(snapshot, fetch, *, map_repositories=map):
     """Bounded read-only observations; old SHA and unavailable data stay explicit."""
-    results, errors = [], []
     owner = snapshot.get('owner', 'myon-bioinformatics')
-    for integration in snapshot.get('integrations', []):
+
+    def observe(integration):
+        results, errors = [], []
         name, branch = integration['repository'], integration.get('branch')
         if not branch or not integration.get('head_sha'):
             errors.append({'repository': name, 'error': 'main SHA unavailable'})
-            continue
+            return results, errors
         full = f'{owner}/{name}'
         try:
             page = fetch(f"/repos/{full}/actions/runs?branch={quote(branch, safe='')}&per_page=30")
@@ -201,6 +204,12 @@ def collect_main_runs(snapshot, fetch):
                 results.append(row)
         except (ValueError, KeyError, RuntimeError, OSError) as exc:
             errors.append({'repository': name, 'error': type(exc).__name__})
+        return results, errors
+
+    results, errors = [], []
+    for rows, failed in map_repositories(observe, snapshot.get('integrations', [])):
+        results.extend(rows)
+        errors.extend(failed)
     return {'runs': results, 'errors': errors, 'scope': '各repoの既定ブランチ直近30 run内、workflow/eventの最新。失敗jobは現mainの最新attemptのみ。ログ本文・必須チェックは未取得。'}
 
 
@@ -1318,7 +1327,7 @@ def _integrations(ui, rows):
                       _e(r.get('next')) + small(*(r.get('explanations') or []))
                       + '<details><summary>🔗 参照・検証記録</summary>' + ''.join(map(reference, r.get('references') or [])) + (''.join(map(record, r.get('evidence') or [])) or '<p>構造化証跡は未取得。</p>') + '</details>'
                       + f'<details><summary>🔀 直近のマージ {len(merged)}</summary>' + ''.join(map(merge, merged)) + '</details>'))
-    return ('<h2 id="integration-summary">🔀 統合後の確認</h2><p><a href="integration-audit.md" download>↓ Markdown＋TOON 横断試験監査</a></p><p><small>オープンPRゼロと検証完了は別。履歴は直近に更新された closed PR 最大30件のうち既定ブランチへマージされたもの'
+    return ('<h2 id="integration-summary">🔀 統合後の確認</h2><p><a href="audit.md" download>↓ Markdown＋TOON 継続監査</a></p><p><small>オープンPRゼロと検証完了は別。履歴は直近に更新された closed PR 最大30件のうち既定ブランチへマージされたもの'
             '（マージ順で、依存ではない）。CI成功は観測したチェックの結果。</small></p>'
             + _grid(ui, ('リポジトリ / open PR', '既定ブランチ / SHA / 🕒', 'CI', '次 / マージ履歴'), table, label='統合後の確認'))
 
@@ -1753,25 +1762,22 @@ def dashboard_page(ui, data, *, verdicts, theme='green', head=''):
     title = '🛰️ 継続監査'                       # 🏷️ the tab reads the same as the h1 (🏠 sets document.title from it)
     parts = ui.component_parts('views', documents, at='index.html', home={'title': title, 'about': data.get('coverage') or ''})
     heading = ui.page_heading(title, eyebrow='myon-bioinformatics', stamp={'label': '🕒', 'value': _when(data.get('built_at'))})
-    body = ('<div class="ui-page">' + heading + '</div>' + parts['html'] + '<div class="ui-page"><p><a href="unified-data.json">💾 JSON</a></p>'
+    body = ('<div class="ui-page">' + heading + '</div>' + parts['html'] + '<div class="ui-page"><p><a href="audit.md" download>💾 Markdown＋TOON</a></p>'
             + f"<small>🔒 外部変更なし · {_e(data.get('coverage'))}</small></div>"   # 🦶 one <footer>: PSWB's 🚪 foot (#687)
             '<script type="module" src="pswb-records.js"></script>' + ui.module_script(parts['js']) + '<script type="module" src="pswb-scroll.js"></script>')
     page = ui.render_document(trusted_html=body, title=title, theme=theme, css=ui.bundled_css() + parts['css']).replace('</title>', '</title>' + head, 1)
     return site_chrome(ui, page)                # 🧰 the views' names are ☰'s and 🏠's list; the site's other pages are the header's and 🚪's
 
 
-def integration_audit_markdown(data, markdown_table):
+def audit_markdown(data, markdown_table):
     """Publish the existing audit projection as a readable summary and one lossless TOON block."""
     from ci_status import _load_vendor_module
 
     integrations = data['integrations']
     c004 = data.get('c004_producer_steps')
-    payload = {'schema': 'integration-audit-markdown/1',
-               'built_at': data.get('built_at'),
-               'integrations': integrations,
-               'c004_producer_steps': c004}
-    # These are observations, not new validations. Keep all report fields and
-    # nulls exactly as in unified-data.json, including unknown and historical receipts.
+    # Normalize exactly as the former JSON export (including tuple-to-array).
+    # Retain every field rather than publishing a second subset.
+    payload = json.loads(json.dumps(data, ensure_ascii=False, allow_nan=False))
     toon = _load_vendor_module('json_structure').dump_toon(payload)
     rows = [(row['repository'], row.get('head_sha'), len(row.get('evidence') or []), row.get('next'))
             for row in integrations]
@@ -1798,7 +1804,7 @@ def integration_audit_markdown(data, markdown_table):
                      for lane in _performance_rows(performance)]))
     comparison = ('\n\n## 性能比較（提供元報告）\n\n' + '\n\n'.join(comparisons)
                   if comparisons else '\n\n## 性能比較\n\n未測定（構造化された性能比較証跡未取得）。')
-    return ('# 横断試験監査\n\n'
+    return ('# 継続監査\n\n'
             '総括：横断試験の実行・検証はAoiと各提供元、観測・照合と公開は親の既存監査に集約。'
             'CI結論と提供元の個別検査は独立。未取得は成功ではない。'
             '記録数は保存済み報告の数（旧SHAを含む）であり、検証成功数ではない。\n\n'
@@ -1808,13 +1814,27 @@ def integration_audit_markdown(data, markdown_table):
                               for row in rows])
             + comparison
             + '\n\n## 観測明細（TOON）\n\n'
-            '同じビルドの unified-data.json から integrations と c004_producer_steps をそのまま収録。'
+            '同じビルドの監査データ全体を収録。'
             '提供元判定（receipt.checks.status）、観測run、成果物一致・不一致・未取得は独立したまま保持する。\n\n'
             + '```toon\n' + toon + '```\n')
 
 
+def read_audit_markdown(markdown):
+    """Read the sole TOON audit projection with the existing vendor readers."""
+    from ci_status import _load_vendor_module
+
+    blocks = _load_vendor_module('markdown').extract_code_blocks(markdown)
+    originals = [b['code'] for b in blocks if b['info'] == 'toon']
+    if len(originals) != 1:
+        raise ValueError('expected one audit TOON block')
+    data = _load_vendor_module('json_structure').parse_toon(originals[0])
+    if not isinstance(data, dict) or data.get('schema') != 'integrated-operations/1':
+        raise ValueError('invalid unified audit TOON')
+    return data
+
+
 def write_workspace(snapshot, evidence, history, stage, source_root, previous=None, ui=None, head=''):
-    """🛰️ index.html, unified-data.json and ontautology-snapshot.json in ``stage``; ``ui`` is PySaiyanWeBoo."""
+    """🛰️ index.html, audit.md and ontautology-snapshot.json in ``stage``; ``ui`` is PySaiyanWeBoo."""
     folder = Path(source_root) / 'site/ui'
     operations = json.loads((folder / 'operations-data.json').read_text(encoding='utf-8')) if (folder / 'operations-data.json').exists() else []
     data = view_data(snapshot, evidence, history, operations, previous)
@@ -1827,10 +1847,9 @@ def write_workspace(snapshot, evidence, history, stage, source_root, previous=No
     ui = ui or importlib.import_module('pysaiyanweboo')
     verdicts = prepare_queue(data)
     from ci_status import _load_vendor_module
-    (Path(stage) / 'integration-audit.md').write_text(
-        integration_audit_markdown(data, _load_vendor_module('markdown').table), encoding='utf-8')
+    (Path(stage) / 'audit.md').write_text(
+        audit_markdown(data, _load_vendor_module('markdown').table), encoding='utf-8')
     (Path(stage) / 'index.html').write_text(dashboard_page(ui, data, verdicts=verdicts, head=head), encoding='utf-8')
-    (Path(stage) / 'unified-data.json').write_text(json.dumps(data, ensure_ascii=False), encoding='utf-8')
     (Path(stage) / 'ontautology-snapshot.json').write_text(
         json.dumps(data['aoi_integration'], ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     return data

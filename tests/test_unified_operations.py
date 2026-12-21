@@ -185,6 +185,102 @@ class UnifiedOperationsTests(unittest.TestCase):
         self.assertFalse(result['available'])
         self.assertEqual(result['added'], [])
 
+    def test_repository_counts_overlap_without_changing_inventory_or_request_order(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+
+        names = ['first', 'partial', 'unknown', 'last']
+        snap = {'owner': 'demo', 'repositories': names,
+                'integrations': [{'repository': n, 'head_sha': 'head'} for n in names if n != 'unknown']}
+        together = Barrier(2, timeout=20)
+        parallel = False
+        calls = {n: [] for n in names}
+
+        def fetch(path):
+            name = path.split('/')[3]
+            calls[name].append(path)
+            if path == f'/repos/demo/{name}':
+                if parallel and name in ('first', 'partial'):
+                    together.wait()
+                return {'open_issues_count': 101}
+            if '/issues?' in path:
+                return ([{'number': n} for n in range(100)] if path.endswith('page=1')
+                        else [{'number': 101, 'pull_request': {}}])
+            if name == 'partial':
+                raise OSError('partial pull inventory')
+            return [{'number': 101}]
+
+        serial = collect_repository_counts(snap, fetch)
+        before_calls = {n: paths[:] for n, paths in calls.items()}
+        calls = {n: [] for n in names}
+        parallel = True
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            observed = collect_repository_counts(snap, fetch, map_repositories=pool.map)
+
+        plain = lambda rows: [{k: v for k, v in row.items() if k != 'checked'} for row in rows]
+        self.assertEqual(plain(observed), plain(serial))
+        self.assertEqual(calls, before_calls)
+        self.assertEqual([r['repository'] for r in observed], names)
+        self.assertEqual([r['complete'] for r in observed], [True, False, False, True])
+        self.assertIsNone(observed[1]['open_pr_numbers'])
+        self.assertEqual(observed[2]['error'], 'main SHA unavailable')
+
+    def test_main_runs_overlap_and_keep_exact_attempt_and_partial_failure(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+
+        names = ['first', 'moved', 'unknown', 'broken', 'partial']
+        snap = {'owner': 'demo', 'integrations': [
+            {'repository': n, 'branch': 'main', 'head_sha': 'head' if n != 'unknown' else None}
+            for n in names]}
+        together = Barrier(2, timeout=20)
+        parallel = False
+        calls = {n: [] for n in names}
+        run = dict(id=7, workflow_id=9, event='push', run_number=3, run_attempt=2, name='CI',
+                   status='completed', conclusion='failure', head_sha='head',
+                   html_url='https://github.com/demo/r/actions/runs/7', updated_at='today')
+
+        def fetch(path):
+            name = path.split('/')[3]
+            calls[name].append(path)
+            if '/actions/runs?' in path:
+                if parallel and name in ('first', 'moved'):
+                    together.wait()
+                if name == 'broken':
+                    raise OSError('unavailable')
+                rows = [dict(run, run_attempt=1), run]
+                if name == 'partial':
+                    bad = dict(run, workflow_id=10)
+                    del bad['name']
+                    rows.append(bad)
+                return {'workflow_runs': rows}
+            if '/git/ref/heads/' in path:
+                return {'object': {'sha': 'changed' if name == 'moved' else 'head'}}
+            self.assertIn('/runs/7/attempts/2/jobs?', path)
+            return {'total_count': 2, 'jobs': [dict(id=8, name='test', html_url='job',
+                                                   conclusion='failure', steps=[{'name': 'test', 'conclusion': 'failure'}])]}
+
+        serial = collect_main_runs(snap, fetch)
+        before_calls = {n: paths[:] for n, paths in calls.items()}
+        calls = {n: [] for n in names}
+        parallel = True
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            observed = collect_main_runs(snap, fetch, map_repositories=pool.map)
+
+        def plain(result):
+            return dict(result, runs=[{k: v for k, v in row.items() if k != 'checked'} for row in result['runs']])
+
+        self.assertEqual(plain(observed), plain(serial))
+        self.assertEqual(calls, before_calls)
+        self.assertEqual([r['repository'] for r in observed['runs']], ['first', 'moved', 'partial'])
+        self.assertEqual([r['repository'] for r in observed['errors']], ['unknown', 'broken', 'partial'])
+        first, moved, _partial = observed['runs']
+        self.assertEqual(first['attempt'], 2)
+        self.assertFalse(first['jobs_complete'])
+        self.assertEqual(first['jobs'][0]['failed_steps'], ['test'])
+        self.assertFalse(moved['current_main'])
+        self.assertEqual(moved['jobs'], [])
+
     def test_main_runs_separate_events_old_sha_and_bot_jobs(self):
         snap={'owner':'demo','integrations':[{'repository':'r','branch':'main','head_sha':'a'}]}
         def run(number, event='push', sha='a', name='CI'):
@@ -232,18 +328,14 @@ class UnifiedOperationsTests(unittest.TestCase):
             root=Path(temp);ui=root/'site/ui';ui.mkdir(parents=True);stage=root/'out';stage.mkdir()
             (ui/'research-audit.json').write_text(json.dumps({'note': '</script><script>alert(2)</script>', 'sources': {}, 'cases': []}))
             (ui/'operations-data.json').write_text('[]')
-            write_workspace(snap,ev,{'weeks':[]},stage,root,ui=pswb)
+            expected = write_workspace(snap,ev,{'weeks':[]},stage,root,ui=pswb)
             page=(stage/'index.html').read_text()
             self.assertNotIn('<script>alert', page);self.assertIn('&lt;/script&gt;&lt;script&gt;alert(1)', page)
-            published = json.loads((stage/'unified-data.json').read_text())
-            from ci_status import _load_vendor_module
-            blocks = [b['code'] for b in _load_vendor_module('markdown').extract_code_blocks(
-                (stage/'integration-audit.md').read_text(encoding='utf-8')) if b['language'] == 'toon']
-            self.assertEqual(len(blocks), 1)
-            decoded = _load_vendor_module('json_structure').parse_toon(blocks[0])
-            self.assertEqual(decoded['built_at'], published['built_at'])
-            self.assertEqual(decoded['integrations'], published['integrations'])
-            self.assertEqual(decoded['c004_producer_steps'], published.get('c004_producer_steps'))
+            from scripts.unified_operations import read_audit_markdown
+            published = read_audit_markdown((stage/'audit.md').read_text(encoding='utf-8'))
+            self.assertEqual(published, json.loads(json.dumps(expected, ensure_ascii=False)))
+            self.assertFalse((stage/'unified-data.json').exists())
+            self.assertFalse((stage/'integration-audit.md').exists())
             self.assertEqual(published['research']['note'], '</script><script>alert(2)</script>')
             self.assertEqual(published['records'][1]['title'], ev['records'][1]['title'])
             self.assertEqual(next(row['title'] for row in published['queue'] if row['id'] == 'demo#2'),
@@ -851,7 +943,7 @@ class SubtreePublicationCollectionTests(unittest.TestCase):
 class IntegrationReceiptMigrationTests(unittest.TestCase):
     def test_public_receipt_projection_preserves_unknown_and_exact_identity(self):
         from ci_status import integration_receipt
-        from scripts.unified_operations import integration_receipt_observations, _integrations, integration_audit_markdown
+        from scripts.unified_operations import integration_receipt_observations, _integrations, audit_markdown
         sha = 'a' * 40
         receipt = integration_receipt(dict(run_id=7, attempt=2, artifact_run_id=7,
             artifact_attempt=1, artifact_source_sha='b' * 40, scope='full', artifact_scope='partial',
@@ -880,7 +972,7 @@ class IntegrationReceiptMigrationTests(unittest.TestCase):
         self.assertNotIn('ci_observation', records[0]['evidence'][0])
         projected = integration_receipt_observations(records, {'runs': [run]})
         html = _integrations(pswb, projected)
-        self.assertIn('integration-audit.md', html)
+        self.assertIn('audit.md', html)
         self.assertIn('提供元報告:失敗', html)
         self.assertIn('&lt;invalid&gt;', html)
         self.assertIn('未検証', html)
@@ -891,13 +983,13 @@ class IntegrationReceiptMigrationTests(unittest.TestCase):
         self.assertIn('&lt;unmeasured&gt;', html)
         self.assertNotIn('<unmeasured>', html)
         from ci_status import _load_vendor_module
-        markdown = integration_audit_markdown({'integrations': projected}, _load_vendor_module('markdown').table)
+        payload = {'schema': 'integrated-operations/1', 'built_at': None, 'integrations': projected, 'c004_producer_steps': None}
+        markdown = audit_markdown(payload, _load_vendor_module('markdown').table)
         blocks = [b['code'] for b in _load_vendor_module('markdown').extract_code_blocks(markdown)
                   if b['language'] == 'toon']
         self.assertEqual(len(blocks), 1)
         decoded = _load_vendor_module('json_structure').parse_toon(blocks[0])
-        self.assertEqual(decoded, {'schema': 'integration-audit-markdown/1', 'built_at': None,
-                                   'integrations': projected, 'c004_producer_steps': None})
+        self.assertEqual(decoded, payload)
         self.assertEqual(decoded['integrations'][0]['evidence'][0]['receipt']['checks']['frames']['status'], 'unknown')
         self.assertIn('旧SHAを含む', markdown)
 
@@ -906,7 +998,7 @@ class IntegrationReceiptMigrationTests(unittest.TestCase):
 
 class C004ProducerAuditTests(unittest.TestCase):
     def test_exact_attempt_only_and_archive_not_verified(self):
-        from scripts.unified_operations import collect_c004_producer_steps, integration_audit_markdown
+        from scripts.unified_operations import collect_c004_producer_steps, audit_markdown
         head = 'b' * 40
         run = dict(repository='Aoi', workflow_id=373831807, event='push', current_main=True,
                    head_sha=head, main_sha=head, run_id=19, attempt=2, status='completed')
@@ -928,7 +1020,7 @@ class C004ProducerAuditTests(unittest.TestCase):
         observed = collect_c004_producer_steps(snapshot, fetch)
         self.assertEqual(observed['archive_verification'], 'not_checked')
         self.assertEqual([s['state'] for s in observed['scopes']], ['unknown', 'producer_steps_succeeded'])
-        report = integration_audit_markdown({'integrations': [], 'c004_producer_steps': observed},
+        report = audit_markdown({'integrations': [], 'c004_producer_steps': observed},
                                             lambda headers, rows: '')
         self.assertIn('独立照合は未実施', report)
         jobs[1]['steps'][1]['conclusion'] = 'skipped'

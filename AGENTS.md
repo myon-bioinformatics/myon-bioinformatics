@@ -329,9 +329,10 @@ or concrete next step rather than an abstract list of repositories.
   rendering and relevant unit/contract tests. Record artifact SHA, observed
   source SHA, scope, same/different run, numeric/negative/compression/frame
   results separately and only when independently evidenced. Use the existing
-  public `site/integration-evidence.json` producer-report input and immutable
-  public source links; no inferred success. PSWB renders the existing overview
-  and the same projection is exported in Markdown and existing unified JSON.
+  public producer-report TOON block in `docs/audit-pages.md` and immutable
+  public source links; no inferred success. Update only that block. PSWB renders
+  the existing overview and the consolidated `audit.md` exports the same data.
+  Do not recreate retired JSON inputs or duplicate MD/JSON exports.
 - Private Site records, credentials, unpublished artifacts and manual notes
   are not copied into the public repository. Keep unavailable evidence
   explicitly unknown. See `docs/audit-pages.md` for the receipt contract.

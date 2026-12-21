@@ -6,7 +6,7 @@ import vendor_consumers
 
 class IntegrationPerformanceTests(unittest.TestCase):
     def test_six_conditions_preserve_types_null_zero_and_evidence(self):
-        from scripts.unified_operations import integration_audit_markdown
+        from scripts.unified_operations import audit_markdown
 
         lanes = [dict(executor=executor, skip=skip, workers=1 if executor == "serial" else 2,
                       wall_seconds=0.5, peak_tree_rss_bytes=0, estimated_energy_j=None,
@@ -18,9 +18,9 @@ class IntegrationPerformanceTests(unittest.TestCase):
         self.assertEqual(receipt["performance"], comparison)
         report = {"sha": "a" * 40, "current": False, "receipt": receipt}
         rows = [{"repository": "Aoi", "head_sha": "b" * 40, "evidence": [report]}]
-        data = {"integrations": rows}
+        data = {"schema": "integrated-operations/1", "integrations": rows}
         md = ci._load_vendor_module("markdown")
-        doc = integration_audit_markdown(data, md.table)
+        doc = audit_markdown(data, md.table)
         self.assertIn("性能比較（提供元報告）", doc)
         self.assertIn("未測定", doc)
         self.assertIn("&lt;tag&gt;", doc)
