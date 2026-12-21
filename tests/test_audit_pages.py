@@ -438,6 +438,75 @@ class PswbMigrationTests(unittest.TestCase):
                 value = build.pswb_migration(s, fetch)
                 self.assertEqual({r['state'] for r in value['rows']}, {'調査中'})
 
+    def test_independent_migration_rows_overlap_and_keep_per_row_guards(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier, Lock
+
+        together = Barrier(2, timeout=20)
+        guard = Lock()
+        names = [repo for repo, _ in build.PSWB_TARGETS]
+        first, moved, partial, broken, failed = names[:5]
+
+        def run(parallel):
+            snap, original, calls = self.fixture()
+            seen = set()
+            phase_calls = {name: [] for name in names}
+            registry_calls = []
+
+            def fetch(path):
+                name = path.split('/')[3]
+                if '/contents?ref=' in path or f'/contents/{build.vendor_consumers.REGISTRY_PATH}' in path:
+                    registry_calls.append(path)
+                    return original(path)
+                # The registry must be obtained before any independent observation.
+                self.assertEqual(len(registry_calls), 2)
+                with guard:
+                    phase_calls[name].append(path)
+                    initial = name not in seen
+                    seen.add(name)
+                if parallel and initial and name in (first, moved):
+                    together.wait()
+                if name == broken and '/contents/vendor.lock.json' in path:
+                    raise OSError('unavailable lock')
+                value = original(path)
+                if name == moved and '/git/ref/' in path:
+                    return {'object': {'sha': 'f' * 40}}
+                if '/actions/runs?' in path:
+                    if name == partial:
+                        return dict(value, total_count=2)
+                    if name == failed:
+                        old = value['workflow_runs'][0]
+                        return {'total_count': 2, 'workflow_runs': [
+                            dict(old, run_attempt=2, conclusion='failure'), old]}
+                return value
+
+            if parallel:
+                with ThreadPoolExecutor(max_workers=4) as pool:
+                    result = build.pswb_migration(snap, fetch, map_repositories=pool.map)
+            else:
+                result = build.pswb_migration(snap, fetch)
+            for row in result['rows']:
+                row.pop('checked_at')
+            result.pop('checked_at')
+            return result, phase_calls, registry_calls
+
+        serial = run(False)
+        parallel = run(True)
+        self.assertEqual(parallel, serial)
+        rows, calls, _ = parallel
+        self.assertEqual([row['repository'] for row in rows['rows']], names)
+        by_name = {row['repository']: row for row in rows['rows']}
+        self.assertEqual(by_name[first]['state'], '完了')
+        self.assertFalse(by_name[moved]['complete'])
+        self.assertEqual(by_name[partial]['state'], '調査中')
+        self.assertFalse(by_name[broken]['complete'])
+        self.assertEqual(by_name[failed]['state'], 'ブロッカー')
+        self.assertEqual(by_name[failed]['runs']['head']['runs'][0]['run_attempt'], 2)
+        # Preserve two separate PR reads, final default-ref check and per-row order.
+        for name in (first, moved, partial, failed):
+            self.assertEqual(sum('/pulls/' in path for path in calls[name]), 2)
+            self.assertIn('/git/ref/heads/main', calls[name][-1])
+
     def test_later_success_supersedes_an_older_failure_for_the_same_workflow_event(self):
         snap, original, _ = self.fixture()
         def fetch(path):
@@ -766,12 +835,14 @@ class BuildTimingsTests(unittest.TestCase):
                     patch.object(ci, 'integration_status', side_effect=status), \
                     patch.object(operations, 'collect_repository_counts', wraps=operations.collect_repository_counts) as counts, \
                     patch.object(operations, 'collect_main_runs', wraps=operations.collect_main_runs) as runs, \
+                    patch.object(build, 'pswb_migration', wraps=build.pswb_migration) as migration, \
                     patch.object(build, 'write_github_evidence', wraps=build.write_github_evidence) as evidence:
                 made = build.build(Path(tmp) / 'dist', timings=timings)
             mapper = audit.call_args.kwargs['map_repositories']
             self.assertIs(counts.call_args.kwargs['map_repositories'], mapper)
             self.assertIs(runs.call_args.kwargs['map_repositories'], mapper)
             self.assertIs(evidence.call_args.kwargs['map_repositories'], mapper)
+            self.assertIs(migration.call_args.kwargs['map_repositories'], mapper)
         finally:
             marker.reset(token)
         self.assertEqual([row['repository'] for row in made['integrations']], names)

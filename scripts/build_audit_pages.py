@@ -129,7 +129,7 @@ class _Timings:
                 'slowest_repositories': slowest}
 
 
-def pswb_migration(snapshot, fetch):
+def pswb_migration(snapshot, fetch, *, map_repositories=map):
     """Observe the eight named PRs even after closure. No cached success fallback."""
     import base64
     at = dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds')
@@ -152,13 +152,15 @@ def pswb_migration(snapshot, fetch):
         result['registry_blob'] = content['sha']
     except (ValueError, KeyError, RuntimeError, OSError, TypeError):
         registry = None
-    for repo, number in PSWB_TARGETS:
+    # Registry and observed default heads are read-only inputs. Each row owns
+    # its own requests, including the final head/state revalidation.
+    def observe(target):
+        repo, number = target
         root = f'/repos/{ci.OWNER}/{repo}'
         row = {'repository': repo, 'number': number, 'url': f'https://github.com/{ci.OWNER}/{repo}/pull/{number}',
                'checked_at': at, 'stage': 3 if repo == 'PySaiyanWeBoo' else 1 if repo == ci.OWNER else 2,
                'dependencies': [f'{name}#{num}' for name, num in PSWB_TARGETS if name != repo] if repo == 'PySaiyanWeBoo' else [],
                'state': '調査中', 'next': '最新head・main・登録証跡を取得'}
-        result['rows'].append(row)
         try:
             if not parent_sha or registry is None:
                 raise ValueError('registry unavailable')
@@ -216,6 +218,11 @@ def pswb_migration(snapshot, fetch):
                 row.update(state='着手中', next='先行PR・登録照合・必須チェックを確認')
         except (ValueError, KeyError, RuntimeError, OSError, TypeError):
             row.update(state='調査中', next='取得失敗・観測中のSHA変更。再取得が必要', complete=False)
+        return row
+
+    # The existing bounded mapper preserves target order and drains the phase
+    # before the next consumer reads the rows.
+    result['rows'] = list(map_repositories(observe, PSWB_TARGETS))
     return result
 
 
@@ -522,7 +529,7 @@ def build(out, *, repos=None, previous=None, previous_history=None, source_root=
     # created below alike) against the current phase; restore afterwards.
     # The vendored gh_identity module itself is unchanged. Attribution via
     # timings.current assumes one phase at a time: workers inside a phase
-    # (audit, integrations, counts, main runs or evidence) share its row, so
+    # (audit, integrations, migration, counts, main runs or evidence) share its row, so
     # request_seconds there is the sum over workers and can exceed the phase's wall seconds. Running phases
     # side by side would need a contextvar here.
     original_request = ci.ghi.request
@@ -619,7 +626,8 @@ def _build(out, *, repos, previous, previous_history, source_root, fleet,
             with timings.phase('fleet_projection'):
                 snapshot['fleet'], fleet_graph = split_fleet(report)
     with timings.phase('pswb_migration'):
-        snapshot['pswb_migration'] = pswb_migration(snapshot, partial(ci.ghi.request, "GET"))
+        snapshot['pswb_migration'] = pswb_migration(snapshot, partial(ci.ghi.request, "GET"),
+                                                     map_repositories=map_repositories)
     with timings.phase('collect_counts'):
         from scripts.unified_operations import (collect_c004_producer_steps, collect_failure_evidence, collect_main_runs, collect_pages_inspections,
                                                 collect_repository_counts, collect_subtree_publication, collect_transfer_registry)
