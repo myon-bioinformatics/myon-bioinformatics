@@ -855,7 +855,14 @@ class IntegrationReceiptMigrationTests(unittest.TestCase):
         sha = 'a' * 40
         receipt = integration_receipt(dict(run_id=7, attempt=2, artifact_run_id=7,
             artifact_attempt=1, artifact_source_sha='b' * 40, scope='full', artifact_scope='partial',
-            checks={'negative': {'status': 'fail', 'detail': '<invalid>'}}))
+            checks={'negative': {'status': 'fail', 'detail': '<invalid>'}},
+            performance={'workload': 'fixed fixture', 'environment': 'fixture',
+                         'skip_condition': 'known output', 'rss_method': 'not measured',
+                         'energy_method': None, 'lanes': [
+                             {'executor': 'nagoyaction', 'skip': True, 'workers': 2,
+                              'wall_seconds': None, 'peak_tree_rss_bytes': None,
+                              'estimated_energy_j': None, 'result_match': 'unknown',
+                              'detail': '<unmeasured>'}]}))
         records = [{'repository': 'Aoi', 'head_sha': sha, 'evidence': [
             {'sha': sha, 'current': True, 'receipt': receipt, 'facts': ['日本語 | <tag>\n```toon'], 'source': 'https://github.com/myon-bioinformatics/Aoi/actions/runs/7/attempts/2'}]}]
         run = dict(repository='Aoi', run_id=7, attempt=2, head_sha=sha, current_main=True,
@@ -878,6 +885,11 @@ class IntegrationReceiptMigrationTests(unittest.TestCase):
         self.assertIn('&lt;invalid&gt;', html)
         self.assertIn('未検証', html)
         self.assertNotIn('<invalid>', html)
+        self.assertIn('性能比較（提供元報告）', html)
+        self.assertIn('nagoyaction', html)
+        self.assertIn('未測定', html)
+        self.assertIn('&lt;unmeasured&gt;', html)
+        self.assertNotIn('<unmeasured>', html)
         from ci_status import _load_vendor_module
         markdown = integration_audit_markdown({'integrations': projected}, _load_vendor_module('markdown').table)
         blocks = [b['code'] for b in _load_vendor_module('markdown').extract_code_blocks(markdown)
