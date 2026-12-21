@@ -744,6 +744,42 @@ Rendering, input methods and capabilities remain target-specific.
 - **Bidirectional contract:** aim for rich HTML ↔ shared semantic document/records ↔ rich terminal, not lossless reconstruction of arbitrary HTML/ANSI screen bytes. The same source and declared operations should have equivalent meaning in both projections; retain authored source or structured records when exporting cannot recover a feature. Keep target-specific presentation and transient animation out of canonical data. Report unsupported/irreversible conversions explicitly; never fabricate successful round trips.
 - **Acceptance:** exercise the existing viewer, a real terminal where applicable, and the ordinary Markdown/text fallback with shared valid and invalid input. Verify text/IDs/relationships/numeric values, open/close or navigation intent, keyboard access, width/theme handling, escaping and security, and meaningful round-trip invariants. Use actual execution evidence and report HTML and terminal capabilities separately. Native UI motion is optional, and an unobserved terminal or browser is not a passing test.
 
+### Consolidate evidence without losing its contract
+
+Owner direction (2026-12-21): across the public, non-archived parent, child
+and descendant repositories, consolidate redundant Markdown/JSON evidence
+into an existing canonical document or record stream, and retire superseded
+files in the same reviewed change. Prefer fewer maintained originals, not
+fewer files at the cost of information, correctness or independent evidence.
+
+- For human-readable history, merge short explanations and related measurements
+  into the existing README or purpose-specific Markdown, with descriptive
+  headings, a usable contents link, source/run SHAs and retained provenance.
+  Embed structured values as TOON using the existing Ironmate/markdown codec
+  and Rich Markdown/PSWB preview path. For like machine-consumed records,
+  prefer an existing compatible JSONL stream; migrate real callers rather
+  than inventing a wrapper, parser, duplicate source or a new page.
+- Before deleting anything, inspect the exact current trees, open PRs, code,
+  tests, CI, Pages/navigation/relative links, external consumers and locked
+  vendor or subtree ownership. Keep lockfiles, required interface JSON,
+  schemas, configurations, fixtures, original evidence or licence/attribution
+  when they have a distinct contract. Do not rewrite historical SHAs or
+  distributed copies; change the canonical source and synchronize through
+  its existing provenance mechanism. Unknown usage means retain pending
+  verification, not delete.
+- Verify the original and canonical representation round-trip without losing
+  value, type, order, null, identity, source or links. Exercise migrated
+  readers, rendered headings/links and relevant CI; report file counts and
+  byte totals including increases, applicable skips and remaining consumers.
+  Merge only with current-head required checks and track post-merge CI.
+  Reuse existing records and audit comments rather than adding a new ledger.
+
+The parent [#744](https://github.com/myon-bioinformatics/myon-bioinformatics/pull/744)
+is an example of applying this rule, not a claim that all descendant files
+have been reviewed or consolidated. Aoi's existing audit remains the owner
+of its canonical evidence updates; do not regenerate retired duplicate
+parent Markdown/JSON. Coordinate with concurrent owners before editing.
+
 ### GIF-first temporal images and semantic color
 
 Owner direction (2026-12-14): make the progression visible by default to
