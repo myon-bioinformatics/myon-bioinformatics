@@ -117,6 +117,45 @@ TOONは既存Ironmate固定版 `vendor/json_structure.py` の `dump_toon` / `par
 古いSitesのD1/R2・認証・12 repo固定ホワイトリスト・専用UI・同期APIは親への移管対象外。
 観測範囲は既存の公開非archived repo監査に従う。監視やPages生成がSitesアクセス不能で止まってはならない。
 
+
+### 並列化 × 計算省略（提供元の比較証跡）
+
+既存reportの `receipt.performance` にのみ記録する。同じ公開証跡の範囲内で、
+処理対象・実行環境・省略条件を固定した対照比較である。既存のMarkdown＋TOON出力と
+PSWBの「参照・検証記録」に同じ条件別明細を表示し、別ページ・台帳・履歴は作らない。
+各行は serial / xdist / nagoyaction と skip（無/有）、workers の組で区別し、
+serialとの2×2対照を各並列方式で比較する。未実行の行は追加不要であり、
+値が未測定なら null（ゼロとは区別）。結果一致は時間短縮やCI成功から推定しない。
+
+```toon
+workload: 固定入力・処理範囲
+environment: 固定SHA・Python・OS・CPU・キャッシュ状態
+skip_condition: 同一条件で検証済み結果を再利用可能な場合だけ
+rss_method: 全対象プロセスの同時RSS合計のピークを観測
+energy_method: null
+lanes[1]:
+  - executor: serial
+    skip: false
+    workers: 1
+    wall_seconds: null
+    peak_tree_rss_bytes: null
+    estimated_energy_j: null
+    result_match: unknown
+    detail: 測定未実施（説明用、実データではない）
+```
+
+- Aoiで対象処理、独立な解析・結果一致を検証する。既存 `nagoyaction.workflow_cache_replay` と
+  `nagoyalib.parallel.execute_dependencies` の実行境界は[Aoi固定SHAのREADME](https://github.com/myon-bioinformatics/Aoi/blob/d812476df9dbbabb7b7fc6c641f1f0f12988604d/nagoyaction/README.md)を参照する。
+  xdistは既に導入された環境でのみ比較し、新規依存を追加しない。
+- [Aoiの既存nano計測](https://github.com/myon-bioinformatics/Aoi/blob/d812476df9dbbabb7b7fc6c641f1f0f12988604d/scripts/nano/benchmark.py) の
+  RSSはバリア時点の合計や個々のプロセスの最大値を区別する。個別ピークの単純加算を
+  全プロセス同時ピークに転用しない。対象ツリー全体の同時観測がなければ null。
+- 推定Jには推定方法が必須。測定対象・反復数・集約方法・原本の実行識別子（run/attempt等）・
+  出力照合の根拠または欠測理由は detail と固定sourceに残す。実測値と推定値を混同しない。
+- 親は各行をそのまま比較表示し、異なるworkload・環境・計測法の値から速度比や省エネ率を算出しない。
+  提供元の結果一致（pass/fail/unknown）、現在SHA、CI、計測値は独立。
+  実計測がない場合は成功扱いせず「未測定」と表示する。
+
 ### 2026-12-21 移管総括
 
 - [親 #677](https://github.com/myon-bioinformatics/myon-bioinformatics/pull/677) は統合済み（`8693e6d68853dbc144a1e237e76c7af3af7f3bcc`）。[統合後Pages CI](https://github.com/myon-bioinformatics/myon-bioinformatics/actions/runs/50074885681) は成功。試作の判定境界は吸収済みであり、再移植しない。
