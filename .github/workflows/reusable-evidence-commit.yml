@@ -55,6 +55,4 @@ jobs:
           FILES: ${{ inputs.files }}
           MESSAGE: ${{ inputs.message }}
           GH_OPS: ${{ github.workspace }}/.evidence-tools/tools/gh_ops.py
-        run: |
-          read -ra pairs <<< "$FILES"
-          python3 -S "$GH_OPS" commit-files "$GITHUB_REPOSITORY" --branch "$GITHUB_REF_NAME" "${pairs[@]/#/--file=}" --message "$MESSAGE" --allow-default-branch --write
+        run: python3 -S "$GH_OPS" commit-files "$GITHUB_REPOSITORY" --branch "$GITHUB_REF_NAME" --files "$FILES" --message "$MESSAGE" --allow-default-branch --write

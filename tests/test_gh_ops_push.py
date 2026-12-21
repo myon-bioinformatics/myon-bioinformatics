@@ -122,6 +122,9 @@ def test_file_spec_reads_the_newest_glob_match(tmp_path):
     assert spec(f"a.txt={tmp_path}/plain.txt") == ("a.txt", b"p")
     with pytest.raises(gh_ops_gh_ops_commit_files.GhOpsError, match="no file matches"):
         spec(f"docs/x.gif={tmp_path}/none-*.gif")
+    args = gh_ops_gh_ops_commit_files.build_parser().parse_args(
+        ["commit-files", "o/r", "--branch", "main", "--message", "m", "--files", f"a.gif={tmp_path}/demo-*.gif b.txt={tmp_path}/plain.txt"])
+    assert args.files.split() == [f"a.gif={tmp_path}/demo-*.gif", f"b.txt={tmp_path}/plain.txt"] and args.file == []
 
 
 def test_refusals_and_failures_never_move_the_branch():
