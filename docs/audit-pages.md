@@ -353,7 +353,7 @@ merge commitが完全一致する場合だけ記録する。CI成功はrequired 
 
 依存・統合順序は `index.html#dependencies` に統一し、別の依存表を生成しません。作業状態は調査中・着手中・完了・保留・ブロッカーに統一し、既存の保存値は読込時に移行します。GitHubのopen/closedとは別です。
 
-PSWB #ーはレビューSHA/run/attempt/job、運用ガイドは実行手順を扱うため、現段階では役割の異なる画面として維持します。監査のPR一覧・依存計算の複製は追加しません。
+PSWB #134へ5状態の手順カードとフィルタを還元しました。採用先のvendor pin更新はPSWBのmain統合後に行います。証跡ビューはレビューSHA/run/attempt/job、運用ガイドは実行手順を扱うため、現段階では役割の異なる画面として維持します。監査のPR一覧・依存計算の複製は追加しません。
 
 ## PSWB 運用部品
 
@@ -550,7 +550,7 @@ reports:
           frames: pass,"All recorded stride-one frames, graph nodes and embedded HTML observation arrays matched; no claim of actual browser playback."
           run_relation: pass,Saved-run replay and different-run negative are required and passed.
           c004_same: pass,Saved same-run proposition replay preserves original verdict bytes; energy-decrease proposition is asserted in the real pipeline.
-          c004_other: paervations from distinct runs yield reason different_run, verdict null and observation null."
+          c004_other: pass,"Identical observations from distinct runs yield reason different_run, verdict null and observation null."
           artifact_hash: pass,"Downloaded original ZIP; independently recomputed SHA-256 equals published digest, CRC valid, all 92 indexed file lengths and digests match (12 indexes)."
           failure_evidence: unknown,Successful producer run retained original receipts and negative-case diagnostics; actual failing CI attempt and retry retention not observed.
     - sha: 29c7e1d5c7b711fd344a75351592f8baebcbc026
