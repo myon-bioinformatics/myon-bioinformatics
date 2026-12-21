@@ -616,6 +616,43 @@ class BuildTimingsTests(unittest.TestCase):
                                     ('conventions_repository', 'Demo'),
                                     ('vendor_pins', 'Demo')])
 
+    def test_integrations_are_observed_side_by_side_in_input_order(self):
+        """🔀 The integrations phase overlaps independent repositories; rows, UNKNOWN rows and request counts stay per repository."""
+        import contextvars
+        import threading
+        names = ['Demo', 'Late', 'Broken', 'Last']
+        together = threading.Barrier(2, timeout=30)   # passes only when two observations really overlap
+        marker = contextvars.ContextVar('caller', default=None)
+        seen = {}
+
+        def status(name, count):
+            seen[name] = (count, marker.get())
+            if name in ('Demo', 'Late'):
+                together.wait()
+            if name == 'Broken':
+                raise RuntimeError('incomplete default branch checks')
+            ci.ghi.request('GET', '/repos/' + name)   # counted against the phase from a worker thread
+            return {'repository': name, 'open_prs': count, 'ci': 'UNKNOWN'}
+
+        emitted = []
+        timings = build._Timings(emit=emitted.append)
+        token = marker.set('build')
+        try:
+            with tempfile.TemporaryDirectory() as tmp, \
+                    patch.object(build, 'public_repositories', return_value=names), \
+                    patch.object(ci, 'audit', return_value=snapshot()), \
+                    patch.object(ci.ghi, 'request', side_effect=OSError('offline')), \
+                    patch.object(ci, 'integration_status', side_effect=status):
+                made = build.build(Path(tmp) / 'dist', timings=timings)
+        finally:
+            marker.reset(token)
+        self.assertEqual([row['repository'] for row in made['integrations']], names)
+        self.assertEqual(seen, {'Demo': (1, 'build'), 'Late': (0, 'build'), 'Broken': (0, 'build'), 'Last': (0, 'build')})
+        self.assertEqual([row.get('error') for row in made['integrations']], ['OSError', 'OSError', 'RuntimeError', 'OSError'])
+        phase = next(json.loads(line)['phase'] for line in emitted if json.loads(line)['phase']['name'] == 'integrations')
+        self.assertEqual(phase['requests'], 3)
+        self.assertEqual([row['repository'] for row in timings.repositories['integrations']], names)
+
     def test_main_final_json_carries_timings(self):
         out = io.StringIO()
         with patch.object(build, 'build', return_value=snapshot()) as mocked, \

@@ -6,8 +6,10 @@ No writes to GitHub. On any incomplete observation the deployed site is retained
 from __future__ import annotations
 import argparse
 import contextlib
+import contextvars
 import copy
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 import gzip
 import re
@@ -18,6 +20,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -57,6 +60,7 @@ class _Timings:
         self.started = clock()
         self.phases, self.current = [], None
         self.repositories = {}
+        self._requests = threading.Lock()  # workers of one phase count their requests together
 
     @contextlib.contextmanager
     def phase(self, name):
@@ -101,9 +105,10 @@ class _Timings:
             bucket['nonzero_or_exception'] += int(outcome['failed'])
 
     def note_request(self, seconds):
-        if self.current is not None:
-            self.current['requests'] += 1
-            self.current['request_seconds'] += seconds
+        with self._requests:
+            if self.current is not None:
+                self.current['requests'] += 1
+                self.current['request_seconds'] += seconds
 
     def record_repository(self, section, repository, seconds):
         self.repositories.setdefault(section, []).append(
@@ -495,8 +500,10 @@ def build(out, *, repos=None, previous=None, previous_history=None, source_root=
     # Count every ghi.request (ci_status internals and the fetch partials
     # created below alike) against the current phase; restore afterwards.
     # The vendored gh_identity module itself is unchanged. Attribution via
-    # timings.current assumes the current serial build; parallelising the
-    # observation would need a contextvar here.
+    # timings.current assumes one phase at a time: workers inside a phase
+    # (integrations) share its row, so request_seconds there is the sum over
+    # workers and can exceed the phase's wall seconds. Running phases
+    # side by side would need a contextvar here.
     original_request = ci.ghi.request
 
     def counted_request(*args, **kwargs):
@@ -531,16 +538,31 @@ def _build(out, *, repos, previous, previous_history, source_root, fleet,
         ensure_complete(snapshot)
     snapshot['integrations'] = []
     with timings.phase('integrations'):
-        for name in names:
+        # Each repository is an independent read of its own default branch: observe them
+        # side by side (bounded, input order kept) and keep the serial contract per
+        # repository: an expected failure is that repository's UNKNOWN row.
+        def observe(name):
             count = sum(r['kind'] == 'pr' and r['repository'] == name for r in snapshot['records'])
             start = timings.clock()
             try:
-                snapshot['integrations'].append(ci.integration_status(name, count))
+                row = ci.integration_status(name, count)
             except (ValueError, KeyError, RuntimeError, OSError) as exc:
-                snapshot['integrations'].append({'repository': name, 'open_prs': count, 'ci': 'UNKNOWN',
-                                                 'error': type(exc).__name__, 'next': '既定ブランチの観測を再試行'})
-            finally:
-                timings.record_repository('integrations', name, timings.clock() - start)
+                row = {'repository': name, 'open_prs': count, 'ci': 'UNKNOWN',
+                       'error': type(exc).__name__, 'next': '既定ブランチの観測を再試行'}
+            return row, timings.clock() - start
+
+        # A worker thread starts with an empty context: hand each call a copy of the caller's.
+        calls = [partial(contextvars.copy_context().run, observe, name) for name in names]
+        # Simple local network reads on the standard library (Python 3.12+ like the rest of this build);
+        # an unexpected error cancels what has not started and is raised as before.
+        pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix='integrations')
+        try:
+            observed = list(pool.map(lambda call: call(), calls))
+        finally:
+            pool.shutdown(wait=True, cancel_futures=True)
+        for name, (row, seconds) in zip(names, observed):
+            snapshot['integrations'].append(row)
+            timings.record_repository('integrations', name, seconds)
 
     with timings.phase('explain_integrations'):
         # Bind the registry to the observed parent SHA, never a mutable local/PR copy.
