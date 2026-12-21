@@ -3,6 +3,50 @@ from contextlib import redirect_stderr, redirect_stdout; from datetime import da
 import ci_status as ci
 import vendor_consumers
 
+
+class IntegrationPerformanceTests(unittest.TestCase):
+    def test_six_conditions_preserve_types_null_zero_and_evidence(self):
+        from scripts.unified_operations import integration_audit_markdown
+
+        lanes = [dict(executor=executor, skip=skip, workers=1 if executor == "serial" else 2,
+                      wall_seconds=0.5, peak_tree_rss_bytes=0, estimated_energy_j=None,
+                      result_match="unknown", detail="fixture only <tag>")
+                 for executor in ("serial", "xdist", "nagoyaction") for skip in (False, True)]
+        comparison = dict(workload="fixed input", environment="fixture", skip_condition="verified cache only",
+                          rss_method="simultaneous tree RSS", energy_method=None, lanes=lanes)
+        receipt = ci.integration_receipt({"performance": comparison})
+        self.assertEqual(receipt["performance"], comparison)
+        report = {"sha": "a" * 40, "current": False, "receipt": receipt}
+        rows = [{"repository": "Aoi", "head_sha": "b" * 40, "evidence": [report]}]
+        data = {"integrations": rows}
+        md = ci._load_vendor_module("markdown")
+        doc = integration_audit_markdown(data, md.table)
+        self.assertIn("性能比較（提供元報告）", doc)
+        self.assertIn("未測定", doc)
+        self.assertIn("&lt;tag&gt;", doc)
+        self.assertIn("nagoyaction", doc)
+        blocks = [b["code"] for b in md.extract_code_blocks(doc) if b["language"] == "toon"]
+        self.assertEqual(len(blocks), 1)
+        parsed = ci._load_vendor_module("json_structure").parse_toon(blocks[0])
+        self.assertEqual(parsed["integrations"], rows)
+        self.assertIsNone(parsed["integrations"][0]["evidence"][0]["receipt"]["performance"]["lanes"][0]["estimated_energy_j"])
+
+    def test_invalid_lanes_and_missing_evidence_rejected(self):
+        lane = dict(executor="serial", skip=False, workers=1, wall_seconds=None,
+                    peak_tree_rss_bytes=None, estimated_energy_j=None, result_match="unknown", detail="not measured")
+        comparison = dict(workload="fixture", environment="fixture", skip_condition="none",
+                          rss_method="not measured", energy_method=None, lanes=[lane])
+        for key, value in (("executor", "other"), ("skip", 1), ("workers", 2),
+                           ("wall_seconds", float("nan")), ("wall_seconds", True),
+                           ("peak_tree_rss_bytes", -1), ("peak_tree_rss_bytes", 1.2),
+                           ("estimated_energy_j", 1), ("result_match", "success"), ("detail", "")):
+            with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                ci.integration_receipt({"performance": dict(comparison, lanes=[dict(lane, **{key: value})])})
+        with self.assertRaises(ValueError):
+            ci.integration_receipt({"performance": dict(comparison, lanes=[lane, lane])})
+        self.assertNotIn("performance", ci.integration_receipt({}))
+
+
 class StatusTests(unittest.TestCase):
     def test_vendor_lock_provenance(self):
         root = Path(ci.__file__).resolve().parents[1]
