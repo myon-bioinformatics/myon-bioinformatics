@@ -29,6 +29,9 @@ FIXTURE = ROOT / "tests" / "fixtures" / "format-lab" / "native-table.md"
 SPEC = importlib.util.spec_from_file_location("pptx_bench", CLI)
 bench = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(bench)
+VERIFY_SPEC = importlib.util.spec_from_file_location("format_lab_verify", CLI.with_name("verify.py"))
+verify = importlib.util.module_from_spec(VERIFY_SPEC)
+VERIFY_SPEC.loader.exec_module(verify)
 CELLS = ("HeaderAlpha", "HeaderBeta", "RowOneAlpha", "RowOneBeta", "RowTwoAlpha", "RowTwoBeta")
 
 
@@ -134,6 +137,37 @@ class PptxBenchmarkTests(unittest.TestCase):
         self.assertEqual([entry["file"] for entry in report["preview_pages"]], ["slide-1.png", "slide-2.png"])
         for entry in report["preview_pages"]:
             self.assertEqual(entry["sha256"], bench.sha256(self.output / entry["file"]))
+
+    def test_pptx_receipt_integrity_in_existing_offline_cli(self):
+        report = self.benchmark()
+        files = [self.output / entry["file"] for entry in report["preview_pages"]]
+        self.assertEqual(verify.verify_report_files(report, FIXTURE, files[::-1])["pages"],
+                         ["slide-1.png", "slide-2.png"])
+        self.assertEqual(verify.verify_report_files(report, FIXTURE, files[:1])["reason"], "missing_png")
+        bad_source = self.ironmate / "wrong.md"
+        bad_source.write_text("different", encoding="utf-8")
+        self.assertEqual(verify.verify_report_files(report, bad_source, files)["reason"], "source_sha256_mismatch")
+        legacy = {**report, "schema": "format-lab-pptx/1"}
+        self.assertTrue(verify.verify_report_files(legacy, FIXTURE, files)["match"])
+        self.assertEqual(verify.pptx_stages({**legacy, "preview_error": "failed"})["rendering"], "failed")
+        self.assertEqual(verify.pptx_stages({**report, "preview_pages": report["preview_pages"][:1]})["rendering"],
+                         "page_count_mismatch")
+        self.assertEqual(verify.pptx_stages({**report, "rendering": {"status": "not_run", "requested": False}})["rendering"],
+                         "not_run")
+        with self.assertRaises(ValueError):
+            verify.pptx_stages({**report, "preview_pages": report["preview_pages"][::-1]})
+        with self.assertRaises(ValueError):
+            verify.verify_report_files(report, FIXTURE, [files[0], files[0]])
+        # Test the actual offline CLI, not an independently rewritten parser.
+        command = [sys.executable, str(CLI.with_name("verify.py")), str(self.output / "benchmark.json"),
+                   "--source", str(FIXTURE), "--pages", *(str(path) for path in files[::-1])]
+        proc = subprocess.run(command, capture_output=True, text=True, check=True, timeout=15)
+        self.assertTrue(json.loads(proc.stdout)["match"])
+        files[1].write_bytes(files[0].read_bytes())
+        self.assertEqual(verify.verify_report_files(report, FIXTURE, files)["reason"], "png_sha256_mismatch")
+        proc = subprocess.run(command, capture_output=True, text=True, timeout=15)
+        self.assertEqual(proc.returncode, 1)
+        self.assertFalse(json.loads(proc.stdout)["match"])
 
     def test_format_lab_in_a_phone_browser(self):
         """📱 392×800, the published page and its offline ZIP: 🔗 the Markdown preview drops unsafe links, then 📦 a benchmark.json is
@@ -298,3 +332,4 @@ class NativeTableRenderingTests(unittest.TestCase):
                                                 str(output / "slides.pdf"), "-"], text=True, timeout=20)
             for cell in CELLS:
                 self.assertIn(cell, rendered.split())
+
