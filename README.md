@@ -576,7 +576,7 @@ out by every job. The existing `--ci-check` behavior is unchanged.
   detection carries their changes over.
 - Local preview: run the command above with `--repos cli_args` and open `site/dist/index.html`.
 
-The Pages build also includes the Sites workbench (filter, priority, comparison, completion records,
+The Pages build also includes the existing audit workbench (filter, priority, comparison, completion records,
 commonization progress), strict complete-data validation, and 13 ISO-week snapshots in JST.
 See [Pages operation, tests and recovery](docs/audit-pages.md).
 

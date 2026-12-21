@@ -26,7 +26,7 @@ PRではPython標準unittestを実行します（Nodeは使いません）。同
 
 ![継続監査の優先確認：🕰️・⚠️・📍 で絞り、📍 を変えて ↓ JSON（392×800、Chromium）](audit-dashboard-queue.gif)
 
-`scripts/unified_operations.py` の `dashboard_page()` がビルド時に PySaiyanWeBoo の部品だけで描きます。独自の JS・CSS・テンプレートはありません。`prepare_queue()` は既存の `summarize()` を観測ごとに一度だけ実行し、従来画面と `unified-data.json` の `queue`（順序・優先度・状態・次アクション・判定根拠）へ共有します。Portfolio側で判定を再計算する必要はありません。作業状態の手入力はGitHub状態とは別です。
+`scripts/unified_operations.py` の `dashboard_page()` がビルド時に PySaiyanWeBoo の部品だけで描きます。独自の JS・CSS・テンプレートはありません。`prepare_queue()` は既存の `summarize()` を観測ごとに一度だけ実行し、従来画面と `audit.md` のTOONの `queue`（順序・優先度・状態・次アクション・判定根拠）へ共有します。Portfolio側で判定を再計算する必要はありません。作業状態の手入力はGitHub状態とは別です。
 
 - 🧰 `add_site_chrome`（`site_chrome()`）：サイトの 5 ページ（🛰️ 継続監査・📄 レポート・🗃️ フォーマットラボ・🗜️ 圧縮・📏 ベンチ）に、ほかのサイトと同じ共通ヘッダー（戻り道の 🏠 ポートフォリオ・🐙 GitHub リポジトリ、⭐ ⚙️ 🌐、☰ そのページの見出し）と、フッターの 🚪（5 ページの一覧。いまのページに印。続いて 🏠 🐙）。ページの一覧は `SITE_PAGES` に 1 回だけ書き、どのページも独自のリンク列を持ちません。
   📱 `PublicationTests.test_btk_walks_every_site_page_in_a_phone_browser`：組み上げた 5 ページを BrowserTestKit（`route_trail.run_plan`、392×800、`page_checks`）が巡り、共通ヘッダーが立ち上がること・ページのエラーがないこと・横はみ出しがないことを確かめる。ブラウザなしで毎回走る側は BlueProbe（`HtmlTree`）が組み上げた DOM を読み、共通ヘッダーと 🚪 が 1 つずつ・🚪 がどこからでもサイトの全ページへ届き今のページに印・どのページの表もそれぞれ横スクロール箱の中、を確かめる。
@@ -58,7 +58,7 @@ Sites の `worker/logic.js` / `worker/ci-ui.js` の判定境界を取り込み�
 親側は再実行せず、その公開証跡を参照する。CIとの照合は既に取得した run の repository・run ID・attempt・head SHA に限り、
 最新mainの判定を過去のrunで補わない。null attempt・欠落・重複・不一致を成功と扱わない。
 
-既存の任意入力 `site/integration-evidence.json` の repo 別 report（sha, command, result, facts, source）に
+本書末尾の正規入力「公開結合試験証跡」の TOON 内の repo 別 report（sha, command, result, facts, source）に
 `receipt` を任意追加できる。既存の report はそのまま読める。新規専用台帳は不要。
 `sha` はその repo の観測対象コミット、`artifact_source_sha` は成果物に記録されたコミット、
 `artifact_sha256` は成果物内容のSHA-256である。ハッシュの書式確認や一致は内容の再ハッシュではない。
@@ -106,12 +106,12 @@ checks:
     status: unknown
 ```
 
-出力は既存 `unified-data.json` と `integration-audit.md`（[横断試験監査](https://myon-bioinformatics.github.io/myon-bioinformatics/integration-audit.md)）である。
+出力は単一の `audit.md`（[継続監査・Markdown＋TOON](https://myon-bioinformatics.github.io/myon-bioinformatics/audit.md)）である。旧MD・JSONの重複出力は廃止する。
 Markdownは総括・リポジトリ別の記録数と次の対応、C004提供元ステップを示し、詳細は同じ文書の単一TOONブロックに収録する。
 TOONは既存Ironmate固定版 `vendor/json_structure.py` の `dump_toon` / `parse_toon` を使用し、
-`schema: integration-audit-markdown/1`、`built_at`、`integrations`、`c004_producer_steps` を返す。
-同じ公開 `unified-data.json` の値・型・null・履歴・全根拠を保持し、集約表示の記録数を合格数として扱わない。
-大きな重複明細表は不要。HTMLは既存PSWBの監査表示を維持し、互換用途の既存JSONも生成する。
+`schema: integrated-operations/1` の監査データ全体（queue・run・証跡・履歴・欠測を含む）を返す。
+値・null・履歴・全根拠を保持し、集約表示の記録数を合格数として扱わない。
+大きな重複明細表は不要。HTMLは既存PSWBの監査表示を維持し、別責務の提供元・原本契約は維持する。
 独自TOON/CSV/TSV/Base64デコーダーは移植しない。
 生のExcel・添付・Base64・原本は提供元の成果物として維持する。私的なSites台帳の内容は公開しない。
 古いSitesのD1/R2・認証・12 repo固定ホワイトリスト・専用UI・同期APIは親への移管対象外。
@@ -162,7 +162,7 @@ lanes[1]:
 - 比較基準：親main [`de703cc2`](https://github.com/myon-bioinformatics/myon-bioinformatics/commit/de703cc2c1dbd71c867763f06432689febf183bf) の `site/integration-evidence.json` にはAoiの33件の公開証跡（receiptあり）が存在する。履歴・未検証を含み、全件現行main成功ではない。
 - 今後の単一運用入口は親GitHub Pages・Markdown+TOON・公開提供元証跡。Aoiが結合試験、NagoyActionが実行・証跡保持、SSIS/FFSS/PythDRagorasが計算、OnTautoLogyが関係付け、DRAW/BTKが描画・実描画確認、親が観測と表示を担う。
 - 定期監視では旧Sitesへの同期・読出し・認証・再公開を一切行わない。私的記録の公開移管は行わず、試作の再取得ができない場合も正規提供元と既存台帳のみで継続する。旧試作は運用終了し、今後公開・再利用しない。所有者の承認により閉鎖してよい。
-- 並列化×計算省略の初回実測は [Aoi #523](https://github.com/myon-bioinformatics/Aoi/pull/523) の[固定版証跡](https://github.com/myon-bioinformatics/Aoi/blob/bc9a842c6a330b738a7997a49269e79d2f0b997f/docs/evidence/c003-performance-20261221.md) を既存 `site/integration-evidence.json` の2環境・12条件行に採録した。36試行・108 JUnit結果一致、123命題の出力ダイジェスト一致。CPython 3.12/3.15 ともこのC003の3検査では直列＋再利用が最速（3.12: 4.726→1.826秒、3.15: 4.955→1.956秒）。全プロセス合計ピークRSSの標本値、CPU依存の推定J、xdist・NagoyActionとの比較も同じTOONに含める。実電力・他の検査・全CI性能は未測定。計測時のPRのshaとその後のマージ・CIは別記し、最新mainの検査成功へ転用しない。
+- 並列化×計算省略の初回実測は [Aoi #523](https://github.com/myon-bioinformatics/Aoi/pull/523) の[固定版証跡](https://github.com/myon-bioinformatics/Aoi/blob/bc9a842c6a330b738a7997a49269e79d2f0b997f/docs/evidence/c003-performance-20261221.md) を本書末尾の正規TOONの2環境・12条件行に採録した。36試行・108 JUnit結果一致、123命題の出力ダイジェスト一致。CPython 3.12/3.15 ともこのC003の3検査では直列＋再利用が最速（3.12: 4.726→1.826秒、3.15: 4.955→1.956秒）。全プロセス合計ピークRSSの標本値、CPU依存の推定J、xdist・NagoyActionとの比較も同じTOONに含める。実電力・他の検査・全CI性能は未測定。計測時のPRのshaとその後のマージ・CIは別記し、最新mainの検査成功へ転用しない。
 - 残る作業は、現行SHAでの必須結合試験、独立解析・反例・同一run/別run・圧縮復元・全フレーム、並列化×計算省略の時間/CPU/全ツリーRSS/推定Jの確認。機能完了と証拠完了を区別し、未計測を成功と扱わない。
 
 
@@ -204,7 +204,7 @@ uv run --locked --only-group pages python scripts/build_audit_pages.py --pages-l
 
 横断検証のCLIはローカルArtifactだけを読み、マニフェストに登録した公開URLのうち最も長く一致するパスを参照先として使う。HTMLの `href`、`src`、`srcset` から他サイトへの参照と、検査対象サイト内の絶対参照を照合する。同一サイト内の通常の相対参照は単体検査で扱う。ファイルの欠落、HTMLアンカーの欠落、Artifactの未取得、HTMLを解析できずアンカーが未検証の場合をJSONで区別する。配信時のHTTP応答やJavaScriptで追加されるアンカーの判定にはブラウザが必要。
 
-CLIの終了コードは、確認済みの不整合なし・全Artifact検査済みが `0`、不整合ありが `1`、入力や出力のエラーが `2`、不整合の確認なし・検査範囲に未取得または一部検証を含む場合が `3`。監査ダッシュボードのビルドに指定すると「公開Artifact」タブと `unified-data.json` に結果が出る。ダッシュボードでは不整合も観測結果として掲載する。
+CLIの終了コードは、確認済みの不整合なし・全Artifact検査済みが `0`、不整合ありが `1`、入力や出力のエラーが `2`、不整合の確認なし・検査範囲に未取得または一部検証を含む場合が `3`。監査ダッシュボードのビルドに指定すると「公開Artifact」タブと `audit.md` のTOONに結果が出る。ダッシュボードでは不整合も観測結果として掲載する。
 
 ## 共通スクロール操作
 
@@ -284,7 +284,7 @@ python3 -S -c "import unittest; r=unittest.TextTestRunner().run(unittest.TestLoa
 
 ## 統合作業画面（2026-11-09）
 
-SitesとPagesで `site/ui/` の同じ画面・データ境界を使用する。
+Pagesで `site/ui/` の画面・データ境界を使用する。旧Sitesは運用終了。
 CI失敗または未解決レビューのある項目は、手入力の優先度より先にP1表示する。
 bugラベル・実競合をP2とし、タイトル中の「失敗」等をCI結果とは扱わない。
 依存・統合順序・固定SHAタブでは、計算済み順序、直接の統合待ち、
@@ -324,7 +324,7 @@ CI成功は観測したチェックの成功であり、required checks充足や
 一致・相違・観測不足を区別し、子CI成功時は参照更新候補、親CI待ち、親CI失敗などを定型文で表示する。
 一致やCI成功だけで互換性・作業完了とは判定しない。未登録も更新不要とは判定しない。
 
-任意の `site/integration-evidence.json` はリポジトリ名をキー、記録の配列を値とする。
+本書末尾の `toon integration-evidence` ブロックのみを正規入力とする。`schema: integration-evidence/1` の `reports` はリポジトリ名をキー、記録の配列を値とする。欠落・重複・不正TOONを空集合で代替しない。
 各記録は完全な40桁 `sha`、`command`、`result`、文字列配列 `facts`、出典 `source` を持つ。
 テスト実行側がこの形式を出力・保存すれば、説明文に機械的に反映される（AI不要）。
 例: `{"Demo":[{"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","command":"uv run pytest","result":"10 passed","facts":["往復ゲートはnlのみ"],"source":"CI artifact/test report"}]}`。
@@ -460,7 +460,7 @@ REST件数は親側の `collect_repository_counts()` でリポジトリ情報・
 
 「監査・依存」内の「オントロジー設計」は15エンティティ・11関係の対応と、Python/Node/GraphQL/Rustの境界を表示する。既存Pages・PSWBの表/スクロールを使用し、新しい監査ページは作らない。グラフ計算はOnTautoLogyの責務、GitHub固有の収集と状態は親の責務とする。OnTautoLogy では汎用の芯が `ontautology.py`、この監査（`integration-audit/3` の読み取り・plan・diff・Turtle・移管台帳）が `tautolib/gh_audit.py` に分かれており、監査の拡張は `tautolib/gh_audit.py` に足す。
 
-`ontautology-snapshot.json` は同じビルドの既存観測から生成する `integration-audit/3`。`unified-data.json.aoi_integration` と同じ内容を配信・保存する。OnTautoLogy の `audit` 入力との互換を固定headで確認するが、未マージのコードをvendorしたりPagesで実行したりしない。OnTautoLogy のチェックアウトでの利用例:
+`ontautology-snapshot.json` は同じビルドの既存観測から生成する `integration-audit/3`。`audit.md` のTOONの `aoi_integration` と同じ内容を配信・保存する。OnTautoLogy の `audit` 入力との互換を固定headで確認するが、未マージのコードをvendorしたりPagesで実行したりしない。OnTautoLogy のチェックアウトでの利用例:
 
 ```sh
 python -S tautolib/gh_audit.py audit ontautology-snapshot.json -o graph.json
@@ -490,3 +490,1098 @@ Nodeから呼ぶ場合は OnTautoLogy の `vendor/py_launch.cjs`（親の起動�
 正本はOnTautoLogyの `examples/flutter-absorption.json`。Pagesビルドは観測済みOTL main SHAで台帳を読み、同じ収束ボードと `ontautology-snapshot.json` へ渡す。台帳未取得は未吸収ゼロと区別する。元のFlutterがactive監査の対象から外れても、OTLに保存した元SHA・ファイル・移管先・受入条件・証跡を残す。これはアーカイブ済みrepoのactive CI監視への再登録ではない。
 
 吸収済みは台帳の状態とし、`python -S tautolib/gh_audit.py transfers ontautology-snapshot.json` で検証SHA・受入条件・main反映記録の整合性を確認する。CI成功・main包含・機能同等性は独立再検証する。台帳のOTL main導入後に再ビルドすると表示される。新しいページ、Flutterの変更、アーカイブ操作、CI権限変更は不要。
+
+## 公開結合試験証跡（正規TOON）
+
+旧入力JSONの40件を値・型・順序・欠測を保持して集約した。今後はこのブロックだけを更新する。公開根拠のない判定や旧SHAからの昇格は禁止。
+
+~~~toon integration-evidence
+schema: integration-evidence/1
+reports:
+  Aoi[40]:
+    - sha: e564b04d0741051bbb886822165ef371a7b42d1c
+      command: C004 vacuum real integration (Python 3.12) / verify-c004
+      result: "Producer verified 12 required cases; 16 passed, 102 subtests passed. Historical Aoi main SHA; not the currently observed main."
+      facts[9]: "Verified tree cbb336a1d47c536f8607b7d351a6d1549f4ea3cb. External fixed refs: SSIS 40ca898aef7441c72c6cd69520ce6bdaa1d79b0b; FFSS 493e4babc8d1d8a1297bfa4ae331554bae4f5df0; OnTautoLogy 3a05bbbba21b13f872557a2257d9db701a5af26c; TalkCompress 031ebd863e5c149c79a8607f6902d343c5786a3e.","Job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50504119176/job/155833840023","Original evidence archive: https://github.com/myon-bioinformatics/Aoi/actions/runs/50504119176/artifacts/17316116886","JUnit: https://github.com/myon-bioinformatics/Aoi/actions/runs/50504119176/artifacts/17316251496","GitHub artifact metadata: nonexpired at 2026-12-20 JST; expiry 2027-03-19T15:19:51Z. Archive digest was independently verified against the downloaded ZIP on 2026-12-20 JST.","Source: https://github.com/myon-bioinformatics/Aoi/blob/e564b04d0741051bbb886822165ef371a7b42d1c/tests/test_ssis_vacuum_real_integration.py ; verifier: https://github.com/myon-bioinformatics/Aoi/blob/e564b04d0741051bbb886822165ef371a7b42d1c/scripts/c004_evidence.py",Observed 2026-12-20 JST; later main df874b5683e06d3276fbc7cce2c9aaaca2e922d1 has no observed dedicated C004 run in queried push/schedule/workflow_dispatch events. Do not transfer these pass verdicts to that SHA.,"Independent archive inspection on 2026-12-20 JST: Python 3.12, SHA-256 equals GitHub digest; ZIP CRC valid; 12 distinct evidence indexes, 92 referenced payload files with matching size and SHA-256, zero missing/extra payload files; separate embedded JUnit has 16 testcase elements, suite tests=118, errors=failures=skipped=0. Every index identifies the original Aoi commit/tree, run 50504119176 attempt 1 and the same four external checkout commit/tree records. No claim of latest-main test execution.",Saved analytic comparison has 81 consecutive observations (steps 0–80); all stored energy and gradient verdicts true. Maximum absolute energy difference 4.440892098500626e-16 kJ/mol; maximum gradient difference 2.4868995751603507e-14 kJ/(mol nm). Final distance difference 2.8959170117470734e-08 nm. Archive inspection is not a new physics calculation or browser replay.
+      source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/50504119176/attempts/1"
+      receipt:
+        run_id: 50504119176
+        attempt: 1
+        artifact_run_id: 50504119176
+        artifact_attempt: 1
+        scope: C004 vacuum real integration (Python 3.12)
+        artifact_scope: null
+        artifact_source_sha: e564b04d0741051bbb886822165ef371a7b42d1c
+        artifact_sha256: 34c20ad85ff205d7d0c6613bdd1847071ed78dfe085ed18f35e06833e89ef914
+        checks[12:]{status,detail}:
+          source_sha: pass,Producer verifier printed exact commit and tree; artifact metadata also identifies the same run head.
+          scope: pass,"Producer verifier reconciled required JUnit case IDs and external fixed checkout SHAs. Independent archive inspection confirms 12 distinct indexes, 92 payloads and embedded JUnit. No exact workflow scope label is stored in index; artifact_scope remains null."
+          regression: pass,16 passed and 102 subtests passed; verifier confirmed all 12 required C004 cases with no failed/skipped required cases.
+          analysis: pass,"Fixed isolated two-atom fixture: stride-one accepted states, independent SSIS radial energy/gradient, midpoint, final minimum and convergence assertions."
+          negative: pass,Required bad PDB/forcefield and nine tampered-receipt subcases reject before later output; not a claim about every possible invalid input.
+          compression: pass,"Required TalkCompress case checks exact restored source bytes, corrupt packet rejection, and identical replay verdict for the tested records."
+          frames: pass,"All recorded stride-one frames, graph nodes and embedded HTML observation arrays matched; no claim of actual browser playback."
+          run_relation: pass,Saved-run replay and different-run negative are required and passed.
+          c004_same: pass,Saved same-run proposition replay preserves original verdict bytes; energy-decrease proposition is asserted in the real pipeline.
+          c004_other: pass,"Identical observations from distinct runs yield reason different_run, verdict null and observation null."
+          artifact_hash: pass,"Downloaded original ZIP; independently recomputed SHA-256 equals published digest, CRC valid, all 92 indexed file lengths and digests match (12 indexes)."
+          failure_evidence: unknown,Successful producer run retained original receipts and negative-case diagnostics; actual failing CI attempt and retry retention not observed.
+    - sha: e564b04d0741051bbb886822165ef371a7b42d1c
+      command: C004 vacuum real integration (Python 3.15) / verify-c004
+      result: "Producer verified 12 required cases; 16 passed, 102 subtests passed. Historical Aoi main SHA; not the currently observed main."
+      facts[9]: "Verified tree cbb336a1d47c536f8607b7d351a6d1549f4ea3cb. External fixed refs: SSIS 40ca898aef7441c72c6cd69520ce6bdaa1d79b0b; FFSS 493e4babc8d1d8a1297bfa4ae331554bae4f5df0; OnTautoLogy 3a05bbbba21b13f872557a2257d9db701a5af26c; TalkCompress 031ebd863e5c149c79a8607f6902d343c5786a3e.","Job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50504119176/job/155833839982","Original evidence archive: https://github.com/myon-bioinformatics/Aoi/actions/runs/50504119176/artifacts/17316620876","JUnit: https://github.com/myon-bioinformatics/Aoi/actions/runs/50504119176/artifacts/17316207939","GitHub artifact metadata: nonexpired at 2026-12-20 JST; expiry 2027-03-19T15:19:51Z. Archive digest was independently verified against the downloaded ZIP on 2026-12-20 JST.","Source: https://github.com/myon-bioinformatics/Aoi/blob/e564b04d0741051bbb886822165ef371a7b42d1c/tests/test_ssis_vacuum_real_integration.py ; verifier: https://github.com/myon-bioinformatics/Aoi/blob/e564b04d0741051bbb886822165ef371a7b42d1c/scripts/c004_evidence.py",Observed 2026-12-20 JST; later main df874b5683e06d3276fbc7cce2c9aaaca2e922d1 has no observed dedicated C004 run in queried push/schedule/workflow_dispatch events. Do not transfer these pass verdicts to that SHA.,"Independent archive inspection on 2026-12-20 JST: Python 3.15, SHA-256 equals GitHub digest; ZIP CRC valid; 12 distinct evidence indexes, 92 referenced payload files with matching size and SHA-256, zero missing/extra payload files; separate embedded JUnit has 16 testcase elements, suite tests=118, errors=failures=skipped=0. Every index identifies the original Aoi commit/tree, run 50504119176 attempt 1 and the same four external checkout commit/tree records. No claim of latest-main test execution.",Saved analytic comparison has 81 consecutive observations (steps 0–80); all stored energy and gradient verdicts true. Maximum absolute energy difference 4.440892098500626e-16 kJ/mol; maximum gradient difference 2.4868995751603507e-14 kJ/(mol nm). Final distance difference 2.8959170117470734e-08 nm. Archive inspection is not a new physics calculation or browser replay.
+      source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/50504119176/attempts/1"
+      receipt:
+        run_id: 50504119176
+        attempt: 1
+        artifact_run_id: 50504119176
+        artifact_attempt: 1
+        scope: C004 vacuum real integration (Python 3.15)
+        artifact_scope: null
+        artifact_source_sha: e564b04d0741051bbb886822165ef371a7b42d1c
+        artifact_sha256: 1baf353a2879ba0f2ff288839770e8de0e291303920d39788198fe19994792f3
+        checks[12:]{status,detail}:
+          source_sha: pass,Producer verifier printed exact commit and tree; artifact metadata also identifies the same run head.
+          scope: pass,"Producer verifier reconciled required JUnit case IDs and external fixed checkout SHAs. Independent archive inspection confirms 12 distinct indexes, 92 payloads and embedded JUnit. No exact workflow scope label is stored in index; artifact_scope remains null."
+          regression: pass,16 passed and 102 subtests passed; verifier confirmed all 12 required C004 cases with no failed/skipped required cases.
+          analysis: pass,"Fixed isolated two-atom fixture: stride-one accepted states, independent SSIS radial energy/gradient, midpoint, final minimum and convergence assertions."
+          negative: pass,Required bad PDB/forcefield and nine tampered-receipt subcases reject before later output; not a claim about every possible invalid input.
+          compression: pass,"Required TalkCompress case checks exact restored source bytes, corrupt packet rejection, and identical replay verdict for the tested records."
+          frames: pass,"All recorded stride-one frames, graph nodes and embedded HTML observation arrays matched; no claim of actual browser playback."
+          run_relation: pass,Saved-run replay and different-run negative are required and passed.
+          c004_same: pass,Saved same-run proposition replay preserves original verdict bytes; energy-decrease proposition is asserted in the real pipeline.
+          c004_other: pass,"Identical observations from distinct runs yield reason different_run, verdict null and observation null."
+          artifact_hash: pass,"Downloaded original ZIP; independently recomputed SHA-256 equals published digest, CRC valid, all 92 indexed file lengths and digests match (12 indexes)."
+          failure_evidence: unknown,Successful producer run retained original receipts and negative-case diagnostics; actual failing CI attempt and retry retention not observed.
+    - sha: 29c7e1d5c7b711fd344a75351592f8baebcbc026
+      command: C004 vacuum real integration (Python 3.12) / verify-c004
+      result: "Producer verified 12 required cases; 16 passed, 102 subtests passed. Same Aoi main at observation; external providers use older fixed refs."
+      facts[7]: "Verified tree 4e0b29847ccde754706ebba72ef455be32ab6e4c. External fixed refs: SSIS 40ca898aef7441c72c6cd69520ce6bdaa1d79b0b; FFSS 493e4babc8d1d8a1297bfa4ae331554bae4f5df0; OnTautoLogy 3a05bbbba21b13f872557a2257d9db701a5af26c; TalkCompress 031ebd863e5c149c79a8607f6902d343c5786a3e. These are not the observed latest provider main SHAs.","Job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50553260011/job/155988253713","Original evidence archive: https://github.com/myon-bioinformatics/Aoi/actions/runs/50553260011/artifacts/17336372968","JUnit: https://github.com/myon-bioinformatics/Aoi/actions/runs/50553260011/artifacts/17336372964","Independent archive inspection on 2026-12-20 JST: 185169 bytes; archive SHA-256 matches GitHub digest; CRC valid; 12 indexes, 92 indexed payloads; embedded JUnit 16 testcase elements, suite tests=118, errors=failures=skipped=0; 20.319 s. All indexes agree on Aoi commit/tree, external checkouts and run 50553260011 attempt 1. Expiry 2027-03-19T23:22:25Z.","Source: https://github.com/myon-bioinformatics/Aoi/blob/29c7e1d5c7b711fd344a75351592f8baebcbc026/tests/test_ssis_vacuum_real_integration.py ; verifier: https://github.com/myon-bioinformatics/Aoi/blob/29c7e1d5c7b711fd344a75351592f8baebcbc026/scripts/c004_evidence.py","81 saved observations (steps 0–80); all stored verdicts true. Recomputed differences from recorded actual/reference values: maximum energy 4.440892098500626e-16 kJ/mol, gradient 2.4868995751603507e-14 kJ/(mol nm). Final distance difference 2.8959170117470734e-08 nm; no new simulation or browser playback."
+      source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/50553260011/attempts/1"
+      receipt:
+        run_id: 50553260011
+        attempt: 1
+        artifact_run_id: 50553260011
+        artifact_attempt: 1
+        scope: C004 vacuum real integration (Python 3.12)
+        artifact_scope: null
+        artifact_source_sha: 29c7e1d5c7b711fd344a75351592f8baebcbc026
+        artifact_sha256: 5f90933d5f269b971e717644f825e0eebc3e1b3521e85efc6afb2682933a8c25
+        checks[12:]{status,detail}:
+          source_sha: pass,Producer verifier prints exact commit/tree; all 12 original indexes and artifact metadata agree with the tested main SHA and four fixed checkout commit/tree pairs.
+          scope: pass,"Producer reconciled required JUnit case IDs and receipts. Independent ZIP inspection confirms 12 distinct indexes, 92 payloads, 16 testcase elements; aggregate 118, errors/failures/skipped 0. Exact scope label absent from the original index; artifact_scope remains null."
+          regression: pass,"16 tests and 102 subtests passed; required 12/12 C004 cases verified; stored exam provider grid lists 53 cases, return code 0."
+          analysis: pass,"Fixed isolated two-atom model: 81 consecutive recorded accepted states with energy and gradient compared to independent SSIS reference; midpoint, minimum, convergence assertions passed. Archived values rechecked, not independently recomputed physics."
+          negative: pass,"Required bad PDB/forcefield and nine tampered receipt cases passed, as did equal-energy and missing-provenance cases."
+          compression: pass,Required actual TalkCompress roundtrip/replay and corrupt-packet test passed; archived original and restored proposition bytes independently match.
+          frames: pass,Required all recorded frame/graph/HTML observation comparisons passed. No actual browser playback claimed.
+          run_relation: pass,"Same-run replay and different-run negative passed; archived mixed verdict has reason different_run, verdict and observation null."
+          c004_same: pass,Actual pipeline energy-decrease assertion and saved-run replay passed; preserved restored proposition bytes match original.
+          c004_other: pass,Different-run negative passed; archived mixed verdict and observation are null.
+          artifact_hash: pass,Downloaded original ZIP independently matches published SHA-256; CRC valid; all 92 indexed payload lengths and digests match; no missing or extra files beyond 12 indexes and embedded JUnit.
+          failure_evidence: unknown,Successful run preserved original receipts and negative diagnostics. Actual failed CI attempt and retry retention not observed.
+    - sha: 29c7e1d5c7b711fd344a75351592f8baebcbc026
+      command: C004 vacuum real integration (Python 3.15) / verify-c004
+      result: "Producer verified 12 required cases; 16 passed, 102 subtests passed. Same Aoi main at observation; external providers use older fixed refs."
+      facts[7]: "Verified tree 4e0b29847ccde754706ebba72ef455be32ab6e4c. External fixed refs: SSIS 40ca898aef7441c72c6cd69520ce6bdaa1d79b0b; FFSS 493e4babc8d1d8a1297bfa4ae331554bae4f5df0; OnTautoLogy 3a05bbbba21b13f872557a2257d9db701a5af26c; TalkCompress 031ebd863e5c149c79a8607f6902d343c5786a3e. These are not the observed latest provider main SHAs.","Job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50553260011/job/155988253714","Original evidence archive: https://github.com/myon-bioinformatics/Aoi/actions/runs/50553260011/artifacts/17336377614","JUnit: https://github.com/myon-bioinformatics/Aoi/actions/runs/50553260011/artifacts/17336142836","Independent archive inspection on 2026-12-20 JST: 185136 bytes; archive SHA-256 matches GitHub digest; CRC valid; 12 indexes, 92 indexed payloads; embedded JUnit 16 testcase elements, suite tests=118, errors=failures=skipped=0; 22.189 s. All indexes agree on Aoi commit/tree, external checkouts and run 50553260011 attempt 1. Expiry 2027-03-19T23:22:25Z.","Source: https://github.com/myon-bioinformatics/Aoi/blob/29c7e1d5c7b711fd344a75351592f8baebcbc026/tests/test_ssis_vacuum_real_integration.py ; verifier: https://github.com/myon-bioinformatics/Aoi/blob/29c7e1d5c7b711fd344a75351592f8baebcbc026/scripts/c004_evidence.py","81 saved observations (steps 0–80); all stored verdicts true. Recomputed differences from recorded actual/reference values: maximum energy 4.440892098500626e-16 kJ/mol, gradient 2.4868995751603507e-14 kJ/(mol nm). Final distance difference 2.8959170117470734e-08 nm; no new simulation or browser playback."
+      source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/50553260011/attempts/1"
+      receipt:
+        run_id: 50553260011
+        attempt: 1
+        artifact_run_id: 50553260011
+        artifact_attempt: 1
+        scope: C004 vacuum real integration (Python 3.15)
+        artifact_scope: null
+        artifact_source_sha: 29c7e1d5c7b711fd344a75351592f8baebcbc026
+        artifact_sha256: 4d46aeacf5bae036b8a3cdc591ecfccc03c464f673aecafb369ce9f5ea19fff1
+        checks[12:]{status,detail}:
+          source_sha: pass,Producer verifier prints exact commit/tree; all 12 original indexes and artifact metadata agree with the tested main SHA and four fixed checkout commit/tree pairs.
+          scope: pass,"Producer reconciled required JUnit case IDs and receipts. Independent ZIP inspection confirms 12 distinct indexes, 92 payloads, 16 testcase elements; aggregate 118, errors/failures/skipped 0. Exact scope label absent from the original index; artifact_scope remains null."
+          regression: pass,"16 tests and 102 subtests passed; required 12/12 C004 cases verified; stored exam provider grid lists 53 cases, return code 0."
+          analysis: pass,"Fixed isolated two-atom model: 81 consecutive recorded accepted states with energy and gradient compared to independent SSIS reference; midpoint, minimum, convergence assertions passed. Archived values rechecked, not independently recomputed physics."
+          negative: pass,"Required bad PDB/forcefield and nine tampered receipt cases passed, as did equal-energy and missing-provenance cases."
+          compression: pass,Required actual TalkCompress roundtrip/replay and corrupt-packet test passed; archived original and restored proposition bytes independently match.
+          frames: pass,Required all recorded frame/graph/HTML observation comparisons passed. No actual browser playback claimed.
+          run_relation: pass,"Same-run replay and different-run negative passed; archived mixed verdict has reason different_run, verdict and observation null."
+          c004_same: pass,Actual pipeline energy-decrease assertion and saved-run replay passed; preserved restored proposition bytes match original.
+          c004_other: pass,Different-run negative passed; archived mixed verdict and observation are null.
+          artifact_hash: pass,Downloaded original ZIP independently matches published SHA-256; CRC valid; all 92 indexed payload lengths and digests match; no missing or extra files beyond 12 indexes and embedded JUnit.
+          failure_evidence: unknown,Successful run preserved original receipts and negative diagnostics. Actual failed CI attempt and retry retention not observed.
+    - sha: 57bf595e09499be9a4fd6aaf7846dfc77ee16cfa
+      command: C004 vacuum real integration (Python 3.12) / verify-c004
+      result: "Producer verified 12 required cases; 16 passed, 102 subtests passed. Aoi main after #495; all four external pins match observed provider main on 2026-12-20 JST."
+      facts[7]: Verified Aoi tree 5975662ed7af1293e11cdc38200ffa8fee9380f1. External refs SSIS 0d3d1ccc67c897b3caf4545406d8d1d8ee9dff9e; FFSS a0f0b8b9709b2aaa30fa049a9710ccedca5b3a73; OnTautoLogy 235b2bb6075bf9361ed5949d23d654a563f4ddd9; TalkCompress 1c2428305a28609f58d61405929bc64d9412e634.,"Job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50565035236/job/156024101255","Original evidence archive: https://github.com/myon-bioinformatics/Aoi/actions/runs/50565035236/artifacts/17340484534","JUnit: https://github.com/myon-bioinformatics/Aoi/actions/runs/50565035236/artifacts/17340827692","Independent archive inspection 2026-12-20 JST: 185141 bytes, SHA-256 and CRC valid, 12 indexes, 92 payloads, embedded/separate JUnit identical; 16 testcase elements, aggregate 118, zero errors/failures/skips; 28.963 s. All indexes agree on Aoi and external identity and run 50565035236/1. Expiry 2027-03-20T01:28:08Z.","Source: https://github.com/myon-bioinformatics/Aoi/blob/57bf595e09499be9a4fd6aaf7846dfc77ee16cfa/tests/test_ssis_vacuum_real_integration.py ; verifier: https://github.com/myon-bioinformatics/Aoi/blob/57bf595e09499be9a4fd6aaf7846dfc77ee16cfa/scripts/c004_evidence.py","81 observations steps 0–80: max energy difference 4.440892098500626e-16 kJ/mol, gradient 2.4868995751603507e-14 kJ/(mol nm), final distance difference 2.8959170117470734e-08 nm. No new independent simulation or real browser playback. Scientific grid 53 cases; no claim of complete later-model coverage."
+      source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/50565035236/attempts/1"
+      receipt:
+        run_id: 50565035236
+        attempt: 1
+        artifact_run_id: 50565035236
+        artifact_attempt: 1
+        scope: C004 vacuum real integration (Python 3.12)
+        artifact_scope: null
+        artifact_source_sha: 57bf595e09499be9a4fd6aaf7846dfc77ee16cfa
+        artifact_sha256: 48a8bf2a055d7153893a648a81488ed9b9fe39c38fdab0e007663cecc0f85102
+        checks[12:]{status,detail}:
+          source_sha: pass,"Producer log verifies exact Aoi commit/tree; all 12 indexes agree on Aoi identity, run/attempt and four external checkout identities; checked out refs match observed provider main. Tree identities are producer observations."
+          scope: pass,"Producer matched required cases and original receipts. Independent archive inspection found 12 indexes and 92 indexed payloads; embedded and separately uploaded JUnit byte-identical, 16 testcase elements, suite tests=118, errors=failures=skipped=0. Original index does not have explicit scope label."
+          regression: pass,"16 tests and 102 subtests passed; required 12/12 C004 cases verified; stored scientific provider grid 53/53, errors/failures/skipped=0."
+          analysis: pass,"81 recorded states of fixed isolated two-atom model; every saved energy/gradient verdict true, minimum comparison true. Recomputed differences between archived actual/reference values, not independent new physics execution."
+          negative: pass,"Required invalid PDB/forcefield, nine tampered receipts, missing provenance, equal energy and different-run cases passed."
+          compression: pass,Actual TalkCompress roundtrip/replay regression passed. Independently compared archived original and restored proposition bytes.
+          frames: pass,Required recorded frame/graph/HTML observation regression passed; actual browser playback not verified.
+          run_relation: pass,"Actual saved-run replay and different-run case passed; archived mixed verdict and observation null, reason different_run."
+          c004_same: pass,Archived actual pipeline energy-decrease verdict true; saved-run replay test passed.
+          c004_other: pass,"Archived mixed verdict and observation null, reason different_run."
+          artifact_hash: pass,Downloaded original and JUnit ZIPs match GitHub digests; CRC valid; 92 indexed payload lengths and SHA-256 match; no missing or additional archive files beyond 12 indexes and JUnit.
+          failure_evidence: unknown,Negative test receipts present on successful run; actual failed CI and retry retention not observed.
+    - sha: 57bf595e09499be9a4fd6aaf7846dfc77ee16cfa
+      command: C004 vacuum real integration (Python 3.15) / verify-c004
+      result: "Producer verified 12 required cases; 16 passed, 102 subtests passed. Aoi main after #495; all four external pins match observed provider main on 2026-12-20 JST."
+      facts[7]: Verified Aoi tree 5975662ed7af1293e11cdc38200ffa8fee9380f1. External refs SSIS 0d3d1ccc67c897b3caf4545406d8d1d8ee9dff9e; FFSS a0f0b8b9709b2aaa30fa049a9710ccedca5b3a73; OnTautoLogy 235b2bb6075bf9361ed5949d23d654a563f4ddd9; TalkCompress 1c2428305a28609f58d61405929bc64d9412e634.,"Job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50565035236/job/156024101283","Original evidence archive: https://github.com/myon-bioinformatics/Aoi/actions/runs/50565035236/artifacts/17340393189","JUnit: https://github.com/myon-bioinformatics/Aoi/actions/runs/50565035236/artifacts/17340443064","Independent archive inspection 2026-12-20 JST: 185121 bytes, SHA-256 and CRC valid, 12 indexes, 92 payloads, embedded/separate JUnit identical; 16 testcase elements, aggregate 118, zero errors/failures/skips; 23.553 s. All indexes agree on Aoi and external identity and run 50565035236/1. Expiry 2027-03-20T01:28:08Z.","Source: https://github.com/myon-bioinformatics/Aoi/blob/57bf595e09499be9a4fd6aaf7846dfc77ee16cfa/tests/test_ssis_vacuum_real_integration.py ; verifier: https://github.com/myon-bioinformatics/Aoi/blob/57bf595e09499be9a4fd6aaf7846dfc77ee16cfa/scripts/c004_evidence.py","81 observations steps 0–80: max energy difference 4.440892098500626e-16 kJ/mol, gradient 2.4868995751603507e-14 kJ/(mol nm), final distance difference 2.8959170117470734e-08 nm. No new independent simulation or real browser playback. Scientific grid 53 cases; no claim of complete later-model coverage."
+      source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/50565035236/attempts/1"
+      receipt:
+        run_id: 50565035236
+        attempt: 1
+        artifact_run_id: 50565035236
+        artifact_attempt: 1
+        scope: C004 vacuum real integration (Python 3.15)
+        artifact_scope: null
+        artifact_source_sha: 57bf595e09499be9a4fd6aaf7846dfc77ee16cfa
+        artifact_sha256: 31bc860d30d89d711ec9483a7abe60aee02c093cb8a1bfe78be73cb514c1afb8
+        checks[12:]{status,detail}:
+          source_sha: pass,"Producer log verifies exact Aoi commit/tree; all 12 indexes agree on Aoi identity, run/attempt and four external checkout identities; checked out refs match observed provider main. Tree identities are producer observations."
+          scope: pass,"Producer matched required cases and original receipts. Independent archive inspection found 12 indexes and 92 indexed payloads; embedded and separately uploaded JUnit byte-identical, 16 testcase elements, suite tests=118, errors=failures=skipped=0. Original index does not have explicit scope label."
+          regression: pass,"16 tests and 102 subtests passed; required 12/12 C004 cases verified; stored scientific provider grid 53/53, errors/failures/skipped=0."
+          analysis: pass,"81 recorded states of fixed isolated two-atom model; every saved energy/gradient verdict true, minimum comparison true. Recomputed differences between archived actual/reference values, not independent new physics execution."
+          negative: pass,"Required invalid PDB/forcefield, nine tampered receipts, missing provenance, equal energy and different-run cases passed."
+          compression: pass,Actual TalkCompress roundtrip/replay regression passed. Independently compared archived original and restored proposition bytes.
+          frames: pass,Required recorded frame/graph/HTML observation regression passed; actual browser playback not verified.
+          run_relation: pass,"Actual saved-run replay and different-run case passed; archived mixed verdict and observation null, reason different_run."
+          c004_same: pass,Archived actual pipeline energy-decrease verdict true; saved-run replay test passed.
+          c004_other: pass,"Archived mixed verdict and observation null, reason different_run."
+          artifact_hash: pass,Downloaded original and JUnit ZIPs match GitHub digests; CRC valid; 92 indexed payload lengths and SHA-256 match; no missing or additional archive files beyond 12 indexes and JUnit.
+          failure_evidence: unknown,Negative test receipts present on successful run; actual failed CI and retry retention not observed.
+    - sha: eb528d6755b8306b26cd0535d022e868e57aebbb
+      command: C004 vacuum real integration (Python 3.12) / verify-c004
+      result: "Producer verified 12 required cases; 16 passed, 102 subtests passed. Post-merge Aoi #496 with FFSS #223 adopted. FFSS #224 subsequently changed only tests/test_ttl.py; that newer SHA was not the external checkout."
+      facts[7]: "Aoi tree 70c52ddd4148315d602284eaba576d49f5ff3b0e. Recorded external refs SSIS 0d3d1ccc67c897b3caf4545406d8d1d8ee9dff9e; FFSS 8f61e1a6a60f132b20b4b7730c32fc918e1eb14d; OnTautoLogy 235b2bb6075bf9361ed5949d23d654a563f4ddd9; TalkCompress 1c2428305a28609f58d61405929bc64d9412e634. FFSS main observed at 3c75aacc9f73f9274b4f5fa6e7ea75d030f74c0a (test-only change, not the tested pin).","Job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50576033045/job/156058755366","Original evidence archive: https://github.com/myon-bioinformatics/Aoi/actions/runs/50576033045/artifacts/17345940179","JUnit: https://github.com/myon-bioinformatics/Aoi/actions/runs/50576033045/artifacts/17344678839","Independent archive inspection 2026-12-20 JST: 185145 bytes, SHA-256 and CRC valid, 12 indexes, 92 payloads, embedded/separate JUnit identical; 16 testcase elements, aggregate 118, zero errors/failures/skips; 23.493 s. All indexes agree on source identity and run 50576033045/1. Expiry 2027-03-20T03:31:30Z.","Source: https://github.com/myon-bioinformatics/Aoi/blob/eb528d6755b8306b26cd0535d022e868e57aebbb/tests/test_ssis_vacuum_real_integration.py ; verifier: https://github.com/myon-bioinformatics/Aoi/blob/eb528d6755b8306b26cd0535d022e868e57aebbb/scripts/c004_evidence.py","81 saved observations: max energy difference 4.440892098500626e-16 kJ/mol, gradient 2.4868995751603507e-14 kJ/(mol nm), final distance difference 2.8959170117470734e-08 nm. Etch reference visibility 0.8 then 0.64; SVG opacities 0.6400 and 1.0000. Scientific grid 53/53. No independent new physics simulation, ASCII or full browser playback."
+      source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/50576033045/attempts/1"
+      receipt:
+        run_id: 50576033045
+        attempt: 1
+        artifact_run_id: 50576033045
+        artifact_attempt: 1
+        scope: C004 vacuum real integration (Python 3.12)
+        artifact_scope: null
+        artifact_source_sha: eb528d6755b8306b26cd0535d022e868e57aebbb
+        artifact_sha256: 033fdc1587b6eb0b87e370e1e20382d18d0e46084774e47bee0757e15ad7fb1c
+        checks[12:]{status,detail}:
+          source_sha: pass,All 12 indexes agree on Aoi commit/tree and four external checkout identities; FFSS pin checked out in job log and matches #496; provider FFSS #224 is not this tested SHA.
+          scope: pass,"Producer required-case verification step succeeded; original archive has 12 indexes, 92 indexed payloads, embedded/separate JUnit byte-identical, 16 testcase elements, aggregate 118 with no failures/errors/skips. Original index does not have explicit scope label."
+          regression: pass,16 tests and 102 subtests passed; required 12/12 C004 cases; stored scientific provider grid 53/53 with zero errors/failures/skips.
+          analysis: pass,81 recorded states for fixed two-atom model. Recomputed actual/reference differences from archived values; no new independent physics execution.
+          negative: pass,"Required invalid PDB/forcefield, nine tampered receipts, missing provenance, equal energy and different-run tests passed."
+          compression: pass,Actual TalkCompress regression passed; independently compared archived original and restored proposition bytes.
+          frames: pass,Recorded frame/graph/HTML and Etch SVG regression passed; full browser playback and ASCII not verified.
+          run_relation: pass,"Actual saved-run replay passed; archived mixed verdict and observation null, reason different_run."
+          c004_same: pass,Archived pipeline energy-decrease verdict true.
+          c004_other: pass,"Archived mixed verdict and observation null, reason different_run."
+          artifact_hash: pass,Downloaded original and JUnit ZIPs match GitHub digests; CRC valid; 92 indexed file lengths and SHA-256 match; no extra archive files beyond indexes and JUnit.
+          failure_evidence: unknown,Negative receipts present on successful run; actual failed CI and retry retention not observed.
+    - sha: eb528d6755b8306b26cd0535d022e868e57aebbb
+      command: C004 vacuum real integration (Python 3.15) / verify-c004
+      result: "Producer verified 12 required cases; 16 passed, 102 subtests passed. Post-merge Aoi #496 with FFSS #223 adopted. FFSS #224 subsequently changed only tests/test_ttl.py; that newer SHA was not the external checkout."
+      facts[7]: "Aoi tree 70c52ddd4148315d602284eaba576d49f5ff3b0e. Recorded external refs SSIS 0d3d1ccc67c897b3caf4545406d8d1d8ee9dff9e; FFSS 8f61e1a6a60f132b20b4b7730c32fc918e1eb14d; OnTautoLogy 235b2bb6075bf9361ed5949d23d654a563f4ddd9; TalkCompress 1c2428305a28609f58d61405929bc64d9412e634. FFSS main observed at 3c75aacc9f73f9274b4f5fa6e7ea75d030f74c0a (test-only change, not the tested pin).","Job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50576033045/job/156058755310","Original evidence archive: https://github.com/myon-bioinformatics/Aoi/actions/runs/50576033045/artifacts/17345880624","JUnit: https://github.com/myon-bioinformatics/Aoi/actions/runs/50576033045/artifacts/17345144624","Independent archive inspection 2026-12-20 JST: 185177 bytes, SHA-256 and CRC valid, 12 indexes, 92 payloads, embedded/separate JUnit identical; 16 testcase elements, aggregate 118, zero errors/failures/skips; 18.834 s. All indexes agree on source identity and run 50576033045/1. Expiry 2027-03-20T03:31:30Z.","Source: https://github.com/myon-bioinformatics/Aoi/blob/eb528d6755b8306b26cd0535d022e868e57aebbb/tests/test_ssis_vacuum_real_integration.py ; verifier: https://github.com/myon-bioinformatics/Aoi/blob/eb528d6755b8306b26cd0535d022e868e57aebbb/scripts/c004_evidence.py","81 saved observations: max energy difference 4.440892098500626e-16 kJ/mol, gradient 2.4868995751603507e-14 kJ/(mol nm), final distance difference 2.8959170117470734e-08 nm. Etch reference visibility 0.8 then 0.64; SVG opacities 0.6400 and 1.0000. Scientific grid 53/53. No independent new physics simulation, ASCII or full browser playback."
+      source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/50576033045/attempts/1"
+      receipt:
+        run_id: 50576033045
+        attempt: 1
+        artifact_run_id: 50576033045
+        artifact_attempt: 1
+        scope: C004 vacuum real integration (Python 3.15)
+        artifact_scope: null
+        artifact_source_sha: eb528d6755b8306b26cd0535d022e868e57aebbb
+        artifact_sha256: 8113ebcb01f490b3611f64e59640bd7d7a50643d089674783ef62edfd1489849
+        checks[12:]{status,detail}:
+          source_sha: pass,All 12 indexes agree on Aoi commit/tree and four external checkout identities; FFSS pin checked out in job log and matches #496; provider FFSS #224 is not this tested SHA.
+          scope: pass,"Producer required-case verification step succeeded; original archive has 12 indexes, 92 indexed payloads, embedded/separate JUnit byte-identical, 16 testcase elements, aggregate 118 with no failures/errors/skips. Original index does not have explicit scope label."
+          regression: pass,16 tests and 102 subtests passed; required 12/12 C004 cases; stored scientific provider grid 53/53 with zero errors/failures/skips.
+          analysis: pass,81 recorded states for fixed two-atom model. Recomputed actual/reference differences from archived values; no new independent physics execution.
+          negative: pass,"Required invalid PDB/forcefield, nine tampered receipts, missing provenance, equal energy and different-run tests passed."
+          compression: pass,Actual TalkCompress regression passed; independently compared archived original and restored proposition bytes.
+          frames: pass,Recorded frame/graph/HTML and Etch SVG regression passed; full browser playback and ASCII not verified.
+          run_relation: pass,"Actual saved-run replay passed; archived mixed verdict and observation null, reason different_run."
+          c004_same: pass,Archived pipeline energy-decrease verdict true.
+          c004_other: pass,"Archived mixed verdict and observation null, reason different_run."
+          artifact_hash: pass,Downloaded original and JUnit ZIPs match GitHub digests; CRC valid; 92 indexed file lengths and SHA-256 match; no extra archive files beyond indexes and JUnit.
+          failure_evidence: unknown,Negative receipts present on successful run; actual failed CI and retry retention not observed.
+    - sha: b0d53f1680d5642bae1c29a4b38c0880a0525ecc
+      command: C004 vacuum real integration (Python 3.12) / verify-c004
+      result: "Producer verified 12 required cases; 16 passed, 102 subtests passed. Aoi #497 main. New provider mains and range-screen additions are not this tested configuration."
+      facts[7]: Aoi tree fc311470869daef38f5b1ae73f20cfebd2aed862. Recorded external refs SSIS 0d3d1ccc67c897b3caf4545406d8d1d8ee9dff9e; FFSS 8f61e1a6a60f132b20b4b7730c32fc918e1eb14d; OnTautoLogy 235b2bb6075bf9361ed5949d23d654a563f4ddd9; TalkCompress 1c2428305a28609f58d61405929bc64d9412e634. Observed SSIS main 697169195dbbaa7a9c01ceb2e24cd838276c18b9 and FFSS main 24d080c7fb9f9d621977d82c18b4f6a2555bbdeb are not tested pins. PythDRagoras #155 and DRAW #270 main blobs differ from Aoi subtree blobs.,"Job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50580730859/job/156073160531","Original evidence archive: https://github.com/myon-bioinformatics/Aoi/actions/runs/50580730859/artifacts/17347491902","JUnit: https://github.com/myon-bioinformatics/Aoi/actions/runs/50580730859/artifacts/17347397171","Independent archive inspection 2026-12-20 JST: 185165 bytes, SHA-256 and CRC valid, 12 indexes, 92 payloads, embedded/separate JUnit identical; aggregate 118 with zero errors/failures/skips; 22.286 s. All indexes in lane agree on source identity and run 50580730859/1. Expiry 2027-03-20T04:26:12Z.","Source: https://github.com/myon-bioinformatics/Aoi/blob/b0d53f1680d5642bae1c29a4b38c0880a0525ecc/tests/test_ssis_vacuum_real_integration.py ; verifier: https://github.com/myon-bioinformatics/Aoi/blob/b0d53f1680d5642bae1c29a4b38c0880a0525ecc/scripts/c004_evidence.py","81 saved observations per lane: max energy difference 4.440892098500626e-16 kJ/mol, gradient 2.4868995751603507e-14 kJ/(mol nm), final distance difference 2.8959170117470734e-08 nm. Etch reference visibility 0.8 then 0.64; SVG opacities 0.6400 and 1.0000. Scientific grid 53 tests, OK. No independent new physics simulation, ASCII or full browser playback."
+      source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/50580730859/attempts/1"
+      receipt:
+        run_id: 50580730859
+        attempt: 1
+        artifact_run_id: 50580730859
+        artifact_attempt: 1
+        scope: C004 vacuum real integration (Python 3.12)
+        artifact_scope: null
+        artifact_source_sha: b0d53f1680d5642bae1c29a4b38c0880a0525ecc
+        artifact_sha256: bf70241acc55edc2562cad349970c67a6ea2ee620200ca09f720ddddb49983a0
+        checks[12:]{status,detail}:
+          source_sha: pass,All 12 indexes agree on Aoi commit/tree and external checkout identities; provider pins are not all current provider main.
+          scope: pass,"Required-case verification succeeded; archive has 12 indexes, 92 indexed payloads, embedded/separate JUnit byte-identical, aggregate 118 with no failures/errors/skips. Index lacks an explicit scope label."
+          regression: pass,16 tests and 102 subtests passed; required 12/12 C004 cases; archived scientific grid ran 53 tests and reported OK.
+          analysis: pass,"81 recorded states for fixed two-atom model. Recomputed actual/reference differences from archived values, not a new physics execution."
+          negative: pass,"Required invalid PDB/forcefield, tampered receipts, missing provenance, equal energy and different-run tests passed."
+          compression: pass,Actual TalkCompress regression passed; archived original and restored proposition bytes matched.
+          frames: pass,Recorded frame regression and Etch SVG result passed; full browser playback and ASCII not verified.
+          run_relation: pass,"Saved-run replay passed; archived mixed verdict and observation null, reason different_run."
+          c004_same: pass,Archived pipeline energy-decrease verdict true.
+          c004_other: pass,"Archived mixed verdict and observation null, reason different_run."
+          artifact_hash: pass,Downloaded evidence and JUnit ZIPs matched GitHub digests; CRC valid; all 92 indexed lengths and SHA-256 match; no extra archive files beyond indexes and JUnit.
+          failure_evidence: unknown,C004 negative receipts on successful run only; actual C004 failed CI and retry retention not observed.
+    - sha: b0d53f1680d5642bae1c29a4b38c0880a0525ecc
+      command: C004 vacuum real integration (Python 3.15) / verify-c004
+      result: "Producer verified 12 required cases; 16 passed, 102 subtests passed. Aoi #497 main. New provider mains and range-screen additions are not this tested configuration."
+      facts[7]: Aoi tree fc311470869daef38f5b1ae73f20cfebd2aed862. Recorded external refs SSIS 0d3d1ccc67c897b3caf4545406d8d1d8ee9dff9e; FFSS 8f61e1a6a60f132b20b4b7730c32fc918e1eb14d; OnTautoLogy 235b2bb6075bf9361ed5949d23d654a563f4ddd9; TalkCompress 1c2428305a28609f58d61405929bc64d9412e634. Observed SSIS main 697169195dbbaa7a9c01ceb2e24cd838276c18b9 and FFSS main 24d080c7fb9f9d621977d82c18b4f6a2555bbdeb are not tested pins. PythDRagoras #155 and DRAW #270 main blobs differ from Aoi subtree blobs.,"Job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50580730859/job/156073160506","Original evidence archive: https://github.com/myon-bioinformatics/Aoi/actions/runs/50580730859/artifacts/17347511725","JUnit: https://github.com/myon-bioinformatics/Aoi/actions/runs/50580730859/artifacts/17346798973","Independent archive inspection 2026-12-20 JST: 185176 bytes, SHA-256 and CRC valid, 12 indexes, 92 payloads, embedded/separate JUnit identical; aggregate 118 with zero errors/failures/skips; 24.378 s. All indexes in lane agree on source identity and run 50580730859/1. Expiry 2027-03-20T04:26:12Z.","Source: https://github.com/myon-bioinformatics/Aoi/blob/b0d53f1680d5642bae1c29a4b38c0880a0525ecc/tests/test_ssis_vacuum_real_integration.py ; verifier: https://github.com/myon-bioinformatics/Aoi/blob/b0d53f1680d5642bae1c29a4b38c0880a0525ecc/scripts/c004_evidence.py","81 saved observations per lane: max energy difference 4.440892098500626e-16 kJ/mol, gradient 2.4868995751603507e-14 kJ/(mol nm), final distance difference 2.8959170117470734e-08 nm. Etch reference visibility 0.8 then 0.64; SVG opacities 0.6400 and 1.0000. Scientific grid 53 tests, OK. No independent new physics simulation, ASCII or full browser playback."
+      source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/50580730859/attempts/1"
+      receipt:
+        run_id: 50580730859
+        attempt: 1
+        artifact_run_id: 50580730859
+        artifact_attempt: 1
+        scope: C004 vacuum real integration (Python 3.15)
+        artifact_scope: null
+        artifact_source_sha: b0d53f1680d5642bae1c29a4b38c0880a0525ecc
+        artifact_sha256: a2e6f5c82f05f3321917a9262893da1e844292bc80378b5c80ef198a5574ab1f
+        checks[12:]{status,detail}:
+          source_sha: pass,All 12 indexes agree on Aoi commit/tree and external checkout identities; provider pins are not all current provider main.
+          scope: pass,"Required-case verification succeeded; archive has 12 indexes, 92 indexed payloads, embedded/separate JUnit byte-identical, aggregate 118 with no failures/errors/skips. Index lacks an explicit scope label."
+          regression: pass,16 tests and 102 subtests passed; required 12/12 C004 cases; archived scientific grid ran 53 tests and reported OK.
+          analysis: pass,"81 recorded states for fixed two-atom model. Recomputed actual/reference differences from archived values, not a new physics execution."
+          negative: pass,"Required invalid PDB/forcefield, tampered receipts, missing provenance, equal energy and different-run tests passed."
+          compression: pass,Actual TalkCompress regression passed; archived original and restored proposition bytes matched.
+          frames: pass,Recorded frame regression and Etch SVG result passed; full browser playback and ASCII not verified.
+          run_relation: pass,"Saved-run replay passed; archived mixed verdict and observation null, reason different_run."
+          c004_same: pass,Archived pipeline energy-decrease verdict true.
+          c004_other: pass,"Archived mixed verdict and observation null, reason different_run."
+          artifact_hash: pass,Downloaded evidence and JUnit ZIPs matched GitHub digests; CRC valid; all 92 indexed lengths and SHA-256 match; no extra archive files beyond indexes and JUnit.
+          failure_evidence: unknown,C004 negative receipts on successful run only; actual C004 failed CI and retry retention not observed.
+    - sha: 85d5bf15a6b45577eeb36021971f8d3f9ef40716
+      command: C004 vacuum real integration (Python 3.12) / verify-c004
+      result: "12 required cases verified, 16 tests and 102 subtests passed after #499; no inference for new provider revisions."
+      facts[6]: "Aoi tree 5ac1a3c0339e608cde0cec3d8b936b64b2c75265; actual SSIS pin 0d3d1ccc67c897b3caf4545406d8d1d8ee9dff9e, FFSS 8f61e1a6a60f132b20b4b7730c32fc918e1eb14d, OnTautoLogy 235b2bb6075bf9361ed5949d23d654a563f4ddd9, TalkCompress 1c2428305a28609f58d61405929bc64d9412e634. SSIS and FFSS pins are older than the observed main.","Job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50586426724/job/156090663731","Original: https://github.com/myon-bioinformatics/Aoi/actions/runs/50586426724/artifacts/17350295226","JUnit: https://github.com/myon-bioinformatics/Aoi/actions/runs/50586426724/artifacts/17349414514","Independent archive inspection 2026-12-20 JST: 185161 bytes; SHA-256 and CRC match; 12 indexes, 92 payloads; embedded and standalone JUnit byte-identical, aggregate 118, no skips/errors/failures, 18.933 s. Expiry 2027-03-20T05:32:20Z.","81 archived states, max energy difference 4.440892098500626e-16 kJ/mol, gradient 2.4868995751603507e-14 kJ/(mol nm), final distance 2.8959170117470734e-08 nm, final energy 1.270095140171179e-13 kJ/mol. Scientific grid 53/53. No new simulation or full browser replay."
+      source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/50586426724/attempts/1"
+      receipt:
+        run_id: 50586426724
+        attempt: 1
+        artifact_run_id: 50586426724
+        artifact_attempt: 1
+        scope: C004 vacuum real integration (Python 3.12)
+        artifact_scope: null
+        artifact_source_sha: 85d5bf15a6b45577eeb36021971f8d3f9ef40716
+        artifact_sha256: 6517683348456eb230f24b75e28c985125accb18993f594dad71c8a43e9d7e7d
+        checks[12:]{status,detail}:
+          source_sha: pass,All 12 indexes agree on Aoi commit/tree and external checkout identity; older provider pins explicit.
+          scope: pass,"Required 12 cases verified, no explicit artifact scope label; embedded and standalone JUnit match."
+          regression: pass,"16 tests, 102 subtests; scientific grid 53/53 without skips."
+          analysis: pass,"81 saved observations compared, not a new independent simulation."
+          negative: pass,"Required invalid-input, tamper and provenance regression passed."
+          compression: pass,Actual regression passed; original/restored proposition bytes independently match. Restored input files not present in archive.
+          frames: pass,Recorded frame and Etch regression passed; browser and ASCII unverified.
+          run_relation: pass,Saved-run regression passed; mixed reason different_run.
+          c004_same: pass,Archived energy-decrease verdict true.
+          c004_other: pass,Mixed-run case reports different_run; required regression passed.
+          artifact_hash: pass,Both ZIPs match GitHub digests and CRC; 92 indexed payloads match hashes and lengths.
+          failure_evidence: unknown,Actual failed C004 run and retry retention unobserved.
+    - sha: 85d5bf15a6b45577eeb36021971f8d3f9ef40716
+      command: C004 vacuum real integration (Python 3.15) / verify-c004
+      result: "12 required cases verified, 16 tests and 102 subtests passed after #499; no inference for new provider revisions."
+      facts[6]: "Aoi tree 5ac1a3c0339e608cde0cec3d8b936b64b2c75265; actual SSIS pin 0d3d1ccc67c897b3caf4545406d8d1d8ee9dff9e, FFSS 8f61e1a6a60f132b20b4b7730c32fc918e1eb14d, OnTautoLogy 235b2bb6075bf9361ed5949d23d654a563f4ddd9, TalkCompress 1c2428305a28609f58d61405929bc64d9412e634. SSIS and FFSS pins are older than the observed main.","Job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50586426724/job/156090663703","Original: https://github.com/myon-bioinformatics/Aoi/actions/runs/50586426724/artifacts/17350021817","JUnit: https://github.com/myon-bioinformatics/Aoi/actions/runs/50586426724/artifacts/17350021811","Independent archive inspection 2026-12-20 JST: 185174 bytes; SHA-256 and CRC match; 12 indexes, 92 payloads; embedded and standalone JUnit byte-identical, aggregate 118, no skips/errors/failures, 26.224 s. Expiry 2027-03-20T05:32:20Z.","81 archived states, max energy difference 4.440892098500626e-16 kJ/mol, gradient 2.4868995751603507e-14 kJ/(mol nm), final distance 2.8959170117470734e-08 nm, final energy 1.270095140171179e-13 kJ/mol. Scientific grid 53/53. No new simulation or full browser replay."
+      source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/50586426724/attempts/1"
+      receipt:
+        run_id: 50586426724
+        attempt: 1
+        artifact_run_id: 50586426724
+        artifact_attempt: 1
+        scope: C004 vacuum real integration (Python 3.15)
+        artifact_scope: null
+        artifact_source_sha: 85d5bf15a6b45577eeb36021971f8d3f9ef40716
+        artifact_sha256: 286a5ccda00554173816f9c63697eb63f7c3dbe435a620a1da744cbfca3b2254
+        checks[12:]{status,detail}:
+          source_sha: pass,All 12 indexes agree on Aoi commit/tree and external checkout identity; older provider pins explicit.
+          scope: pass,"Required 12 cases verified, no explicit artifact scope label; embedded and standalone JUnit match."
+          regression: pass,"16 tests, 102 subtests; scientific grid 53/53 without skips."
+          analysis: pass,"81 saved observations compared, not a new independent simulation."
+          negative: pass,"Required invalid-input, tamper and provenance regression passed."
+          compression: pass,Actual regression passed; original/restored proposition bytes independently match. Restored input files not present in archive.
+          frames: pass,Recorded frame and Etch regression passed; browser and ASCII unverified.
+          run_relation: pass,Saved-run regression passed; mixed reason different_run.
+          c004_same: pass,Archived energy-decrease verdict true.
+          c004_other: pass,Mixed-run case reports different_run; required regression passed.
+          artifact_hash: pass,Both ZIPs match GitHub digests and CRC; 92 indexed payloads match hashes and lengths.
+          failure_evidence: unknown,Actual failed C004 run and retry retention unobserved.
+    - sha: 4f6995b974bc67cfb2cff42e77cdc02df637b3f7
+      command: C004 vacuum real integration (Python 3.12) / verify-c004
+      result: "12 required cases verified, 16 tests and 102 subtests passed at Aoi #503; no inference for new provider revisions or unpublished follow-main candidate."
+      facts[6]: "Aoi tree f92ee837835f833c771e40d3ac9ec29bec29969b, scope SHA-256 8935a16307416b6693d87c603be387482c8506ea38fd3312aefb806e213201c5; actual SSIS pin 0d3d1ccc67c897b3caf4545406d8d1d8ee9dff9e, FFSS 8f61e1a6a60f132b20b4b7730c32fc918e1eb14d, OnTautoLogy 235b2bb6075bf9361ed5949d23d654a563f4ddd9, TalkCompress 1c2428305a28609f58d61405929bc64d9412e634. SSIS and FFSS older than observed main; PythDRagoras and DRAW subtree trees remain older than the unpublished follow-main candidate.","Job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50593962706/job/156113860047","Original: https://github.com/myon-bioinformatics/Aoi/actions/runs/50593962706/artifacts/17352747227","JUnit: https://github.com/myon-bioinformatics/Aoi/actions/runs/50593962706/artifacts/17353120730","Independent archive inspection 2026-12-20 JST: 185200 bytes; SHA-256 and CRC match; 12 indexes, 92 payloads; embedded and standalone JUnit byte-identical, aggregate 118, no skips/errors/failures, 19.269 s. Expiry 2027-03-20T06:59:36Z.","81 archived states, max energy difference 4.440892098500626e-16 kJ/mol, gradient 2.4868995751603507e-14 kJ/(mol nm), final distance 2.8959170117470734e-08 nm, final energy 1.270095140171179e-13 kJ/mol. Scientific grid 53/53. No new simulation or full browser replay."
+      source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/50593962706/attempts/1"
+      receipt:
+        run_id: 50593962706
+        attempt: 1
+        artifact_run_id: 50593962706
+        artifact_attempt: 1
+        scope: C004 vacuum real integration (Python 3.12)
+        artifact_scope: null
+        artifact_source_sha: 4f6995b974bc67cfb2cff42e77cdc02df637b3f7
+        artifact_sha256: 0423cc6245d2bb7059d6dbc9f3d8e51c5138f518382655ad9ea48e595ad53497
+        checks[12:]{status,detail}:
+          source_sha: pass,All 12 indexes agree on Aoi commit/tree and external checkout identity; older provider pins explicit.
+          scope: pass,"Required 12 cases verified, no explicit artifact scope label; embedded and standalone JUnit match."
+          regression: pass,"16 tests, 102 subtests; scientific grid 53/53 without skips."
+          analysis: pass,"81 saved observations compared, not a new independent simulation."
+          negative: pass,"Required invalid-input, tamper and provenance regression passed."
+          compression: pass,Actual regression passed; original/restored proposition bytes independently match. Restored input files not present in archive.
+          frames: pass,Recorded frame and Etch regression passed; browser and ASCII unverified.
+          run_relation: pass,Saved-run regression passed; mixed reason different_run.
+          c004_same: pass,Archived energy-decrease verdict true.
+          c004_other: pass,Mixed-run case reports different_run; required regression passed.
+          artifact_hash: pass,Both ZIPs match GitHub digests and CRC; 92 indexed payloads match hashes and lengths.
+          failure_evidence: unknown,Actual failed C004 run and retry retention unobserved. Separate Aoi follow-main candidate collection failure 50591390636 is not C004 evidence.
+    - sha: 4f6995b974bc67cfb2cff42e77cdc02df637b3f7
+      command: C004 vacuum real integration (Python 3.15) / verify-c004
+      result: "12 required cases verified, 16 tests and 102 subtests passed at Aoi #503; no inference for new provider revisions or unpublished follow-main candidate."
+      facts[6]: "Aoi tree f92ee837835f833c771e40d3ac9ec29bec29969b, scope SHA-256 8935a16307416b6693d87c603be387482c8506ea38fd3312aefb806e213201c5; actual SSIS pin 0d3d1ccc67c897b3caf4545406d8d1d8ee9dff9e, FFSS 8f61e1a6a60f132b20b4b7730c32fc918e1eb14d, OnTautoLogy 235b2bb6075bf9361ed5949d23d654a563f4ddd9, TalkCompress 1c2428305a28609f58d61405929bc64d9412e634. SSIS and FFSS older than observed main; PythDRagoras and DRAW subtree trees remain older than the unpublished follow-main candidate.","Job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50593962706/job/156113860067","Original: https://github.com/myon-bioinformatics/Aoi/actions/runs/50593962706/artifacts/17352971706","JUnit: https://github.com/myon-bioinformatics/Aoi/actions/runs/50593962706/artifacts/17353295134","Independent archive inspection 2026-12-20 JST: 185206 bytes; SHA-256 and CRC match; 12 indexes, 92 payloads; embedded and standalone JUnit byte-identical, aggregate 118, no skips/errors/failures, 27.167 s. Expiry 2027-03-20T06:59:36Z.","81 archived states, max energy difference 4.440892098500626e-16 kJ/mol, gradient 2.4868995751603507e-14 kJ/(mol nm), final distance 2.8959170117470734e-08 nm, final energy 1.270095140171179e-13 kJ/mol. Scientific grid 53/53. No new simulation or full browser replay."
+      source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/50593962706/attempts/1"
+      receipt:
+        run_id: 50593962706
+        attempt: 1
+        artifact_run_id: 50593962706
+        artifact_attempt: 1
+        scope: C004 vacuum real integration (Python 3.15)
+        artifact_scope: null
+        artifact_source_sha: 4f6995b974bc67cfb2cff42e77cdc02df637b3f7
+        artifact_sha256: 270781a58da1bfc1e40018f52843235d2180cab1fd1e0bafa50ca64a3c5a9a18
+        checks[12:]{status,detail}:
+          source_sha: pass,All 12 indexes agree on Aoi commit/tree and external checkout identity; older provider pins explicit.
+          scope: pass,"Required 12 cases verified, no explicit artifact scope label; embedded and standalone JUnit match."
+          regression: pass,"16 tests, 102 subtests; scientific grid 53/53 without skips."
+          analysis: pass,"81 saved observations compared, not a new independent simulation."
+          negative: pass,"Required invalid-input, tamper and provenance regression passed."
+          compression: pass,Actual regression passed; original/restored proposition bytes independently match. Restored input files not present in archive.
+          frames: pass,Recorded frame and Etch regression passed; browser and ASCII unverified.
+          run_relation: pass,Saved-run regression passed; mixed reason different_run.
+          c004_same: pass,Archived energy-decrease verdict true.
+          c004_other: pass,Mixed-run case reports different_run; required regression passed.
+          artifact_hash: pass,Both ZIPs match GitHub digests and CRC; 92 indexed payloads match hashes and lengths.
+          failure_evidence: unknown,Actual failed C004 run and retry retention unobserved. Separate Aoi follow-main candidate collection failure 50591390636 is not C004 evidence.
+    - sha: 171f8c1daecc3f1b56f1a702762fc243d60f8101
+      command: C004 vacuum real integration (Python 3.12) / verify-c004
+      result: "12 required cases verified, 16 tests and 102 subtests passed on latest observed Aoi main; no inference for newer providers."
+      facts[6]: "Aoi tree 2379f6d062230d089f6f15edef9dad0839c097e4, scope SHA-256 2c1d9edbe4af92f75ff9e91a25aea78403e1556d54100986eaabee1466062f21; SSIS pin 0d3d1ccc67c897b3caf4545406d8d1d8ee9dff9e, FFSS 8f61e1a6a60f132b20b4b7730c32fc918e1eb14d, OnTautoLogy 235b2bb6075bf9361ed5949d23d654a563f4ddd9, TalkCompress 1c2428305a28609f58d61405929bc64d9412e634. SSIS and FFSS pins older than observed main; PythDRagoras and DRAW subtree provenance needs separate adoption verification.","Job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50598159651/job/156126905599","Original: https://github.com/myon-bioinformatics/Aoi/actions/runs/50598159651/artifacts/17355045627","JUnit: https://github.com/myon-bioinformatics/Aoi/actions/runs/50598159651/artifacts/17354552552","Independent archive inspection 2026-12-20 JST: 185235 bytes; SHA-256 and CRC match; 12 indexes, 92 payloads; embedded and standalone JUnit byte-identical, aggregate 118, no skips/errors/failures, 25.913 s. Expiry 2027-03-20T07:46:49Z.","81 archived states, max energy difference 4.440892098500626e-16 kJ/mol, gradient 2.4868995751603507e-14 kJ/(mol nm), final distance 2.8959170117470734e-08 nm, final energy 1.270095140171179e-13 kJ/mol. Scientific grid 53/53. No new simulation or full browser replay."
+      source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/50598159651/attempts/1"
+      receipt:
+        run_id: 50598159651
+        attempt: 1
+        artifact_run_id: 50598159651
+        artifact_attempt: 1
+        scope: C004 vacuum real integration (Python 3.12)
+        artifact_scope: null
+        artifact_source_sha: 171f8c1daecc3f1b56f1a702762fc243d60f8101
+        artifact_sha256: 35cc3d2d72e5ce1757d8a1fe9d0514c5d9cc04d8da48757f943cd32d7b8f0a6c
+        checks[12:]{status,detail}:
+          source_sha: pass,All 12 indexes agree on Aoi commit/tree and external checkout identity; actual SSIS and FFSS are older than observed main.
+          scope: pass,Producer matched all 12 required cases to this checkout; embedded and standalone JUnit byte-identical. No explicit artifact scope label.
+          regression: pass,"16 tests, 102 subtests; scientific grid 53/53 without skips."
+          analysis: pass,"All 81 archived observations compared against saved independent references, not a newly executed simulation."
+          negative: pass,"Required invalid-input, tamper and provenance regressions passed."
+          compression: pass,Actual regression passed; original and restored proposition bytes match. Restored input files not present in archive.
+          frames: pass,Recorded frames and Etch handoff regression passed; browser and ASCII replay unverified.
+          run_relation: pass,Saved-run proposition true; mixed run reason different_run.
+          c004_same: pass,Archived energy-decrease verdict true.
+          c004_other: pass,"Mixed-run verdict null, reason different_run."
+          artifact_hash: pass,ZIP digests match GitHub and CRC checks; 92 indexed payloads match hashes and lengths; no extraneous or missing files.
+          failure_evidence: unknown,Actual failed C004 run and retry retention unobserved; previous separate follow-main candidate failure is not C004 evidence.
+    - sha: 171f8c1daecc3f1b56f1a702762fc243d60f8101
+      command: C004 vacuum real integration (Python 3.15) / verify-c004
+      result: "12 required cases verified, 16 tests and 102 subtests passed on latest observed Aoi main; no inference for newer providers."
+      facts[6]: "Aoi tree 2379f6d062230d089f6f15edef9dad0839c097e4, scope SHA-256 2c1d9edbe4af92f75ff9e91a25aea78403e1556d54100986eaabee1466062f21; SSIS pin 0d3d1ccc67c897b3caf4545406d8d1d8ee9dff9e, FFSS 8f61e1a6a60f132b20b4b7730c32fc918e1eb14d, OnTautoLogy 235b2bb6075bf9361ed5949d23d654a563f4ddd9, TalkCompress 1c2428305a28609f58d61405929bc64d9412e634. SSIS and FFSS pins older than observed main; PythDRagoras and DRAW subtree provenance needs separate adoption verification.","Job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50598159651/job/156126905589","Original: https://github.com/myon-bioinformatics/Aoi/actions/runs/50598159651/artifacts/17354811642","JUnit: https://github.com/myon-bioinformatics/Aoi/actions/runs/50598159651/artifacts/17354995807","Independent archive inspection 2026-12-20 JST: 185214 bytes; SHA-256 and CRC match; 12 indexes, 92 payloads; embedded and standalone JUnit byte-identical, aggregate 118, no skips/errors/failures, 27.349 s. Expiry 2027-03-20T07:46:49Z.","81 archived states, max energy difference 4.440892098500626e-16 kJ/mol, gradient 2.4868995751603507e-14 kJ/(mol nm), final distance 2.8959170117470734e-08 nm, final energy 1.270095140171179e-13 kJ/mol. Scientific grid 53/53. No new simulation or full browser replay."
+      source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/50598159651/attempts/1"
+      receipt:
+        run_id: 50598159651
+        attempt: 1
+        artifact_run_id: 50598159651
+        artifact_attempt: 1
+        scope: C004 vacuum real integration (Python 3.15)
+        artifact_scope: null
+        artifact_source_sha: 171f8c1daecc3f1b56f1a702762fc243d60f8101
+        artifact_sha256: 40129e03864b2b84ac5cc342a21d2249e0728d4ab620bc8b4eb1bec5c28c106b
+        checks[12:]{status,detail}:
+          source_sha: pass,All 12 indexes agree on Aoi commit/tree and external checkout identity; actual SSIS and FFSS are older than observed main.
+          scope: pass,Producer matched all 12 required cases to this checkout; embedded and standalone JUnit byte-identical. No explicit artifact scope label.
+          regression: pass,"16 tests, 102 subtests; scientific grid 53/53 without skips."
+          analysis: pass,"All 81 archived observations compared against saved independent references, not a newly executed simulation."
+          negative: pass,"Required invalid-input, tamper and provenance regressions passed."
+          compression: pass,Actual regression passed; original and restored proposition bytes match. Restored input files not present in archive.
+          frames: pass,Recorded frames and Etch handoff regression passed; browser and ASCII replay unverified.
+          run_relation: pass,Saved-run proposition true; mixed run reason different_run.
+          c004_same: pass,Archived energy-decrease verdict true.
+          c004_other: pass,"Mixed-run verdict null, reason different_run."
+          artifact_hash: pass,ZIP digests match GitHub and CRC checks; 92 indexed payloads match hashes and lengths; no extraneous or missing files.
+          failure_evidence: unknown,Actual failed C004 run and retry retention unobserved; previous separate follow-main candidate failure is not C004 evidence.
+    - sha: fc5b52a53ef3eadb8f5a33377c6bae0be53d5c9d
+      command: C004 vacuum real integration (Python 3.12) / verify-c004
+      result: "12 required cases verified; JUnit 16 testcase elements, aggregate 118, no skips/failures/errors. Applies to the recorded checkout only."
+      facts[7]: "Aoi tree 06bef1777360d21109609f0f5a30c36b6b69bd86; scope SHA-256 ddb2d8ab11c71e2acab9ec11a6e1dbab60be3f3b557dd77b43b87178047e48f2; SSIS pin 0d3d1ccc67c897b3caf4545406d8d1d8ee9dff9e, FFSS 8f61e1a6a60f132b20b4b7730c32fc918e1eb14d, OnTautoLogy 235b2bb6075bf9361ed5949d23d654a563f4ddd9, TalkCompress 1c2428305a28609f58d61405929bc64d9412e634. SSIS/FFSS older than observed main.","Job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50604448207/job/156146589259","Original: https://github.com/myon-bioinformatics/Aoi/actions/runs/50604448207/artifacts/17357680077","JUnit: https://github.com/myon-bioinformatics/Aoi/actions/runs/50604448207/artifacts/17357680068","Independent inspection 2026-12-20 JST: 185198 bytes, SHA-256/CRC match, 12 indexes and 92 payloads; embedded and standalone JUnit identical; aggregate 118, no skips/errors/failures, 25.629 s. Expiry 2027-03-20T08:55:20Z.","81 archived states: maximum energy difference 4.440892098500626e-16 kJ/mol, gradient 2.4868995751603507e-14 kJ/(mol nm), final distance 2.8959170117470734e-08 nm, final energy 1.270095140171179e-13 kJ/mol. Scientific grid 53/53. Not a new simulation or browser replay.","Producer environment/worker identity not recorded in these indexes; see https://github.com/myon-bioinformatics/Aoi/issues/507. Job identity does not establish producer process identity."
+      source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/50604448207/attempts/1"
+      receipt:
+        run_id: 50604448207
+        attempt: 1
+        artifact_run_id: 50604448207
+        artifact_attempt: 1
+        scope: C004 vacuum real integration (Python 3.12)
+        artifact_scope: null
+        artifact_source_sha: fc5b52a53ef3eadb8f5a33377c6bae0be53d5c9d
+        artifact_sha256: 952a0f321d3b4d3c63268357de64697abdbb859d7ace0f8a3adcd57567ec5fa9
+        checks[12:]{status,detail}:
+          source_sha: pass,All 12 indexes agree on Aoi commit/tree and four external checkout identities; SSIS and FFSS pins older than observed main.
+          scope: pass,C004 checkout/case gate succeeded; embedded and standalone JUnit match. Actual producer worker environment not observed (#507); no explicit artifact scope label.
+          regression: pass,"JUnit 16 testcase elements, aggregate 118, no skips/failures/errors; scientific grid 53/53."
+          analysis: pass,81 archived observations compared against saved references; no new simulation.
+          negative: pass,"Required bad-input, tampered receipt and mixed-run cases passed."
+          compression: pass,Recorded original and restored verdict bytes identical; restored input files not independently replayed.
+          frames: pass,Recorded pair and Etch handoff cases passed; full browser/ASCII replay not verified.
+          run_relation: pass,Saved-run proposition true; mixed run reason different_run.
+          c004_same: pass,Archived energy decrease true.
+          c004_other: pass,"Archived mixed run verdict null, different_run."
+          artifact_hash: pass,ZIP SHA-256 and CRC verified; 92 indexed payload lengths/hashes match; no additional unindexed payloads.
+          failure_evidence: unknown,Real failed C004 run and retry retention unobserved; producer environment/worker identity absent (#507).
+    - sha: fc5b52a53ef3eadb8f5a33377c6bae0be53d5c9d
+      command: C004 vacuum real integration (Python 3.15) / verify-c004
+      result: "12 required cases verified; JUnit 16 testcase elements, aggregate 118, no skips/failures/errors. Applies to the recorded checkout only."
+      facts[7]: "Aoi tree 06bef1777360d21109609f0f5a30c36b6b69bd86; scope SHA-256 ddb2d8ab11c71e2acab9ec11a6e1dbab60be3f3b557dd77b43b87178047e48f2; SSIS pin 0d3d1ccc67c897b3caf4545406d8d1d8ee9dff9e, FFSS 8f61e1a6a60f132b20b4b7730c32fc918e1eb14d, OnTautoLogy 235b2bb6075bf9361ed5949d23d654a563f4ddd9, TalkCompress 1c2428305a28609f58d61405929bc64d9412e634. SSIS/FFSS older than observed main.","Job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50604448207/job/156146589329","Original: https://github.com/myon-bioinformatics/Aoi/actions/runs/50604448207/artifacts/17357177952","JUnit: https://github.com/myon-bioinformatics/Aoi/actions/runs/50604448207/artifacts/17357675039","Independent inspection 2026-12-20 JST: 185145 bytes, SHA-256/CRC match, 12 indexes and 92 payloads; embedded and standalone JUnit identical; aggregate 118, no skips/errors/failures, 17.421 s. Expiry 2027-03-20T08:55:20Z.","81 archived states: maximum energy difference 4.440892098500626e-16 kJ/mol, gradient 2.4868995751603507e-14 kJ/(mol nm), final distance 2.8959170117470734e-08 nm, final energy 1.270095140171179e-13 kJ/mol. Scientific grid 53/53. Not a new simulation or browser replay.","Producer environment/worker identity not recorded in these indexes; see https://github.com/myon-bioinformatics/Aoi/issues/507. Job identity does not establish producer process identity."
+      source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/50604448207/attempts/1"
+      receipt:
+        run_id: 50604448207
+        attempt: 1
+        artifact_run_id: 50604448207
+        artifact_attempt: 1
+        scope: C004 vacuum real integration (Python 3.15)
+        artifact_scope: null
+        artifact_source_sha: fc5b52a53ef3eadb8f5a33377c6bae0be53d5c9d
+        artifact_sha256: 50e9553b29a437902f65aadd6fd173515508b2c38fff2db071f7ccf1bbfe4132
+        checks[12:]{status,detail}:
+          source_sha: pass,All 12 indexes agree on Aoi commit/tree and four external checkout identities; SSIS and FFSS pins older than observed main.
+          scope: pass,C004 checkout/case gate succeeded; embedded and standalone JUnit match. Actual producer worker environment not observed (#507); no explicit artifact scope label.
+          regression: pass,"JUnit 16 testcase elements, aggregate 118, no skips/failures/errors; scientific grid 53/53."
+          analysis: pass,81 archived observations compared against saved references; no new simulation.
+          negative: pass,"Required bad-input, tampered receipt and mixed-run cases passed."
+          compression: pass,Recorded original and restored verdict bytes identical; restored input files not independently replayed.
+          frames: pass,Recorded pair and Etch handoff cases passed; full browser/ASCII replay not verified.
+          run_relation: pass,Saved-run proposition true; mixed run reason different_run.
+          c004_same: pass,Archived energy decrease true.
+          c004_other: pass,"Archived mixed run verdict null, different_run."
+          artifact_hash: pass,ZIP SHA-256 and CRC verified; 92 indexed payload lengths/hashes match; no additional unindexed payloads.
+          failure_evidence: unknown,Real failed C004 run and retry retention unobserved; producer environment/worker identity absent (#507).
+    - sha: 5369f734c2147f376d4403186dbe96dea6acb84b
+      command: C004 vacuum real integration (Python 3.12) / verify-c004
+      result: "12 required cases and 4 producer receipts verified; JUnit 18 testcase elements, aggregate 120, no skips/failures/errors. Applies to recorded checkout only."
+      facts[7]: "Aoi tree 0544ecf750420e95389bcd991c4206bddf50578f (archived scope); scope SHA-256 bd581bacdad5a2039f1699cef850d79754b1d3e7085b0f0287a0a21d29a9bb6b; SSIS pin 0d3d1ccc67c897b3caf4545406d8d1d8ee9dff9e, FFSS 8f61e1a6a60f132b20b4b7730c32fc918e1eb14d, OnTautoLogy 235b2bb6075bf9361ed5949d23d654a563f4ddd9, TalkCompress 1c2428305a28609f58d61405929bc64d9412e634. SSIS/FFSS older than observed main.","Job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50610611083/job/156166019419","Original: https://github.com/myon-bioinformatics/Aoi/actions/runs/50610611083/artifacts/17358829847","JUnit: https://github.com/myon-bioinformatics/Aoi/actions/runs/50610611083/artifacts/17358919337","Independent inspection 2026-12-20 JST: 189973 bytes, SHA-256/CRC match, 12 indexes, 92 payloads and 4 referenced producer receipts; embedded and standalone JUnit identical; aggregate 120, no skips/errors/failures, 26.374 s. Expiry 2027-03-20T09:59:56Z.","81 archived states: maximum energy difference 4.440892098500626e-16 kJ/mol, gradient 2.4868995751603507e-14 kJ/(mol nm), final distance 2.8959170117470734e-08 nm, final energy 1.270095140171179e-13 kJ/mol. Scientific grid 53/53. Not a new simulation or browser replay.","Aoi #509: 4 distinct producer receipts cover 4/3/3/2 cases, CPython 3.12.16, 4 usable CPUs. Receipt hashes, scope and run/attempt match; Yourself digest bd1f71947927a8712b0c3bc5611e3825631cf185d9a37e9f7e9d934d55b447c9 matches fixed vendor.lock.json. Producer-scoped initialization, not child process instrumentation or aggregate peak RAM measurement. https://github.com/myon-bioinformatics/Aoi/pull/509"
+      source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/50610611083/attempts/1"
+      receipt:
+        run_id: 50610611083
+        attempt: 1
+        artifact_run_id: 50610611083
+        artifact_attempt: 1
+        scope: C004 vacuum real integration (Python 3.12)
+        artifact_scope: null
+        artifact_source_sha: 5369f734c2147f376d4403186dbe96dea6acb84b
+        artifact_sha256: 5466142c121d29aaa37c64ac7871ee4c2a700f921d1d5d92b79b307f48fc828f
+        checks[12:]{status,detail}:
+          source_sha: pass,All 12 indexes agree on archived Aoi commit/tree and four external checkout identities; SSIS and FFSS pins older than observed main.
+          scope: pass,Actual C004 case gate succeeded; embedded and standalone JUnit match. Four producer references match archived source and run/attempt; Python matrix and locked Yourself digest agree. No explicit artifact scope label.
+          regression: pass,"JUnit 18 testcase elements, aggregate 120, no skips/failures/errors; scientific grid 53/53. Both added producer tests executed."
+          analysis: pass,81 archived observations compared against saved references; no new simulation.
+          negative: pass,"Bad input, tampered receipts, mixed run, producer scope/receipt/path/provider negative tests passed."
+          compression: pass,Recorded original and restored verdict bytes identical; restored input files not independently replayed.
+          frames: pass,Recorded pair and Etch handoff cases passed; full browser/ASCII replay not verified.
+          run_relation: pass,Saved-run proposition true; mixed run reason different_run.
+          c004_same: pass,Archived energy decrease true.
+          c004_other: pass,"Archived mixed run verdict null, different_run."
+          artifact_hash: pass,ZIP SHA-256 and CRC verified; 92 indexed payload lengths/hashes and 4 producer references match; JUnit separately verified.
+          failure_evidence: unknown,Real failed C004 run and same-candidate retry retention unobserved. Producer receipts now observed on both push matrix lanes; follow-main after #509 and child-process environment not observed.
+    - sha: 5369f734c2147f376d4403186dbe96dea6acb84b
+      command: C004 vacuum real integration (Python 3.15) / verify-c004
+      result: "12 required cases and 4 producer receipts verified; JUnit 18 testcase elements, aggregate 120, no skips/failures/errors. Applies to recorded checkout only."
+      facts[7]: "Aoi tree 0544ecf750420e95389bcd991c4206bddf50578f (archived scope); scope SHA-256 bd581bacdad5a2039f1699cef850d79754b1d3e7085b0f0287a0a21d29a9bb6b; SSIS pin 0d3d1ccc67c897b3caf4545406d8d1d8ee9dff9e, FFSS 8f61e1a6a60f132b20b4b7730c32fc918e1eb14d, OnTautoLogy 235b2bb6075bf9361ed5949d23d654a563f4ddd9, TalkCompress 1c2428305a28609f58d61405929bc64d9412e634. SSIS/FFSS older than observed main.","Job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50610611083/job/156166019403","Original: https://github.com/myon-bioinformatics/Aoi/actions/runs/50610611083/artifacts/17360091337","JUnit: https://github.com/myon-bioinformatics/Aoi/actions/runs/50610611083/artifacts/17359294470","Independent inspection 2026-12-20 JST: 189968 bytes, SHA-256/CRC match, 12 indexes, 92 payloads and 4 referenced producer receipts; embedded and standalone JUnit identical; aggregate 120, no skips/errors/failures, 21.429 s. Expiry 2027-03-20T09:59:56Z.","81 archived states: maximum energy difference 4.440892098500626e-16 kJ/mol, gradient 2.4868995751603507e-14 kJ/(mol nm), final distance 2.8959170117470734e-08 nm, final energy 1.270095140171179e-13 kJ/mol. Scientific grid 53/53. Not a new simulation or browser replay.","Aoi #509: 4 distinct producer receipts cover 4/3/3/2 cases, CPython 3.15.3, 4 usable CPUs. Receipt hashes, scope and run/attempt match; Yourself digest bd1f71947927a8712b0c3bc5611e3825631cf185d9a37e9f7e9d934d55b447c9 matches fixed vendor.lock.json. Producer-scoped initialization, not child process instrumentation or aggregate peak RAM measurement. https://github.com/myon-bioinformatics/Aoi/pull/509"
+      source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/50610611083/attempts/1"
+      receipt:
+        run_id: 50610611083
+        attempt: 1
+        artifact_run_id: 50610611083
+        artifact_attempt: 1
+        scope: C004 vacuum real integration (Python 3.15)
+        artifact_scope: null
+        artifact_source_sha: 5369f734c2147f376d4403186dbe96dea6acb84b
+        artifact_sha256: a3850f08504fd9f6d8e6640645e2d2960e1568c33fb963d06adde5b7089d2814
+        checks[12:]{status,detail}:
+          source_sha: pass,All 12 indexes agree on archived Aoi commit/tree and four external checkout identities; SSIS and FFSS pins older than observed main.
+          scope: pass,Actual C004 case gate succeeded; embedded and standalone JUnit match. Four producer references match archived source and run/attempt; Python matrix and locked Yourself digest agree. No explicit artifact scope label.
+          regression: pass,"JUnit 18 testcase elements, aggregate 120, no skips/failures/errors; scientific grid 53/53. Both added producer tests executed."
+          analysis: pass,81 archived observations compared against saved references; no new simulation.
+          negative: pass,"Bad input, tampered receipts, mixed run, producer scope/receipt/path/provider negative tests passed."
+          compression: pass,Recorded original and restored verdict bytes identical; restored input files not independently replayed.
+          frames: pass,Recorded pair and Etch handoff cases passed; full browser/ASCII replay not verified.
+          run_relation: pass,Saved-run proposition true; mixed run reason different_run.
+          c004_same: pass,Archived energy decrease true.
+          c004_other: pass,"Archived mixed run verdict null, different_run."
+          artifact_hash: pass,ZIP SHA-256 and CRC verified; 92 indexed payload lengths/hashes and 4 producer references match; JUnit separately verified.
+          failure_evidence: unknown,Real failed C004 run and same-candidate retry retention unobserved. Producer receipts now observed on both push matrix lanes; follow-main after #509 and child-process environment not observed.
+    - sha: 3699157f4d78311ea95e059b5f856e34383f44a4
+      command: C004 vacuum real integration (Python 3.12) / verify-c004
+      result: "12 required cases and 4 producer receipts verified; JUnit 18 testcase elements, aggregate 120, no skips/failures/errors. Applies to recorded checkout only."
+      facts[8]: "Aoi tree 34508db2aa7b1892e543dad309e154ca3c3a416c (archived scope); scope SHA-256 2e09ab2b24268184b275c5a70dac7cc270b6b94f24a03bd35e567c05f5f267bc; SSIS pin 6c779478ede2e193354f17b6e0252b6fe9f60f27, FFSS ac35a4b36c87a1c830ee1a1a192c3019aca631b3, OnTautoLogy 235b2bb6075bf9361ed5949d23d654a563f4ddd9, TalkCompress 1c2428305a28609f58d61405929bc64d9412e634. #510 pins exercised; SSIS/FFSS again older than observed main 1052e927/96861d94.","Job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50618828489/job/156191673156","Original: https://github.com/myon-bioinformatics/Aoi/actions/runs/50618828489/artifacts/17362503642","JUnit: https://github.com/myon-bioinformatics/Aoi/actions/runs/50618828489/artifacts/17362379360","Independent inspection 2026-12-20 JST: 189955 bytes, SHA-256/CRC match, 12 indexes, 92 payloads and 4 referenced producer receipts; embedded and standalone JUnit identical; aggregate 120, no skips/errors/failures, 25.770 s. Expiry 2027-03-20T11:24:25Z.","81 archived states (step 0–80): maximum energy difference 4.440892098500626e-16 kJ/mol, gradient 2.4868995751603507e-14 kJ/(mol nm), final distance 2.8959170117470734e-08 nm, final energy 1.270095140171179e-13 kJ/mol. Scientific grid 53/53. Not a new simulation or browser replay.","4 distinct producer receipts cover 4/3/3/2 cases, CPython 3.12.16, 4 usable CPUs. Receipt hashes, scope and run/attempt agree; Yourself digest bd1f71947927a8712b0c3bc5611e3825631cf185d9a37e9f7e9d934d55b447c9 matches fixed vendor.lock.json. No aggregate peak RAM or child-process measurement.",Aoi #511 real AFIR/Poisson/Fresnel crosschecks skipped in general JUnit artifact 17363267227; mock/local checks are not real integration. Aoi #512 proposes adoption and required real checks; not yet verified.
+      source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/50618828489/attempts/1"
+      receipt:
+        run_id: 50618828489
+        attempt: 1
+        artifact_run_id: 50618828489
+        artifact_attempt: 1
+        scope: C004 vacuum real integration (Python 3.12)
+        artifact_scope: null
+        artifact_source_sha: 3699157f4d78311ea95e059b5f856e34383f44a4
+        artifact_sha256: 4f6db4dc3b8703d341a63734c32b30bcb5ae82b9567662e4a713c8f34338c4dd
+        checks[12:]{status,detail}:
+          source_sha: pass,"All 12 indexes agree on archived Aoi commit/tree and four external checkout identities; #510 pins exercised, not latest SSIS/FFSS."
+          scope: pass,Actual C004 case gate succeeded; embedded and standalone JUnit match. Four producer references match archived source and run/attempt; Python matrix and locked Yourself digest agree. No explicit artifact scope label.
+          regression: pass,"JUnit 18 testcase elements, aggregate 120, no skips/failures/errors; scientific grid 53/53. Not coverage of the three new research crosschecks."
+          analysis: pass,81 archived observations compared against saved references; no new simulation.
+          negative: pass,"Bad input, tampered receipts, mixed run, producer scope/receipt/path/provider negative tests passed."
+          compression: pass,Recorded original and restored verdict bytes identical; restored input files not independently replayed.
+          frames: pass,Recorded pair and Etch handoff cases passed; full browser/ASCII replay not verified.
+          run_relation: pass,Saved-run proposition true; mixed run reason different_run.
+          c004_same: pass,Archived energy decrease true.
+          c004_other: pass,"Archived mixed run verdict null, different_run."
+          artifact_hash: pass,ZIP SHA-256 and CRC verified; 92 indexed payload lengths/hashes and 4 producer references match; JUnit separately verified.
+          failure_evidence: unknown,Real failed C004 and same-candidate retry retention unobserved. Producer receipts observed on push matrix lanes; follow-main after #509 and child-process environment not verified.
+    - sha: 3699157f4d78311ea95e059b5f856e34383f44a4
+      command: C004 vacuum real integration (Python 3.15) / verify-c004
+      result: "12 required cases and 4 producer receipts verified; JUnit 18 testcase elements, aggregate 120, no skips/failures/errors. Applies to recorded checkout only."
+      facts[8]: "Aoi tree 34508db2aa7b1892e543dad309e154ca3c3a416c (archived scope); scope SHA-256 2e09ab2b24268184b275c5a70dac7cc270b6b94f24a03bd35e567c05f5f267bc; SSIS pin 6c779478ede2e193354f17b6e0252b6fe9f60f27, FFSS ac35a4b36c87a1c830ee1a1a192c3019aca631b3, OnTautoLogy 235b2bb6075bf9361ed5949d23d654a563f4ddd9, TalkCompress 1c2428305a28609f58d61405929bc64d9412e634. #510 pins exercised; SSIS/FFSS again older than observed main 1052e927/96861d94.","Job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50618828489/job/156191673239","Original: https://github.com/myon-bioinformatics/Aoi/actions/runs/50618828489/artifacts/17362977731","JUnit: https://github.com/myon-bioinformatics/Aoi/actions/runs/50618828489/artifacts/17362813420","Independent inspection 2026-12-20 JST: 189953 bytes, SHA-256/CRC match, 12 indexes, 92 payloads and 4 referenced producer receipts; embedded and standalone JUnit identical; aggregate 120, no skips/errors/failures, 20.666 s. Expiry 2027-03-20T11:24:25Z.","81 archived states (step 0–80): maximum energy difference 4.440892098500626e-16 kJ/mol, gradient 2.4868995751603507e-14 kJ/(mol nm), final distance 2.8959170117470734e-08 nm, final energy 1.270095140171179e-13 kJ/mol. Scientific grid 53/53. Not a new simulation or browser replay.","4 distinct producer receipts cover 4/3/3/2 cases, CPython 3.15.3, 4 usable CPUs. Receipt hashes, scope and run/attempt agree; Yourself digest bd1f71947927a8712b0c3bc5611e3825631cf185d9a37e9f7e9d934d55b447c9 matches fixed vendor.lock.json. No aggregate peak RAM or child-process measurement.",Aoi #511 real AFIR/Poisson/Fresnel crosschecks skipped in general JUnit artifact 17363267227; mock/local checks are not real integration. Aoi #512 proposes adoption and required real checks; not yet verified.
+      source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/50618828489/attempts/1"
+      receipt:
+        run_id: 50618828489
+        attempt: 1
+        artifact_run_id: 50618828489
+        artifact_attempt: 1
+        scope: C004 vacuum real integration (Python 3.15)
+        artifact_scope: null
+        artifact_source_sha: 3699157f4d78311ea95e059b5f856e34383f44a4
+        artifact_sha256: 488777dbf0eb75dd0c4b36e6c753d4a245ae82cbaaf83f8f3c4465f3ffe2bcda
+        checks[12:]{status,detail}:
+          source_sha: pass,"All 12 indexes agree on archived Aoi commit/tree and four external checkout identities; #510 pins exercised, not latest SSIS/FFSS."
+          scope: pass,Actual C004 case gate succeeded; embedded and standalone JUnit match. Four producer references match archived source and run/attempt; Python matrix and locked Yourself digest agree. No explicit artifact scope label.
+          regression: pass,"JUnit 18 testcase elements, aggregate 120, no skips/failures/errors; scientific grid 53/53. Not coverage of the three new research crosschecks."
+          analysis: pass,81 archived observations compared against saved references; no new simulation.
+          negative: pass,"Bad input, tampered receipts, mixed run, producer scope/receipt/path/provider negative tests passed."
+          compression: pass,Recorded original and restored verdict bytes identical; restored input files not independently replayed.
+          frames: pass,Recorded pair and Etch handoff cases passed; full browser/ASCII replay not verified.
+          run_relation: pass,Saved-run proposition true; mixed run reason different_run.
+          c004_same: pass,Archived energy decrease true.
+          c004_other: pass,"Archived mixed run verdict null, different_run."
+          artifact_hash: pass,ZIP SHA-256 and CRC verified; 92 indexed payload lengths/hashes and 4 producer references match; JUnit separately verified.
+          failure_evidence: unknown,Real failed C004 and same-candidate retry retention unobserved. Producer receipts observed on push matrix lanes; follow-main after #509 and child-process environment not verified.
+    - sha: adccbc883615a7dccd7d1bdf4ecee4f730f13cb6
+      command: C004 vacuum real integration (Python 3.12) / verify-c004
+      result: "12 required cases, 3 research crosschecks (AFIR, Poisson, Fresnel) and 4 producer receipts verified; JUnit 21 testcase elements, aggregate 123, no skips/failures/errors. Applies to recorded checkout only."
+      facts[8]: "Archived Aoi tree 85954ae28e9c304d8ef04e48f9fd492d5ba4c3d3; scope SHA-256 7f1dd1f1af4b3c6a191a322dcd1a854a9b99e587ca28d3f5b0a56cc9695a33b9; SSIS 1052e927e05673267926009ef0f9a5c4d8c62f3a, FFSS 96861d94c9d306853af213aa5ed39da5f0960ad8, OnTautoLogy 235b2bb6075bf9361ed5949d23d654a563f4ddd9, TalkCompress 1c2428305a28609f58d61405929bc64d9412e634. SSIS/FFSS observed main 625c6a57/a2ca06a7 not adopted yet.","Job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50626939761/job/156216949093","Original: https://github.com/myon-bioinformatics/Aoi/actions/runs/50626939761/artifacts/17366785757","JUnit: https://github.com/myon-bioinformatics/Aoi/actions/runs/50626939761/artifacts/17366631366","Independent inspection 2026-12-20 JST: 190086 bytes, ZIP SHA-256/CRC match; 12 indexes, 92 payloads and 4 producer references; standalone and embedded JUnit identical; aggregate 123, no skips/errors/failures, 26.211 s. Expiry 2027-03-20T12:45:47Z.","81 archived states step 0–80, max energy difference 4.440892098500626e-16 kJ/mol; gradient 2.4868995751603507e-14 kJ/(mol nm); final distance 2.8959170117470734e-08 nm; final energy 1.270095140171179e-13 kJ/mol. Science grid 53/53; not a fresh simulation.","Four producer receipts cover 4/3/3/2 cases; CPython 3.12.16, 4 usable CPUs. No aggregate peak RAM or child-process measurements.","Aoi #512's three real crosschecks passed in both dedicated JUnits. Aoi #513 sphere, falling-chain/illustrative and free-packet real crosschecks were skipped in ordinary JUnit artifact 17366427102 and absent in dedicated JUnit; #515 proposes wiring the existing methods to current pins, CI pending."
+      source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/50626939761/attempts/1"
+      receipt:
+        run_id: 50626939761
+        attempt: 1
+        artifact_run_id: 50626939761
+        artifact_attempt: 1
+        scope: C004 vacuum real integration (Python 3.12)
+        artifact_scope: null
+        artifact_source_sha: adccbc883615a7dccd7d1bdf4ecee4f730f13cb6
+        artifact_sha256: 73a8d512b629ec1465d13d52faff97b5e3fd833ae9557cf30e55cc124a99367e
+        checks[12:]{status,detail}:
+          source_sha: pass,All 12 indexes agree on archived Aoi commit/tree and external checkouts; not current SSIS/FFSS main.
+          scope: pass,"Dedicated job succeeded, 12 evidence indexes and 4 producer hashes match; producer run/attempt/SHA and Python matrix agree. No explicit artifact scope label."
+          regression: pass,"21 testcase elements, aggregate 123; 0 skips/failures/errors; scientific grid 53/53 and three #512 real crosschecks. Not #513 new crosschecks."
+          analysis: pass,81 archived observations compared to saved references; no new simulation.
+          negative: pass,"Bad inputs, tampered receipts, mixed run and producer mismatch contract tests passed."
+          compression: pass,Original and restored verdict bytes match; restored input not independently replayed.
+          frames: pass,Recorded pair and Etch handoff cases passed; full browser/ASCII replay not verified.
+          run_relation: pass,Saved-run proposition test passed; mixed run reason different_run.
+          c004_same: pass,Archived energy decrease true.
+          c004_other: pass,"Mixed run verdict null, different_run."
+          artifact_hash: pass,"ZIP SHA-256 and CRC, 92 indexed payload lengths/hashes, four producer references and embedded/standalone JUnit match."
+          failure_evidence: unknown,Actual failed C004 and same-candidate retry retention unobserved; follow-main producer receipts and child-process environment not verified.
+    - sha: adccbc883615a7dccd7d1bdf4ecee4f730f13cb6
+      command: C004 vacuum real integration (Python 3.15) / verify-c004
+      result: "12 required cases, 3 research crosschecks (AFIR, Poisson, Fresnel) and 4 producer receipts verified; JUnit 21 testcase elements, aggregate 123, no skips/failures/errors. Applies to recorded checkout only."
+      facts[8]: "Archived Aoi tree 85954ae28e9c304d8ef04e48f9fd492d5ba4c3d3; scope SHA-256 7f1dd1f1af4b3c6a191a322dcd1a854a9b99e587ca28d3f5b0a56cc9695a33b9; SSIS 1052e927e05673267926009ef0f9a5c4d8c62f3a, FFSS 96861d94c9d306853af213aa5ed39da5f0960ad8, OnTautoLogy 235b2bb6075bf9361ed5949d23d654a563f4ddd9, TalkCompress 1c2428305a28609f58d61405929bc64d9412e634. SSIS/FFSS observed main 625c6a57/a2ca06a7 not adopted yet.","Job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50626939761/job/156216949125","Original: https://github.com/myon-bioinformatics/Aoi/actions/runs/50626939761/artifacts/17366053533","JUnit: https://github.com/myon-bioinformatics/Aoi/actions/runs/50626939761/artifacts/17365988148","Independent inspection 2026-12-20 JST: 190008 bytes, ZIP SHA-256/CRC match; 12 indexes, 92 payloads and 4 producer references; standalone and embedded JUnit identical; aggregate 123, no skips/errors/failures, 23.479 s. Expiry 2027-03-20T12:45:47Z.","81 archived states step 0–80, max energy difference 4.440892098500626e-16 kJ/mol; gradient 2.4868995751603507e-14 kJ/(mol nm); final distance 2.8959170117470734e-08 nm; final energy 1.270095140171179e-13 kJ/mol. Science grid 53/53; not a fresh simulation.","Four producer receipts cover 4/3/3/2 cases; CPython 3.15.3, 4 usable CPUs. No aggregate peak RAM or child-process measurements.","Aoi #512's three real crosschecks passed in both dedicated JUnits. Aoi #513 sphere, falling-chain/illustrative and free-packet real crosschecks were skipped in ordinary JUnit artifact 17366427102 and absent in dedicated JUnit; #515 proposes wiring the existing methods to current pins, CI pending."
+      source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/50626939761/attempts/1"
+      receipt:
+        run_id: 50626939761
+        attempt: 1
+        artifact_run_id: 50626939761
+        artifact_attempt: 1
+        scope: C004 vacuum real integration (Python 3.15)
+        artifact_scope: null
+        artifact_source_sha: adccbc883615a7dccd7d1bdf4ecee4f730f13cb6
+        artifact_sha256: 9bf3d691924ceaa2ca37e3089f49bd24be17f6d184497abc55796fbd9ec46872
+        checks[12:]{status,detail}:
+          source_sha: pass,All 12 indexes agree on archived Aoi commit/tree and external checkouts; not current SSIS/FFSS main.
+          scope: pass,"Dedicated job succeeded, 12 evidence indexes and 4 producer hashes match; producer run/attempt/SHA and Python matrix agree. No explicit artifact scope label."
+          regression: pass,"21 testcase elements, aggregate 123; 0 skips/failures/errors; scientific grid 53/53 and three #512 real crosschecks. Not #513 new crosschecks."
+          analysis: pass,81 archived observations compared to saved references; no new simulation.
+          negative: pass,"Bad inputs, tampered receipts, mixed run and producer mismatch contract tests passed."
+          compression: pass,Original and restored verdict bytes match; restored input not independently replayed.
+          frames: pass,Recorded pair and Etch handoff cases passed; full browser/ASCII replay not verified.
+          run_relation: pass,Saved-run proposition test passed; mixed run reason different_run.
+          c004_same: pass,Archived energy decrease true.
+          c004_other: pass,"Mixed run verdict null, different_run."
+          artifact_hash: pass,"ZIP SHA-256 and CRC, 92 indexed payload lengths/hashes, four producer references and embedded/standalone JUnit match."
+          failure_evidence: unknown,Actual failed C004 and same-candidate retry retention unobserved; follow-main producer receipts and child-process environment not verified.
+    - sha: 803f597e66b9392bcc90c551610ec2387ecad5ba
+      command: C004 vacuum real integration (Python 3.12) / verify-c004
+      result: "12 required cases, six research crosschecks (AFIR, Poisson, Fresnel, sphere, five experiments, free packet) and four producer references verified; JUnit 24 testcase elements, aggregate 126, zero skips/failures/errors. Applies to the recorded checkout only."
+      facts[8]: "Archived Aoi tree d2a7aaf6d16fd7040733092b32c7f24ce4a51717; scope SHA-256 ab37e898f4b7e8a9dd60dd40ce264ca679cf3162bfaa5a89e85dda19acf98676; SSIS 625c6a571906aee7a0db29b49afedb09fdc6d7cf, FFSS a2ca06a7755f5999b0c148734246a7103373c30a, OnTautoLogy 235b2bb6075bf9361ed5949d23d654a563f4ddd9, TalkCompress 1c2428305a28609f58d61405929bc64d9412e634. Current SSIS e67d59a1 / FFSS ca28ee39 not adopted; #519 pending.","Job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50634720311/job/156241338071","Original: https://github.com/myon-bioinformatics/Aoi/actions/runs/50634720311/artifacts/17369597461","JUnit: https://github.com/myon-bioinformatics/Aoi/actions/runs/50634720311/artifacts/17369855944","Independent inspection 2026-12-20 JST: 190150 bytes, ZIP SHA-256/CRC match; 12 indexes, 92 payloads, four producer references; standalone and embedded JUnit identical; 24 testcase elements, aggregate 126, no skips/errors/failures, 20.030 s. Expiry 2027-03-20T14:02:00Z.","81 archived states step 0–80, max energy difference 4.440892098500626e-16 kJ/mol; gradient 2.4868995751603507e-14 kJ/(mol nm); final distance 2.8959170117470734e-08 nm; final energy 1.270095140171179e-13 kJ/mol. Science grid 53/53; not a fresh simulation.",Four producer receipts cover 4/3/3/2 cases; CPython 3.12.16. No aggregate peak RAM or child-process measurements.,"Six real research crosschecks passed. Golden spiral, rotational damping and nine physics-root real crosschecks skipped in ordinary JUnit 17369642479, absent in dedicated JUnit; #519 proposes selecting the existing methods with newer pins. No per-research C004 receipt claimed."
+      source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/50634720311/attempts/1"
+      receipt:
+        run_id: 50634720311
+        attempt: 1
+        artifact_run_id: 50634720311
+        artifact_attempt: 1
+        scope: C004 vacuum real integration (Python 3.12)
+        artifact_scope: null
+        artifact_source_sha: 803f597e66b9392bcc90c551610ec2387ecad5ba
+        artifact_sha256: 5c3213dce6e430a6f546d492e628cbff7c86a0379b5ed4f0be93067980e9b678
+        checks[12:]{status,detail}:
+          source_sha: pass,All 12 indexes agree on archived Aoi commit/tree and external checkout identities; not current SSIS/FFSS main.
+          scope: pass,Dedicated job succeeded; 12 evidence indexes and four producer reference hashes match. No explicit artifact scope label.
+          regression: pass,"24 testcase elements, aggregate 126, 0 skips/errors/failures; science grid 53/53 and six real crosschecks, not golden/rotor/physics-root."
+          analysis: pass,81 archived observations independently compared to saved references; no new simulation.
+          negative: pass,"Bad input, tampered receipts, mixed-run and producer mismatch tests passed in original JUnit."
+          compression: pass,Original and restored verdict bytes match; restored input not independently replayed.
+          frames: pass,Recorded pair and Etch handoff tests passed; full browser/ASCII replay not independently verified.
+          run_relation: pass,Saved-run proposition test passed; mixed run reason different_run.
+          c004_same: pass,Archived energy decrease true.
+          c004_other: pass,"Mixed run verdict null, different_run."
+          artifact_hash: pass,"ZIP SHA-256/CRC, 92 indexed payload lengths/hashes, four producer reference hashes and embedded/standalone JUnit match."
+          failure_evidence: unknown,Actual failed C004 and same-candidate retry retention unobserved; follow-main producer receipts and child-process environment not verified.
+    - sha: 803f597e66b9392bcc90c551610ec2387ecad5ba
+      command: C004 vacuum real integration (Python 3.15) / verify-c004
+      result: "12 required cases, six research crosschecks (AFIR, Poisson, Fresnel, sphere, five experiments, free packet) and four producer references verified; JUnit 24 testcase elements, aggregate 126, zero skips/failures/errors. Applies to the recorded checkout only."
+      facts[8]: "Archived Aoi tree d2a7aaf6d16fd7040733092b32c7f24ce4a51717; scope SHA-256 ab37e898f4b7e8a9dd60dd40ce264ca679cf3162bfaa5a89e85dda19acf98676; SSIS 625c6a571906aee7a0db29b49afedb09fdc6d7cf, FFSS a2ca06a7755f5999b0c148734246a7103373c30a, OnTautoLogy 235b2bb6075bf9361ed5949d23d654a563f4ddd9, TalkCompress 1c2428305a28609f58d61405929bc64d9412e634. Current SSIS e67d59a1 / FFSS ca28ee39 not adopted; #519 pending.","Job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50634720311/job/156241338041","Original: https://github.com/myon-bioinformatics/Aoi/actions/runs/50634720311/artifacts/17368824019","JUnit: https://github.com/myon-bioinformatics/Aoi/actions/runs/50634720311/artifacts/17369666185","Independent inspection 2026-12-20 JST: 190125 bytes, ZIP SHA-256/CRC match; 12 indexes, 92 payloads, four producer references; standalone and embedded JUnit identical; 24 testcase elements, aggregate 126, no skips/errors/failures, 20.405 s. Expiry 2027-03-20T14:02:00Z.","81 archived states step 0–80, max energy difference 4.440892098500626e-16 kJ/mol; gradient 2.4868995751603507e-14 kJ/(mol nm); final distance 2.8959170117470734e-08 nm; final energy 1.270095140171179e-13 kJ/mol. Science grid 53/53; not a fresh simulation.",Four producer receipts cover 4/3/3/2 cases; CPython 3.15.3. No aggregate peak RAM or child-process measurements.,"Six real research crosschecks passed. Golden spiral, rotational damping and nine physics-root real crosschecks skipped in ordinary JUnit 17369642479, absent in dedicated JUnit; #519 proposes selecting the existing methods with newer pins. No per-research C004 receipt claimed."
+      source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/50634720311/attempts/1"
+      receipt:
+        run_id: 50634720311
+        attempt: 1
+        artifact_run_id: 50634720311
+        artifact_attempt: 1
+        scope: C004 vacuum real integration (Python 3.15)
+        artifact_scope: null
+        artifact_source_sha: 803f597e66b9392bcc90c551610ec2387ecad5ba
+        artifact_sha256: adb8316b77a045946d7a8c5671e8b1b64bfa5bdfb48342addda8c313c57a10ec
+        checks[12:]{status,detail}:
+          source_sha: pass,All 12 indexes agree on archived Aoi commit/tree and external checkout identities; not current SSIS/FFSS main.
+          scope: pass,Dedicated job succeeded; 12 evidence indexes and four producer reference hashes match. No explicit artifact scope label.
+          regression: pass,"24 testcase elements, aggregate 126, 0 skips/errors/failures; science grid 53/53 and six real crosschecks, not golden/rotor/physics-root."
+          analysis: pass,81 archived observations independently compared to saved references; no new simulation.
+          negative: pass,"Bad input, tampered receipts, mixed-run and producer mismatch tests passed in original JUnit."
+          compression: pass,Original and restored verdict bytes match; restored input not independently replayed.
+          frames: pass,Recorded pair and Etch handoff tests passed; full browser/ASCII replay not independently verified.
+          run_relation: pass,Saved-run proposition test passed; mixed run reason different_run.
+          c004_same: pass,Archived energy decrease true.
+          c004_other: pass,"Mixed run verdict null, different_run."
+          artifact_hash: pass,"ZIP SHA-256/CRC, 92 indexed payload lengths/hashes, four producer reference hashes and embedded/standalone JUnit match."
+          failure_evidence: unknown,Actual failed C004 and same-candidate retry retention unobserved; follow-main producer receipts and child-process environment not verified.
+    - sha: 7197638398a429e035407a69f95599ee094ad325
+      command: C004 vacuum real integration (Python 3.12) / verify-c004
+      result: "12 required evidence cases; 11 real SSIS research crosschecks including physics-root groups 2 and 3; 29 JUnit testcase elements, aggregate 131, no skips/errors/failures. Only the archived checkout is verified."
+      facts[8]: Archived tree 858b0ef2b00ae4ce21a07e508a33b13fdd1f06f2; scope SHA-256 20e2d911a6ec4cda1635b64de4d4ad7a544d9af8f69a8dcd0b1168e1e99f196f. SSIS 9f31a5cd85095412364dd42c1dd6de08043435bb; FFSS ca28ee39e8a4266358d288bee63e90f4aab74b60; OnTautoLogy 235b2bb6075bf9361ed5949d23d654a563f4ddd9; TalkCompress 1c2428305a28609f58d61405929bc64d9412e634. SSIS and FFSS main have advanced; their newer snapshots are not covered.,"Job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50650708819/job/156291470894","Original: https://github.com/myon-bioinformatics/Aoi/actions/runs/50650708819/artifacts/17376295541","JUnit: https://github.com/myon-bioinformatics/Aoi/actions/runs/50650708819/artifacts/17376056154","Independent inspection 2026-12-21 JST: 190279 bytes, ZIP SHA-256/CRC match, all 12 indexes agree on scope and checkout identities, 92 payload lengths/hashes, four producer reference hashes, embedded and standalone JUnit identical. 29 testcase elements, aggregate 131, no skips/errors/failures, 26.095 seconds. API expiry 2027-03-20T16:31:18Z.","81 archived states step 0–80; maximum energy difference 4.440892098500626e-16 kJ/mol; gradient 2.4868995751603507e-14 kJ/(mol nm); final distance difference 2.8959170117470734e-08 nm; final energy difference 1.270095140171179e-13 kJ/mol. 53 science grid cases. Recomparison of recorded values, not a fresh simulation.",Four producer references cover 4/3/3/2 cases; CPython 3.12.16; source/run/attempt match. No new aggregate RSS or child-process resource measurement.,"Ordinary JUnit 17376211926 skips seven real SSIS crosschecks absent from the dedicated selection, including wave interface and physics-root 4. Aoi #526 addresses those two. Their execution and the newer SSIS pin remain unverified; no separate C004 receipt claimed for individual research crosschecks."
+      source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/50650708819/attempts/1"
+      receipt:
+        run_id: 50650708819
+        attempt: 1
+        artifact_run_id: 50650708819
+        artifact_attempt: 1
+        scope: C004 vacuum real integration (Python 3.12)
+        artifact_scope: null
+        artifact_source_sha: 7197638398a429e035407a69f95599ee094ad325
+        artifact_sha256: 024a28d128c53c49c2cd96f886bd0345ced3c3b4e66dbf434ec3bc9eb66deb90
+        checks[12:]{status,detail}:
+          source_sha: pass,"API artifact head SHA and 12 index/producer source identities agree; archived tree recorded, not independently fetched through commit tree API."
+          scope: pass,Dedicated job/verify-c004 succeeded; index scopes and producer references match.
+          regression: pass,"29 testcase elements, aggregate 131; 12 indexed cases, 53 science-grid cases, 11 real research crosschecks; no skips/errors/failures. Seven ordinary-only real crosschecks remain outside the dedicated selection."
+          analysis: pass,All 81 archived observations independently compared to saved references; no new simulation.
+          negative: pass,"JUnit confirms bad input, tampered receipt, mixed-run and producer mismatch tests."
+          compression: pass,Original and restored proposition bytes match; independent decoding/reexecution not performed.
+          frames: pass,Recorded pair and Etch handoff tests passed; full browser/ASCII replay not independently verified.
+          run_relation: pass,Saved-run proposition true; mixed run null/different_run.
+          c004_same: pass,Archived energy decrease true.
+          c004_other: pass,Mixed run null/different_run.
+          artifact_hash: pass,"ZIP SHA-256/CRC, 92 payload lengths/hashes, four producer reference hashes and standalone JUnit match."
+          failure_evidence: unknown,Actual same-candidate retry and producer-attempt binding unverified; previous follow-main candidate failed at an older SSIS pin.
+    - sha: 7197638398a429e035407a69f95599ee094ad325
+      command: C004 vacuum real integration (Python 3.15) / verify-c004
+      result: "12 required evidence cases; 11 real SSIS research crosschecks including physics-root groups 2 and 3; 29 JUnit testcase elements, aggregate 131, no skips/errors/failures. Only the archived checkout is verified."
+      facts[8]: Archived tree 858b0ef2b00ae4ce21a07e508a33b13fdd1f06f2; scope SHA-256 20e2d911a6ec4cda1635b64de4d4ad7a544d9af8f69a8dcd0b1168e1e99f196f. SSIS 9f31a5cd85095412364dd42c1dd6de08043435bb; FFSS ca28ee39e8a4266358d288bee63e90f4aab74b60; OnTautoLogy 235b2bb6075bf9361ed5949d23d654a563f4ddd9; TalkCompress 1c2428305a28609f58d61405929bc64d9412e634. SSIS and FFSS main have advanced; their newer snapshots are not covered.,"Job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50650708819/job/156291470920","Original: https://github.com/myon-bioinformatics/Aoi/actions/runs/50650708819/artifacts/17376440342","JUnit: https://github.com/myon-bioinformatics/Aoi/actions/runs/50650708819/artifacts/17375961401","Independent inspection 2026-12-21 JST: 190187 bytes, ZIP SHA-256/CRC match, all 12 indexes agree on scope and checkout identities, 92 payload lengths/hashes, four producer reference hashes, embedded and standalone JUnit identical. 29 testcase elements, aggregate 131, no skips/errors/failures, 29.157 seconds. API expiry 2027-03-20T16:31:18Z.","81 archived states step 0–80; maximum energy difference 4.440892098500626e-16 kJ/mol; gradient 2.4868995751603507e-14 kJ/(mol nm); final distance difference 2.8959170117470734e-08 nm; final energy difference 1.270095140171179e-13 kJ/mol. 53 science grid cases. Recomparison of recorded values, not a fresh simulation.",Four producer references cover 4/3/3/2 cases; CPython 3.15.3; source/run/attempt match. No new aggregate RSS or child-process resource measurement.,"Ordinary JUnit 17376211926 skips seven real SSIS crosschecks absent from the dedicated selection, including wave interface and physics-root 4. Aoi #526 addresses those two. Their execution and the newer SSIS pin remain unverified; no separate C004 receipt claimed for individual research crosschecks."
+      source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/50650708819/attempts/1"
+      receipt:
+        run_id: 50650708819
+        attempt: 1
+        artifact_run_id: 50650708819
+        artifact_attempt: 1
+        scope: C004 vacuum real integration (Python 3.15)
+        artifact_scope: null
+        artifact_source_sha: 7197638398a429e035407a69f95599ee094ad325
+        artifact_sha256: 7a68f01c2cbe2302f35bc12a6fb22cd97e86970b9d03dfe39fa9aeaca901cfb0
+        checks[12:]{status,detail}:
+          source_sha: pass,"API artifact head SHA and 12 index/producer source identities agree; archived tree recorded, not independently fetched through commit tree API."
+          scope: pass,Dedicated job/verify-c004 succeeded; index scopes and producer references match.
+          regression: pass,"29 testcase elements, aggregate 131; 12 indexed cases, 53 science-grid cases, 11 real research crosschecks; no skips/errors/failures. Seven ordinary-only real crosschecks remain outside the dedicated selection."
+          analysis: pass,All 81 archived observations independently compared to saved references; no new simulation.
+          negative: pass,"JUnit confirms bad input, tampered receipt, mixed-run and producer mismatch tests."
+          compression: pass,Original and restored proposition bytes match; independent decoding/reexecution not performed.
+          frames: pass,Recorded pair and Etch handoff tests passed; full browser/ASCII replay not independently verified.
+          run_relation: pass,Saved-run proposition true; mixed run null/different_run.
+          c004_same: pass,Archived energy decrease true.
+          c004_other: pass,Mixed run null/different_run.
+          artifact_hash: pass,"ZIP SHA-256/CRC, 92 payload lengths/hashes, four producer reference hashes and standalone JUnit match."
+          failure_evidence: unknown,Actual same-candidate retry and producer-attempt binding unverified; previous follow-main candidate failed at an older SSIS pin.
+    - sha: c0c111d4379b94ea974647335d7e5457253b822f
+      command: C004 vacuum real integration (Python 3.12) / verify-c004
+      result: "31 testcase elements (aggregate tests=133), 0 failures/errors/skips; 12 C004 required cases and 13 real SSIS crosschecks passed. Archived push checkout only."
+      facts[7]: "Recorded tree c0742120c4acdad6c0bcacd6adbcc38eebd4c58e; scope SHA-256 c9393e779eff3e31ff3025b31a25c7b432498dfd8873753acbfa5a80166b1505. External checkouts: SSIS b91e7ec5e03f3f36c1be564331b6f2ba460c8f8b, FFSS ca28ee39e8a4266358d288bee63e90f4aab74b60, OnTautoLogy 235b2bb6075bf9361ed5949d23d654a563f4ddd9, TalkCompress 1c2428305a28609f58d61405929bc64d9412e634. FFSS main ad935442 is not covered.","Job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50654970188/job/156304805639","Original: https://github.com/myon-bioinformatics/Aoi/actions/runs/50654970188/artifacts/17377274465","JUnit: https://github.com/myon-bioinformatics/Aoi/actions/runs/50654970188/artifacts/17377762738","Independent inspection 2026-12-21 JST: 190263 bytes, ZIP SHA-256 and CRC match; 12 indexes, 92 indexed payload lengths/hashes, 4 unique producer reference hashes match. Embedded and standalone JUnit identical. 31 testcase elements (aggregate tests=133), 0 failures/errors/skips; 12 C004 required cases and 13 real SSIS crosschecks passed. 15.886 seconds (JUnit suite time). API expiry 2027-03-20T17:11:19Z.","81 archived states per archive; max absolute energy error 4.440892098500626e-16 kJ/mol, gradient 2.4868995751603507e-14 kJ/(mol nm), final distance 2.8959170117470734e-08 nm, final energy 1.270095140171179e-13 kJ/mol. Recomparison of archived reference and observation, not new simulation.","CPython 3.12.16; shared producer receipt references only, not aggregate RAM or power. Provider checkout identities recorded in archive; separate newer follow-main candidate is not covered."
+      source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/50654970188/attempts/1"
+      receipt:
+        run_id: 50654970188
+        attempt: 1
+        artifact_run_id: 50654970188
+        artifact_attempt: 1
+        scope: C004 vacuum real integration (Python 3.12)
+        artifact_scope: null
+        artifact_source_sha: c0c111d4379b94ea974647335d7e5457253b822f
+        artifact_sha256: 2fefe41ec792e319333d76fe760ba38e1595fbc2723d68d970526452e462acd2
+        checks[12:]{status,detail}:
+          source_sha: pass,API artifact head and 12 indexes agree on archived source identity.
+          scope: pass,Dedicated job and verify-c004 succeeded; 12 index/producer references agree.
+          regression: pass,"31 testcase elements (aggregate tests=133), 0 failures/errors/skips; 12 C004 required cases and 13 real SSIS crosschecks passed."
+          analysis: pass,All 81 archived observations recomputed against saved reference; no new simulation.
+          negative: pass,"Native JUnit confirms bad input, tampered receipts and mixed-run tests; full malformed input coverage not claimed."
+          compression: pass,Original and restored verdict bytes match; independent decoding/reexecution not performed.
+          frames: pass,Recorded pair and Etch handoff tests pass; full browser/ASCII replay not independently verified.
+          run_relation: pass,Saved-run verdict true; mixed run null/different_run.
+          c004_same: pass,Archived energy decrease verdict true.
+          c004_other: pass,Archived mixed run null/different_run.
+          artifact_hash: pass,"ZIP SHA-256/CRC and 92 indexed payload lengths/hashes, 4 producer hashes match. Embedded and standalone JUnit match."
+          failure_evidence: unknown,Actual same-candidate retry and mixed-attempt producer binding still unverified.
+    - sha: c0c111d4379b94ea974647335d7e5457253b822f
+      command: C004 vacuum real integration (Python 3.15) / verify-c004
+      result: "31 testcase elements (aggregate tests=133), 0 failures/errors/skips; 12 C004 required cases and 13 real SSIS crosschecks passed. Archived push checkout only."
+      facts[7]: "Recorded tree c0742120c4acdad6c0bcacd6adbcc38eebd4c58e; scope SHA-256 c9393e779eff3e31ff3025b31a25c7b432498dfd8873753acbfa5a80166b1505. External checkouts: SSIS b91e7ec5e03f3f36c1be564331b6f2ba460c8f8b, FFSS ca28ee39e8a4266358d288bee63e90f4aab74b60, OnTautoLogy 235b2bb6075bf9361ed5949d23d654a563f4ddd9, TalkCompress 1c2428305a28609f58d61405929bc64d9412e634. FFSS main ad935442 is not covered.","Job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50654970188/job/156304805602","Original: https://github.com/myon-bioinformatics/Aoi/actions/runs/50654970188/artifacts/17377518556","JUnit: https://github.com/myon-bioinformatics/Aoi/actions/runs/50654970188/artifacts/17377922269","Independent inspection 2026-12-21 JST: 190228 bytes, ZIP SHA-256 and CRC match; 12 indexes, 92 indexed payload lengths/hashes, 4 unique producer reference hashes match. Embedded and standalone JUnit identical. 31 testcase elements (aggregate tests=133), 0 failures/errors/skips; 12 C004 required cases and 13 real SSIS crosschecks passed. 28.417 seconds (JUnit suite time). API expiry 2027-03-20T17:11:19Z.","81 archived states per archive; max absolute energy error 4.440892098500626e-16 kJ/mol, gradient 2.4868995751603507e-14 kJ/(mol nm), final distance 2.8959170117470734e-08 nm, final energy 1.270095140171179e-13 kJ/mol. Recomparison of archived reference and observation, not new simulation.","CPython 3.15.3; shared producer receipt references only, not aggregate RAM or power. Provider checkout identities recorded in archive; separate newer follow-main candidate is not covered."
+      source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/50654970188/attempts/1"
+      receipt:
+        run_id: 50654970188
+        attempt: 1
+        artifact_run_id: 50654970188
+        artifact_attempt: 1
+        scope: C004 vacuum real integration (Python 3.15)
+        artifact_scope: null
+        artifact_source_sha: c0c111d4379b94ea974647335d7e5457253b822f
+        artifact_sha256: fc48c27364805efabf096ce0d462876650dcbe9240c02f23c7deb56a4539a7ed
+        checks[12:]{status,detail}:
+          source_sha: pass,API artifact head and 12 indexes agree on archived source identity.
+          scope: pass,Dedicated job and verify-c004 succeeded; 12 index/producer references agree.
+          regression: pass,"31 testcase elements (aggregate tests=133), 0 failures/errors/skips; 12 C004 required cases and 13 real SSIS crosschecks passed."
+          analysis: pass,All 81 archived observations recomputed against saved reference; no new simulation.
+          negative: pass,"Native JUnit confirms bad input, tampered receipts and mixed-run tests; full malformed input coverage not claimed."
+          compression: pass,Original and restored verdict bytes match; independent decoding/reexecution not performed.
+          frames: pass,Recorded pair and Etch handoff tests pass; full browser/ASCII replay not independently verified.
+          run_relation: pass,Saved-run verdict true; mixed run null/different_run.
+          c004_same: pass,Archived energy decrease verdict true.
+          c004_other: pass,Archived mixed run null/different_run.
+          artifact_hash: pass,"ZIP SHA-256/CRC and 92 indexed payload lengths/hashes, 4 producer hashes match. Embedded and standalone JUnit match."
+          failure_evidence: unknown,Actual same-candidate retry and mixed-attempt producer binding still unverified.
+    - sha: 6eb4fe1b968d58f204cae616ec1da83a566cd0e4
+      command: follow-main / candidate full pytest (Python 3.15)
+      result: "Native JUnit 2,943 testcase elements (aggregate tests=3,749), 0 failures/errors, 34 skipped; 12 C004 and 13 real SSIS crosschecks passed; five other SSIS crosschecks skipped. Candidate test/JUnit/publication SHA equal; workflow event SHA is the older base, not the candidate."
+      facts[7]: "Recorded tree 80a2c8605066be943079b7df7d81aa438185a999; scope SHA-256 73b3a42379aecc96d0719407bec69614ea909bae293a9b7678619171b9003f90. External checkouts: SSIS b91e7ec5e03f3f36c1be564331b6f2ba460c8f8b, FFSS ca28ee39e8a4266358d288bee63e90f4aab74b60, OnTautoLogy 235b2bb6075bf9361ed5949d23d654a563f4ddd9, TalkCompress 1c2428305a28609f58d61405929bc64d9412e634. FFSS main ad935442 is not covered.","Job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50656421582/job/156309390033","Original: https://github.com/myon-bioinformatics/Aoi/actions/runs/50656421582/artifacts/17378123836","JUnit: https://github.com/myon-bioinformatics/Aoi/actions/runs/50656421582/artifacts/17378308604","Independent inspection 2026-12-21 JST: 213527 bytes, ZIP SHA-256 and CRC match; 12 indexes, 92 indexed payload lengths/hashes, 1 unique producer reference hashes match. Native JUnit separately verified; no embedded XML in candidate ZIP. Native JUnit 2,943 testcase elements (aggregate tests=3,749), 0 failures/errors, 34 skipped; 12 C004 and 13 real SSIS crosschecks passed; five other SSIS crosschecks skipped. 112.04 seconds (candidate check wall). API expiry 2027-01-03T17:29:32Z (native JUnit one second earlier).","81 archived states per archive; max absolute energy error 4.440892098500626e-16 kJ/mol, gradient 2.4868995751603507e-14 kJ/(mol nm), final distance 2.8959170117470734e-08 nm, final energy 1.270095140171179e-13 kJ/mol. Recomparison of archived reference and observation, not new simulation.","CPython 3.15.3; shared producer receipt references only, not aggregate RAM or power. Candidate external checkout remote/repository not observed; do not infer. Event/API artifact head SHA c0c111d4379b94ea974647335d7e5457253b822f; internal candidate check/JUnit/final SHA 6eb4fe1b968d58f204cae616ec1da83a566cd0e4. No retry, check_runs=1, exit=0, published=true. Python 3.12 at candidate SHA unobserved."
+      source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/50656421582/attempts/1"
+      receipt:
+        run_id: 50656421582
+        attempt: 1
+        artifact_run_id: 50656421582
+        artifact_attempt: 1
+        scope: follow-main / candidate full pytest (Python 3.15)
+        artifact_scope: null
+        artifact_source_sha: 6eb4fe1b968d58f204cae616ec1da83a566cd0e4
+        artifact_sha256: 3166c72776f23a791d14204021813c0662932859d54ff07315c313e0101bfd3e
+        checks[12:]{status,detail}:
+          source_sha: pass,"Internal candidate commit/tree, all 12 indexes and audit last-check/JUnit/final SHA agree. API event head is older base; CI join must preserve this distinction."
+          scope: pass,Existing follow-main job and audit report candidate executed; no candidate Python 3.12 evidence or explicit artifact scope label.
+          regression: pass,"Native JUnit 2,943 testcase elements (aggregate tests=3,749), 0 failures/errors, 34 skipped; 12 C004 and 13 real SSIS crosschecks passed; five other SSIS crosschecks skipped."
+          analysis: pass,All 81 archived observations recomputed against saved reference; no new simulation.
+          negative: pass,"Native JUnit confirms bad input, tampered receipts and mixed-run tests; full malformed input coverage not claimed."
+          compression: pass,Original and restored verdict bytes match; independent decoding/reexecution not performed.
+          frames: pass,Recorded pair and Etch handoff tests pass; full browser/ASCII replay not independently verified.
+          run_relation: pass,Saved-run verdict true; mixed run null/different_run.
+          c004_same: pass,Archived energy decrease verdict true.
+          c004_other: pass,Archived mixed run null/different_run.
+          artifact_hash: pass,"ZIP SHA-256/CRC and 92 indexed payload lengths/hashes, 1 producer hashes match. Separate native JUnit ZIP verified."
+          failure_evidence: unknown,Actual same-candidate retry and mixed-attempt producer binding still unverified.
+    - sha: f7003b64130190dca3f0edc34e136e654125ab77
+      command: C004 vacuum real integration (Python 3.12) / verify-c004
+      result: "35 testcase elements (aggregate tests=137), 0 failures/errors/skips; 12 C004 required cases and 17 real SSIS crosschecks passed; 53 exam provider tests passed. Archived push checkout only."
+      facts[7]: "Recorded tree 8d6470171027c005e9bf8eac67e0cb140c599e6f; scope SHA-256 ac3dc287b0864906185f58253b2b7d033f4018fbaf3a6fcd4aee27bb1684b1f9. External checkouts: SSIS 84c830209d6306c178fbbb643ba3be80255301fe, FFSS ca28ee39e8a4266358d288bee63e90f4aab74b60, OnTautoLogy eebe80c31750f3d08feb7cf4b9fccc55fb595c10, TalkCompress 1c2428305a28609f58d61405929bc64d9412e634. FFSS main ad935442 and TalkCompress main 75ceb97c are not covered.","Job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50689289397/job/156412650936","Original: https://github.com/myon-bioinformatics/Aoi/actions/runs/50689289397/artifacts/17390843862","JUnit: https://github.com/myon-bioinformatics/Aoi/actions/runs/50689289397/artifacts/17391875664","Independent inspection 2026-12-21 JST: 190315 bytes, ZIP SHA-256 and CRC match; 12 indexes, 92 indexed payload lengths/hashes, 4 unique producer reference hashes match. Embedded and standalone JUnit identical. 35 testcase elements (aggregate tests=137), 0 failures/errors/skips; 12 C004 required cases and 17 real SSIS crosschecks passed; 53 exam provider tests passed. Archived push checkout only. 19.730 seconds (JUnit suite time). API expiry 2027-03-20T22:34:38Z.","81 archived states per archive; max absolute energy error 4.440892098500626e-16 kJ/mol, gradient 2.4868995751603507e-14 kJ/(mol nm), final distance 2.8959170117470734e-08 nm, final energy 1.270095140171179e-13 kJ/mol. Recomparison of archived reference and observation, not new simulation.","CPython 3.12.16; shared producer receipt references only, not aggregate RAM or power. Provider checkout identities recorded in archive. No independent browser replay or decoding."
+      source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/50689289397/attempts/1"
+      receipt:
+        run_id: 50689289397
+        attempt: 1
+        artifact_run_id: 50689289397
+        artifact_attempt: 1
+        scope: C004 vacuum real integration (Python 3.12)
+        artifact_scope: null
+        artifact_source_sha: f7003b64130190dca3f0edc34e136e654125ab77
+        artifact_sha256: 62a8edfe88828c4fec853a7e928b43f4d70d18bd947f179f4673121f1187c8bf
+        checks[12:]{status,detail}:
+          source_sha: pass,API artifact head and 12 indexes agree on archived source identity.
+          scope: pass,Dedicated job and verify-c004 succeeded; 12 index/producer references agree.
+          regression: pass,"35 testcase elements (aggregate tests=137), 0 failures/errors/skips; 12 C004 required cases and 17 real SSIS crosschecks passed; 53 exam provider tests passed. Archived push checkout only."
+          analysis: pass,All 81 archived observations recomputed against saved reference; no new simulation.
+          negative: pass,"Native JUnit confirms bad input, tampered receipts and mixed-run tests; full malformed input coverage not claimed."
+          compression: pass,Original and restored verdict bytes match; independent decoding/reexecution not performed.
+          frames: pass,Recorded pair and Etch handoff tests pass; full browser/ASCII replay not independently verified.
+          run_relation: pass,Saved-run verdict true; mixed run null/different_run.
+          c004_same: pass,Archived energy decrease verdict true.
+          c004_other: pass,Archived mixed run null/different_run.
+          artifact_hash: pass,"ZIP SHA-256/CRC and 92 indexed payload lengths/hashes, 4 producer hashes match. Embedded and standalone JUnit match."
+          failure_evidence: unknown,Actual same-candidate retry and mixed-attempt producer binding still unverified.
+    - sha: f7003b64130190dca3f0edc34e136e654125ab77
+      command: C004 vacuum real integration (Python 3.15) / verify-c004
+      result: "35 testcase elements (aggregate tests=137), 0 failures/errors/skips; 12 C004 required cases and 17 real SSIS crosschecks passed; 53 exam provider tests passed. Archived push checkout only."
+      facts[7]: "Recorded tree 8d6470171027c005e9bf8eac67e0cb140c599e6f; scope SHA-256 ac3dc287b0864906185f58253b2b7d033f4018fbaf3a6fcd4aee27bb1684b1f9. External checkouts: SSIS 84c830209d6306c178fbbb643ba3be80255301fe, FFSS ca28ee39e8a4266358d288bee63e90f4aab74b60, OnTautoLogy eebe80c31750f3d08feb7cf4b9fccc55fb595c10, TalkCompress 1c2428305a28609f58d61405929bc64d9412e634. FFSS main ad935442 and TalkCompress main 75ceb97c are not covered.","Job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50689289397/job/156412650926","Original: https://github.com/myon-bioinformatics/Aoi/actions/runs/50689289397/artifacts/17391518127","JUnit: https://github.com/myon-bioinformatics/Aoi/actions/runs/50689289397/artifacts/17391776643","Independent inspection 2026-12-21 JST: 190374 bytes, ZIP SHA-256 and CRC match; 12 indexes, 92 indexed payload lengths/hashes, 4 unique producer reference hashes match. Embedded and standalone JUnit identical. 35 testcase elements (aggregate tests=137), 0 failures/errors/skips; 12 C004 required cases and 17 real SSIS crosschecks passed; 53 exam provider tests passed. Archived push checkout only. 20.476 seconds (JUnit suite time). API expiry 2027-03-20T22:34:38Z.","81 archived states per archive; max absolute energy error 4.440892098500626e-16 kJ/mol, gradient 2.4868995751603507e-14 kJ/(mol nm), final distance 2.8959170117470734e-08 nm, final energy 1.270095140171179e-13 kJ/mol. Recomparison of archived reference and observation, not new simulation.","CPython 3.15.3; shared producer receipt references only, not aggregate RAM or power. Provider checkout identities recorded in archive. No independent browser replay or decoding."
+      source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/50689289397/attempts/1"
+      receipt:
+        run_id: 50689289397
+        attempt: 1
+        artifact_run_id: 50689289397
+        artifact_attempt: 1
+        scope: C004 vacuum real integration (Python 3.15)
+        artifact_scope: null
+        artifact_source_sha: f7003b64130190dca3f0edc34e136e654125ab77
+        artifact_sha256: 9ebd2b96d812f3fb51e6edadba367f1a79932a3e3f0c5d4e2cca48f3c6d5bf21
+        checks[12:]{status,detail}:
+          source_sha: pass,API artifact head and 12 indexes agree on archived source identity.
+          scope: pass,Dedicated job and verify-c004 succeeded; 12 index/producer references agree.
+          regression: pass,"35 testcase elements (aggregate tests=137), 0 failures/errors/skips; 12 C004 required cases and 17 real SSIS crosschecks passed; 53 exam provider tests passed. Archived push checkout only."
+          analysis: pass,All 81 archived observations recomputed against saved reference; no new simulation.
+          negative: pass,"Native JUnit confirms bad input, tampered receipts and mixed-run tests; full malformed input coverage not claimed."
+          compression: pass,Original and restored verdict bytes match; independent decoding/reexecution not performed.
+          frames: pass,Recorded pair and Etch handoff tests pass; full browser/ASCII replay not independently verified.
+          run_relation: pass,Saved-run verdict true; mixed run null/different_run.
+          c004_same: pass,Archived energy decrease verdict true.
+          c004_other: pass,Archived mixed run null/different_run.
+          artifact_hash: pass,"ZIP SHA-256/CRC and 92 indexed payload lengths/hashes, 4 producer hashes match. Embedded and standalone JUnit match."
+          failure_evidence: unknown,Actual same-candidate retry and mixed-attempt producer binding still unverified.
+    - sha: 540d541888149aa0b1f5b7ba3c0a30caf431a907
+      command: C004 vacuum real integration (Python 3.12) / verify-c004
+      result: "39 passed, 102 subtests passed, 0 failed/skipped; 12 required C004 cases verified. Historical source identity is retained."
+      facts[8]: "Observed 2026-12-21 JST. Exact run 50781747062 attempt 1, checkout tree bfb63d3517a39edfb6bc0b68bec0377f94a0b046; SSIS fixed at 1714a408b9a6a99ac7d506a360f91cb7ba33f525, not later SSIS #329. FFSS ca28ee39e8a4266358d288bee63e90f4aab74b60; OnTautoLogy eebe80c31750f3d08feb7cf4b9fccc55fb595c10; TalkCompress 1c2428305a28609f58d61405929bc64d9412e634.","Job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50781747062/job/156709749946","Original: https://github.com/myon-bioinformatics/Aoi/actions/runs/50781747062/artifacts/17429356630","JUnit: https://github.com/myon-bioinformatics/Aoi/actions/runs/50781747062/artifacts/17428927327","Producer log: 22.94 seconds. Independent original ZIP inspection: 190984 bytes; SHA-256 and CRC matched; 12 indexes, 92 indexed payload lengths and hashes, four distinct producer reference files matched. Embedded and standalone JUnit byte-identical. Artifact metadata expiration 2027-03-21T10:35:50Z.","81 consecutive archived states (0–80); maximum absolute energy difference 4.440892098500626e-16 kJ/mol; gradient difference 2.4868995751603507e-14 kJ/(mol nm); final distance difference 2.8959170117470734e-08 nm; final energy difference 1.270095140171179e-13 kJ/mol; energy nonincreasing. Archived reference comparison, not a new simulation.","Mixed-run verdict null with reason different_run. Original and restored proposition bytes match. No independent browser replay, fresh decoding or actual failed-attempt retention measurement.","Source: https://github.com/myon-bioinformatics/Aoi/blob/540d541888149aa0b1f5b7ba3c0a30caf431a907/tests/test_ssis_vacuum_real_integration.py"
+      source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/50781747062/attempts/1"
+      receipt:
+        run_id: 50781747062
+        attempt: 1
+        artifact_run_id: 50781747062
+        artifact_attempt: 1
+        scope: C004 vacuum real integration (Python 3.12)
+        artifact_scope: null
+        artifact_source_sha: 540d541888149aa0b1f5b7ba3c0a30caf431a907
+        artifact_sha256: 4f611018d0d56a4464f73c2363f4e1386a03c7e2d5965c38e6567b0eb8188d35
+        checks[12:]{status,detail}:
+          source_sha: pass,Producer printed checkout commit/tree; all 12 archive indexes agree.
+          scope: pass,"Producer verify-c004 and embedded JUnit confirm 12 required cases; independent file hashes and producer references match. Exact artifact scope label is not stored in index, so artifact_scope remains null."
+          regression: pass,"39 passed and 102 subtests passed; 12 required C004 cases individually checked, no required skips/failures."
+          analysis: pass,Recomputed differences for all 81 saved reference/observation pairs and final minimum; no independent new numerical simulation.
+          negative: pass,Native JUnit required bad PDB/forcefield and tampered receipt cases passed; no universal malformed-input claim.
+          compression: pass,Required producer test passed; independently confirmed restored and original proposition bytes match. No new decoding.
+          frames: unknown,Producer recorded-pair/Etch tests passed; all real browser/ASCII playback frames not independently checked.
+          run_relation: pass,Native required replay and mixed-run cases passed; archived mixed verdict null/different_run.
+          c004_same: pass,Required energy-decrease and saved-run proposition tests passed.
+          c004_other: pass,Archived mixed.json has null verdict and different_run.
+          artifact_hash: pass,"Independent ZIP SHA-256/CRC, all 92 indexed lengths/hashes and 4 distinct producer file hashes, embedded versus standalone JUnit bytes match."
+          failure_evidence: unknown,Actual failing CI attempt and mixed retry retention not observed.
+    - sha: 540d541888149aa0b1f5b7ba3c0a30caf431a907
+      command: C004 vacuum real integration (Python 3.15) / verify-c004
+      result: "39 passed, 102 subtests passed, 0 failed/skipped; 12 required C004 cases verified. Historical source identity is retained."
+      facts[8]: "Observed 2026-12-21 JST. Exact run 50781747062 attempt 1, checkout tree bfb63d3517a39edfb6bc0b68bec0377f94a0b046; SSIS fixed at 1714a408b9a6a99ac7d506a360f91cb7ba33f525, not later SSIS #329. FFSS ca28ee39e8a4266358d288bee63e90f4aab74b60; OnTautoLogy eebe80c31750f3d08feb7cf4b9fccc55fb595c10; TalkCompress 1c2428305a28609f58d61405929bc64d9412e634.","Job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50781747062/job/156709749891","Original: https://github.com/myon-bioinformatics/Aoi/actions/runs/50781747062/artifacts/17429371652","JUnit: https://github.com/myon-bioinformatics/Aoi/actions/runs/50781747062/artifacts/17428777636","Producer log: 21.30 seconds. Independent original ZIP inspection: 191005 bytes; SHA-256 and CRC matched; 12 indexes, 92 indexed payload lengths and hashes, four distinct producer reference files matched. Embedded and standalone JUnit byte-identical. Artifact metadata expiration 2027-03-21T10:35:50Z.","81 consecutive archived states (0–80); maximum absolute energy difference 4.440892098500626e-16 kJ/mol; gradient difference 2.4868995751603507e-14 kJ/(mol nm); final distance difference 2.8959170117470734e-08 nm; final energy difference 1.270095140171179e-13 kJ/mol; energy nonincreasing. Archived reference comparison, not a new simulation.","Mixed-run verdict null with reason different_run. Original and restored proposition bytes match. No independent browser replay, fresh decoding or actual failed-attempt retention measurement.","Source: https://github.com/myon-bioinformatics/Aoi/blob/540d541888149aa0b1f5b7ba3c0a30caf431a907/tests/test_ssis_vacuum_real_integration.py"
+      source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/50781747062/attempts/1"
+      receipt:
+        run_id: 50781747062
+        attempt: 1
+        artifact_run_id: 50781747062
+        artifact_attempt: 1
+        scope: C004 vacuum real integration (Python 3.15)
+        artifact_scope: null
+        artifact_source_sha: 540d541888149aa0b1f5b7ba3c0a30caf431a907
+        artifact_sha256: d20ff579fe3fca19da7eb987442b54efb9a78199da010e4013b47ff759963e12
+        checks[12:]{status,detail}:
+          source_sha: pass,Producer printed checkout commit/tree; all 12 archive indexes agree.
+          scope: pass,"Producer verify-c004 and embedded JUnit confirm 12 required cases; independent file hashes and producer references match. Exact artifact scope label is not stored in index, so artifact_scope remains null."
+          regression: pass,"39 passed and 102 subtests passed; 12 required C004 cases individually checked, no required skips/failures."
+          analysis: pass,Recomputed differences for all 81 saved reference/observation pairs and final minimum; no independent new numerical simulation.
+          negative: pass,Native JUnit required bad PDB/forcefield and tampered receipt cases passed; no universal malformed-input claim.
+          compression: pass,Required producer test passed; independently confirmed restored and original proposition bytes match. No new decoding.
+          frames: unknown,Producer recorded-pair/Etch tests passed; all real browser/ASCII playback frames not independently checked.
+          run_relation: pass,Native required replay and mixed-run cases passed; archived mixed verdict null/different_run.
+          c004_same: pass,Required energy-decrease and saved-run proposition tests passed.
+          c004_other: pass,Archived mixed.json has null verdict and different_run.
+          artifact_hash: pass,"Independent ZIP SHA-256/CRC, all 92 indexed lengths/hashes and 4 distinct producer file hashes, embedded versus standalone JUnit bytes match."
+          failure_evidence: unknown,Actual failing CI attempt and mixed retry retention not observed.
+    - sha: f27459c61070c69f4aa3088e4f746f461343c8bd
+      command: C003 four-factor performance / CPython 3.12.16
+      result: "18/18 trials, 54 passing named JUnit cases, all 123-proposition outputs equal. Serial reuse fastest (1.826 s vs 4.726 s); historical PR checkout, not current Aoi main or whole CI."
+      facts[8]: "Source: https://github.com/myon-bioinformatics/Aoi/blob/bc9a842c6a330b738a7997a49269e79d2f0b997f/docs/evidence/c003-performance-20261221.md","Raw JSONL: https://github.com/myon-bioinformatics/Aoi/blob/bc9a842c6a330b738a7997a49269e79d2f0b997f/docs/evidence/c003-performance-20261221-3.12.jsonl","Heavy job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50640905066/job/156260763078","Artifact: https://github.com/myon-bioinformatics/Aoi/actions/runs/50640905066/artifacts/17371464984",Actual PR merge checkout f27459c61070c69f4aa3088e4f746f461343c8bd; artifact metadata head is e76b5cc0cc3b6f34dd29a25366f7bda574cf9716; provider documents identical tree. Measurement run overall did not pass (unrelated temporary workflow-step count guard); cleanup merge bc9a842c6a330b738a7997a49269e79d2f0b997f post-merge CI succeeded.,All 18 trials share output digest 0fb606c7554d64784f26bb6117afea8f51d0ca7acda9e011dccdad1b0a45b332; exact medians independently recomputed from committed rows. 2205/2212 RSS snapshots complete; incomplete snapshots excluded. Source report compared 40 JSONL rows to job log.,"Artifact metadata SHA-256 sha256:02a469ce617f16b37a2b449a6304c158d47c17675b212f9806ff8c2a63a67c5d; archive not independently rehashed in this parent update. Producer did compare downloaded artifact records to job log; raw numeric evidence preserved in Aoi.","NagoyAction API execute_dependencies; serial evaluates 3→1, parallel worker-local reuse 3→2. RSS is sampled sum of concurrently visible command tree with shared pages counted per process; observer excluded. Energy is CPU-based estimate, not measured power. No fleet-wide or full CI performance claim."
+      source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/50640905066/attempts/1"
+      receipt:
+        run_id: 50640905066
+        attempt: 1
+        artifact_run_id: 50640905066
+        artifact_attempt: 1
+        scope: "C003 performance, 3 named read-only pytest cases, Python 3.12 and 3.15, six conditions × three repetitions per version (heavy job)"
+        artifact_scope: "C003 performance, 3 named read-only pytest cases, Python 3.12 and 3.15, six conditions × three repetitions per version (heavy job)"
+        artifact_source_sha: f27459c61070c69f4aa3088e4f746f461343c8bd
+        artifact_sha256: 02a469ce617f16b37a2b449a6304c158d47c17675b212f9806ff8c2a63a67c5d
+        checks[4:]{status,detail}:
+          source_sha: pass,Committed source context and exact historical merge SHA; provider reports the same measurement-head tree; not current main.
+          artifact_hash: unknown,GitHub archive digest metadata observed; ZIP not independently rehashed here. Provider matched downloaded records to log.
+          scope: pass,"18 trials, six lanes × three repeats in this Python version, three exact named JUnit cases per trial."
+          regression: pass,54 passing JUnit cases and full 123-proposition digest identical; this is not the overall CI conclusion.
+        performance:
+          workload: "Aoi C003: same three read-only proposition tests; same 123-proposition output digest"
+          environment: "CPython 3.12.16; Ubuntu 26.04, 4 usable vCPUs, pytest 9.1.1, xdist 3.9.0, 2 workers, thread limits 1; cache/autoload disabled; n=3 medians per lane; NagoyAction execute_dependencies; actual checkout f27459c61070c69f4aa3088e4f746f461343c8bd"
+          skip_condition: Reuse one module-scoped evaluation per worker for identical immutable inputs; no test is skipped.
+          rss_method: "Median of each trial sampled simultaneous command+descendant RSS sum peak; 20 ms requested sleep; 2205/2212 complete snapshots; shared pages per-process, observer excluded; transient peaks may be missed."
+          energy_method: "NagoyAction ci_energy_estimate: 4.26 J per waited-child CPU core-second; not measured power or whole-runner CPU."
+          lanes[6]{executor,skip,workers,wall_seconds,peak_tree_rss_bytes,estimated_energy_j,result_match,detail}:
+            serial,false,1,4.725739011999991,475095040,20.406179579999996,pass,"3 repetitions; median CPU 4.790183 core-s; 3 evaluations; 1 sampled peak processes; identical JUnit/output; https://github.com/myon-bioinformatics/Aoi/blob/bc9a842c6a330b738a7997a49269e79d2f0b997f/docs/evidence/c003-performance-20261221-3.12.jsonl"
+            serial,true,1,1.8264889259999961,455581696,7.804903620000013,pass,"3 repetitions; median CPU 1.832137 core-s; 1 evaluations; 1 sampled peak processes; identical JUnit/output; https://github.com/myon-bioinformatics/Aoi/blob/bc9a842c6a330b738a7997a49269e79d2f0b997f/docs/evidence/c003-performance-20261221-3.12.jsonl"
+            nagoyaction,false,2,3.596366544999995,904040448,23.663222219999994,pass,"3 repetitions; median CPU 5.554747 core-s; 3 evaluations; 3 sampled peak processes; identical JUnit/output; https://github.com/myon-bioinformatics/Aoi/blob/bc9a842c6a330b738a7997a49269e79d2f0b997f/docs/evidence/c003-performance-20261221-3.12.jsonl"
+            nagoyaction,true,2,2.1509695909999778,900603904,17.4887697,pass,"3 repetitions; median CPU 4.105345 core-s; 2 evaluations; 3 sampled peak processes; identical JUnit/output; https://github.com/myon-bioinformatics/Aoi/blob/bc9a842c6a330b738a7997a49269e79d2f0b997f/docs/evidence/c003-performance-20261221-3.12.jsonl"
+            xdist,false,2,3.7928331770000057,923840512,24.651124739999986,pass,"3 repetitions; median CPU 5.786649 core-s; 3 evaluations; 3 sampled peak processes; identical JUnit/output; https://github.com/myon-bioinformatics/Aoi/blob/bc9a842c6a330b738a7997a49269e79d2f0b997f/docs/evidence/c003-performance-20261221-3.12.jsonl"
+            xdist,true,2,2.365678279000008,925536256,18.634969559999988,pass,"3 repetitions; median CPU 4.374406 core-s; 2 evaluations; 3 sampled peak processes; identical JUnit/output; https://github.com/myon-bioinformatics/Aoi/blob/bc9a842c6a330b738a7997a49269e79d2f0b997f/docs/evidence/c003-performance-20261221-3.12.jsonl"
+    - sha: f27459c61070c69f4aa3088e4f746f461343c8bd
+      command: C003 four-factor performance / CPython 3.15.3
+      result: "18/18 trials, 54 passing named JUnit cases, all 123-proposition outputs equal. Serial reuse fastest (1.956 s vs 4.955 s); historical PR checkout, not current Aoi main or whole CI."
+      facts[8]: "Source: https://github.com/myon-bioinformatics/Aoi/blob/bc9a842c6a330b738a7997a49269e79d2f0b997f/docs/evidence/c003-performance-20261221.md","Raw JSONL: https://github.com/myon-bioinformatics/Aoi/blob/bc9a842c6a330b738a7997a49269e79d2f0b997f/docs/evidence/c003-performance-20261221-3.15.jsonl","Heavy job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50640905066/job/156260763078","Artifact: https://github.com/myon-bioinformatics/Aoi/actions/runs/50640905066/artifacts/17371464984",Actual PR merge checkout f27459c61070c69f4aa3088e4f746f461343c8bd; artifact metadata head is e76b5cc0cc3b6f34dd29a25366f7bda574cf9716; provider documents identical tree. Measurement run overall did not pass (unrelated temporary workflow-step count guard); cleanup merge bc9a842c6a330b738a7997a49269e79d2f0b997f post-merge CI succeeded.,All 18 trials share output digest 0fb606c7554d64784f26bb6117afea8f51d0ca7acda9e011dccdad1b0a45b332; exact medians independently recomputed from committed rows. 2362/2372 RSS snapshots complete; incomplete snapshots excluded. Source report compared 40 JSONL rows to job log.,"Artifact metadata SHA-256 sha256:02a469ce617f16b37a2b449a6304c158d47c17675b212f9806ff8c2a63a67c5d; archive not independently rehashed in this parent update. Producer did compare downloaded artifact records to job log; raw numeric evidence preserved in Aoi.","NagoyAction API parallel_map(process); serial evaluates 3→1, parallel worker-local reuse 3→2. RSS is sampled sum of concurrently visible command tree with shared pages counted per process; observer excluded. Energy is CPU-based estimate, not measured power. No fleet-wide or full CI performance claim."
+      source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/50640905066/attempts/1"
+      receipt:
+        run_id: 50640905066
+        attempt: 1
+        artifact_run_id: 50640905066
+        artifact_attempt: 1
+        scope: "C003 performance, 3 named read-only pytest cases, Python 3.12 and 3.15, six conditions × three repetitions per version (heavy job)"
+        artifact_scope: "C003 performance, 3 named read-only pytest cases, Python 3.12 and 3.15, six conditions × three repetitions per version (heavy job)"
+        artifact_source_sha: f27459c61070c69f4aa3088e4f746f461343c8bd
+        artifact_sha256: 02a469ce617f16b37a2b449a6304c158d47c17675b212f9806ff8c2a63a67c5d
+        checks[4:]{status,detail}:
+          source_sha: pass,Committed source context and exact historical merge SHA; provider reports the same measurement-head tree; not current main.
+          artifact_hash: unknown,GitHub archive digest metadata observed; ZIP not independently rehashed here. Provider matched downloaded records to log.
+          scope: pass,"18 trials, six lanes × three repeats in this Python version, three exact named JUnit cases per trial."
+          regression: pass,54 passing JUnit cases and full 123-proposition digest identical; this is not the overall CI conclusion.
+        performance:
+          workload: "Aoi C003: same three read-only proposition tests; same 123-proposition output digest"
+          environment: "CPython 3.15.3; Ubuntu 26.04, 4 usable vCPUs, pytest 9.1.1, xdist 3.9.0, 2 workers, thread limits 1; cache/autoload disabled; n=3 medians per lane; NagoyAction parallel_map(process); actual checkout f27459c61070c69f4aa3088e4f746f461343c8bd"
+          skip_condition: Reuse one module-scoped evaluation per worker for identical immutable inputs; no test is skipped.
+          rss_method: "Median of each trial sampled simultaneous command+descendant RSS sum peak; 20 ms requested sleep; 2362/2372 complete snapshots; shared pages per-process, observer excluded; transient peaks may be missed."
+          energy_method: "NagoyAction ci_energy_estimate: 4.26 J per waited-child CPU core-second; not measured power or whole-runner CPU."
+          lanes[6]{executor,skip,workers,wall_seconds,peak_tree_rss_bytes,estimated_energy_j,result_match,detail}:
+            serial,false,1,4.954593321000004,482529280,21.243371820000025,pass,"3 repetitions; median CPU 4.986707 core-s; 3 evaluations; 1 sampled peak processes; identical JUnit/output; https://github.com/myon-bioinformatics/Aoi/blob/bc9a842c6a330b738a7997a49269e79d2f0b997f/docs/evidence/c003-performance-20261221-3.15.jsonl"
+            serial,true,1,1.955805837000014,466649088,8.296626899999989,pass,"3 repetitions; median CPU 1.947565 core-s; 1 evaluations; 1 sampled peak processes; identical JUnit/output; https://github.com/myon-bioinformatics/Aoi/blob/bc9a842c6a330b738a7997a49269e79d2f0b997f/docs/evidence/c003-performance-20261221-3.15.jsonl"
+            nagoyaction,false,2,3.8143140280000125,1002135552,25.46593068,pass,"3 repetitions; median CPU 5.977918 core-s; 3 evaluations; 6 sampled peak processes; identical JUnit/output; https://github.com/myon-bioinformatics/Aoi/blob/bc9a842c6a330b738a7997a49269e79d2f0b997f/docs/evidence/c003-performance-20261221-3.15.jsonl"
+            nagoyaction,true,2,2.355379078999988,1018355712,19.348306559999997,pass,"3 repetitions; median CPU 4.541856 core-s; 2 evaluations; 6 sampled peak processes; identical JUnit/output; https://github.com/myon-bioinformatics/Aoi/blob/bc9a842c6a330b738a7997a49269e79d2f0b997f/docs/evidence/c003-performance-20261221-3.15.jsonl"
+            xdist,false,2,3.9191912170000194,944017408,25.93766603999996,pass,"3 repetitions; median CPU 6.088654 core-s; 3 evaluations; 3 sampled peak processes; identical JUnit/output; https://github.com/myon-bioinformatics/Aoi/blob/bc9a842c6a330b738a7997a49269e79d2f0b997f/docs/evidence/c003-performance-20261221-3.15.jsonl"
+            xdist,true,2,2.526868188999998,956567552,19.497206339999988,pass,"3 repetitions; median CPU 4.576809 core-s; 2 evaluations; 3 sampled peak processes; identical JUnit/output; https://github.com/myon-bioinformatics/Aoi/blob/bc9a842c6a330b738a7997a49269e79d2f0b997f/docs/evidence/c003-performance-20261221-3.15.jsonl"
+    - sha: 04f48ea2a80a28c1c0a0bb8439be3ce3a2d7e183
+      command: C004 vacuum real integration (Python 3.12) / verify-c004
+      result: "40 passed, 102 subtests passed; 12 required C004 cases individually verified, no failures/errors/skips; only this checkout."
+      facts[6]: "Observed 2026-12-21 JST. Archived exact Aoi commit/tree 04f48ea2a80a28c1c0a0bb8439be3ce3a2d7e183 / 0fba2cac79553fdfb7e68964dbd8c97c702e1243; scope SHA-256 968048e70e5d1a486b2ac0b06571e2e903bccdb17bf98e5cbc4a507200bf1567. Run 50806300421 attempt 1, push.","External checkout identities in all indexes: SSIS e71fc7506631bf181becf34860696d68b15474ed, FFSS ca28ee39e8a4266358d288bee63e90f4aab74b60, OnTautoLogy eebe80c31750f3d08feb7cf4b9fccc55fb595c10, TalkCompress 1c2428305a28609f58d61405929bc64d9412e634. FFSS and TalkCompress observed newer main are not covered.","Job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50806300421/job/156793006473; original: https://github.com/myon-bioinformatics/Aoi/actions/runs/50806300421/artifacts/17440501734; standalone JUnit: https://github.com/myon-bioinformatics/Aoi/actions/runs/50806300421/artifacts/17439957007.","Independent archive inspection: 191099 bytes, both ZIP digests match GitHub metadata; CRC valid. 12 indexes, 92 payload sizes and SHA-256 values, four distinct producer receipt SHA-256 values, all run/attempt and source identities match; no unindexed members beyond original indexes, producers and JUnit. Embedded and standalone JUnit byte-identical. JUnit 40 testcase elements / aggregate 142, errors/failures/skips=0; suite time 27.321 s. Artifact expiry 2027-03-21T13:01:21Z.","All 81 consecutive saved observations (0–80) re-compared; all recorded verdicts true, actual energy nonincreasing; maximum energy difference 4.440892098500626e-16 kJ/mol, gradient 2.4868995751603507e-14 kJ/(mol nm), final distance 2.8959170117470734e-08 nm, final energy 1.270095140171179e-13 kJ/mol. Not a new physics simulation.","Native JUnit includes real Kelvin crosscheck without skip. Archived mixed verdict null/different_run; original and restored proposition bytes independently match. Full browser/ASCII replay, fresh decoding and failed attempt retention not independently verified."
+      source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/50806300421/attempts/1"
+      receipt:
+        run_id: 50806300421
+        attempt: 1
+        artifact_run_id: 50806300421
+        artifact_attempt: 1
+        scope: C004 vacuum real integration (Python 3.12)
+        artifact_scope: null
+        artifact_source_sha: 04f48ea2a80a28c1c0a0bb8439be3ce3a2d7e183
+        artifact_sha256: a7e1af681621f75682fc009cb8836f96c9b5e0bbb726b38b6e1eaed8feed8515
+        checks[12:]{status,detail}:
+          source_sha: pass,Exact checkout commit/tree printed by producer verifier; all original indexes and producer records agree on SHA and run/attempt. External checkouts from archived scope.
+          scope: pass,"Dedicated execution and required-case gate succeeded; all 12 indexed test names present in native JUnit, four producer references match. No explicit artifact scope label."
+          regression: pass,"40 testcase elements, 102 subtests, no failures/errors/skips; includes actual Kelvin crosscheck."
+          analysis: pass,Recomputed differences of recorded actual/reference values for all 81 consecutive observations; no new simulation.
+          negative: pass,"Required native JUnit bad input, tampered receipts and mixed run tests passed; not universal malformed-input coverage."
+          compression: pass,Actual producer regression passed; archived original and restored proposition bytes match; no fresh decoding.
+          frames: unknown,Recorded pair and Etch handoff tests passed; real full-frame browser and ASCII replay not independently checked.
+          run_relation: pass,Required saved run and different-run cases passed; archived mixed result null/different_run.
+          c004_same: pass,Actual pipeline energy-decrease and saved-run tests passed.
+          c004_other: pass,Archived mixed.json reports null verdict and null observation with reason different_run.
+          artifact_hash: pass,Both original and native JUnit ZIP SHA-256 and CRC match; 92 indexed payload lengths/digests and four producer hashes match; embedded/native JUnit bytes equal.
+          failure_evidence: unknown,Actual failing C004 attempt and mixed retry retention unobserved.
+    - sha: 04f48ea2a80a28c1c0a0bb8439be3ce3a2d7e183
+      command: C004 vacuum real integration (Python 3.15) / verify-c004
+      result: "40 passed, 102 subtests passed; 12 required C004 cases individually verified, no failures/errors/skips; only this checkout."
+      facts[6]: "Observed 2026-12-21 JST. Archived exact Aoi commit/tree 04f48ea2a80a28c1c0a0bb8439be3ce3a2d7e183 / 0fba2cac79553fdfb7e68964dbd8c97c702e1243; scope SHA-256 968048e70e5d1a486b2ac0b06571e2e903bccdb17bf98e5cbc4a507200bf1567. Run 50806300421 attempt 1, push.","External checkout identities in all indexes: SSIS e71fc7506631bf181becf34860696d68b15474ed, FFSS ca28ee39e8a4266358d288bee63e90f4aab74b60, OnTautoLogy eebe80c31750f3d08feb7cf4b9fccc55fb595c10, TalkCompress 1c2428305a28609f58d61405929bc64d9412e634. FFSS and TalkCompress observed newer main are not covered.","Job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50806300421/job/156793006533; original: https://github.com/myon-bioinformatics/Aoi/actions/runs/50806300421/artifacts/17438763495; standalone JUnit: https://github.com/myon-bioinformatics/Aoi/actions/runs/50806300421/artifacts/17439881713.","Independent archive inspection: 191028 bytes, both ZIP digests match GitHub metadata; CRC valid. 12 indexes, 92 payload sizes and SHA-256 values, four distinct producer receipt SHA-256 values, all run/attempt and source identities match; no unindexed members beyond original indexes, producers and JUnit. Embedded and standalone JUnit byte-identical. JUnit 40 testcase elements / aggregate 142, errors/failures/skips=0; suite time 22.888 s. Artifact expiry 2027-03-21T13:01:21Z.","All 81 consecutive saved observations (0–80) re-compared; all recorded verdicts true, actual energy nonincreasing; maximum energy difference 4.440892098500626e-16 kJ/mol, gradient 2.4868995751603507e-14 kJ/(mol nm), final distance 2.8959170117470734e-08 nm, final energy 1.270095140171179e-13 kJ/mol. Not a new physics simulation.","Native JUnit includes real Kelvin crosscheck without skip. Archived mixed verdict null/different_run; original and restored proposition bytes independently match. Full browser/ASCII replay, fresh decoding and failed attempt retention not independently verified."
+      source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/50806300421/attempts/1"
+      receipt:
+        run_id: 50806300421
+        attempt: 1
+        artifact_run_id: 50806300421
+        artifact_attempt: 1
+        scope: C004 vacuum real integration (Python 3.15)
+        artifact_scope: null
+        artifact_source_sha: 04f48ea2a80a28c1c0a0bb8439be3ce3a2d7e183
+        artifact_sha256: 81698515f8083cfa9285a3efb11d9f58e48ed478e18bf05ce553550988a78409
+        checks[12:]{status,detail}:
+          source_sha: pass,Exact checkout commit/tree printed by producer verifier; all original indexes and producer records agree on SHA and run/attempt. External checkouts from archived scope.
+          scope: pass,"Dedicated execution and required-case gate succeeded; all 12 indexed test names present in native JUnit, four producer references match. No explicit artifact scope label."
+          regression: pass,"40 testcase elements, 102 subtests, no failures/errors/skips; includes actual Kelvin crosscheck."
+          analysis: pass,Recomputed differences of recorded actual/reference values for all 81 consecutive observations; no new simulation.
+          negative: pass,"Required native JUnit bad input, tampered receipts and mixed run tests passed; not universal malformed-input coverage."
+          compression: pass,Actual producer regression passed; archived original and restored proposition bytes match; no fresh decoding.
+          frames: unknown,Recorded pair and Etch handoff tests passed; real full-frame browser and ASCII replay not independently checked.
+          run_relation: pass,Required saved run and different-run cases passed; archived mixed result null/different_run.
+          c004_same: pass,Actual pipeline energy-decrease and saved-run tests passed.
+          c004_other: pass,Archived mixed.json reports null verdict and null observation with reason different_run.
+          artifact_hash: pass,Both original and native JUnit ZIP SHA-256 and CRC match; 92 indexed payload lengths/digests and four producer hashes match; embedded/native JUnit bytes equal.
+          failure_evidence: unknown,Actual failing C004 attempt and mixed retry retention unobserved.
+    - sha: 04f48ea2a80a28c1c0a0bb8439be3ce3a2d7e183
+      command: Portfolio / PSWB Gradio / BrowserTestKit real integration (Python 3.12)
+      result: "4 passed, 14 subtests passed (67.18 s, CI log); real Chromium/Gradio/Portfolio operations. 3.15 Gradio lane skipped by design. Exact attempt unavailable in this observation."
+      facts[6]: "2026-12-21 JST follow-up audit. Canonical package integration push run 50806300113; Python 3.12 job https://github.com/myon-bioinformatics/Aoi/actions/runs/50806300113/job/156792815896. Run and artifact metadata identify Aoi main 04f48ea2a80a28c1c0a0bb8439be3ce3a2d7e183. Connector does not expose attempt; do not infer it.","Actual checkout logs: Portfolio 2bd4e601deac54caf0bc43055b6f43607aa01b2f, PSWB a0fc7424594b2e9cdc4e5b0a2c4315779ddcef29, BrowserTestKit 8768bd7aef9e75c246c6adba48659c499845e240. These are the tested pins, not a claim of latest provider main.","Actual pytest log: test_manuscript_and_editor, test_preview_startup_under_script_delay_failure_and_reload, test_provider_editor_and_chart_operations, test_saved_code_fragments all passed; generated native JUnit; 4 passed, 14 subtests passed in 67.18 s. Python 3.15 job https://github.com/myon-bioinformatics/Aoi/actions/runs/50806300113/job/156792815459 skips the Gradio steps; not a Gradio pass.","Artifact https://github.com/myon-bioinformatics/Aoi/actions/runs/50806300113/artifacts/17438988949; 38696 bytes, not expired at observation, expires 2027-01-04T13:03:17Z. Upload log and GitHub artifact metadata agree on digest cc37eb420368c5e2e6ad847356c4f4c780cc519f539c3bc74c2b60d588de8b9e. No fresh original ZIP download or rehash in this follow-up.","Prior audit reported 7/7 saved DOM / visible text / BTK extracted matches, six operation images, 67.186 s JUnit time and independent ZIP hash/CRC match for this artifact. These are prior observations, not newly reproduced here.","Migration history: https://github.com/myon-bioinformatics/Aoi/issues/533#issuecomment-7912258444 records the verified d361c9316a31bbd686ce810926624c252c3164db candidate and PSWB deletion. No new Gradio implementation or duplicate test is needed. Pylab-specific opt-in and C004 full physical frame verification are separate scopes."
+      source: "https://github.com/myon-bioinformatics/Aoi/blob/04f48ea2a80a28c1c0a0bb8439be3ce3a2d7e183/tests/test_portfolio_gradio.py"
+      receipt:
+        run_id: 50806300113
+        attempt: null
+        artifact_run_id: 50806300113
+        artifact_attempt: null
+        scope: Canonical package integration / Portfolio Gradio actual operations / Python 3.12
+        artifact_scope: null
+        artifact_source_sha: 04f48ea2a80a28c1c0a0bb8439be3ce3a2d7e183
+        artifact_sha256: cc37eb420368c5e2e6ad847356c4f4c780cc519f539c3bc74c2b60d588de8b9e
+        checks[7:]{status,detail}:
+          source_sha: pass,"Run queried by exact SHA, artifact workflow_run head SHA agrees, all three provider checkouts verified in job log."
+          scope: pass,Actual Python 3.12 Gradio/Chromium/Portfolio step and artifact upload succeeded; 3.15 Gradio steps skipped by design.
+          regression: pass,Actual log lists all four named tests and 14 passing subtests; JUnit generated.
+          negative: pass,Actual named startup delay/failure/reload test passed; this is not universal malformed input coverage.
+          artifact_hash: unknown,Upload and artifact metadata digests agree; previous audit reported independent verification; original bytes not re-fetched here.
+          frames: unknown,Actual UI operations passed; this is not an all-physical-frame C004 check.
+          run_relation: unknown,Exact run attempt not exposed; no inference.
+~~~

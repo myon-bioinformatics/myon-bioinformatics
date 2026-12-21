@@ -328,18 +328,14 @@ class UnifiedOperationsTests(unittest.TestCase):
             root=Path(temp);ui=root/'site/ui';ui.mkdir(parents=True);stage=root/'out';stage.mkdir()
             (ui/'research-audit.json').write_text(json.dumps({'note': '</script><script>alert(2)</script>', 'sources': {}, 'cases': []}))
             (ui/'operations-data.json').write_text('[]')
-            write_workspace(snap,ev,{'weeks':[]},stage,root,ui=pswb)
+            expected = write_workspace(snap,ev,{'weeks':[]},stage,root,ui=pswb)
             page=(stage/'index.html').read_text()
             self.assertNotIn('<script>alert', page);self.assertIn('&lt;/script&gt;&lt;script&gt;alert(1)', page)
-            published = json.loads((stage/'unified-data.json').read_text())
-            from ci_status import _load_vendor_module
-            blocks = [b['code'] for b in _load_vendor_module('markdown').extract_code_blocks(
-                (stage/'integration-audit.md').read_text(encoding='utf-8')) if b['language'] == 'toon']
-            self.assertEqual(len(blocks), 1)
-            decoded = _load_vendor_module('json_structure').parse_toon(blocks[0])
-            self.assertEqual(decoded['built_at'], published['built_at'])
-            self.assertEqual(decoded['integrations'], published['integrations'])
-            self.assertEqual(decoded['c004_producer_steps'], published.get('c004_producer_steps'))
+            from scripts.unified_operations import read_audit_markdown
+            published = read_audit_markdown((stage/'audit.md').read_text(encoding='utf-8'))
+            self.assertEqual(published, json.loads(json.dumps(expected, ensure_ascii=False)))
+            self.assertFalse((stage/'unified-data.json').exists())
+            self.assertFalse((stage/'integration-audit.md').exists())
             self.assertEqual(published['research']['note'], '</script><script>alert(2)</script>')
             self.assertEqual(published['records'][1]['title'], ev['records'][1]['title'])
             self.assertEqual(next(row['title'] for row in published['queue'] if row['id'] == 'demo#2'),
@@ -947,7 +943,7 @@ class SubtreePublicationCollectionTests(unittest.TestCase):
 class IntegrationReceiptMigrationTests(unittest.TestCase):
     def test_public_receipt_projection_preserves_unknown_and_exact_identity(self):
         from ci_status import integration_receipt
-        from scripts.unified_operations import integration_receipt_observations, _integrations, integration_audit_markdown
+        from scripts.unified_operations import integration_receipt_observations, _integrations, audit_markdown
         sha = 'a' * 40
         receipt = integration_receipt(dict(run_id=7, attempt=2, artifact_run_id=7,
             artifact_attempt=1, artifact_source_sha='b' * 40, scope='full', artifact_scope='partial',
@@ -976,7 +972,7 @@ class IntegrationReceiptMigrationTests(unittest.TestCase):
         self.assertNotIn('ci_observation', records[0]['evidence'][0])
         projected = integration_receipt_observations(records, {'runs': [run]})
         html = _integrations(pswb, projected)
-        self.assertIn('integration-audit.md', html)
+        self.assertIn('audit.md', html)
         self.assertIn('提供元報告:失敗', html)
         self.assertIn('&lt;invalid&gt;', html)
         self.assertIn('未検証', html)
@@ -987,13 +983,13 @@ class IntegrationReceiptMigrationTests(unittest.TestCase):
         self.assertIn('&lt;unmeasured&gt;', html)
         self.assertNotIn('<unmeasured>', html)
         from ci_status import _load_vendor_module
-        markdown = integration_audit_markdown({'integrations': projected}, _load_vendor_module('markdown').table)
+        payload = {'schema': 'integrated-operations/1', 'built_at': None, 'integrations': projected, 'c004_producer_steps': None}
+        markdown = audit_markdown(payload, _load_vendor_module('markdown').table)
         blocks = [b['code'] for b in _load_vendor_module('markdown').extract_code_blocks(markdown)
                   if b['language'] == 'toon']
         self.assertEqual(len(blocks), 1)
         decoded = _load_vendor_module('json_structure').parse_toon(blocks[0])
-        self.assertEqual(decoded, {'schema': 'integration-audit-markdown/1', 'built_at': None,
-                                   'integrations': projected, 'c004_producer_steps': None})
+        self.assertEqual(decoded, payload)
         self.assertEqual(decoded['integrations'][0]['evidence'][0]['receipt']['checks']['frames']['status'], 'unknown')
         self.assertIn('旧SHAを含む', markdown)
 
@@ -1002,7 +998,7 @@ class IntegrationReceiptMigrationTests(unittest.TestCase):
 
 class C004ProducerAuditTests(unittest.TestCase):
     def test_exact_attempt_only_and_archive_not_verified(self):
-        from scripts.unified_operations import collect_c004_producer_steps, integration_audit_markdown
+        from scripts.unified_operations import collect_c004_producer_steps, audit_markdown
         head = 'b' * 40
         run = dict(repository='Aoi', workflow_id=373831807, event='push', current_main=True,
                    head_sha=head, main_sha=head, run_id=19, attempt=2, status='completed')
@@ -1024,7 +1020,7 @@ class C004ProducerAuditTests(unittest.TestCase):
         observed = collect_c004_producer_steps(snapshot, fetch)
         self.assertEqual(observed['archive_verification'], 'not_checked')
         self.assertEqual([s['state'] for s in observed['scopes']], ['unknown', 'producer_steps_succeeded'])
-        report = integration_audit_markdown({'integrations': [], 'c004_producer_steps': observed},
+        report = audit_markdown({'integrations': [], 'c004_producer_steps': observed},
                                             lambda headers, rows: '')
         self.assertIn('独立照合は未実施', report)
         jobs[1]['steps'][1]['conclusion'] = 'skipped'

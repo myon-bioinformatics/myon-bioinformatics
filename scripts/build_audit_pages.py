@@ -499,6 +499,21 @@ def write_github_evidence(snapshot, stage, *, source_root, observe_details=False
     return result
 
 
+def read_integration_evidence(path):
+    """Load the sole public producer-receipt original from the existing audit document."""
+    blocks = ci._load_vendor_module('markdown').extract_code_blocks(Path(path).read_text(encoding='utf-8'))
+    originals = [b['code'] for b in blocks if b['info'] == 'toon integration-evidence']
+    if len(originals) != 1:
+        raise ValueError('expected one integration evidence TOON block')
+    document = ci._load_vendor_module('json_structure').parse_toon(originals[0])
+    if (not isinstance(document, dict) or document.get('schema') != 'integration-evidence/1'
+            or not isinstance(document.get('reports'), dict) or not document['reports']
+            or any(not isinstance(rows, list) or not rows or any(not isinstance(row, dict) for row in rows)
+                   for rows in document['reports'].values())):
+        raise ValueError('invalid integration evidence TOON')
+    return document['reports']
+
+
 def build(out, *, repos=None, previous=None, previous_history=None, source_root=ROOT, fleet=None,
           observe_details=False, pages_links_manifest=None, timings=None):
     timings = timings if timings is not None else _Timings()
@@ -591,10 +606,7 @@ def _build(out, *, repos, previous, previous_history, source_root, fleet,
                 parent_heads = json.loads(base64.b64decode(content['content']))['heads']
             except (ValueError, KeyError, RuntimeError, OSError):
                 parent_heads = {}
-        evidence_path = source_root / 'site/integration-evidence.json'
-        evidence = json.loads(evidence_path.read_text(encoding='utf-8')) if evidence_path.exists() else {}
-        if not isinstance(evidence, dict):
-            raise ValueError('integration evidence must be an object')
+        evidence = read_integration_evidence(source_root / 'docs/audit-pages.md')
         ci.explain_integrations(snapshot['integrations'], snapshot.get('vendor_pins', []), parent_heads, evidence)
         snapshot['source'] = f'https://github.com/{ci.OWNER}/{ci.OWNER}'
     fleet_graph = None

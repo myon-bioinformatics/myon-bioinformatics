@@ -264,17 +264,18 @@ PYTHONPATH=tools uv run --locked --only-group pages python -m unittest discover 
 # BEGIN parent-smoke
 tar -cf "$RUNNER_TEMP/audit-live-smoke.tar" -C /tmp/audit-live-smoke .
 python3 -S scripts/verify_pages_artifact.py "$RUNNER_TEMP/audit-live-smoke.tar"
-python3 -S - <<'PY'
-import json
+PYTHONPATH=tools python3 -S - <<'PY'
 from pathlib import Path
+from scripts.unified_operations import read_audit_markdown
 
 out = Path("/tmp/audit-live-smoke")
-data = json.loads((out / "unified-data.json").read_text(encoding="utf-8"))
+md = (out / "audit.md").read_text(encoding="utf-8")
+data = read_audit_markdown(md)
+assert not (out / "unified-data.json").exists() and not (out / "integration-audit.md").exists()
 c004 = data["c004_producer_steps"]
 assert c004["archive_verification"] == "not_checked", c004
 state = c004["state"]
 scopes = c004["scopes"]
-md = (out / "integration-audit.md").read_text(encoding="utf-8")
 assert "成果物ZIPの取得・原本の独立照合は未実施" in md
 assert state in ("observed", "unknown"), c004
 if "run_id" in c004:
@@ -301,7 +302,7 @@ else:
             job_id = scope["job_url"].removeprefix(f"{base}/job/")
             assert job_id.isascii() and job_id.isdecimal() and int(job_id) > 0, scope
         assert f"Python {scope['python']}: {scope['state']}" in md, scope
-print(f"Live Pages C004: {state}; disclosure matches JSON and archive not verified")
+print(f"Live Pages C004: {state}; disclosure matches TOON and archive not verified")
 PY
 # END parent-smoke
     ;;

@@ -47,6 +47,26 @@ class IntegrationSummaryTests(unittest.TestCase):
 
 
 class PublicationTests(unittest.TestCase):
+
+    def test_canonical_integration_evidence_is_required_and_unique(self):
+        original = build.read_integration_evidence(build.ROOT / 'docs/audit-pages.md')
+        self.assertGreaterEqual(len(original['Aoi']), 40)
+        self.assertFalse((build.ROOT / 'site/integration-evidence.json').exists())
+        codec = ci._load_vendor_module('json_structure')
+        fixture = {'schema': 'integration-evidence/1', 'reports': {
+            'Demo': [{'sha': 'a' * 40, 'receipt': {'attempt': None, 'facts': ['真', 'a,b'], 'ok': False}}]}}
+        block = '~~~toon integration-evidence\n' + codec.dump_toon(fixture) + '~~~\n'
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'audit.md'
+            path.write_text('~~~toon\nexample: true\n~~~\n' + block, encoding='utf-8')
+            self.assertEqual(build.read_integration_evidence(path), fixture['reports'])
+            for malformed in ('# Missing', block + block,
+                              '~~~toon integration-evidence\nschema: wrong\n~~~\n',
+                              block.replace('Demo[1]', 'Demo[2]')):
+                path.write_text(malformed, encoding='utf-8')
+                with self.assertRaises(ValueError):
+                    build.read_integration_evidence(path)
+
     def test_cli_failure_retains_deployment_and_reports_redacted_detail(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / 'dist'
@@ -193,7 +213,9 @@ class PublicationTests(unittest.TestCase):
             self.assertIn('<script type="module" src="pswb-records.js"></script>', html)               # 🛰️ PSWB views and records, no app script
             self.assertNotIn('UnifiedModel', html)
             self.assertIn('Pagesサイト間のリンク検証', html)
-            links = json.loads((out/'unified-data.json').read_text())['pages_links']
+            from scripts.unified_operations import read_audit_markdown
+            data = read_audit_markdown((out/'audit.md').read_text(encoding='utf-8'))
+            links = data['pages_links']
             self.assertEqual(links['schema'], 'pages-links-audit/1')
             self.assertEqual(links['summary']['unavailable_sites'], 1)
             self.assertEqual(links['summary']['missing_file'], 0)
@@ -205,7 +227,9 @@ class PublicationTests(unittest.TestCase):
             ui = ci._load_pysaiyanweboo()
             for name in ('scroll.js', 'records.js'):
                 self.assertEqual((out/('pswb-' + name)).read_text(), ui.js_source(name))
-            self.assertEqual(json.loads((out/'unified-data.json').read_text())['schema'], 'integrated-operations/1')
+            self.assertEqual(data['schema'], 'integrated-operations/1')
+            for retired in ('integration-audit.md', 'unified-data.json'):
+                self.assertFalse((out/retired).exists(), retired)
             self.assertNotIn('Repository Observatory', html)
             import zipfile
             with zipfile.ZipFile(out/'pages-source.zip') as archive:
