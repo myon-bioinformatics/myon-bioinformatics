@@ -236,9 +236,13 @@ class PptxBenchmarkTests(unittest.TestCase):
                 self.assertEqual([json.loads(line)["match"] for line in checked.stdout.splitlines()], [True, False])
                 page.locator("[data-fl-docs]").select_option("0")
 
-                cam = pswb.GifCamera(page)
+                # GIF evidence is an optional export, not a requirement for the real browser assertions.
+                # The locked browser lane does not install Pillow.
+                gif_dir = os.environ.get("PSWB_GIFS")
+                cam = pswb.GifCamera(page) if gif_dir else None
                 page.locator("[data-fl-source]").fill(FIXTURE.read_text(encoding="utf-8"))
-                cam.hold(400)
+                if cam is not None:
+                    cam.hold(400)
                 summary, deck, status = (page.locator(f"[data-fl-deck{part}]") for part in ("-summary", "", "-status"))
 
                 def load(record, expected=None):                                  # 📦 import a benchmark.json from the first tab
@@ -249,7 +253,8 @@ class PptxBenchmarkTests(unittest.TestCase):
                     if expected:
                         self.assertRegex(summary.text_content(), expected)
                         self.assertFalse(deck.is_visible())
-                    cam.hold(240)
+                    if cam is not None:
+                        cam.hold(240)
 
                 load({**report, "rendering": {"status": "not_run", "requested": False}, "preview_pages": []}, "最終描画 未実施")
                 load({**report, "schema": "format-lab-pptx/1", "preview_error": "missing renderer"}, "構造検査 成功.*最終描画 失敗.*終了コード 0")
@@ -260,22 +265,25 @@ class PptxBenchmarkTests(unittest.TestCase):
                 picker.set_input_files(images[:1])
                 page.get_by_text("PNGページ不足").wait_for()
                 self.assertEqual(shown.count(), 0)
-                cam.hold(240)
+                if cam is not None:
+                    cam.hold(240)
                 picker.set_input_files([{"name": path.name, "mimeType": "image/png", "buffer": images[0].read_bytes()} for path in images])
                 page.get_by_text("PNGのSHA-256不一致").wait_for()
                 self.assertEqual(shown.count(), 0)
-                cam.hold(240)
+                if cam is not None:
+                    cam.hold(240)
                 picker.set_input_files(images[::-1])                                 # 🔀 any order: the pages sort by the report
                 page.get_by_text("全2ページのPNGを照合済み").wait_for()
                 self.assertEqual(page.locator("[data-fl-deck-pages] figcaption").all_text_contents(), ["1 / 2", "2 / 2"])
                 deck.scroll_into_view_if_needed()
-                cam.hold(400)
+                if cam is not None:
+                    cam.hold(400)
                 self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), 392)
                 self.assertEqual(errors, [])
-                gif = pswb.encode_gif(cam.shots)
-                self.assertTrue(gif.startswith(b"GIF89a"))
-                if os.environ.get("PSWB_GIFS"):
-                    pswb.gif_targets_from(os.environ["PSWB_GIFS"], ["format-lab-deck"])["format-lab-deck"].write_bytes(gif)
+                if cam is not None:
+                    gif = pswb.encode_gif(cam.shots)
+                    self.assertTrue(gif.startswith(b"GIF89a"))
+                    pswb.gif_targets_from(gif_dir, ["format-lab-deck"])["format-lab-deck"].write_bytes(gif)
 
                 # Reject invalid evidence before replacing the last record.
                 notice = page.locator("[data-ui-formatlab] [data-ui-status-line]")
