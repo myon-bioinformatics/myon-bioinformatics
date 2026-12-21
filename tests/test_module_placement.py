@@ -217,7 +217,7 @@ def test_tooling_policy_is_one_linked_document():
     referrers = {
         "README.md": ("git-inspector", "preflight", "convention-discovery", "pytest-brief",
                       "typescript-native-policy", "browser-evidence"),
-        "docs/gh-ops-write-overlap.md": ("git-inspector",),
+        "docs/gh-ops.md": ("git-inspector",),
         "docs/cross-repository-use-cases.md": ("preflight",),
         "docs/development-roadmap.md": ("browser-evidence",),
         "docs/uv-git-source-migration.md": ("npm-git-source-migration",),
@@ -227,3 +227,16 @@ def test_tooling_policy_is_one_linked_document():
         prefix = "docs/" if source == "README.md" else ""
         assert {prefix + target.name + "#" + sections[name] for name in names} <= urls
         assert not any(name + ".md" in url for name in sections for url in urls)
+
+
+def test_github_write_overlap_audit_has_one_canonical_document():
+    markdown, _ = _document_providers()
+    root = ROOT / "docs"
+    assert not (root / "gh-ops-write-overlap.md").exists()
+    manuscript = (root / "gh-ops.md").read_text(encoding="utf-8")
+    links = {link["url"] for link in markdown.extract_links(manuscript)}
+    assert "#github-write-overlap-audit" in links
+    assert "tooling-policy.md#shared-git-observations" in links
+    html = markdown.markdown_to_html(manuscript, heading_ids=True)
+    assert html.count('id="github-write-overlap-audit"') == 1
+    assert "gh-ops-write-overlap.md" not in manuscript
