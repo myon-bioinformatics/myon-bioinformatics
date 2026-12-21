@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_vendor_fleet_graph import FleetFixture, commit, fleet  # noqa: E402
 
 import fleet_records as records  # noqa: E402
+from vendor_sync import follow_main_tree_matches
 
 GIF = b"GIF89a" + b"\x01\x00\x01\x00\x00\x00\x00" + b"\x3b"
 PROPOSITIONS = '''[[proposition]]
@@ -667,13 +668,13 @@ class RunsAndPullRequests(unittest.TestCase):
         proof = {"schema": "follow-main/1", "status": "pushed", "pushed": True,
                  "check_runs": 1, "final_commit_sha": head, "validated_tree_sha": tree,
                  "final_tree_sha": tree}
-        self.assertTrue(records.follow_main_tree_matches(head, tree, proof))
+        self.assertTrue(follow_main_tree_matches(head, tree, proof))
         for key, value in (("schema", "other/1"), ("status", "unchanged"), ("pushed", 1),
                            ("check_runs", 0), ("check_runs", True), ("final_commit_sha", "c"*40),
                            ("validated_tree_sha", "f"*40), ("final_tree_sha", None)):
-            self.assertFalse(records.follow_main_tree_matches(head, tree, dict(proof, **{key: value})))
-        self.assertFalse(records.follow_main_tree_matches(head, tree, None))
-        self.assertFalse(records.follow_main_tree_matches(head, "bad", proof))
+            self.assertFalse(follow_main_tree_matches(head, tree, dict(proof, **{key: value})))
+        self.assertFalse(follow_main_tree_matches(head, tree, None))
+        self.assertFalse(follow_main_tree_matches(head, "bad", proof))
         self.assertEqual(records.ci_state(head, [])["state"], "not_collected")
 
 

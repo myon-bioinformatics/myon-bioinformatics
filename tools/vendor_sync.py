@@ -674,15 +674,48 @@ def _update_source_bytes(item, get):
     return blob, _raw(item, get)
 
 
+def follow_main_tree_matches(head_sha, tree_sha, receipt):
+    """Check the existing follow-main/1 receipt's exact pushed-tree identity.
+
+    This proves only the receipt's recorded tree relationship, not its origin,
+    successful run/job association, actual check scope or another workflow's
+    success. The caller must independently establish these from the artifact,
+    run/attempt and check definition. No new receipt is created here.
+    """
+    return (
+        isinstance(head_sha, str) and re.fullmatch(r"[0-9a-f]{40}", head_sha) is not None
+        and isinstance(tree_sha, str) and re.fullmatch(r"[0-9a-f]{40}", tree_sha) is not None
+        and isinstance(receipt, dict)
+        and receipt.get("schema") == "follow-main/1"
+        and receipt.get("status") == "pushed"
+        and receipt.get("pushed") is True
+        and type(receipt.get("check_runs")) is int and receipt["check_runs"] > 0
+        and receipt.get("final_commit_sha") == head_sha
+        and receipt.get("validated_tree_sha") == receipt.get("final_tree_sha") == tree_sha
+    )
+
+
 def _provider_ci_admits(proof, repository, commit):
-    return (isinstance(proof, dict)
+    if not (isinstance(proof, dict)
             and proof.get("repository") == repository
             and proof.get("head_sha") == commit
-            and proof.get("event") == "push"
             and proof.get("state") == "success"
             and type(proof.get("run_id")) is int and proof["run_id"] > 0
             and type(proof.get("attempt")) is int and proof["attempt"] > 0
-            and isinstance(proof.get("required_jobs"), list) and bool(proof["required_jobs"]))
+            and isinstance(proof.get("required_jobs"), list) and bool(proof["required_jobs"])):
+        return False
+    if proof.get("event") == "push":
+        return True
+    return (proof.get("event") == "schedule" and proof["attempt"] == 1
+            and proof.get("evidence_kind") == "scheduled_publication"
+            and proof.get("reason") == "verified_scheduled_publication"
+            and all(isinstance(proof.get(k), str) and re.fullmatch(r"[0-9a-f]{40}", proof[k])
+                    for k in ("source_sha", "tree_sha"))
+            and proof["source_sha"] != commit
+            and isinstance(proof.get("zip_sha256"), str)
+            and re.fullmatch(r"[0-9a-f]{64}", proof["zip_sha256"]) is not None
+            and all(type(proof.get(k)) is int and proof[k] > 0
+                    for k in ("repository_id", "artifact_id", "junit_artifact_id")))
 
 
 def _provider_advance_admits(proof, repository, commit, previous):
@@ -3018,8 +3051,8 @@ def follow_main(root, manifest="vendor.lock.json", *, get=_public_http_get, veri
     manifest_path = root / manifest
     if manifest_path.is_file():
         if verify_main is None:
-            from ci_status import verify_provider_main
-            verify_main = verify_provider_main
+            from ci_status import verify_provider_adoption
+            verify_main = verify_provider_adoption
         updated = synchronize(manifest, root, "update", get=get, verify_main=verify_main)
         result.update(lock=updated["changed_paths"], stuck=updated["stuck"],
                       repointed=updated["repointed"], upstream_ci=updated["upstream_ci"])

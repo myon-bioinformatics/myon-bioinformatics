@@ -1000,6 +1000,92 @@ class ProviderMainVerificationTests(unittest.TestCase):
             self.assertEqual(report["reason"], "provider_observation_error")
 
 
+class ScheduledProviderAdoptionTests(unittest.TestCase):
+    def test_exact_publication_and_negative_cases(self):
+        from zipfile import ZipFile
+        from vendor_sync import _provider_ci_admits
+
+        name = "myon-bioinformatics/BlueProbe"
+        head, source, tree = "a"*40, "b"*40, "c"*40
+        push = dict(repository=name, head_sha=head, event="push", state="unknown",
+                    reason="provider_run_missing")
+        commit = dict(sha=head, parents=[dict(sha=source)],
+                      commit=dict(tree=dict(sha=tree), committer=dict(date="2026-12-21T07:08:08Z")))
+        meta = dict(full_name=name, private=False, visibility="public", archived=False,
+                    default_branch="main", id=1418210841)
+        live = dict(schema="gh-identity-ref/1", repository=name, ref="main", sha=head, root_tree_sha=tree)
+        row = dict(head_branch="main", head_sha=source, event="schedule", workflow_id=42,
+                   run_id=7, attempt=1, conclusion="success")
+        receipt = dict(schema="follow-main/1", status="pushed", pushed=True,
+                       check_runs=1, source_sha=source, base_sha=source,
+                       final_commit_sha=head, validated_commit_sha=head,
+                       last_check_commit_sha=head, junit_commit_sha=head,
+                       validated_tree_sha=tree, final_tree_sha=tree, last_check_tree_sha=tree,
+                       last_check_exit_code=0, check_history=[dict(commit_sha=head, tree_sha=tree, exit_code=0)])
+        required = ("follow-main / follow-main", "test (3.12)", "test (3.15)", "Python result parity")
+        for case in ("exact", "wrong_tree", "wrong_commit", "wrong_scope", "wrong_digest",
+                     "failed_check", "skipped_job", "retried", "missing_junit", "ambiguous",
+                     "changed_main", "push_failed"):
+            with self.subTest(case=case):
+                audit = dict(receipt)
+                if case == "wrong_tree":
+                    audit["validated_tree_sha"] = "d"*40
+                if case == "wrong_commit":
+                    audit["final_commit_sha"] = "d"*40
+                if case == "wrong_scope":
+                    audit["source_sha"] = "d"*40
+                if case == "failed_check":
+                    audit["last_check_exit_code"] = 1
+                data = io.BytesIO()
+                with ZipFile(data, "w") as z:
+                    z.writestr("follow-main-audit.json", json.dumps(audit))
+                raw = data.getvalue()
+                digest = hashlib.sha256(raw).hexdigest()
+                artifact = dict(name="follow-main-evidence", artifact_id=8, head_sha=source,
+                                expired=False, digest="sha256:"+digest)
+                junit = dict(name="junit-follow-main-1", artifact_id=9, head_sha=source,
+                             expired=False, digest="sha256:"+"e"*64)
+                artifacts = [artifact] + ([] if case == "missing_junit" else [junit])
+                if case == "ambiguous":
+                    artifacts.append(dict(artifact, artifact_id=10))
+                archive = dict(repository=name, run_id=7, artifact_id=8, head_sha=source,
+                               name=artifact["name"], sha256=digest, data=raw)
+                if case == "wrong_digest":
+                    archive["sha256"] = "e"*64
+                listing = dict(schema="gh-identity-artifacts/1", repository=name, run_id=7,
+                               complete=True, count=len(artifacts), artifacts=artifacts)
+                def discover(repo, workflow, **kwargs):
+                    scope = {k:v for k,v in kwargs.items() if k not in ("max_items", "max_pages")}
+                    run = dict(row, attempt=2) if case == "retried" else row
+                    return dict(schema="gh-identity-workflow-runs/1", repository=repo,
+                                filters=scope, workflow_path=".github/workflows/ci.yml",
+                                workflow_id=42, complete=True, truncated=False, count=1, runs=[run])
+                def request(method, path):
+                    return commit if path.endswith(head) else meta
+                workflow = dict(state="unknown" if case == "skipped_job" else "success",
+                                repository=name, head_sha=source, event="schedule",
+                                run_id=7, attempt=1, required_jobs=list(required))
+                with patch.object(ci, "verify_provider_main", return_value=dict(push, reason="run_did_not_pass") if case == "push_failed" else push), \
+                     patch.object(ci.ghi, "request", side_effect=request), \
+                     patch.object(ci.ghi, "resolve_ref", return_value=dict(live, sha="d"*40) if case == "changed_main" else live), \
+                     patch.object(ci.ghi, "workflow_run_discovery", side_effect=discover) as query, \
+                     patch.object(ci.ghi, "artifacts", return_value=listing), \
+                     patch.object(ci.ghi, "artifact_archive", return_value=archive), \
+                     patch.object(ci, "verify_workflow", return_value=workflow) as verify:
+                    result = ci.verify_provider_adoption(name, head)
+                self.assertEqual(_provider_ci_admits(result, name, head), case == "exact")
+                if case == "exact":
+                    self.assertEqual(result["event"], "schedule")
+                    self.assertEqual(result["source_sha"], source)
+                    self.assertEqual(result["tree_sha"], tree)
+                    self.assertEqual(verify.call_args.args[6], required)
+                    self.assertIn(("test (3.12)", "Verify scheduled checkout tree"),
+                                  verify.call_args.kwargs["required_steps"])
+                    for key in ("source_sha", "tree_sha", "artifact_id", "zip_sha256", "junit_artifact_id"):
+                        self.assertFalse(_provider_ci_admits(dict(result, **{key: None}), name, head))
+                if case == "push_failed":
+                    query.assert_not_called()
+
 class HeartbeatIntegrationTests(unittest.TestCase):
     repository = "myon-bioinformatics/QueRyu"
     head = "e" * 40
