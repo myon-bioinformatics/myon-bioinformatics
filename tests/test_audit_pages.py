@@ -616,6 +616,81 @@ class BuildTimingsTests(unittest.TestCase):
                                     ('conventions_repository', 'Demo'),
                                     ('vendor_pins', 'Demo')])
 
+    def test_audit_overlaps_independent_reads_but_retains_serial_failure_contract(self):
+        import contextvars
+        import threading
+
+        names = ['Demo', 'Late', 'Broken', 'Last']
+        marker = contextvars.ContextVar('caller', default=None)
+        together = threading.Barrier(2, timeout=30)
+        concurrent = True
+        caller = threading.get_ident()
+        provider_order = []
+        seen = {}
+
+        def records(name, ignored, *, strict):
+            self.assertTrue(strict)
+            seen[name] = marker.get()
+            if concurrent and name in ('Demo', 'Late'):
+                together.wait()
+            ci.ghi.request('GET', '/repos/' + name)
+            if name == 'Broken':
+                raise OSError('unavailable')
+            row = dict(snapshot()['records'][0], id=name + '#1', repository=name)
+            return [row], name == 'Demo'
+
+        def conventions(name):
+            ci.ghi.request('GET', '/repos/' + name + '/tree')
+            if name == 'Late':
+                raise RuntimeError('tree unavailable')
+            return [{'repository': name}], name == 'Last'
+
+        def pins(name, *, provider_tips):
+            # The first successful provider tip must not depend on worker completion order.
+            self.assertEqual(threading.get_ident(), caller)
+            self.assertEqual(provider_tips.get('tip'), None if name == names[0] else 'first')
+            provider_tips.setdefault('tip', 'first')
+            provider_order.append(name)
+            return [{'repository': name, 'freshness': 'match'}]
+
+        emitted = []
+        timings = build._Timings(emit=emitted.append)
+        token = marker.set('build')
+        try:
+            with tempfile.TemporaryDirectory() as tmp, \
+                    patch.object(build, 'public_repositories', return_value=names), \
+                    patch.object(ci, 'audit_repository', side_effect=records), \
+                    patch.object(ci, 'conventions_repository', side_effect=conventions), \
+                    patch.object(ci, 'observe_vendor_pins', side_effect=pins), \
+                    patch.object(ci.ghi, 'request', return_value={}), \
+                    patch.object(build, 'ensure_complete', wraps=build.ensure_complete) as boundary:
+                root = Path(tmp)
+                out = root / 'dist'
+                out.mkdir()
+                (out / 'old').write_text('retained', encoding='utf-8')
+                with self.assertRaisesRegex(ValueError, 'incomplete audit'):
+                    build.build(out, source_root=root, timings=timings)
+                parallel = boundary.call_args.args[0]
+                self.assertEqual((out / 'old').read_text(encoding='utf-8'), 'retained')
+                concurrent = False
+                serial = ci.audit(names, strict=True)
+            self.assertEqual(seen, dict.fromkeys(names, 'build'))
+        finally:
+            marker.reset(token)
+
+        self.assertEqual({k: v for k, v in parallel.items() if k != 'generated_at'},
+                         {k: v for k, v in serial.items() if k != 'generated_at'})
+        self.assertEqual([r['repository'] for r in parallel['records']], ['Demo', 'Last', 'Late'])
+        self.assertEqual(parallel['truncated'], ['Demo', 'Last'])
+        self.assertEqual([r['repository'] for r in parallel['errors']], ['Late', 'Broken'])
+        self.assertEqual(provider_order, names * 2)
+        phase = next(json.loads(line)['phase'] for line in emitted if json.loads(line)['phase']['name'] == 'audit')
+        self.assertEqual(phase['requests'], 7)
+        self.assertTrue(phase['failed'])
+        self.assertEqual(sorted(row['repository'] for row in timings.repositories['audit_repository']), sorted(names))
+        self.assertEqual(sorted(row['repository'] for row in timings.repositories['conventions_repository']),
+                         sorted(set(names) - {'Broken'}))
+
     def test_integrations_are_observed_side_by_side_in_input_order(self):
         """🔀 The integrations phase overlaps independent repositories; rows, UNKNOWN rows and request counts stay per repository."""
         import contextvars

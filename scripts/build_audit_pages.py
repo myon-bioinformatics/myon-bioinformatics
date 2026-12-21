@@ -111,8 +111,9 @@ class _Timings:
                 self.current['request_seconds'] += seconds
 
     def record_repository(self, section, repository, seconds):
-        self.repositories.setdefault(section, []).append(
-            {'repository': repository, 'seconds': round(seconds, 3)})
+        with self._requests:
+            self.repositories.setdefault(section, []).append(
+                {'repository': repository, 'seconds': round(seconds, 3)})
 
     def summary(self):
         slowest = {}
@@ -501,7 +502,7 @@ def build(out, *, repos=None, previous=None, previous_history=None, source_root=
     # created below alike) against the current phase; restore afterwards.
     # The vendored gh_identity module itself is unchanged. Attribution via
     # timings.current assumes one phase at a time: workers inside a phase
-    # (integrations) share its row, so request_seconds there is the sum over
+    # (audit or integrations) share its row, so request_seconds there is the sum over
     # workers and can exceed the phase's wall seconds. Running phases
     # side by side would need a contextvar here.
     original_request = ci.ghi.request
@@ -532,37 +533,48 @@ def _build(out, *, repos, previous, previous_history, source_root, fleet,
         old_history = previous_json(previous_history)
     with timings.phase('inventory'):
         names = public_repositories(repos)
-    with timings.phase('audit'):
-        snapshot = ci.audit(names, records_path=source_root / 'site/records.jsonl', previous=before, strict=True,
-                            dependency_path=source_root / 'site/dependencies.json', timings=timings)
-        ensure_complete(snapshot)
-    snapshot['integrations'] = []
-    with timings.phase('integrations'):
-        # Each repository is an independent read of its own default branch: observe them
-        # side by side (bounded, input order kept) and keep the serial contract per
-        # repository: an expected failure is that repository's UNKNOWN row.
-        def observe(name):
-            count = sum(r['kind'] == 'pr' and r['repository'] == name for r in snapshot['records'])
-            start = timings.clock()
-            try:
-                row = ci.integration_status(name, count)
-            except (ValueError, KeyError, RuntimeError, OSError) as exc:
-                row = {'repository': name, 'open_prs': count, 'ci': 'UNKNOWN',
-                       'error': type(exc).__name__, 'next': '既定ブランチの観測を再試行'}
-            return row, timings.clock() - start
+    # Reuse the same bounded I/O pool for both phases, never overlap the phases.
+    # Each worker gets the caller's context (including the existing GHI request
+    # transport); only the independent read-only observations are mapped.
+    pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix='audit-observation')
 
-        # A worker thread starts with an empty context: hand each call a copy of the caller's.
-        calls = [partial(contextvars.copy_context().run, observe, name) for name in names]
-        # Simple local network reads on the standard library (Python 3.12+ like the rest of this build);
-        # an unexpected error cancels what has not started and is raised as before.
-        pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix='integrations')
+    def map_repositories(observe, repositories):
+        calls = [partial(contextvars.copy_context().run, observe, name) for name in repositories]
         try:
-            observed = list(pool.map(lambda call: call(), calls))
-        finally:
+            return list(pool.map(lambda call: call(), calls))
+        except BaseException:
+            # Drain running work before closing its phase or restoring ghi.request.
             pool.shutdown(wait=True, cancel_futures=True)
-        for name, (row, seconds) in zip(names, observed):
-            snapshot['integrations'].append(row)
-            timings.record_repository('integrations', name, seconds)
+            raise
+
+    try:
+        with timings.phase('audit'):
+            snapshot = ci.audit(names, records_path=source_root / 'site/records.jsonl', previous=before, strict=True,
+                                dependency_path=source_root / 'site/dependencies.json', timings=timings,
+                                map_repositories=map_repositories)
+            ensure_complete(snapshot)
+        snapshot['integrations'] = []
+        with timings.phase('integrations'):
+            # Each repository is an independent read of its own default branch: observe them
+            # side by side (bounded, input order kept) and keep the serial contract per
+            # repository: an expected failure is that repository's UNKNOWN row.
+            def observe(name):
+                count = sum(r['kind'] == 'pr' and r['repository'] == name for r in snapshot['records'])
+                start = timings.clock()
+                try:
+                    row = ci.integration_status(name, count)
+                except (ValueError, KeyError, RuntimeError, OSError) as exc:
+                    row = {'repository': name, 'open_prs': count, 'ci': 'UNKNOWN',
+                           'error': type(exc).__name__, 'next': '既定ブランチの観測を再試行'}
+                return row, timings.clock() - start
+
+            observed = map_repositories(observe, names)
+            for name, (row, seconds) in zip(names, observed):
+                snapshot['integrations'].append(row)
+                timings.record_repository('integrations', name, seconds)
+
+    finally:
+        pool.shutdown(wait=True, cancel_futures=True)
 
     with timings.phase('explain_integrations'):
         # Bind the registry to the observed parent SHA, never a mutable local/PR copy.
