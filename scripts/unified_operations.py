@@ -1248,6 +1248,23 @@ def _queue_view(ui, data, verdicts):
                                + '<div id="queue-list" class="ui-grid">' + ''.join(cards) + '</div>', id='queue-board'))
 
 
+_PERFORMANCE_HEADERS = ('実行方式', '計算省略', 'workers', '時間 (s)', '全プロセス peak RSS (B)', '推定 J', '結果一致', '根拠 / 未測定理由')
+
+
+def _performance_rows(performance):
+    """Only project provider values; null is not zero and a comparison is not a pass."""
+    return [(lane['executor'], '有' if lane['skip'] else '無', lane['workers'],
+             *('未測定' if lane[key] is None else lane[key]
+               for key in ('wall_seconds', 'peak_tree_rss_bytes', 'estimated_energy_j')),
+             lane['result_match'], lane['detail']) for lane in performance['lanes']]
+
+
+def _performance_context(performance):
+    return ' / '.join(f"{label}: {performance[key] if performance[key] is not None else '未測定'}"
+                      for label, key in (('処理条件', 'workload'), ('環境', 'environment'), ('省略条件', 'skip_condition'),
+                                         ('RSS計測', 'rss_method'), ('エネルギー推定', 'energy_method')))
+
+
 def _integrations(ui, rows):
     """🔀 統合後の確認: each repository's default branch after its merges (this build's observations; open PRs at zero is not "verified")."""
     if not rows:
@@ -1279,12 +1296,15 @@ def _integrations(ui, rows):
                  ('実行スコープ', receipt.get('scope')), ('成果物スコープ', receipt.get('artifact_scope')),
                  ('成果物内の観測元SHA', receipt.get('artifact_source_sha')), ('成果物SHA-256', receipt.get('artifact_sha256')),
                  ('SHA / scope / run・attempt 照合', ' / '.join(x['artifact_identity'].values()))]
+        performance = receipt.get('performance')
+        comparison = ('<p>性能比較（提供元報告）: ' + _e(_performance_context(performance)) + '</p>'
+                      + _plain(ui, _PERFORMANCE_HEADERS, _performance_rows(performance))) if performance else ''
         return (summary + f"<p>{_link(x.get('source'), '公開証跡')} · {_tag(ui, observation['reason'])}"
                 + ' · ' + _link(run.get('url'), run.get('conclusion') or run.get('status') or 'CI未取得') + '</p>'
                 + _plain(ui, ('項目', '値'), facts)
                 + _plain(ui, ('個別検査', '提供元の報告', '根拠 / 次の確認'),
                          [(labels[k], verdict[c['status']], c.get('detail') or '提供元で再検証')
-                          for k, c in receipt['checks'].items()]))
+                          for k, c in receipt['checks'].items()]) + comparison)
 
     def merge(m):
         return '<p>' + _link(m.get('url'), f"#{m.get('number')} {m.get('title')}") + small(f"{m.get('merged_at')} · {m.get('merge_commit_sha')}") + '</p>'
@@ -1762,6 +1782,22 @@ def integration_audit_markdown(data, markdown_table):
         run = f" ([run / attempt]({c004['url']}))" if c004.get('url') else ''
         producer = (f"### Aoi C004 提供元のCIステップ{run}\n\n"
                     f"{outcome}。成果物ZIPの取得・原本の独立照合は未実施。\n\n")
+    comparisons = []
+    for row in integrations:
+        for report in row.get('evidence') or []:
+            performance = (report.get('receipt') or {}).get('performance')
+            if performance:
+                def display(value):
+                    return escape(str(value)).replace('\n', ' ').replace('\r', ' ')
+                receipt = report['receipt']
+                comparisons.append(markdown_table(('比較条件', '記録元', 'run / attempt', '実行範囲'), [
+                    (display(_performance_context(performance)), display(report.get('source') or '未取得'),
+                     display(f"{receipt.get('run_id')} / {receipt.get('attempt')}"), display(receipt.get('scope') or '未取得'))]))
+                comparisons.append(markdown_table(('repo / 観測元SHA', *_PERFORMANCE_HEADERS),
+                    [(display(f"{row['repository']} / {report['sha']}"), *(display(v) for v in lane))
+                     for lane in _performance_rows(performance)]))
+    comparison = ('\n\n## 性能比較（提供元報告）\n\n' + '\n\n'.join(comparisons)
+                  if comparisons else '\n\n## 性能比較\n\n未測定（構造化された性能比較証跡未取得）。')
     return ('# 横断試験監査\n\n'
             '総括：横断試験の実行・検証はAoiと各提供元、観測・照合と公開は親の既存監査に集約。'
             'CI結論と提供元の個別検査は独立。未取得は成功ではない。'
@@ -1770,6 +1806,7 @@ def integration_audit_markdown(data, markdown_table):
             + markdown_table(('repo', 'main_sha', 'records', 'next'),
                              [tuple('未取得' if v is None else str(v).replace('\n', ' ').replace('\r', ' ') for v in row)
                               for row in rows])
+            + comparison
             + '\n\n## 観測明細（TOON）\n\n'
             '同じビルドの unified-data.json から integrations と c004_producer_steps をそのまま収録。'
             '提供元判定（receipt.checks.status）、観測run、成果物一致・不一致・未取得は独立したまま保持する。\n\n'
