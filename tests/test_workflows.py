@@ -2293,9 +2293,11 @@ def test_reusable_evidence_commit_writes_only_through_gh_ops_on_the_default_bran
     tools = job["steps"][0]["with"]
     assert tools["ref"] == "${{ job.workflow_sha }}" and tools["persist-credentials"] is False
     assert set(tools["sparse-checkout"].split()) == {"tools/gh_ops.py", "vendor/cli_args.py", "vendor/gh_identity.py"}
-    assert "format('{0}={0} {1}={1}', inputs.gif, inputs.receipt)" in job["steps"][-1]["env"]["FILES"]
-    run = job["steps"][-1]["run"]
-    assert "commit-files" in run and "--allow-default-branch --write" in run and "git push" not in run
+    direct, artifact = job["steps"][-2:]
+    assert "format('{0}={0} {1}={1}', inputs.gif, inputs.receipt)" in direct["env"]["FILES"]
+    for writer in (direct, artifact):
+        run = writer["run"]
+        assert "commit-files" in run and "--allow-default-branch --write" in run and "git push" not in run
 
 def test_reusable_evidence_commit_guards_only_direct_recording():
     workflow = ROOT / ".github/workflows/reusable-evidence-commit.yml"
