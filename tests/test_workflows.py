@@ -2272,3 +2272,19 @@ def test_consolidated_document_changes_trigger_existing_checks():
             paths = triggers[event]["paths"]
             assert required <= set(paths)
             assert "docs/npm-git-source-migration.md" not in paths
+
+
+# ═══ · reusable evidence commit ═══════════════════════════════════════════════════════════════════════
+# reusable-evidence-commit.yml: the only write-capable job commits named artifact files through gh_ops, default branch only.
+
+def test_reusable_evidence_commit_writes_only_through_gh_ops_on_the_default_branch():
+    doc = yaml.safe_load((ROOT / ".github/workflows/reusable-evidence-commit.yml").read_text(encoding="utf-8"))
+    assert doc["permissions"] == {} and set(doc[True]["workflow_call"]["inputs"]) == {"artifact", "files", "message"}
+    job = doc["jobs"]["commit"]
+    assert job["permissions"] == {"contents": "write"}
+    assert "default_branch" in job["if"] and "github.event_name != 'pull_request'" in job["if"]
+    tools = job["steps"][0]["with"]
+    assert tools["ref"] == "${{ job.workflow_sha }}" and tools["persist-credentials"] is False
+    assert set(tools["sparse-checkout"].split()) == {"tools/gh_ops.py", "vendor/cli_args.py", "vendor/gh_identity.py"}
+    run = job["steps"][-1]["run"]
+    assert "commit-files" in run and "--allow-default-branch --write" in run and "git push" not in run

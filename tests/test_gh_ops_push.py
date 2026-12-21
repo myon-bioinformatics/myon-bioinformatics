@@ -113,6 +113,20 @@ def test_plan_then_write_one_verified_commit():
     assert text.startswith("OK commit-files octo/demo@feat (applied) head c0c0c0c ->") and "changed   edit.txt" in text
 
 
+def test_file_spec_reads_the_newest_glob_match(tmp_path):
+    for stamp, data in (("20261221T0100Z", b"old"), ("20261221T0900Z", b"new")):
+        (tmp_path / f"demo-{stamp}.gif").write_bytes(data)
+    (tmp_path / "plain.txt").write_bytes(b"p")
+    spec = gh_ops_gh_ops_commit_files.commit_file_spec
+    assert spec(f"docs/demo.gif={tmp_path}/demo-*.gif") == ("docs/demo.gif", b"new")
+    assert spec(f"a.txt={tmp_path}/plain.txt") == ("a.txt", b"p")
+    with pytest.raises(gh_ops_gh_ops_commit_files.GhOpsError, match="no file matches"):
+        spec(f"docs/x.gif={tmp_path}/none-*.gif")
+    args = gh_ops_gh_ops_commit_files.build_parser().parse_args(
+        ["commit-files", "o/r", "--branch", "main", "--message", "m", "--files", f"a.gif={tmp_path}/demo-*.gif b.txt={tmp_path}/plain.txt"])
+    assert args.files.split() == [f"a.gif={tmp_path}/demo-*.gif", f"b.txt={tmp_path}/plain.txt"] and args.file == []
+
+
 def test_refusals_and_failures_never_move_the_branch():
     remote = Remote({"a.txt": b"x"})
     start = remote.head
