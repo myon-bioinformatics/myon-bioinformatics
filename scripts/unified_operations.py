@@ -1298,7 +1298,7 @@ def _integrations(ui, rows):
                       _e(r.get('next')) + small(*(r.get('explanations') or []))
                       + '<details><summary>🔗 参照・検証記録</summary>' + ''.join(map(reference, r.get('references') or [])) + (''.join(map(record, r.get('evidence') or [])) or '<p>構造化証跡は未取得。</p>') + '</details>'
                       + f'<details><summary>🔀 直近のマージ {len(merged)}</summary>' + ''.join(map(merge, merged)) + '</details>'))
-    return ('<h2 id="integration-summary">🔀 統合後の確認</h2><p><a href="integration-audit.md" download>↓ Markdown 横断試験監査</a></p><p><small>オープンPRゼロと検証完了は別。履歴は直近に更新された closed PR 最大30件のうち既定ブランチへマージされたもの'
+    return ('<h2 id="integration-summary">🔀 統合後の確認</h2><p><a href="integration-audit.md" download>↓ Markdown＋TOON 横断試験監査</a></p><p><small>オープンPRゼロと検証完了は別。履歴は直近に更新された closed PR 最大30件のうち既定ブランチへマージされたもの'
             '（マージ順で、依存ではない）。CI成功は観測したチェックの結果。</small></p>'
             + _grid(ui, ('リポジトリ / open PR', '既定ブランチ / SHA / 🕒', 'CI', '次 / マージ履歴'), table, label='統合後の確認'))
 
@@ -1741,28 +1741,20 @@ def dashboard_page(ui, data, *, verdicts, theme='green', head=''):
 
 
 def integration_audit_markdown(data, markdown_table):
-    """Export the same public projection using the existing Markdown table renderer."""
-    rows = []
-    for integration in data['integrations']:
-        for record in integration.get('evidence') or [{}]:
-            receipt = record.get('receipt') or {}
-            checks = receipt.get('checks') or {}
-            obs = record.get('ci_observation') or {}
-            for key, check in checks.items() if checks else [('receipt', {'status': 'unknown'})]:
-                rows.append((integration['repository'], integration.get('head_sha'), record.get('sha'),
-                             receipt.get('run_id'), receipt.get('attempt'), receipt.get('scope'),
-                             receipt.get('artifact_source_sha'), receipt.get('artifact_sha256'),
-                             receipt.get('artifact_run_id'), receipt.get('artifact_attempt'),
-                             receipt.get('artifact_scope'), key, check['status'], check.get('detail'),
-                             obs.get('state'), (obs.get('run') or {}).get('conclusion'),
-                             (record.get('artifact_identity') or {}).get('sha'), (record.get('artifact_identity') or {}).get('scope'),
-                             (record.get('artifact_identity') or {}).get('run'),
-                             record.get('source'), integration.get('next')))
-    headers = ('repo', 'main_sha', 'source_sha', 'run', 'attempt', 'scope',
-               'artifact_source_sha', 'artifact_sha256', 'artifact_run', 'artifact_attempt',
-               'artifact_scope', 'check', 'producer_status', 'detail', 'ci_identity', 'ci_conclusion',
-               'artifact_sha_match', 'artifact_scope_match', 'artifact_run_match', 'source', 'next')
-    c004 = data.get('c004_producer_steps') or {}
+    """Publish the existing audit projection as a readable summary and one lossless TOON block."""
+    from ci_status import _load_vendor_module
+
+    integrations = data['integrations']
+    c004 = data.get('c004_producer_steps')
+    payload = {'schema': 'integration-audit-markdown/1',
+               'built_at': data.get('built_at'),
+               'integrations': integrations,
+               'c004_producer_steps': c004}
+    # These are observations, not new validations. Keep all report fields and
+    # nulls exactly as in unified-data.json, including unknown and historical receipts.
+    toon = _load_vendor_module('json_structure').dump_toon(payload)
+    rows = [(row['repository'], row.get('head_sha'), len(row.get('evidence') or []), row.get('next'))
+            for row in integrations]
     producer = ''
     if c004 and c004.get('reason') != 'outside_audit_scope':
         scopes = ', '.join(f"Python {r['python']}: {r['state']}" for r in c004['scopes'])
@@ -1770,9 +1762,18 @@ def integration_audit_markdown(data, markdown_table):
         run = f" ([run / attempt]({c004['url']}))" if c004.get('url') else ''
         producer = (f"### Aoi C004 提供元のCIステップ{run}\n\n"
                     f"{outcome}。成果物ZIPの取得・原本の独立照合は未実施。\n\n")
-    return ('# 横断試験監査\n\nCI結論と提供元の個別検査は独立。未取得は成功ではない。\n\n'
-            + producer + markdown_table(headers, [tuple('未取得' if v is None else str(v).replace('\n', ' ').replace('\r', ' ') for v in row)
-                                      for row in rows]) + '\n')
+    return ('# 横断試験監査\n\n'
+            '総括：横断試験の実行・検証はAoiと各提供元、観測・照合と公開は親の既存監査に集約。'
+            'CI結論と提供元の個別検査は独立。未取得は成功ではない。'
+            '記録数は保存済み報告の数（旧SHAを含む）であり、検証成功数ではない。\n\n'
+            + producer
+            + markdown_table(('repo', 'main_sha', 'records', 'next'),
+                             [tuple('未取得' if v is None else str(v).replace('\n', ' ').replace('\r', ' ') for v in row)
+                              for row in rows])
+            + '\n\n## 観測明細（TOON）\n\n'
+            '同じビルドの unified-data.json から integrations と c004_producer_steps をそのまま収録。'
+            '提供元判定（receipt.checks.status）、観測run、成果物一致・不一致・未取得は独立したまま保持する。\n\n'
+            + '```toon\n' + toon + '```\n')
 
 
 def write_workspace(snapshot, evidence, history, stage, source_root, previous=None, ui=None, head=''):

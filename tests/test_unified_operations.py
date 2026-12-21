@@ -236,6 +236,14 @@ class UnifiedOperationsTests(unittest.TestCase):
             page=(stage/'index.html').read_text()
             self.assertNotIn('<script>alert', page);self.assertIn('&lt;/script&gt;&lt;script&gt;alert(1)', page)
             published = json.loads((stage/'unified-data.json').read_text())
+            from ci_status import _load_vendor_module
+            blocks = [b['code'] for b in _load_vendor_module('markdown').extract_code_blocks(
+                (stage/'integration-audit.md').read_text(encoding='utf-8')) if b['language'] == 'toon']
+            self.assertEqual(len(blocks), 1)
+            decoded = _load_vendor_module('json_structure').parse_toon(blocks[0])
+            self.assertEqual(decoded['built_at'], published['built_at'])
+            self.assertEqual(decoded['integrations'], published['integrations'])
+            self.assertEqual(decoded['c004_producer_steps'], published.get('c004_producer_steps'))
             self.assertEqual(published['research']['note'], '</script><script>alert(2)</script>')
             self.assertEqual(published['records'][1]['title'], ev['records'][1]['title'])
             self.assertEqual(next(row['title'] for row in published['queue'] if row['id'] == 'demo#2'),
@@ -849,7 +857,7 @@ class IntegrationReceiptMigrationTests(unittest.TestCase):
             artifact_attempt=1, artifact_source_sha='b' * 40, scope='full', artifact_scope='partial',
             checks={'negative': {'status': 'fail', 'detail': '<invalid>'}}))
         records = [{'repository': 'Aoi', 'head_sha': sha, 'evidence': [
-            {'sha': sha, 'current': True, 'receipt': receipt, 'source': 'https://github.com/myon-bioinformatics/Aoi/actions/runs/7/attempts/2'}]}]
+            {'sha': sha, 'current': True, 'receipt': receipt, 'facts': ['日本語 | <tag>\n```toon'], 'source': 'https://github.com/myon-bioinformatics/Aoi/actions/runs/7/attempts/2'}]}]
         run = dict(repository='Aoi', run_id=7, attempt=2, head_sha=sha, current_main=True,
                    status='completed', conclusion='success')
         for runs, state in (([run], 'match'), ([dict(run, attempt=1)], 'unknown'),
@@ -872,10 +880,16 @@ class IntegrationReceiptMigrationTests(unittest.TestCase):
         self.assertNotIn('<invalid>', html)
         from ci_status import _load_vendor_module
         markdown = integration_audit_markdown({'integrations': projected}, _load_vendor_module('markdown').table)
-        self.assertIn('producer_status', markdown)
-        self.assertIn('negative', markdown)
-        self.assertIn('fail', markdown)
-        self.assertIn('unknown', markdown)
+        blocks = [b['code'] for b in _load_vendor_module('markdown').extract_code_blocks(markdown)
+                  if b['language'] == 'toon']
+        self.assertEqual(len(blocks), 1)
+        decoded = _load_vendor_module('json_structure').parse_toon(blocks[0])
+        self.assertEqual(decoded, {'schema': 'integration-audit-markdown/1', 'built_at': None,
+                                   'integrations': projected, 'c004_producer_steps': None})
+        self.assertEqual(decoded['integrations'][0]['evidence'][0]['receipt']['checks']['frames']['status'], 'unknown')
+        self.assertIn('旧SHAを含む', markdown)
+
+
 
 
 class C004ProducerAuditTests(unittest.TestCase):

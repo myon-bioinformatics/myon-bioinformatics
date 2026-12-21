@@ -106,12 +106,25 @@ checks:
     status: unknown
 ```
 
-出力は既存 `unified-data.json` の integrations/evidence/receipt と
-`integration-audit.md`（既存Markdownライブラリの表）の同じ投影である。
-TOONを扱う場合は既存のPortfolioのコーデックで変換し、独自TOON/CSV/TSV/Base64デコーダーは移植しない。
+出力は既存 `unified-data.json` と `integration-audit.md`（[横断試験監査](https://myon-bioinformatics.github.io/myon-bioinformatics/integration-audit.md)）である。
+Markdownは総括・リポジトリ別の記録数と次の対応、C004提供元ステップを示し、詳細は同じ文書の単一TOONブロックに収録する。
+TOONは既存Ironmate固定版 `vendor/json_structure.py` の `dump_toon` / `parse_toon` を使用し、
+`schema: integration-audit-markdown/1`、`built_at`、`integrations`、`c004_producer_steps` を返す。
+同じ公開 `unified-data.json` の値・型・null・履歴・全根拠を保持し、集約表示の記録数を合格数として扱わない。
+大きな重複明細表は不要。HTMLは既存PSWBの監査表示を維持し、互換用途の既存JSONも生成する。
+独自TOON/CSV/TSV/Base64デコーダーは移植しない。
 生のExcel・添付・Base64・原本は提供元の成果物として維持する。私的なSites台帳の内容は公開しない。
 古いSitesのD1/R2・認証・12 repo固定ホワイトリスト・専用UI・同期APIは親への移管対象外。
 観測範囲は既存の公開非archived repo監査に従う。監視やPages生成がSitesアクセス不能で止まってはならない。
+
+### 2026-12-21 移管総括
+
+- [親 #677](https://github.com/myon-bioinformatics/myon-bioinformatics/pull/677) は統合済み（`8693e6d68853dbc144a1e237e76c7af3af7f3bcc`）。[統合後Pages CI](https://github.com/myon-bioinformatics/myon-bioinformatics/actions/runs/50074885681) は成功。試作の判定境界は吸収済みであり、再移植しない。
+- 比較基準：親main [`de703cc2`](https://github.com/myon-bioinformatics/myon-bioinformatics/commit/de703cc2c1dbd71c867763f06432689febf183bf) の `site/integration-evidence.json` にはAoiの33件の公開証跡（receiptあり）が存在する。履歴・未検証を含み、全件現行main成功ではない。
+- 今後の単一運用入口は親GitHub Pages・Markdown+TOON・公開提供元証跡。Aoiが結合試験、NagoyActionが実行・証跡保持、SSIS/FFSS/PythDRagorasが計算、OnTautoLogyが関係付け、DRAW/BTKが描画・実描画確認、親が観測と表示を担う。
+- 定期監視では旧Sitesへの同期・読出し・認証・再公開を一切行わない。私的記録の公開移管は行わず、試作の再取得ができない場合も正規提供元と既存台帳のみで継続する。旧Siteの削除は所有者に委ねる。
+- 残る作業は、現行SHAでの必須結合試験、独立解析・反例・同一run/別run・圧縮復元・全フレーム、並列化×計算省略の時間/CPU/全ツリーRSS/推定Jの確認。機能完了と証拠完了を区別し、未計測を成功と扱わない。
+
 
 ## CI失敗の根拠
 
@@ -167,7 +180,7 @@ CLIの終了コードは、確認済みの不整合なし・全Artifact検査済
 
 毎週最初の正常生成をISO週・JST基準で `history.json` に保存し、直近13週を次回公開へ引き継ぎます。同じ週の再実行ではその週の基準値を上書きしません。最新の一覧は毎回更新します。完了した項目がopen一覧から消えた場合、ブラウザの完了記録には前回の観測として残し、現行の作業キューには再混入させません。観測一覧からの消失はmerged/closedと断定しません。初回の週次履歴は1件です。
 
-個人の状態・メモ・優先度・完了日・共通化進捗はブラウザのlocalStorageに保存し、観測JSONの更新で上書きしません。SitesとGitHub Pagesは別originのため、Sites画面で「記録を書出し」、Pages画面で「JSON読込」を行うと移行できます。端末間の移行も同じです。共通web_uiレポートのJSON形式は既存 `gh_ops.py records-import` で `site/records.jsonl` に取り込めます。共通化は証拠を確認して手動更新し、タイトルから抽出する監査軸を適合判定と混同しないでください。
+個人の状態・メモ・優先度・完了日・共通化進捗はブラウザのlocalStorageに保存し、観測JSONの更新で上書きしません。過去に保存済みの手入力記録JSONはPagesの「JSON読込」で復元できます。旧サービスへのアクセスは不要です。端末間の移行も同じです。共通web_uiレポートのJSON形式は既存 `gh_ops.py records-import` で `site/records.jsonl` に取り込めます。共通化は証拠を確認して手動更新し、タイトルから抽出する監査軸を適合判定と混同しないでください。
 
 ## ローカル検証
 
