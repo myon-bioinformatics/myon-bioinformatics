@@ -161,4 +161,21 @@ jobs:
           FILES: ${{ inputs.gif != '' && format('{0}={0} {1}={1}', inputs.gif, inputs.receipt) || inputs.files }}
           MESSAGE: ${{ inputs.message }}
           GH_OPS: ${{ github.workspace }}/.evidence-tools/tools/gh_ops.py
-        run: python3 -S "$GH_OPS" commit-files "$GITHUB_REPOSITORY" --branch "$GITHUB_REF_NAME" --files "$FILES" --message "$MESSAGE" --allow-default-branch --write
+          RECORD_GIF: ${{ inputs.gif }}
+        run: |
+          # The direct recording represents exactly this run's source. Never
+          # attach an old recording to a newer branch tip. Artifact mode may
+          # intentionally make several ordered commits in the same workflow.
+          guard=()
+          if [[ -n "$RECORD_GIF" ]]; then
+            guard=(--expect-head "$GITHUB_SHA")
+          fi
+          status=0
+          result=$(python3 -S "$GH_OPS" --format json commit-files "$GITHUB_REPOSITORY" --branch "$GITHUB_REF_NAME" --files "$FILES" --message "$MESSAGE" --allow-default-branch --write "${guard[@]}") || status=$?
+          printf '%s\n' "$result"
+          if [[ "$status" != 0 && -n "$RECORD_GIF" ]] &&
+            python3 -S -c 'import json,sys; r=json.load(sys.stdin); sys.exit(not (r.get("ok") is False and r.get("reason", "").startswith("branch moved: head is ")))' <<< "$result"; then
+            echo '::notice::Skipped README recording because the source branch advanced.'
+            exit 0
+          fi
+          exit "$status"

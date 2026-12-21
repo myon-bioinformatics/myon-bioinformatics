@@ -2296,3 +2296,40 @@ def test_reusable_evidence_commit_writes_only_through_gh_ops_on_the_default_bran
     assert "format('{0}={0} {1}={1}', inputs.gif, inputs.receipt)" in job["steps"][-1]["env"]["FILES"]
     run = job["steps"][-1]["run"]
     assert "commit-files" in run and "--allow-default-branch --write" in run and "git push" not in run
+
+@pytest.mark.parametrize(("direct", "reason", "code", "skipped"), [
+    (True, "", 0, False),
+    (True, "branch moved: head is bbbbbbbbbbbb, expected " + "a" * 40, 0, True),
+    (True, "ref update failed", 1, False),
+    (False, "", 0, False),
+    (False, "branch moved: head is bbbbbbbbbbbb, expected " + "a" * 40, 1, False),
+])
+def test_reusable_evidence_commit_guards_only_direct_recording(tmp_path, direct, reason, code, skipped):
+    import json
+    import os
+    import subprocess
+
+    workflow = ROOT / ".github/workflows/reusable-evidence-commit.yml"
+    commit = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]["commit"]["steps"][-1]
+    assert commit["env"]["RECORD_GIF"] == "${{ inputs.gif }}"
+    writer = tmp_path / "gh_ops.py"
+    writer.write_text(
+        "import json, os, sys\n"
+        "reason = os.environ['FAKE_REASON']\n"
+        "print(json.dumps(dict(ok=not reason, reason=reason, args=sys.argv[1:])))\n"
+        "sys.exit(int(bool(reason)))\n",
+        encoding="utf-8",
+    )
+    env = dict(os.environ, GH_OPS=str(writer), GITHUB_SHA="a" * 40,
+               GITHUB_REF_NAME="main", GITHUB_REPOSITORY="owner/repo",
+               FILES="docs/demo.gif=demo.gif", MESSAGE="Record",
+               RECORD_GIF="docs/demo.gif" if direct else "", FAKE_REASON=reason)
+    result = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", commit["run"]],
+                            env=env, capture_output=True, text=True)
+    assert result.returncode == code, result.stderr
+    args = json.loads(result.stdout.splitlines()[0])["args"]
+    assert args[:3] == ["--format", "json", "commit-files"]
+    assert ("--expect-head" in args) is direct
+    if direct:
+        assert args[args.index("--expect-head") + 1] == env["GITHUB_SHA"]
+    assert ("Skipped README recording" in result.stdout) is skipped
