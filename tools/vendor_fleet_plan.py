@@ -289,18 +289,27 @@ class Fleet:
 
     def _fetch_commit(self, repo, sha):
         """Add one commit to a local repository (only in --fetch mode); True when it is present afterwards."""
+        # A verified full SHA is immutable for this repository's observation.
+        # Do not cache missing objects or symbolic refs: later fetches may make
+        # a previously missing commit available, and refs can move.
+        key = ("present_commit", repo, sha)
+        fixed = bool(re.fullmatch(r"[0-9a-f]{40}", sha or ""))
+        if fixed and key in self._cache:
+            self.stats["cache_hits"] += 1
+            return True
         location = self.location(repo)
         if location is None:
             return False
-        if self.run(location, "cat-file", "-e", sha + "^{commit}").returncode == 0:
-            return True
-        if not self.fetch:
-            return False
-        self.stats["fetches"] += 1
-        # Only clones made here are partial; a caller's full clone is never turned into a partial one.
-        extra = ["--filter=blob:none"] if self._cached_clone(repo) else []
-        self.run(location, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--depth", "1", *extra, "origin", sha)
-        return self.run(location, "cat-file", "-e", sha + "^{commit}").returncode == 0
+        present = self.run(location, "cat-file", "-e", sha + "^{commit}").returncode == 0
+        if not present and self.fetch:
+            self.stats["fetches"] += 1
+            # Only clones made here are partial; a caller's full clone is never turned into a partial one.
+            extra = ["--filter=blob:none"] if self._cached_clone(repo) else []
+            self.run(location, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--depth", "1", *extra, "origin", sha)
+            present = self.run(location, "cat-file", "-e", sha + "^{commit}").returncode == 0
+        if fixed and present:
+            self._cache[key] = True
+        return present
 
     def on_main(self, repo, commit):
         """True / False: commit is on repo's default-branch first-parent history; None when it cannot be told
@@ -413,6 +422,14 @@ class Fleet:
         def resolve():
             if not commit or not self._fetch_commit(repo, commit):
                 return None
+            # Reuse only a known blob from a successful listing of this exact
+            # commit. Missing paths, directories and symlinks still use Git's
+            # original lookup (files() deliberately omits the latter two).
+            if re.fullmatch(r"[0-9a-f]{40}", commit):
+                listing = self._cache.get(("files", repo, commit), {})
+                if listing.get(path) is not None:
+                    self.stats["cache_hits"] += 1
+                    return listing[path]
             done = self.run(self.location(repo), "rev-parse", "--verify", "-q", f"{commit}:{path}")
             return done.stdout.decode().strip() if done.returncode == 0 else None
         return self._memo(("blob_at", repo, commit, path), resolve)

@@ -230,6 +230,72 @@ class DiscoveryAndGraph(FleetFixture):
         self.assertGreater(f.stats["cache_hits"], 0)
 
 
+    def test_fixed_commit_checks_are_reused_only_for_the_same_repository_and_run(self):
+        from unittest.mock import patch
+
+        f = self.fleet()
+        sha = self.tool_v1
+        with patch.object(f, "run", wraps=f.run) as observed:
+            self.assertEqual(f.blob_at("tool", sha, "tool.py"), blob(b"VALUE = 1\n"))
+            self.assertEqual(f.blob_at("tool", sha, "LICENSE"), blob(b"MIT\n"))
+            self.assertIsNone(f.blob_at("tool", sha, "missing"))
+            # A different repository does not gain possession of this object.
+            self.assertIsNone(f.blob_at("app", sha, "tool.py"))
+            # A failed observation is not promoted to a positive commit cache.
+            git(self.checkouts / "app", "fetch", "--no-tags", str(self.checkouts / "tool"), sha)
+            self.assertEqual(f.blob_at("app", sha, "LICENSE"), blob(b"MIT\n"))
+            checks = [call.args[:4] for call in observed.call_args_list
+                      if call.args[1:3] == ("cat-file", "-e")]
+            self.assertEqual(checks, [
+                (self.checkouts / "tool", "cat-file", "-e", sha + "^{commit}"),
+                (self.checkouts / "app", "cat-file", "-e", sha + "^{commit}"),
+                (self.checkouts / "app", "cat-file", "-e", sha + "^{commit}"),
+            ])
+        changed = commit(self.checkouts / "tool", {"tool.py": "VALUE = 2\n"})
+        self.assertEqual(f.blob_at("tool", changed, "tool.py"), blob(b"VALUE = 2\n"))
+        self.assertEqual(f.blob_at("tool", sha, "tool.py"), blob(b"VALUE = 1\n"))
+        other = self.fleet()
+        with patch.object(other, "run", wraps=other.run) as observed:
+            self.assertEqual(other.blob_at("tool", sha, "tool.py"), blob(b"VALUE = 1\n"))
+            self.assertTrue(any(c.args[1:3] == ("cat-file", "-e") for c in observed.call_args_list))
+        # Symbolic refs are not treated as immutable commit identities.
+        with patch.object(f, "run", wraps=f.run) as observed:
+            self.assertTrue(f._fetch_commit("tool", "HEAD"))
+            self.assertTrue(f._fetch_commit("tool", "HEAD"))
+            self.assertEqual(sum(c.args[1:3] == ("cat-file", "-e") for c in observed.call_args_list), 2)
+
+    def test_blob_at_reuses_fixed_tree_blobs_but_keeps_git_fallback(self):
+        from unittest.mock import patch
+
+        sha = commit(self.checkouts / "tool", {"nested/leaf.py": "VALUE = 3\n"})
+        f = self.fleet()
+        self.assertEqual(f.files("tool", sha)["nested/leaf.py"], blob(b"VALUE = 3\n"))
+        with patch.object(f, "run", wraps=f.run) as observed:
+            self.assertEqual(f.blob_at("tool", sha, "nested/leaf.py"), blob(b"VALUE = 3\n"))
+            self.assertEqual(f.blob_at("tool", sha, "tool.py"), blob(b"VALUE = 1\n"))
+            self.assertEqual(f.blob_at("tool", sha, "nested"),
+                             git(self.checkouts / "tool", "rev-parse", sha + ":nested"))
+            self.assertIsNone(f.blob_at("tool", sha, "no-such-file"))
+            checks = [c.args[-1] for c in observed.call_args_list if c.args[1] == "rev-parse"]
+            self.assertEqual(checks, [sha + ":nested", sha + ":no-such-file"])
+            self.assertEqual(sum(c.args[1:3] == ("cat-file", "-e") for c in observed.call_args_list), 1)
+
+    def test_successful_fetch_is_reused_but_failed_fetch_can_retry(self):
+        from unittest.mock import patch
+
+        sha = self.tool_v1
+        git(self.checkouts / "app", "remote", "add", "origin", str(self.checkouts / "absent"))
+        f = self.fleet(fetch=True)
+        with patch.object(f, "run", wraps=f.run) as observed:
+            self.assertFalse(f._fetch_commit("app", sha))
+            git(self.checkouts / "app", "remote", "set-url", "origin", str(self.checkouts / "tool"))
+            self.assertTrue(f._fetch_commit("app", sha))
+            self.assertEqual(f.blob_at("app", sha, "tool.py"), blob(b"VALUE = 1\n"))
+            self.assertEqual(f.blob_at("app", sha, "LICENSE"), blob(b"MIT\n"))
+            self.assertEqual(f.stats["fetches"], 2)
+            self.assertEqual(sum(c.args[1:3] == ("cat-file", "-e") for c in observed.call_args_list), 4)
+
+
 class Plans(FleetFixture):
     def test_moved_commit_with_identical_content_is_skipped(self):
         commit(self.checkouts / "tool", {"README.md": "docs only\n"})
