@@ -107,7 +107,10 @@ jobs:
           RECEIPT: ${{ inputs.receipt }}
           RECORD: ${{ inputs.record }}
         # The GIF goes under the runner's temp at its repository path; the receipt is written next to it.
-        run: uvx --from "git+https://github.com/myon-bioinformatics/BrowserTestKit" evidence-gif "$RUNNER_TEMP/evidence/$GIF" --plan "$RECEIPT" $RECORD --sha "$GITHUB_SHA" --force
+        # RECORD is the caller's argument list, split into words on purpose.
+        run: |
+          # shellcheck disable=SC2086
+          uvx --from "git+https://github.com/myon-bioinformatics/BrowserTestKit" evidence-gif "$RUNNER_TEMP/evidence/$GIF" --plan "$RECEIPT" $RECORD --sha "$GITHUB_SHA" --force
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: evidence-record
