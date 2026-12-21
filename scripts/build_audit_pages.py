@@ -506,8 +506,8 @@ def build(out, *, repos=None, previous=None, previous_history=None, source_root=
     # created below alike) against the current phase; restore afterwards.
     # The vendored gh_identity module itself is unchanged. Attribution via
     # timings.current assumes one phase at a time: workers inside a phase
-    # (audit or integrations) share its row, so request_seconds there is the sum over
-    # workers and can exceed the phase's wall seconds. Running phases
+    # (audit, integrations, counts or main runs) share its row, so
+    # request_seconds there is the sum over workers and can exceed the phase's wall seconds. Running phases
     # side by side would need a contextvar here.
     original_request = ci.ghi.request
 
@@ -518,17 +518,33 @@ def build(out, *, repos=None, previous=None, previous_history=None, source_root=
         finally:
             timings.note_request(timings.clock() - start)
 
+    # Reuse the same bounded I/O pool for independent read phases, never overlap the phases.
+    # Each worker gets the caller's context (including the existing GHI request
+    # transport); only the independent read-only observations are mapped.
+    pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix='audit-observation')
+
+    def map_repositories(observe, repositories):
+        calls = [partial(contextvars.copy_context().run, observe, repository) for repository in repositories]
+        try:
+            return list(pool.map(lambda call: call(), calls))
+        except BaseException:
+            # Drain running work before closing its phase or restoring ghi.request.
+            pool.shutdown(wait=True, cancel_futures=True)
+            raise
+
     ci.ghi.request = counted_request
     try:
         return _build(out, repos=repos, previous=previous, previous_history=previous_history,
                       source_root=source_root, fleet=fleet, observe_details=observe_details,
-                      pages_links_manifest=pages_links_manifest, timings=timings)
+                      pages_links_manifest=pages_links_manifest, timings=timings,
+                      map_repositories=map_repositories)
     finally:
+        pool.shutdown(wait=True, cancel_futures=True)
         ci.ghi.request = original_request
 
 
 def _build(out, *, repos, previous, previous_history, source_root, fleet,
-           observe_details, pages_links_manifest, timings):
+           observe_details, pages_links_manifest, timings, map_repositories):
     out = Path(out)
     with timings.phase('previous'):
         before = previous_json(previous)
@@ -537,50 +553,32 @@ def _build(out, *, repos, previous, previous_history, source_root, fleet,
         old_history = previous_json(previous_history)
     with timings.phase('inventory'):
         names = public_repositories(repos)
-    # Reuse the same bounded I/O pool for both phases, never overlap the phases.
-    # Each worker gets the caller's context (including the existing GHI request
-    # transport); only the independent read-only observations are mapped.
-    pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix='audit-observation')
+    with timings.phase('audit'):
+        snapshot = ci.audit(names, records_path=source_root / 'site/records.jsonl', previous=before, strict=True,
+                            dependency_path=source_root / 'site/dependencies.json', timings=timings,
+                            map_repositories=map_repositories)
+        ensure_complete(snapshot)
+    snapshot['integrations'] = []
+    with timings.phase('integrations'):
+        # Each repository is an independent read of its own default branch: observe them
+        # side by side (bounded, input order kept) and keep the serial contract per
+        # repository: an expected failure is that repository's UNKNOWN row.
+        open_prs = Counter(r['repository'] for r in snapshot['records'] if r['kind'] == 'pr')
 
-    def map_repositories(observe, repositories):
-        calls = [partial(contextvars.copy_context().run, observe, name) for name in repositories]
-        try:
-            return list(pool.map(lambda call: call(), calls))
-        except BaseException:
-            # Drain running work before closing its phase or restoring ghi.request.
-            pool.shutdown(wait=True, cancel_futures=True)
-            raise
+        def observe(name):
+            count = open_prs[name]
+            start = timings.clock()
+            try:
+                row = ci.integration_status(name, count)
+            except (ValueError, KeyError, RuntimeError, OSError) as exc:
+                row = {'repository': name, 'open_prs': count, 'ci': 'UNKNOWN',
+                       'error': type(exc).__name__, 'next': '既定ブランチの観測を再試行'}
+            return row, timings.clock() - start
 
-    try:
-        with timings.phase('audit'):
-            snapshot = ci.audit(names, records_path=source_root / 'site/records.jsonl', previous=before, strict=True,
-                                dependency_path=source_root / 'site/dependencies.json', timings=timings,
-                                map_repositories=map_repositories)
-            ensure_complete(snapshot)
-        snapshot['integrations'] = []
-        with timings.phase('integrations'):
-            # Each repository is an independent read of its own default branch: observe them
-            # side by side (bounded, input order kept) and keep the serial contract per
-            # repository: an expected failure is that repository's UNKNOWN row.
-            open_prs = Counter(r['repository'] for r in snapshot['records'] if r['kind'] == 'pr')
-
-            def observe(name):
-                count = open_prs[name]
-                start = timings.clock()
-                try:
-                    row = ci.integration_status(name, count)
-                except (ValueError, KeyError, RuntimeError, OSError) as exc:
-                    row = {'repository': name, 'open_prs': count, 'ci': 'UNKNOWN',
-                           'error': type(exc).__name__, 'next': '既定ブランチの観測を再試行'}
-                return row, timings.clock() - start
-
-            observed = map_repositories(observe, names)
-            for name, (row, seconds) in zip(names, observed):
-                snapshot['integrations'].append(row)
-                timings.record_repository('integrations', name, seconds)
-
-    finally:
-        pool.shutdown(wait=True, cancel_futures=True)
+        observed = map_repositories(observe, names)
+        for name, (row, seconds) in zip(names, observed):
+            snapshot['integrations'].append(row)
+            timings.record_repository('integrations', name, seconds)
 
     with timings.phase('explain_integrations'):
         # Bind the registry to the observed parent SHA, never a mutable local/PR copy.
@@ -612,7 +610,8 @@ def _build(out, *, repos, previous, previous_history, source_root, fleet,
     with timings.phase('collect_counts'):
         from scripts.unified_operations import (collect_c004_producer_steps, collect_failure_evidence, collect_main_runs, collect_pages_inspections,
                                                 collect_repository_counts, collect_subtree_publication, collect_transfer_registry)
-        snapshot['repository_counts'] = collect_repository_counts(snapshot, partial(ci.ghi.request, "GET"))
+        snapshot['repository_counts'] = collect_repository_counts(snapshot, partial(ci.ghi.request, "GET"),
+                                                                  map_repositories=map_repositories)
 
     if observe_details:
         with timings.phase('catalog'):
@@ -629,7 +628,8 @@ def _build(out, *, repos, previous, previous_history, source_root, fleet,
     with timings.phase('history'):
         history = weekly_history(snapshot, old_history)
     with timings.phase('collect_main_runs'):
-        snapshot['main_workflows'] = collect_main_runs(snapshot, partial(ci.ghi.request, "GET"))
+        snapshot['main_workflows'] = collect_main_runs(snapshot, partial(ci.ghi.request, "GET"),
+                                                     map_repositories=map_repositories)
     with timings.phase('collect_c004'):
         snapshot['c004_producer_steps'] = collect_c004_producer_steps(snapshot, partial(ci.ghi.request, "GET"))
     if observe_details:

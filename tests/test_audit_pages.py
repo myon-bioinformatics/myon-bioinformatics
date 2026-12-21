@@ -725,16 +725,22 @@ class BuildTimingsTests(unittest.TestCase):
             ci.ghi.request('GET', '/repos/' + name)   # counted against the phase from a worker thread
             return {'repository': name, 'open_prs': count, 'ci': 'UNKNOWN'}
 
+        from scripts import unified_operations as operations
         emitted = []
         timings = build._Timings(emit=emitted.append)
         token = marker.set('build')
         try:
             with tempfile.TemporaryDirectory() as tmp, \
                     patch.object(build, 'public_repositories', return_value=names), \
-                    patch.object(ci, 'audit', return_value=audited), \
+                    patch.object(ci, 'audit', return_value=audited) as audit, \
                     patch.object(ci.ghi, 'request', side_effect=OSError('offline')), \
-                    patch.object(ci, 'integration_status', side_effect=status):
+                    patch.object(ci, 'integration_status', side_effect=status), \
+                    patch.object(operations, 'collect_repository_counts', wraps=operations.collect_repository_counts) as counts, \
+                    patch.object(operations, 'collect_main_runs', wraps=operations.collect_main_runs) as runs:
                 made = build.build(Path(tmp) / 'dist', timings=timings)
+            mapper = audit.call_args.kwargs['map_repositories']
+            self.assertIs(counts.call_args.kwargs['map_repositories'], mapper)
+            self.assertIs(runs.call_args.kwargs['map_repositories'], mapper)
         finally:
             marker.reset(token)
         self.assertEqual([row['repository'] for row in made['integrations']], names)

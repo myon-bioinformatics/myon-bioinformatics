@@ -185,6 +185,102 @@ class UnifiedOperationsTests(unittest.TestCase):
         self.assertFalse(result['available'])
         self.assertEqual(result['added'], [])
 
+    def test_repository_counts_overlap_without_changing_inventory_or_request_order(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+
+        names = ['first', 'partial', 'unknown', 'last']
+        snap = {'owner': 'demo', 'repositories': names,
+                'integrations': [{'repository': n, 'head_sha': 'head'} for n in names if n != 'unknown']}
+        together = Barrier(2, timeout=20)
+        parallel = False
+        calls = {n: [] for n in names}
+
+        def fetch(path):
+            name = path.split('/')[3]
+            calls[name].append(path)
+            if path == f'/repos/demo/{name}':
+                if parallel and name in ('first', 'partial'):
+                    together.wait()
+                return {'open_issues_count': 101}
+            if '/issues?' in path:
+                return ([{'number': n} for n in range(100)] if path.endswith('page=1')
+                        else [{'number': 101, 'pull_request': {}}])
+            if name == 'partial':
+                raise OSError('partial pull inventory')
+            return [{'number': 101}]
+
+        serial = collect_repository_counts(snap, fetch)
+        before_calls = {n: paths[:] for n, paths in calls.items()}
+        calls = {n: [] for n in names}
+        parallel = True
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            observed = collect_repository_counts(snap, fetch, map_repositories=pool.map)
+
+        plain = lambda rows: [{k: v for k, v in row.items() if k != 'checked'} for row in rows]
+        self.assertEqual(plain(observed), plain(serial))
+        self.assertEqual(calls, before_calls)
+        self.assertEqual([r['repository'] for r in observed], names)
+        self.assertEqual([r['complete'] for r in observed], [True, False, False, True])
+        self.assertIsNone(observed[1]['open_pr_numbers'])
+        self.assertEqual(observed[2]['error'], 'main SHA unavailable')
+
+    def test_main_runs_overlap_and_keep_exact_attempt_and_partial_failure(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+
+        names = ['first', 'moved', 'unknown', 'broken', 'partial']
+        snap = {'owner': 'demo', 'integrations': [
+            {'repository': n, 'branch': 'main', 'head_sha': 'head' if n != 'unknown' else None}
+            for n in names]}
+        together = Barrier(2, timeout=20)
+        parallel = False
+        calls = {n: [] for n in names}
+        run = dict(id=7, workflow_id=9, event='push', run_number=3, run_attempt=2, name='CI',
+                   status='completed', conclusion='failure', head_sha='head',
+                   html_url='https://github.com/demo/r/actions/runs/7', updated_at='today')
+
+        def fetch(path):
+            name = path.split('/')[3]
+            calls[name].append(path)
+            if '/actions/runs?' in path:
+                if parallel and name in ('first', 'moved'):
+                    together.wait()
+                if name == 'broken':
+                    raise OSError('unavailable')
+                rows = [dict(run, run_attempt=1), run]
+                if name == 'partial':
+                    bad = dict(run, workflow_id=10)
+                    del bad['name']
+                    rows.append(bad)
+                return {'workflow_runs': rows}
+            if '/git/ref/heads/' in path:
+                return {'object': {'sha': 'changed' if name == 'moved' else 'head'}}
+            self.assertIn('/runs/7/attempts/2/jobs?', path)
+            return {'total_count': 2, 'jobs': [dict(id=8, name='test', html_url='job',
+                                                   conclusion='failure', steps=[{'name': 'test', 'conclusion': 'failure'}])]}
+
+        serial = collect_main_runs(snap, fetch)
+        before_calls = {n: paths[:] for n, paths in calls.items()}
+        calls = {n: [] for n in names}
+        parallel = True
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            observed = collect_main_runs(snap, fetch, map_repositories=pool.map)
+
+        def plain(result):
+            return dict(result, runs=[{k: v for k, v in row.items() if k != 'checked'} for row in result['runs']])
+
+        self.assertEqual(plain(observed), plain(serial))
+        self.assertEqual(calls, before_calls)
+        self.assertEqual([r['repository'] for r in observed['runs']], ['first', 'moved', 'partial'])
+        self.assertEqual([r['repository'] for r in observed['errors']], ['unknown', 'broken', 'partial'])
+        first, moved, _partial = observed['runs']
+        self.assertEqual(first['attempt'], 2)
+        self.assertFalse(first['jobs_complete'])
+        self.assertEqual(first['jobs'][0]['failed_steps'], ['test'])
+        self.assertFalse(moved['current_main'])
+        self.assertEqual(moved['jobs'], [])
+
     def test_main_runs_separate_events_old_sha_and_bot_jobs(self):
         snap={'owner':'demo','integrations':[{'repository':'r','branch':'main','head_sha':'a'}]}
         def run(number, event='push', sha='a', name='CI'):

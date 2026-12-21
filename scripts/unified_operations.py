@@ -13,22 +13,21 @@ from pathlib import Path
 from urllib.parse import quote, urlsplit
 
 
-def collect_repository_counts(snapshot, fetch):
+def collect_repository_counts(snapshot, fetch, *, map_repositories=map):
     """Count the REST inventories independently; partial reads stay unknown."""
     owner = snapshot.get('owner', 'myon-bioinformatics')
     integrations = {r['repository']: r for r in snapshot.get('integrations', [])}
-    results = []
-    for name in snapshot.get('repositories', []):
+
+    def observe(name):
         root = f'/repos/{owner}/{name}'
         row = {'repository': name, 'open_issues_count': None, 'get_issues': None,
                'issues': None, 'pull_requests': None, 'complete': False,
                'open_pr_numbers': None, 'pulls_complete': False,
                'checked': dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds'),
                'sources': []}
-        results.append(row)
         if not integrations.get(name, {}).get('head_sha'):
             row['error'] = 'main SHA unavailable'
-            continue
+            return row
         try:
             metadata_count = fetch(root)['open_issues_count']
             row['sources'].append('https://api.github.com' + root)
@@ -66,7 +65,10 @@ def collect_repository_counts(snapshot, fetch):
                        issues=sum('pull_request' not in v for v in issues),
                        prs_in_issues=sum('pull_request' in v for v in issues),
                        pull_requests=len(pulls), complete=True)
-    return results
+        return row
+
+    return list(map_repositories(observe, snapshot.get('repositories', [])))
+
 
 def _pages(fetch, path, key=None):
     """Bounded REST pagination. A partial observation must not appear complete."""
@@ -158,15 +160,16 @@ def refresh_evidence(evidence, snapshot, fetch):
     return evidence
 
 
-def collect_main_runs(snapshot, fetch):
+def collect_main_runs(snapshot, fetch, *, map_repositories=map):
     """Bounded read-only observations; old SHA and unavailable data stay explicit."""
-    results, errors = [], []
     owner = snapshot.get('owner', 'myon-bioinformatics')
-    for integration in snapshot.get('integrations', []):
+
+    def observe(integration):
+        results, errors = [], []
         name, branch = integration['repository'], integration.get('branch')
         if not branch or not integration.get('head_sha'):
             errors.append({'repository': name, 'error': 'main SHA unavailable'})
-            continue
+            return results, errors
         full = f'{owner}/{name}'
         try:
             page = fetch(f"/repos/{full}/actions/runs?branch={quote(branch, safe='')}&per_page=30")
@@ -201,6 +204,12 @@ def collect_main_runs(snapshot, fetch):
                 results.append(row)
         except (ValueError, KeyError, RuntimeError, OSError) as exc:
             errors.append({'repository': name, 'error': type(exc).__name__})
+        return results, errors
+
+    results, errors = [], []
+    for rows, failed in map_repositories(observe, snapshot.get('integrations', [])):
+        results.extend(rows)
+        errors.extend(failed)
     return {'runs': results, 'errors': errors, 'scope': '各repoの既定ブランチ直近30 run内、workflow/eventの最新。失敗jobは現mainの最新attemptのみ。ログ本文・必須チェックは未取得。'}
 
 
