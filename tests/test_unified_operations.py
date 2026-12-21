@@ -43,6 +43,88 @@ class CurrentRestObservationTests(unittest.TestCase):
         self.assertNotIn('current_collection', result)
         self.assertNotIn('review_coverage', result)
 
+    def test_refresh_evidence_overlaps_independent_records_and_preserves_guards(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from copy import deepcopy
+        from threading import Barrier
+
+        def record(repo, number, kind='pr'):
+            return dict(id=f'{repo}#{number}', repository=repo, number=number, kind=kind, head_sha='head',
+                        github_state='open', events=[{'type': 'ci', 'head_sha': 'old', 'conclusion': 'success'}])
+
+        initial = {'records': [record('first', 1), record('moved', 2), record('broken', 3),
+                               record('issue', 4, 'issue'), record('historical', 5)]}
+        snap = {'owner': 'demo', 'records': [{'id': r['id']} for r in initial['records'][:-1]],
+                'pswb_migration': {'rows': [
+                    dict(repository='closed', number=6, url='closed', head_sha='head', main_sha='main',
+                         merged=True, open=False, checked_at='now'),
+                    dict(repository='incomplete', number=7, complete=False)]}}
+        names = ['first', 'moved', 'broken', 'issue', 'historical', 'closed', 'incomplete']
+        calls = {n: [] for n in names}
+        together = Barrier(2, timeout=20)
+        parallel = False
+        run = dict(id=3, name='CI', head_sha='head', workflow_id=7, event='push',
+                   status='completed', conclusion='success', updated_at='today', html_url='run')
+
+        def fetch(path):
+            name = path.split('/')[3]
+            calls[name].append(path)
+            if '/issues/' in path and '/comments?' in path:
+                if parallel and name in ('first', 'moved'):
+                    together.wait()
+                if name == 'broken':
+                    raise OSError('partial')
+                return [{'id': 1, 'user': {'login': 'author'}, 'updated_at': 'today', 'html_url': 'comment'}]
+            if '/reviews?' in path:
+                return [{'id': 2, 'user': {'login': 'reviewer'}, 'submitted_at': 'today',
+                         'commit_id': 'head', 'state': 'CHANGES_REQUESTED', 'html_url': 'review'}]
+            if '/comments?' in path:
+                return []
+            if '/actions/runs?' in path:
+                return {'total_count': 2, 'workflow_runs': [dict(run, run_attempt=1, conclusion='failure'),
+                                                          dict(run, run_attempt=2)]}
+            if '/jobs?' in path:
+                self.assertIn('/runs/3/attempts/2/jobs?', path)
+                return {'total_count': 1, 'jobs': [dict(id=4, name='test', status='completed',
+                                                      conclusion='success', html_url='job')]}
+            self.assertIn('/pulls/', path)
+            return {'head': {'sha': 'changed' if name == 'moved' else 'head'},
+                    'state': 'closed' if name == 'closed' else 'open'}
+
+        serial = refresh_evidence(deepcopy(initial), snap, fetch)
+        before_calls = {name: list(paths) for name, paths in calls.items()}
+        calls = {name: [] for name in names}
+        parallel = True
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            observed = refresh_evidence(deepcopy(initial), snap, fetch, map_repositories=pool.map)
+
+        def plain(result):
+            rows = deepcopy(result['records'])
+            for row in rows:
+                for scope in ('current_collection', 'comment_coverage', 'review_coverage'):
+                    if scope in row:
+                        row[scope].pop('checked_at')
+            return rows
+
+        self.assertEqual(plain(observed), plain(serial))
+        self.assertEqual(calls, before_calls)
+        first, moved, broken, issue, old, closed = observed['records']
+        self.assertEqual([row['id'] for row in observed['records']],
+                         ['first#1', 'moved#2', 'broken#3', 'issue#4', 'historical#5', 'closed#6'])
+        self.assertEqual(first['review_coverage']['head_sha'], 'head')
+        self.assertEqual([(e['run_id'], e['attempt'], e['job_id']) for e in first['events'] if e['type'] == 'job'],
+                         [(3, 2, 4)])
+        self.assertEqual(moved['collection_error'], 'ValueError')
+        self.assertNotIn('current_collection', moved)
+        self.assertEqual(broken['collection_error'], 'OSError')
+        self.assertNotIn('comment_coverage', broken)
+        self.assertEqual(issue['comment_coverage']['count'], 1)
+        self.assertEqual(old, initial['records'][-1])
+        self.assertEqual(closed['github_state'], 'closed')
+        self.assertEqual(closed['current_collection']['head_sha'], 'head')
+        self.assertEqual(calls['historical'], [])
+        self.assertEqual(calls['incomplete'], [])
+
 class UnifiedOperationsTests(unittest.TestCase):
     def test_open_pr_inventory_survives_empty_active_view(self):
         for numbers in ([], [17, 53, 211]):

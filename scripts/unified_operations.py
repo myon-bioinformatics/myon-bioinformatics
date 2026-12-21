@@ -87,7 +87,7 @@ def _pages(fetch, path, key=None):
 
 
 
-def refresh_evidence(evidence, snapshot, fetch):
+def refresh_evidence(evidence, snapshot, fetch, *, map_repositories=map):
     """Refresh current records and the named migration; preserve older SHA evidence."""
     active = {r['id'] for r in snapshot['records']}
     migration = {f"{r['repository']}#{r['number']}": r for r in (snapshot.get('pswb_migration') or {}).get('rows', [])}
@@ -100,11 +100,14 @@ def refresh_evidence(evidence, snapshot, fetch):
         records[ident].update(head_sha=row.get('head_sha'), main_sha=row.get('main_sha'),
                              github_state='open' if row.get('open') else 'closed', merged=row.get('merged'),
                              metadata_checked=row.get('checked_at'))
-    for ident, record in records.items():
+    # Each identity owns its record and events; retain serial reads and the
+    # final head/state guard for that identity. Only independent records overlap.
+    def observe(pair):
+        ident, record = pair
         if ident not in active and ident not in migration:
-            continue
+            return
         if migration.get(ident, {}).get('complete') is False:
-            continue
+            return
         root = f"/repos/{snapshot['owner']}/{record['repository']}"
         number, at = record['number'], dt.datetime.now(dt.timezone.utc).isoformat()
         try:
@@ -156,6 +159,8 @@ def refresh_evidence(evidence, snapshot, fetch):
             record.pop('current_collection', None)
             record.pop('comment_coverage', None)
             record.pop('review_coverage', None)
+    # Drain all observations before handing the original-order records to rendering.
+    list(map_repositories(observe, records.items()))
     evidence['records'] = list(records.values())
     return evidence
 
