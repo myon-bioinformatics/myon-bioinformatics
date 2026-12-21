@@ -1,4 +1,5 @@
 """Use IRONMATE_CHECKOUT and tools on PATH to enable the real rendering test."""
+from base64 import b64encode
 from contextlib import redirect_stderr, redirect_stdout
 import importlib.util
 import io
@@ -28,6 +29,9 @@ FIXTURE = ROOT / "tests" / "fixtures" / "format-lab" / "native-table.md"
 SPEC = importlib.util.spec_from_file_location("pptx_bench", CLI)
 bench = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(bench)
+VERIFY_SPEC = importlib.util.spec_from_file_location("format_lab_verify", CLI.with_name("verify.py"))
+verify = importlib.util.module_from_spec(VERIFY_SPEC)
+VERIFY_SPEC.loader.exec_module(verify)
 CELLS = ("HeaderAlpha", "HeaderBeta", "RowOneAlpha", "RowOneBeta", "RowTwoAlpha", "RowTwoBeta")
 
 
@@ -134,11 +138,42 @@ class PptxBenchmarkTests(unittest.TestCase):
         for entry in report["preview_pages"]:
             self.assertEqual(entry["sha256"], bench.sha256(self.output / entry["file"]))
 
+    def test_pptx_receipt_integrity_in_existing_offline_cli(self):
+        report = self.benchmark()
+        files = [self.output / entry["file"] for entry in report["preview_pages"]]
+        self.assertEqual(verify.verify_report_files(report, FIXTURE, files[::-1])["pages"],
+                         ["slide-1.png", "slide-2.png"])
+        self.assertEqual(verify.verify_report_files(report, FIXTURE, files[:1])["reason"], "missing_png")
+        bad_source = self.ironmate / "wrong.md"
+        bad_source.write_text("different", encoding="utf-8")
+        self.assertEqual(verify.verify_report_files(report, bad_source, files)["reason"], "source_sha256_mismatch")
+        legacy = {**report, "schema": "format-lab-pptx/1"}
+        self.assertTrue(verify.verify_report_files(legacy, FIXTURE, files)["match"])
+        self.assertEqual(verify.pptx_stages({**legacy, "preview_error": "failed"})["rendering"], "failed")
+        self.assertEqual(verify.pptx_stages({**report, "preview_pages": report["preview_pages"][:1]})["rendering"],
+                         "page_count_mismatch")
+        self.assertEqual(verify.pptx_stages({**report, "rendering": {"status": "not_run", "requested": False}})["rendering"],
+                         "not_run")
+        with self.assertRaises(ValueError):
+            verify.pptx_stages({**report, "preview_pages": report["preview_pages"][::-1]})
+        with self.assertRaises(ValueError):
+            verify.verify_report_files(report, FIXTURE, [files[0], files[0]])
+        # Test the actual offline CLI, not an independently rewritten parser.
+        command = [sys.executable, str(CLI.with_name("verify.py")), str(self.output / "benchmark.json"),
+                   "--source", str(FIXTURE), "--pages", *(str(path) for path in files[::-1])]
+        proc = subprocess.run(command, capture_output=True, text=True, check=True, timeout=15)
+        self.assertTrue(json.loads(proc.stdout)["match"])
+        files[1].write_bytes(files[0].read_bytes())
+        self.assertEqual(verify.verify_report_files(report, FIXTURE, files)["reason"], "png_sha256_mismatch")
+        proc = subprocess.run(command, capture_output=True, text=True, timeout=15)
+        self.assertEqual(proc.returncode, 1)
+        self.assertFalse(json.loads(proc.stdout)["match"])
+
     def test_format_lab_in_a_phone_browser(self):
         """📱 392×800, the published page and its offline ZIP: 🔗 the Markdown preview drops unsafe links, then 📦 a benchmark.json is
         trusted only with every page's PNG and matching SHA-256. PSWB_GIFS keeps format-lab-deck (pysaiyanweboo.gif_targets_from naming)."""
         try:
-            from playwright.sync_api import sync_playwright
+            from playwright.sync_api import expect, sync_playwright
         except ImportError:
             self.skipTest("Playwright is not installed")
         spec = importlib.util.spec_from_file_location("format_lab_build", ROOT / "tools/format-lab/build.py")
@@ -165,9 +200,49 @@ class PptxBenchmarkTests(unittest.TestCase):
                     self.assertEqual(preview.locator("pre code.language-js").text_content(), "<raw>\n")
                     self.assertNotRegex(page.locator("[data-fl-code]").text_content(), r'(?i)(?:href|src)="javascript:')
                     self.assertEqual(page.locator("[data-fl-refs] code").all_text_contents(), ["🌐 外部リンク　javascript:1", "📄 ファイル　./manual"])
-                cam = pswb.GifCamera(page)
+                # Exercise the shipped ZIP, not a separately served successor.
+                page.context.set_offline(True)
+                original = FIXTURE.read_text(encoding="utf-8")
+                another = "# 照合ノート\n\n[根拠](./notes.md)\n"
+                sources = [("slides.md", original), ("notes.md", another)]
+                documents = [
+                    {"name": name, "source": source, "base64": b64encode(source.encode()).decode(), "state": "調査中"}
+                    for name, source in sources
+                ]
+                documents[1]["checks"] = {"./notes.md": {"state": "完了", "note": "オフラインで確認"}}
+                page.locator("[data-fl-import]").set_input_files({
+                    "name": "workspace.json", "mimeType": "application/json",
+                    "buffer": json.dumps({"version": 1, "documents": documents}).encode(),
+                })
+                page.get_by_role("button", name="置き換える").click()
+                page.locator("[data-fl-docs]").select_option("1")
+                expect(page.locator("[data-fl-source]")).to_have_value(another)
+                with page.expect_download() as saved:
+                    page.locator("[data-fl-export]").click()
+                workspace = offline / "roundtrip.json"
+                saved.value.save_as(workspace)
+                restored = json.loads(workspace.read_text(encoding="utf-8"))
+                self.assertEqual(restored["version"], 1)
+                self.assertEqual([(d["name"], d["source"]) for d in restored["documents"]], sources)
+                self.assertEqual(restored["documents"][1]["checks"], documents[1]["checks"])
+                verify = [sys.executable, str(offline / "verify.py"), str(workspace)]
+                checked = subprocess.run(verify, capture_output=True, text=True)
+                self.assertEqual(checked.returncode, 0, checked.stderr)
+                self.assertEqual([json.loads(line)["match"] for line in checked.stdout.splitlines()], [True, True])
+                restored["documents"][1]["base64"] = b64encode(b"different").decode()
+                workspace.write_text(json.dumps(restored), encoding="utf-8")
+                checked = subprocess.run(verify, capture_output=True, text=True)
+                self.assertEqual(checked.returncode, 1, checked.stderr)
+                self.assertEqual([json.loads(line)["match"] for line in checked.stdout.splitlines()], [True, False])
+                page.locator("[data-fl-docs]").select_option("0")
+
+                # GIF evidence is an optional export, not a requirement for the real browser assertions.
+                # The locked browser lane does not install Pillow.
+                gif_dir = os.environ.get("PSWB_GIFS")
+                cam = pswb.GifCamera(page) if gif_dir else None
                 page.locator("[data-fl-source]").fill(FIXTURE.read_text(encoding="utf-8"))
-                cam.hold(400)
+                if cam is not None:
+                    cam.hold(400)
                 summary, deck, status = (page.locator(f"[data-fl-deck{part}]") for part in ("-summary", "", "-status"))
 
                 def load(record, expected=None):                                  # 📦 import a benchmark.json from the first tab
@@ -178,7 +253,8 @@ class PptxBenchmarkTests(unittest.TestCase):
                     if expected:
                         self.assertRegex(summary.text_content(), expected)
                         self.assertFalse(deck.is_visible())
-                    cam.hold(240)
+                    if cam is not None:
+                        cam.hold(240)
 
                 load({**report, "rendering": {"status": "not_run", "requested": False}, "preview_pages": []}, "最終描画 未実施")
                 load({**report, "schema": "format-lab-pptx/1", "preview_error": "missing renderer"}, "構造検査 成功.*最終描画 失敗.*終了コード 0")
@@ -189,22 +265,47 @@ class PptxBenchmarkTests(unittest.TestCase):
                 picker.set_input_files(images[:1])
                 page.get_by_text("PNGページ不足").wait_for()
                 self.assertEqual(shown.count(), 0)
-                cam.hold(240)
+                if cam is not None:
+                    cam.hold(240)
                 picker.set_input_files([{"name": path.name, "mimeType": "image/png", "buffer": images[0].read_bytes()} for path in images])
                 page.get_by_text("PNGのSHA-256不一致").wait_for()
                 self.assertEqual(shown.count(), 0)
-                cam.hold(240)
+                if cam is not None:
+                    cam.hold(240)
                 picker.set_input_files(images[::-1])                                 # 🔀 any order: the pages sort by the report
                 page.get_by_text("全2ページのPNGを照合済み").wait_for()
                 self.assertEqual(page.locator("[data-fl-deck-pages] figcaption").all_text_contents(), ["1 / 2", "2 / 2"])
                 deck.scroll_into_view_if_needed()
-                cam.hold(400)
+                if cam is not None:
+                    cam.hold(400)
                 self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), 392)
                 self.assertEqual(errors, [])
-                gif = pswb.encode_gif(cam.shots)
-                self.assertTrue(gif.startswith(b"GIF89a"))
-                if os.environ.get("PSWB_GIFS"):
-                    pswb.gif_targets_from(os.environ["PSWB_GIFS"], ["format-lab-deck"])["format-lab-deck"].write_bytes(gif)
+                if cam is not None:
+                    gif = pswb.encode_gif(cam.shots)
+                    self.assertTrue(gif.startswith(b"GIF89a"))
+                    pswb.gif_targets_from(gif_dir, ["format-lab-deck"])["format-lab-deck"].write_bytes(gif)
+
+                # Reject invalid evidence before replacing the last record.
+                notice = page.locator("[data-ui-formatlab] [data-ui-status-line]")
+
+                def reject(record, message):
+                    page.locator(".ui-tab").first.click()
+                    page.locator("[data-fl-pptx]").set_input_files({
+                        "name": "benchmark.json", "mimeType": "application/json",
+                        "buffer": json.dumps(record).encode(),
+                    })
+                    expect(notice).to_have_text(message)
+                    self.assertFalse(deck.is_visible())
+
+                page.locator(".ui-tab").first.click()
+                page.locator("[data-fl-source]").fill(original + "\nChanged")
+                reject(report, "原稿が計測時と異なります")
+                page.locator("[data-fl-source]").fill(original)
+                reject({**report, "preview_pages": report["preview_pages"][::-1]},
+                       "PNGのページ番号またはSHA-256が不正です")
+                reject({**report, "rendering": {**report["rendering"], "requested": False}},
+                       "描画の計測結果が矛盾しています")
+                self.assertEqual(errors, [])
             finally:
                 browser.close()
 
@@ -239,3 +340,4 @@ class NativeTableRenderingTests(unittest.TestCase):
                                                 str(output / "slides.pdf"), "-"], text=True, timeout=20)
             for cell in CELLS:
                 self.assertIn(cell, rendered.split())
+

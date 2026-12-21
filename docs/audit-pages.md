@@ -45,7 +45,8 @@ PRではPython標準unittestを実行します（Nodeは使いません）。同
 ![フォーマットラボ：benchmark.json を読み、PNG不足・SHA-256不一致を弾き、全ページ照合（392×800、Chromium）](format-lab-deck.gif)
 
 - 🧩 ページは PySaiyanWeBoo の `formatlab` 部品。`tools/format-lab/build.py` が CLI と 📦 オフライン ZIP を並べて書く。
-- 📱 `PptxBenchmarkTests.test_format_lab_in_a_phone_browser`：公開版と ZIP 版で 🔗 危険なリンクを落とすプレビュー、📦 `pptx_bench.py` の記録と PNG の照合を確かめる。`PSWB_GIFS=フォルダ` で GIF を残す。
+- 📦 オフライン ZIP の既存 `verify.py` でも、`python verify.py result/benchmark.json --source slides.md --pages result/slide-*.png`（シェルが展開しない場合は各PNGを指定）で原稿・全ページの SHA-256 と順序、計測段階を照合できる。`match` は内容照合であり、PNGのデコード・表示やPPTXの再描画を証明しない。従来の `python verify.py workspace.json` はそのまま利用できる。
+- 📱 `PptxBenchmarkTests.test_format_lab_in_a_phone_browser`：公開版と ZIP 版で 🔗 危険なリンクを落とすプレビュー、📦 `pptx_bench.py` の記録と PNG の照合を確かめる。既存 Browser capture evidence の Playwright レーンでサイト巡回とともに実行し、skip は失敗とする（通常 pytest の任意ブラウザ依存は増やさない）。`PSWB_GIFS=フォルダ` で GIF を残す。
 
 
 ## 横断試験監査（Sites試作からの移管）
