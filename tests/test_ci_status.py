@@ -670,6 +670,69 @@ class DependencyTests(unittest.TestCase):
         self.assertEqual([row['freshness'] for row in snapshot['vendor_pins']], ['unknown', 'match', 'match'])
         self.assertEqual(request.call_count, 13)
 
+    def test_vendor_pin_consumer_reads_overlap_and_provider_order_stays_serial(self):
+        from concurrent.futures import ThreadPoolExecutor
+        import threading
+
+        names = ['first', 'second', 'missing', 'last']
+        source = ci.OWNER + '/provider'
+        pin = 'a' * 40
+        revisions = dict(zip(names, ('b' * 40, 'c' * 40, 'd' * 40, 'e' * 40)))
+        encoded = base64.b64encode(json.dumps(dict(schema='vendor-lock/1', files=[
+            dict(repository=source, commit=pin, ref=pin, destination='vendor/x')])).encode()).decode()
+        caller = threading.get_ident()
+
+        def run(parallel):
+            together = threading.Barrier(2, timeout=10)
+            second_ready = threading.Event()
+            completed = []
+            provider_calls = []
+
+            def get(method, path):
+                self.assertEqual(method, 'GET')
+                name, _, action = path.split('/', 3)[3].partition('/')
+                if name == 'provider':
+                    self.assertEqual(threading.get_ident(), caller)
+                    provider_calls.append(action)
+                    if action and provider_calls.count(action) == 1:
+                        raise OSError('first provider attempt unavailable')
+                    if action:
+                        return dict(object=dict(sha=pin))
+                elif action.startswith('contents/'):
+                    self.assertEqual(action, 'contents/vendor.lock.json?ref=' + revisions[name])
+                    if parallel and name in ('first', 'second'):
+                        together.wait()
+                        if name == 'first':
+                            self.assertTrue(second_ready.wait(timeout=10))
+                    completed.append(name)
+                    if name == 'second':
+                        second_ready.set()
+                    if name == 'missing':
+                        raise OSError('lock unavailable')
+                    return dict(content=encoded)
+                elif action.startswith('git/ref/'):
+                    return dict(object=dict(sha=revisions[name]))
+                return dict(default_branch='trunk', private=False, visibility='public', archived=False)
+
+            with (patch.object(ci.ghi, 'request', side_effect=get) as request,
+                  patch.object(ci, 'audit_repository', return_value=([], False)),
+                  ThreadPoolExecutor(max_workers=2) as pool):
+                snapshot = ci.audit(names, strict=True, with_conventions=False,
+                                    map_repositories=pool.map if parallel else map)
+                self.assertEqual(request.call_count, 16)
+            self.assertEqual(provider_calls, ['', 'git/ref/heads/main'] * 2)
+            if parallel:
+                self.assertLess(completed.index('second'), completed.index('first'))
+            return snapshot['vendor_pins']
+
+        serial = run(False)
+        self.assertEqual(run(True), serial)
+        self.assertEqual([row['repository'] for row in serial], names)
+        self.assertEqual([row['freshness'] for row in serial], ['unknown', 'match', 'unknown', 'match'])
+        self.assertEqual(serial[2], dict(repository='missing', freshness='unknown', compatibility='not_assessed'))
+        self.assertEqual([row['lock_revision'] for row in serial if 'lock_revision' in row],
+                         [revisions[name] for name in ('first', 'second', 'last')])
+
     def test_inaccessible_lock_is_not_an_empty_success(self):
         responses = [
             dict(default_branch="main", private=False, visibility="public", archived=False),

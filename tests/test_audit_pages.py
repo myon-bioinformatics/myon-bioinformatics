@@ -715,7 +715,8 @@ class BuildTimingsTests(unittest.TestCase):
 
         with patch.object(ci, 'audit_repository', return_value=([], False)), \
                 patch.object(ci, 'conventions_repository', return_value=([], False)), \
-                patch.object(ci, 'observe_vendor_pins', return_value=[]):
+                patch.object(ci, '_read_vendor_lock', return_value=('a' * 40, [])), \
+                patch.object(ci, '_vendor_pin_rows', return_value=[]):
             ci.audit(['Demo'], strict=True, timings=Recorder())
         self.assertEqual(recorded, [('audit_repository', 'Demo'),
                                     ('conventions_repository', 'Demo'),
@@ -750,7 +751,11 @@ class BuildTimingsTests(unittest.TestCase):
                 raise RuntimeError('tree unavailable')
             return [{'repository': name}], name == 'Last'
 
-        def pins(name, *, provider_tips):
+        def lock(name):
+            return name, []
+
+        def pins(name, observed, *, provider_tips):
+            self.assertEqual(observed, (name, []))
             # The first successful provider tip must not depend on worker completion order.
             self.assertEqual(threading.get_ident(), caller)
             self.assertEqual(provider_tips.get('tip'), None if name == names[0] else 'first')
@@ -766,7 +771,8 @@ class BuildTimingsTests(unittest.TestCase):
                     patch.object(build, 'public_repositories', return_value=names), \
                     patch.object(ci, 'audit_repository', side_effect=records), \
                     patch.object(ci, 'conventions_repository', side_effect=conventions), \
-                    patch.object(ci, 'observe_vendor_pins', side_effect=pins), \
+                    patch.object(ci, '_read_vendor_lock', side_effect=lock), \
+                    patch.object(ci, '_vendor_pin_rows', side_effect=pins), \
                     patch.object(ci.ghi, 'request', return_value={}), \
                     patch.object(build, 'ensure_complete', wraps=build.ensure_complete) as boundary:
                 root = Path(tmp)

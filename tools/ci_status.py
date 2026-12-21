@@ -245,12 +245,8 @@ def dependency_plan(records):
             "ready": [k for k in order if k not in waiting and not nodes[k].get("merged")]}
 
 
-def observe_vendor_pins(name, *, provider_tips=None):
-    """Observe lock bytes against the first successful provider tips in this audit.
-
-    Only provider observations are shared; consumer revisions and later
-    freshness rechecks still use their original uncached requests.
-    """
+def _read_vendor_lock(name):
+    """Read one consumer's public lock at its observed immutable revision."""
     if ghi is None:
         raise RuntimeError("GHI unavailable")
     full = repository(name)
@@ -264,9 +260,24 @@ def observe_vendor_pins(name, *, provider_tips=None):
     lock = json.loads(base64.b64decode(blob["content"], validate=False))
     if lock.get("schema") != "vendor-lock/1" or not isinstance(lock.get("files"), list):
         raise ValueError("unsupported vendor lock")
+    return revision, lock["files"]
+
+
+def observe_vendor_pins(name, *, provider_tips=None):
+    """Observe lock bytes against the first successful provider tips in this audit.
+
+    Only provider observations are shared; consumer revisions and later
+    freshness rechecks still use their original uncached requests.
+    """
+    return _vendor_pin_rows(name, _read_vendor_lock(name), provider_tips=provider_tips)
+
+
+def _vendor_pin_rows(name, observed, *, provider_tips=None):
+    """Resolve provider tips in consumer/entry order, sharing only successful tips."""
+    revision, entries = observed
     tips, rows = {}, []
     shared = {} if provider_tips is None else provider_tips
-    for entry in lock["files"]:
+    for entry in entries:
         source = repository(entry["repository"])
         # Restrict sources to the same public owner; do not expose unavailable sources.
         if source in shared:
@@ -336,7 +347,8 @@ def _timed_repository(timings, section, name, observe):
 def audit(repos=None, *, records_path=None, previous=None, ignored_checks=IGNORED_CHECKS, with_conventions=True, strict=False, dependency_path=None, timings=None, map_repositories=map):
     """Cross-repository audit snapshot; the optional ordered map is for independent read-only repository observations.
 
-    Provider-tip observations remain serial: their first successful result is shared in input order.
+    Consumer lock reads may overlap, but provider-tip observations remain serial:
+    their first successful result is shared in input order.
     """
     names = list(repos) if repos else organization_repositories()
     records, errors, truncated, findings = [], [], [], []
@@ -391,13 +403,32 @@ def audit(repos=None, *, records_path=None, previous=None, ignored_checks=IGNORE
     pins = []
     if strict:
         provider_tips = {}
-        for name in names:
+        clock = getattr(timings, "clock", time.perf_counter)
+
+        def read_consumer(name):
+            start = clock()
             try:
-                pins.extend(_timed_repository(
-                    timings, "vendor_pins", name,
-                    lambda name=name: observe_vendor_pins(name, provider_tips=provider_tips)))
+                observed = _read_vendor_lock(name)
+            except (ValueError, KeyError, RuntimeError, OSError):
+                observed = None
+            return name, observed, clock() - start
+
+        # Lock acquisition is independent; the ordered map can finish reads
+        # concurrently without racing the shared provider-tip cache.
+        for name, observed, read_seconds in map_repositories(read_consumer, names):
+            start = clock()
+            try:
+                if observed is None:
+                    pins.append({"repository": name, "freshness": "unknown", "compatibility": "not_assessed"})
+                else:
+                    pins.extend(_vendor_pin_rows(name, observed, provider_tips=provider_tips))
             except (ValueError, KeyError, RuntimeError, OSError):
                 pins.append({"repository": name, "freshness": "unknown", "compatibility": "not_assessed"})
+            finally:
+                if timings is not None:
+                    # Sum active acquisition + resolution time, not the wait
+                    # for other consumers' reads. Phase wall is separate.
+                    timings.record_repository("vendor_pins", name, read_seconds + clock() - start)
     notes = load_records(records_path)
     for r in records:
         r.update({"state": "", "notes": "", **notes.get(r["id"], {})})
