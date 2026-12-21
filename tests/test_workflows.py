@@ -2280,7 +2280,7 @@ def test_consolidated_document_changes_trigger_existing_checks():
 def test_reusable_evidence_commit_writes_only_through_gh_ops_on_the_default_branch():
     doc = yaml.safe_load((ROOT / ".github/workflows/reusable-evidence-commit.yml").read_text(encoding="utf-8"))
     assert doc["permissions"] == {}
-    assert set(doc[True]["workflow_call"]["inputs"]) == {"artifact", "files", "gif", "receipt", "record", "prepare", "message"}
+    assert set(doc[True]["workflow_call"]["inputs"]) == {"artifact", "files", "gif", "receipt", "record", "prepare", "node", "message"}
     record, job = doc["jobs"]["record"], doc["jobs"]["commit"]
     # 🎞️ Recording runs the caller's code read-only; only the commit job can write, and never on a pull request.
     assert record["permissions"] == {"contents": "read"} and job["permissions"] == {"contents": "write"}
