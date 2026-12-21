@@ -760,11 +760,13 @@ class BuildTimingsTests(unittest.TestCase):
                     patch.object(ci.ghi, 'request', side_effect=OSError('offline')), \
                     patch.object(ci, 'integration_status', side_effect=status), \
                     patch.object(operations, 'collect_repository_counts', wraps=operations.collect_repository_counts) as counts, \
-                    patch.object(operations, 'collect_main_runs', wraps=operations.collect_main_runs) as runs:
+                    patch.object(operations, 'collect_main_runs', wraps=operations.collect_main_runs) as runs, \
+                    patch.object(build, 'write_github_evidence', wraps=build.write_github_evidence) as evidence:
                 made = build.build(Path(tmp) / 'dist', timings=timings)
             mapper = audit.call_args.kwargs['map_repositories']
             self.assertIs(counts.call_args.kwargs['map_repositories'], mapper)
             self.assertIs(runs.call_args.kwargs['map_repositories'], mapper)
+            self.assertIs(evidence.call_args.kwargs['map_repositories'], mapper)
         finally:
             marker.reset(token)
         self.assertEqual([row['repository'] for row in made['integrations']], names)

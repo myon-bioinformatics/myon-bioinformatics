@@ -487,13 +487,14 @@ def github_evidence(snapshot, captured=None):
             'records': list(records.values())}
 
 
-def write_github_evidence(snapshot, stage, *, source_root, observe_details=False):
+def write_github_evidence(snapshot, stage, *, source_root, observe_details=False, map_repositories=map):
     source = Path(source_root) / 'site/evidence/observations.json.gz'
     captured = json.loads(gzip.decompress(source.read_bytes())) if source.exists() else None
     result = github_evidence(snapshot, captured)
     if observe_details:
         from scripts.unified_operations import refresh_evidence
-        result = refresh_evidence(result, snapshot, partial(ci.ghi.request, "GET"))
+        result = refresh_evidence(result, snapshot, partial(ci.ghi.request, "GET"),
+                                  map_repositories=map_repositories)
     (Path(stage) / 'evidence-data.json').write_text(
         json.dumps(result, ensure_ascii=False, separators=(',', ':')) + '\n', encoding='utf-8')
     return result
@@ -521,7 +522,7 @@ def build(out, *, repos=None, previous=None, previous_history=None, source_root=
     # created below alike) against the current phase; restore afterwards.
     # The vendored gh_identity module itself is unchanged. Attribution via
     # timings.current assumes one phase at a time: workers inside a phase
-    # (audit, integrations, counts or main runs) share its row, so
+    # (audit, integrations, counts, main runs or evidence) share its row, so
     # request_seconds there is the sum over workers and can exceed the phase's wall seconds. Running phases
     # side by side would need a contextvar here.
     original_request = ci.ghi.request
@@ -668,7 +669,8 @@ def _build(out, *, repos, previous, previous_history, source_root, fleet,
                 if asset.is_file():
                     shutil.copyfile(asset, stage / asset.name)
         with timings.phase('generate_workspace'):
-            evidence = write_github_evidence(snapshot, stage, source_root=source_root, observe_details=observe_details)
+            evidence = write_github_evidence(snapshot, stage, source_root=source_root, observe_details=observe_details,
+                                             map_repositories=map_repositories)
             from scripts.unified_operations import write_workspace
             workspace_snapshot = dict(snapshot, ci_failure_evidence=failure_evidence)
             write_workspace(workspace_snapshot, evidence, history, stage, source_root, previous=before,
