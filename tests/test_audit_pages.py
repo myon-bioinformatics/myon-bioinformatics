@@ -51,6 +51,11 @@ class PublicationTests(unittest.TestCase):
     def test_canonical_integration_evidence_is_required_and_unique(self):
         original = build.read_integration_evidence(build.ROOT / 'docs/audit-pages.md')
         self.assertGreaterEqual(len(original['Aoi']), 40)
+        # Validate every canonical report through the same contract as the Pages build.
+        rows = [{'repository': name, 'head_sha': None} for name in original]
+        ci.explain_integrations(rows, [], {}, original)
+        for row in rows:
+            self.assertEqual(len(row['evidence']), len(original[row['repository']]))
         self.assertFalse((build.ROOT / 'site/integration-evidence.json').exists())
         codec = ci._load_vendor_module('json_structure')
         fixture = {'schema': 'integration-evidence/1', 'reports': {
