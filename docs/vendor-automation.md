@@ -395,7 +395,7 @@ credentials. Shared-tool pin changes remain explicit infrastructure changes.
 - 🧊 行き先が決まらない場合は提供元グループ全体の旧lockとバイトを維持し、`stuck` に記録する。ほかの検証済み更新をpushした後、従来どおり実行を赤にする。部分的なvendor採用は行わない。
 - 提供元CIの必須ジョブ名は親の `ci_status.py` に宣言する。未登録時は保留する。既存の定期laneは同じ親ツールSHAのobserverとlocked gh_identity/cli_argsを一時領域へ配置する。新しい更新ワークフローは作らない。
 - 現mainのpush runが完全な検索で未発見の場合だけ、直接の単一親SHAを候補にする。親自身の必須CI成功と全旧lockからの祖先関係（後退なし）が必要。現mainを検証済みとは扱わない。`requested_head_sha` と `parent_selection` を既存の証跡に記録する。失敗・実行中・skip・観測不能からは遡らない。
-- このゲートは `follow-main` の自動vendor lock採用が対象。独立したpush CIが発生しないGITHUB_TOKEN更新でも、直接の親が条件を満たさなければ次の検証済みmainまで保留する。明示的な候補作成用update/promoteや、既存のworkflow/uvのlive `@main` 参照はこのゲートの対象外。
+- このゲートは `follow-main` の自動vendor lock採用とAoiの既存subtree同期が対象。BlueProbe・QueRyu・SakAnalyticsは、通常push CIが完全な検索で未発見の場合に限り、`verify_provider_adoption` が実際の直接親のschedule run（生成時刻前2時間、attempt 1）と既存の `follow-main-evidence` ZIPのdigest・候補commit/tree・check履歴、JUnit識別情報、必須ジョブのscheduled checkout tree検査を照合する。成功は `event=schedule` / `evidence_kind=scheduled_publication` として記録し、push CIと混同しない。未登録の提供元、欠測、通常pushの失敗などはこれで上書きしない。DRAgoWingのPages生成コミットは別の証跡契約であり、この経路では保留する。明示的な候補作成用update/promoteや、既存のworkflow/uvのlive `@main` 参照はこのゲートの対象外。
 - 📌 workflow の行に `📌` を書いた固定（データのスナップショットなど、わざと固定するもの）は書き換えない。
 - `.github/workflows/reusable-follow-main.yml`: ⏰ schedule（自動）だけで follow-main（手動実行はしない） → `uv lock` → `after` → commit → `check` → 最新mainへrebase → 必要時のみ再生成・再check → 非強制push。PRではpreview/checkのみ。
 - `check` 未指定で差分がある場合は **push禁止**。変更がなければcheck・pushとも省略。`after` は生成物を更新する呼び出し側の責務で、rebase時は `uv lock` と `after` を再実行する。

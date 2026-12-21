@@ -65,7 +65,7 @@ COMMIT_KEY = re.compile(r"(?:^|_)(commit|revision|head|code_version)$")
 FAILED = {"failure", "cancelled", "timed_out", "action_required", "startup_failure", "stale"}
 PASSED = {"success", "skipped", "neutral"}
 __all__ = ["STATES", "COMPARE", "BASIS", "Relations", "collect", "tests_for", "receipt_layers", "ci_state",
-           "compare_runs", "ci_timing", "ci_junit_timing_receipt", "onto_activity_receipt", "ci_heartbeat", "follow_main_tree_matches", "pr_relations", "canonical_names",
+           "compare_runs", "ci_timing", "ci_junit_timing_receipt", "onto_activity_receipt", "ci_heartbeat", "pr_relations", "canonical_names",
            "LIMIT"]
 
 
@@ -1271,27 +1271,6 @@ def compare_runs(expected, observed):
             "unexpected": sorted(x for x in seen if x not in set(expected))}
 
 
-def follow_main_tree_matches(head_sha, tree_sha, receipt):
-    """Check the existing follow-main/1 receipt's exact pushed-tree identity.
-
-    This proves only the receipt's recorded tree relationship, not its origin,
-    successful run/job association, actual check scope or another workflow's
-    success. The caller must independently establish these from the artifact,
-    run/attempt and check definition. No new receipt is created here.
-    """
-    return (
-        isinstance(head_sha, str) and HEX40.fullmatch(head_sha) is not None
-        and isinstance(tree_sha, str) and HEX40.fullmatch(tree_sha) is not None
-        and isinstance(receipt, dict)
-        and receipt.get("schema") == "follow-main/1"
-        and receipt.get("status") == "pushed"
-        and receipt.get("pushed") is True
-        and type(receipt.get("check_runs")) is int and receipt["check_runs"] > 0
-        and receipt.get("final_commit_sha") == head_sha
-        and receipt.get("validated_tree_sha") == receipt.get("final_tree_sha") == tree_sha
-    )
-
-
 def ci_heartbeat(repository, workflow_id, head_sha, discovery, *,
                  expected, overdue, event="push", complete_from_start=False, occurrence_run_id=None):
     """Classify one expected main workflow's observation, not an entire repository.
@@ -1410,6 +1389,7 @@ def subtree_publication(audit, prepared, registry, previous, published, current,
     base, final = audit.get("base_sha"), audit.get("final_commit_sha")
     target = prepared.get("prepared_sha")
     require(all(valid_sha(s) for s in (base, final, target)), "invalid_commit_identity")
+    from vendor_sync import follow_main_tree_matches, _provider_ci_admits
     require(follow_main_tree_matches(final, published.get("tree_sha"), audit)
             and audit.get("validated_commit_sha") == audit.get("last_check_commit_sha")
             == audit.get("junit_commit_sha") == final
@@ -1457,11 +1437,9 @@ def subtree_publication(audit, prepared, registry, previous, published, current,
             commit = commits[merged]
             require(merged in history and commit.get("sha") == merged
                     and [p["sha"] for p in commit["parents"]] == [chain, sha], "non_squash_history_mismatch")
-            require((proof.get("repository"), proof.get("head_sha"), proof.get("event"), proof.get("state"))
-                    == (repo, sha, "push", "success")
-                    and type(proof.get("run_id")) is int and proof["run_id"] > 0
-                    and type(proof.get("attempt")) is int and proof["attempt"] > 0
-                    and isinstance(proof.get("required_jobs"), list) and bool(proof["required_jobs"]),
+            require(_provider_ci_admits(proof, repo, sha)
+                    and (proof.get("event") != "schedule"
+                         or (proof.get("tree_sha"), proof.get("repository_id")) == (tree, row["repository_id"])),
                     "provider_ci_unverified")
             chain = merged
         else:

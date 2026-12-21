@@ -1278,6 +1278,144 @@ def verify_provider_main(name, head_sha):
         return unknown("provider_observation_error")
 
 
+# Only lanes with independently observed exact scheduled checkout verification
+# are eligible. Other providers retain their existing push-only admission.
+_SCHEDULED_PROVIDER_JOBS = {
+    "blueprobe": ("test (3.12)", "test (3.15)", "Python result parity"),
+    "queryu": ("pytest (Python 3.12)", "pytest (Python 3.15)", "Python result parity"),
+    "sakanalytics": ("pytest (Python 3.x)", "Python result parity"),
+}
+
+
+def verify_provider_adoption(name, head_sha):
+    """Prefer exact push CI; admit separately authenticated scheduled publication.
+
+    Search only the single direct Git parent within a bounded publication window.
+    A run on that parent is not itself evidence for the candidate: its archive
+    and actual required jobs must identify the exact published commit and tree.
+    """
+    push = verify_provider_main(name, head_sha)
+    name = repository(name)
+    required = _SCHEDULED_PROVIDER_JOBS.get(name.split("/")[1].casefold())
+    if (name.split("/")[0].casefold() != OWNER.casefold() or not required
+            or push.get("reason") != "provider_run_missing" or ghi is None):
+        return push
+    from vendor_sync import follow_main_tree_matches
+    from hashlib import sha256
+    from io import BytesIO
+    from zipfile import BadZipFile, ZipFile
+
+    def hold(reason):
+        return dict(push, scheduled_reason=reason)
+
+    try:
+        with ghi.operation(max_pages=40, max_items=2500, max_bytes=8_000_000, timeout=60):
+            commit = ghi.request("GET", f"repos/{name}/commits/{head_sha}")
+            parents = commit.get("parents")
+            if (commit.get("sha") != head_sha or not isinstance(parents, list)
+                    or len(parents) != 1 or not re.fullmatch(r"[0-9a-f]{40}", parents[0]["sha"])):
+                return hold("scheduled_parent_unverified")
+            source = parents[0]["sha"]
+            tree = commit["commit"]["tree"]["sha"]
+            meta = ghi.request("GET", f"repos/{name}")
+            if (meta.get("full_name") != name or meta.get("private") is not False
+                    or meta.get("visibility") != "public" or meta.get("archived") is not False
+                    or meta.get("default_branch") != "main" or type(meta.get("id")) is not int):
+                return hold("scheduled_repository_unverified")
+            live = ghi.resolve_ref(name, "main", include_tree=True)
+            if ((live.get("schema"), live.get("repository"), live.get("ref"), live.get("sha"), live.get("root_tree_sha"))
+                    != ("gh-identity-ref/1", name, "main", head_sha, tree)):
+                return hold("scheduled_main_changed")
+            stamp = datetime.datetime.fromisoformat(commit["commit"]["committer"]["date"].replace("Z", "+00:00"))
+            if stamp.tzinfo is None:
+                return hold("scheduled_commit_time_unverified")
+            since = (stamp - datetime.timedelta(hours=2)).astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            until = (stamp + datetime.timedelta(seconds=1)).astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            scope = dict(branch="main", head_sha=source, event="schedule", created_from=since, created_before=until)
+            discovery = ghi.workflow_run_discovery(name, "ci.yml", **scope, max_items=12, max_pages=1)
+            rows = discovery.get("runs")
+            wid = discovery.get("workflow_id")
+            if (discovery.get("schema") != "gh-identity-workflow-runs/1"
+                    or discovery.get("repository") != name or discovery.get("filters") != scope
+                    or discovery.get("workflow_path") != ".github/workflows/ci.yml"
+                    or discovery.get("complete") is not True or discovery.get("truncated") is not False
+                    or type(wid) is not int or not isinstance(rows, list)
+                    or discovery.get("count") != len(rows)):
+                return hold("scheduled_discovery_unverified")
+            proofs = []
+            producer = "follow-main / follow-main"
+            for row in rows:
+                run_id = row.get("run_id")
+                if ((row.get("head_branch"), row.get("head_sha"), row.get("event"), row.get("workflow_id"))
+                        != ("main", source, "schedule", wid) or type(run_id) is not int or run_id < 1):
+                    return hold("scheduled_run_identity_unverified")
+                if row.get("attempt") != 1 or row.get("conclusion") != "success":
+                    continue
+                listing = ghi.artifacts(name, run_id)
+                artifacts = listing.get("artifacts")
+                if (listing.get("schema") != "gh-identity-artifacts/1" or listing.get("complete") is not True
+                        or (listing.get("repository"), listing.get("run_id")) != (name, run_id)
+                        or not isinstance(artifacts, list) or listing.get("count") != len(artifacts)):
+                    return hold("scheduled_artifact_listing_unverified")
+                evidence = [a for a in artifacts if a.get("name") == "follow-main-evidence"]
+                if not evidence:
+                    continue
+                if len(evidence) != 1:
+                    return hold("scheduled_artifact_ambiguous")
+                a = evidence[0]
+                aid = a.get("artifact_id")
+                if a.get("expired") is not False or a.get("head_sha") != source or type(aid) is not int or aid < 1:
+                    continue
+                archive = ghi.artifact_archive(name, run_id, aid, max_bytes=2_000_000)
+                digest = sha256(archive["data"]).hexdigest()
+                if ((archive.get("repository"), archive.get("run_id"), archive.get("artifact_id"),
+                     archive.get("head_sha"), archive.get("name"), archive.get("sha256"))
+                        != (name, run_id, aid, source, "follow-main-evidence", digest)
+                        or a.get("digest") != "sha256:" + digest):
+                    return hold("scheduled_artifact_digest_mismatch")
+                with ZipFile(BytesIO(archive["data"])) as z:
+                    members = [i for i in z.infolist() if i.filename == "follow-main-audit.json"]
+                    if len(members) != 1 or members[0].file_size > 1_000_000:
+                        return hold("scheduled_receipt_member_invalid")
+                    with z.open(members[0]) as stream:
+                        audit = json.loads(stream.read(1_000_001))
+                if audit.get("final_commit_sha") != head_sha:
+                    continue
+                if (not follow_main_tree_matches(head_sha, tree, audit)
+                        or audit.get("source_sha") != source or audit.get("base_sha") != source
+                        or audit.get("validated_commit_sha") != head_sha
+                        or audit.get("last_check_commit_sha") != head_sha
+                        or audit.get("junit_commit_sha") != head_sha
+                        or audit.get("last_check_tree_sha") != tree
+                        or type(audit.get("last_check_exit_code")) is not int or audit["last_check_exit_code"] != 0
+                        or not any((h.get("commit_sha"), h.get("tree_sha"), h.get("exit_code"))
+                                   == (head_sha, tree, 0) and type(h.get("exit_code")) is int
+                                   for h in audit.get("check_history", []))):
+                    return hold("scheduled_candidate_unverified")
+                junit = [a for a in artifacts if a.get("name") == "junit-follow-main-1"]
+                if (len(junit) != 1 or junit[0].get("head_sha") != source
+                        or junit[0].get("expired") is not False
+                        or type(junit[0].get("artifact_id")) is not int
+                        or not re.fullmatch(r"sha256:[0-9a-f]{64}", junit[0].get("digest") or "")):
+                    return hold("scheduled_junit_unverified")
+                steps = ((producer, "✅ Check final candidate and push (if safe)"),
+                         (producer, "📦 Upload follow-main evidence"),
+                         *((job, "Verify scheduled checkout tree") for job in required))
+                proof = verify_workflow(name, str(wid), source, "schedule", run_id, 1,
+                                        (producer, *required), required_steps=steps, latest_attempt=True)
+                if proof.get("state") != "success":
+                    return hold("scheduled_required_jobs_unverified")
+                proofs.append(dict(proof, head_sha=head_sha, source_sha=source, tree_sha=tree,
+                                   repository_id=meta["id"], artifact_id=aid, zip_sha256=digest,
+                                   junit_artifact_id=junit[0]["artifact_id"],
+                                   evidence_kind="scheduled_publication", reason="verified_scheduled_publication"))
+            if len(proofs) != 1:
+                return hold("scheduled_publication_missing_or_ambiguous")
+            return proofs[0]
+    except (RuntimeError, ValueError, OSError, KeyError, AttributeError, TypeError, BadZipFile):
+        return hold("scheduled_observation_error")
+
+
 def verify_provider_advance(name, head_sha, locked_commits):
     """Prove that an exact candidate does not regress any existing provider pin."""
     name = repository(name)
