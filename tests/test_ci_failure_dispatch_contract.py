@@ -104,6 +104,15 @@ class SharedHandoffContract(unittest.TestCase):
             ("9007199254740992", '["one/a.xml"]', False),
             ("123", '["one/a.xml","two/b.xml"]', False),
             ("123", '["../a.xml"]', False),
+            ("123", '["one/../a.xml"]', False),
+            ("123", '["one/./a.xml"]', False),
+            ("123", '["one//a.xml"]', False),
+            ("123", '["one/a.json"]', False),
+            ("123", '["one/a.xml","one/a.xml"]', False),
+            ("123", '["one/a.xml",1]', False),
+            ("123", '["one/a b.xml"]', False),
+            ("123", '["one/' + "a" * 241 + '.xml"]', False),
+            ("123", '["one/a.xml","one/nested/b.xml"]', True),
         )
         for artifact_id, expected, valid in cases:
             with self.subTest(artifact_id=artifact_id, expected=expected), tempfile.TemporaryDirectory() as folder:

@@ -7,6 +7,21 @@ Err-o-RoadRunner diagnosis, and cli_args command execution.
 
 import sys
 
+def expected_report_paths(raw):
+    import json
+    import re
+    paths = json.loads(raw)
+    if not isinstance(paths, list) or not 1 <= len(paths) <= 100:
+        raise ValueError("expected report list required")
+    if any(not isinstance(name, str) or len(name) > 240 or
+           not re.fullmatch(r"[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+\.xml", name) or
+           any(part in (".", "..") for part in name.split("/")) for name in paths):
+        raise ValueError("invalid expected report path")
+    if len(set(paths)) != len(paths):
+        raise ValueError("duplicate expected report path")
+    return paths
+
+
 def select_layout():
     import json
     import os
@@ -23,13 +38,9 @@ def select_layout():
             raise SystemExit("log-only requires an explicit empty expected-reports array")
         return
     try:
-        paths = json.loads(os.environ.get("EXPECTED_REPORTS", ""))
-        if not isinstance(paths, list) or not 1 <= len(paths) <= 100:
-            raise ValueError("invalid expectation")
-        names = {path.split("/")[0] for path in paths if isinstance(path, str)}
+        paths = expected_report_paths(os.environ.get("EXPECTED_REPORTS", ""))
+        names = {path.split("/")[0] for path in paths}
         name = next(iter(names)) if len(names) == 1 else ""
-        if name in (".", "..") or not re.fullmatch(r"[A-Za-z0-9_.-]*", name):
-            name = ""
     except (ValueError, TypeError):
         name = ""
     artifact_id = os.environ.get("RAW_ARTIFACT_ID", "")
@@ -37,8 +48,7 @@ def select_layout():
         # The pinned action converts IDs to JavaScript numbers. Reject lists,
         # partial numeric strings, unsafe integers and ambiguous layouts.
         if (not name or not re.fullmatch(r"[1-9][0-9]{0,15}", artifact_id)
-                or int(artifact_id) > 2**53 - 1
-                or any(not isinstance(path, str) or "/" not in path for path in paths)):
+                or int(artifact_id) > 2**53 - 1):
             raise SystemExit("exact selection requires one valid artifact ID and one artifact layout")
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
         output.write("single_artifact=" + name + "\n")
@@ -93,15 +103,7 @@ def import_reports():
     summary["commit_sha"] = commit_sha
     expected = []
     try:
-        expected = json.loads(os.environ.get("EXPECTED_REPORTS", ""))
-        if not isinstance(expected, list) or not 1 <= len(expected) <= 100:
-            raise ValueError("expected report list required")
-        if any(not isinstance(name, str) or len(name) > 240 or
-               not re.fullmatch(r"[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+\.xml", name) or
-               any(part in (".", "..") for part in name.split("/")) for name in expected):
-            raise ValueError("invalid expected report path")
-        if len(set(expected)) != len(expected):
-            raise ValueError("duplicate expected report path")
+        expected = expected_report_paths(os.environ.get("EXPECTED_REPORTS", ""))
     except (ValueError, TypeError):
         expected = []
         summary.update(complete=False, error="invalid_expected_reports")
