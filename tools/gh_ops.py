@@ -1870,8 +1870,8 @@ def commit_file_spec(spec: str) -> tuple[str, bytes]:
     return path, Path(local).read_bytes()
 
 def commit_files(repo: str, branch: str, files: dict, message: str, *, deletes: tuple[str, ...] = (),
-                 expect_head: str | None = None, write: bool = False, allow_default_branch: bool = False,
-                 client: Client | None = None) -> dict:
+                 expect_head: str | None = None, skip_if_head_moved: bool = False, write: bool = False,
+                 allow_default_branch: bool = False, client: Client | None = None) -> dict:
     """Commit several files to ``branch`` in ONE commit through the Git Data API (no clone).
 
     The blobs -> tree -> commit -> ref sequence of a connector ``create_tree``
@@ -1902,6 +1902,8 @@ def commit_files(repo: str, branch: str, files: dict, message: str, *, deletes: 
             raise GhOpsError(f"{path}: content must be bytes")
         if len(data) > _COMMIT_FILE_BYTES:
             raise GhOpsError(f"{path}: larger than {_COMMIT_FILE_BYTES} bytes")
+    if skip_if_head_moved and expect_head is None:
+        raise GhOpsError("skip_if_head_moved requires expect_head")
     if expect_head is not None:
         # A full SHA, compared exactly: a short prefix would let a moved branch through.
         if not isinstance(expect_head, str) or not re.fullmatch(r"[0-9a-fA-F]{40}", expect_head):
@@ -1915,7 +1917,8 @@ def commit_files(repo: str, branch: str, files: dict, message: str, *, deletes: 
     head = _git_ref_tip_sha(client, repo, branch)
     out["head"] = head
     if expect_head is not None and head != expect_head:
-        return {**out, "reason": f"branch moved: head is {head[:12]}, expected {expect_head}"}
+        return {**out, "ok": bool(skip_if_head_moved), "skipped": bool(skip_if_head_moved),
+                "reason": f"branch moved: head is {head[:12]}, expected {expect_head}"}
     base_tree = _git_commit_tree_sha(client, repo, head)
     tree = client.get(f"/repos/{repo}/git/trees/{base_tree}", params={"recursive": "1"})
     existing = None if tree.get("truncated") else {
@@ -3779,6 +3782,8 @@ def build_parser(argv: list[str] | None = None) -> GhOpsParser:
     p.add_argument("--delete", action="append", default=[], metavar="PATH",help="repository path to delete (repeatable)")
     p.add_argument("--message", required=True, help="commit message")
     p.add_argument("--expect-head", metavar="SHA", help="refuse unless the branch tip is exactly this full 40-hex SHA")
+    p.add_argument("--skip-if-head-moved", action="store_true",
+                   help="with --expect-head, report a moved branch as a successful skip")
     p.add_argument("--allow-default-branch", action="store_true",
                    help="permit writing directly to the repository's default branch")
     p.add_argument("--write", action="store_true",help="do it; without --write only a dry run is reported")
@@ -3927,8 +3932,8 @@ def run_command(args: argparse.Namespace, client: Client | None = None) -> dict:
             path, data = commit_file_spec(spec)
             files[path] = data
         return commit_files(args.repo, args.branch, files, args.message, deletes=tuple(args.delete),
-                            expect_head=args.expect_head, write=args.write,
-                            allow_default_branch=args.allow_default_branch, client=client)
+                            expect_head=args.expect_head, skip_if_head_moved=args.skip_if_head_moved,
+                            write=args.write, allow_default_branch=args.allow_default_branch, client=client)
     if command == "file-put":
         return file_put(args.repo, args.path, content=Path(args.from_path).read_bytes(), branch=args.branch,
                         message=args.message, write=args.write, allow_default_branch=args.allow_default_branch,

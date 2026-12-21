@@ -154,11 +154,27 @@ jobs:
         with:
           name: ${{ inputs.gif != '' && 'evidence-record' || inputs.artifact }}
           path: ${{ runner.temp }}/evidence
-      - name: 🎞️ Commit the renewed evidence
+      - name: 🎞️ Commit the renewed direct recording
+        if: ${{ inputs.gif != '' }}
         working-directory: ${{ runner.temp }}/evidence
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          FILES: ${{ inputs.gif != '' && format('{0}={0} {1}={1}', inputs.gif, inputs.receipt) || inputs.files }}
+          FILES: ${{ format('{0}={0} {1}={1}', inputs.gif, inputs.receipt) }}
           MESSAGE: ${{ inputs.message }}
           GH_OPS: ${{ github.workspace }}/.evidence-tools/tools/gh_ops.py
-        run: python3 -S "$GH_OPS" commit-files "$GITHUB_REPOSITORY" --branch "$GITHUB_REF_NAME" --files "$FILES" --message "$MESSAGE" --allow-default-branch --write
+        run: >-
+          python3 -S "$GH_OPS" --format json commit-files "$GITHUB_REPOSITORY"
+          --branch "$GITHUB_REF_NAME" --files "$FILES" --message "$MESSAGE"
+          --expect-head "$GITHUB_SHA" --skip-if-head-moved --allow-default-branch --write
+      - name: 📦 Commit the renewed artifact evidence
+        if: ${{ inputs.gif == '' }}
+        working-directory: ${{ runner.temp }}/evidence
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          FILES: ${{ inputs.files }}
+          MESSAGE: ${{ inputs.message }}
+          GH_OPS: ${{ github.workspace }}/.evidence-tools/tools/gh_ops.py
+        run: >-
+          python3 -S "$GH_OPS" --format json commit-files "$GITHUB_REPOSITORY"
+          --branch "$GITHUB_REF_NAME" --files "$FILES" --message "$MESSAGE"
+          --allow-default-branch --write

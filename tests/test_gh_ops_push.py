@@ -136,6 +136,10 @@ def test_refusals_and_failures_never_move_the_branch():
     assert not main["ok"] and "default branch" in main["reason"]
     moved = gh_ops_gh_ops_commit_files.commit_files(REPO, "b", {"a.txt": b"y"}, "m", expect_head="f" * 40, write=True, client=remote.client())
     assert not moved["ok"] and "branch moved" in moved["reason"]
+    skipped = gh_ops_gh_ops_commit_files.commit_files(
+        REPO, "b", {"a.txt": b"y"}, "m", expect_head="f" * 40,
+        skip_if_head_moved=True, write=True, client=remote.client())
+    assert skipped["ok"] and skipped["skipped"] and "branch moved" in skipped["reason"] and remote.head == start
     # Same leading digits, different commit: an exact match is required.
     near = gh_ops_gh_ops_commit_files.commit_files(REPO, "b", {"a.txt": b"y"}, "m", expect_head="c0" * 19 + "c1", write=True,
                                client=remote.client())
@@ -158,6 +162,7 @@ def test_refusals_and_failures_never_move_the_branch():
     {"files": {"../x": b""}}, {"files": {"/x": b""}}, {"files": {".git/config": b""}}, {"files": {"a\\b": b""}},
     {"files": {"a": b""}, "deletes": ("a",)}, {"files": {"a": "text"}},
     {"files": {f"f{i}": b"" for i in range(101)}}, {"expect_head": "zz"}, {"expect_head": "c0c0c0c"}, {"expect_head": "c0" * 21},
+    {"skip_if_head_moved": True},
 ])
 def test_validation(kwargs):
     args = {"branch": "b", "files": {"a.txt": b"x"}, "message": "m", **kwargs}

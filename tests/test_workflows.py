@@ -2293,6 +2293,23 @@ def test_reusable_evidence_commit_writes_only_through_gh_ops_on_the_default_bran
     tools = job["steps"][0]["with"]
     assert tools["ref"] == "${{ job.workflow_sha }}" and tools["persist-credentials"] is False
     assert set(tools["sparse-checkout"].split()) == {"tools/gh_ops.py", "vendor/cli_args.py", "vendor/gh_identity.py"}
-    assert "format('{0}={0} {1}={1}', inputs.gif, inputs.receipt)" in job["steps"][-1]["env"]["FILES"]
-    run = job["steps"][-1]["run"]
-    assert "commit-files" in run and "--allow-default-branch --write" in run and "git push" not in run
+    direct, artifact = job["steps"][-2:]
+    assert "format('{0}={0} {1}={1}', inputs.gif, inputs.receipt)" in direct["env"]["FILES"]
+    for writer in (direct, artifact):
+        run = writer["run"]
+        assert "commit-files" in run and "--allow-default-branch --write" in run and "git push" not in run
+
+def test_reusable_evidence_commit_guards_only_direct_recording():
+    workflow = ROOT / ".github/workflows/reusable-evidence-commit.yml"
+    steps = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]["commit"]["steps"]
+    direct, artifact = steps[-2:]
+    assert direct["if"] == "${{ inputs.gif != '' }}"
+    assert direct["env"]["FILES"] == "${{ format('{0}={0} {1}={1}', inputs.gif, inputs.receipt) }}"
+    assert "--expect-head \"$GITHUB_SHA\"" in direct["run"]
+    assert "--skip-if-head-moved" in direct["run"]
+    assert artifact["if"] == "${{ inputs.gif == '' }}"
+    assert artifact["env"]["FILES"] == "${{ inputs.files }}"
+    assert "--expect-head" not in artifact["run"] and "--skip-if-head-moved" not in artifact["run"]
+    for step in (direct, artifact):
+        assert step["run"].startswith('python3 -S "$GH_OPS" --format json commit-files ')
+        assert "--allow-default-branch --write" in step["run"]
