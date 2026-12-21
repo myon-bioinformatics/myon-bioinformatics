@@ -41,6 +41,8 @@ runs:
       with:
         path: ${{ steps.browser.outputs.path }}
         key: ${{ steps.browser.outputs.key }}
+        restore-keys: |
+          ${{ steps.browser.outputs.restore-prefix }}
     - name: Prepare Chromium and report setup times
       shell: bash
       env:
