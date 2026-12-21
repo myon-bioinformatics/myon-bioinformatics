@@ -333,27 +333,36 @@ def _timed_repository(timings, section, name, observe):
         timings.record_repository(section, name, clock() - start)
 
 
-def audit(repos=None, *, records_path=None, previous=None, ignored_checks=IGNORED_CHECKS, with_conventions=True, strict=False, dependency_path=None, timings=None):
-    """Cross-repository audit snapshot: every open PR and Issue with CI, dependencies, conflicts, user records and naming drift."""
+def audit(repos=None, *, records_path=None, previous=None, ignored_checks=IGNORED_CHECKS, with_conventions=True, strict=False, dependency_path=None, timings=None, map_repositories=map):
+    """Cross-repository audit snapshot; the optional ordered map is for independent read-only repository observations.
+
+    Provider-tip observations remain serial: their first successful result is shared in input order.
+    """
     names = list(repos) if repos else organization_repositories()
     records, errors, truncated, findings = [], [], [], []
-    for name in names:
+    def observe(name):
+        rows, found = [], []
+        partial = tree_partial = False
+        error = None
         try:
             rows, partial = _timed_repository(
                 timings, "audit_repository", name,
-                lambda name=name: audit_repository(name, ignored_checks, strict=True) if strict else audit_repository(name, ignored_checks))
-            records.extend(rows)
-            if partial:
-                truncated.append(name)
+                lambda: audit_repository(name, ignored_checks, strict=True) if strict else audit_repository(name, ignored_checks))
             if with_conventions:
-                found, _truncated_tree = _timed_repository(
-                    timings, "conventions_repository", name,
-                    lambda name=name: conventions_repository(name))
-                findings.extend(found)
-                if _truncated_tree and name not in truncated:
-                    truncated.append(name)
+                found, tree_partial = _timed_repository(
+                    timings, "conventions_repository", name, lambda: conventions_repository(name))
         except (ValueError, KeyError, RuntimeError, OSError) as exc:
-            errors.append({"repository": name, "error": type(exc).__name__, "detail": _detail(exc)})
+            error = {"repository": name, "error": type(exc).__name__, "detail": _detail(exc)}
+        # Preserve earlier successful rows even when conventions fails.
+        return name, rows, found, partial or tree_partial, error
+
+    for name, rows, found, partial, error in map_repositories(observe, names):
+        records.extend(rows)
+        findings.extend(found)
+        if partial:
+            truncated.append(name)
+        if error is not None:
+            errors.append(error)
     link_dependencies(records)
     config = json.loads(Path(dependency_path).read_text(encoding="utf-8")) if dependency_path and Path(dependency_path).is_file() else {}
     if not isinstance(config, dict):
