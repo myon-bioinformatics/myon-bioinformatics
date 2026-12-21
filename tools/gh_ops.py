@@ -22,6 +22,7 @@ is a thin adapter over them::
     python -S tools/gh_ops.py pr-retarget OWNER/REPO 71 --base main --write --allow-compare-failure
     python -S tools/gh_ops.py file-put OWNER/REPO docs/x.md --from x.md --branch docs --message "add x" --write
     python -S tools/gh_ops.py commit-files OWNER/REPO --branch docs --file a.md --file b.py=/tmp/b.py --delete old.md --message "m"
+    python -S tools/gh_ops.py commit-files OWNER/REPO --branch main --file docs/demo.gif='out/demo-*.gif' --allow-default-branch --message "m" --write
     python -S tools/gh_ops.py git-commit --message-file msg.txt a.py --write
     python -S tools/gh_ops.py git-commit --message-file msg.txt a.py --write --push
     python -S tools/gh_ops.py subtree-push --prefix pythdragoras --remote https://github.com/OWNER/CHILD --branch sync/x
@@ -39,7 +40,7 @@ on stdout for exit 2. Without it, errors stay on stderr and stdout stays empty.
 """
 from __future__ import annotations
 
-import argparse, base64, contextlib, difflib, fnmatch, json, os, re, runpy, signal, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
+import argparse, base64, contextlib, difflib, fnmatch, glob, json, os, re, runpy, signal, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
 from dataclasses import dataclass, field; from datetime import datetime, timezone; from pathlib import Path; from typing import Any, Callable, Mapping, Optional
 
 def _adjacent(name: str) -> Path:
@@ -1855,6 +1856,18 @@ def _stdin_commit_files(stream) -> dict[str, bytes | _BlobRef]:
         files[path] = data
     return files
 
+
+def commit_file_spec(spec: str) -> tuple[str, bytes]:
+    """``PATH[=LOCAL]`` -> (repository path, bytes). LOCAL may be a glob (``*``, ``?``, ``[``): its last match in
+    name order is read, so a run's newest UTC-stamped recording renews one fixed repository path."""
+    path, _, local = spec.partition("=")
+    local = local or path
+    if any(ch in local for ch in "*?["):
+        matches = sorted(glob.glob(local))
+        if not matches:
+            raise GhOpsError(f"{path}: no file matches {local}")
+        local = matches[-1]
+    return path, Path(local).read_bytes()
 
 def commit_files(repo: str, branch: str, files: dict, message: str, *, deletes: tuple[str, ...] = (),
                  expect_head: str | None = None, write: bool = False, allow_default_branch: bool = False,
@@ -3760,7 +3773,7 @@ def build_parser(argv: list[str] | None = None) -> GhOpsParser:
     inputs = p.add_mutually_exclusive_group()
     inputs.add_argument("--stdin-json", action="store_true", help="read an array of path/encoding/content records from stdin")
     inputs.add_argument("--file", action="append", default=[], metavar="PATH[=LOCAL]",
-                   help="repository path, optionally =local file to read (default: the same path)")
+                   help="repository path, optionally =local file to read (default: the same path); a glob LOCAL reads its last match in name order")
     p.add_argument("--delete", action="append", default=[], metavar="PATH",help="repository path to delete (repeatable)")
     p.add_argument("--message", required=True, help="commit message")
     p.add_argument("--expect-head", metavar="SHA", help="refuse unless the branch tip is exactly this full 40-hex SHA")
@@ -3909,8 +3922,8 @@ def run_command(args: argparse.Namespace, client: Client | None = None) -> dict:
     if command == "commit-files":
         files = _stdin_commit_files(sys.stdin.buffer) if args.stdin_json else {}
         for spec in args.file:
-            path, _, local = spec.partition("=")
-            files[path] = Path(local or path).read_bytes()
+            path, data = commit_file_spec(spec)
+            files[path] = data
         return commit_files(args.repo, args.branch, files, args.message, deletes=tuple(args.delete),
                             expect_head=args.expect_head, write=args.write,
                             allow_default_branch=args.allow_default_branch, client=client)
