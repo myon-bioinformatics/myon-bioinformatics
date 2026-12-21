@@ -3006,6 +3006,60 @@
           }
         }
       }
+    },
+    {
+      "sha": "04f48ea2a80a28c1c0a0bb8439be3ce3a2d7e183",
+      "command": "Portfolio / PSWB Gradio / BrowserTestKit real integration (Python 3.12)",
+      "result": "4 passed, 14 subtests passed (67.18 s, CI log); real Chromium/Gradio/Portfolio operations. 3.15 Gradio lane skipped by design. Exact attempt unavailable in this observation.",
+      "facts": [
+        "2026-12-21 JST follow-up audit. Canonical package integration push run 50806300113; Python 3.12 job https://github.com/myon-bioinformatics/Aoi/actions/runs/50806300113/job/156792815896. Run and artifact metadata identify Aoi main 04f48ea2a80a28c1c0a0bb8439be3ce3a2d7e183. Connector does not expose attempt; do not infer it.",
+        "Actual checkout logs: Portfolio 2bd4e601deac54caf0bc43055b6f43607aa01b2f, PSWB a0fc7424594b2e9cdc4e5b0a2c4315779ddcef29, BrowserTestKit 8768bd7aef9e75c246c6adba48659c499845e240. These are the tested pins, not a claim of latest provider main.",
+        "Actual pytest log: test_manuscript_and_editor, test_preview_startup_under_script_delay_failure_and_reload, test_provider_editor_and_chart_operations, test_saved_code_fragments all passed; generated native JUnit; 4 passed, 14 subtests passed in 67.18 s. Python 3.15 job https://github.com/myon-bioinformatics/Aoi/actions/runs/50806300113/job/156792815459 skips the Gradio steps; not a Gradio pass.",
+        "Artifact https://github.com/myon-bioinformatics/Aoi/actions/runs/50806300113/artifacts/17438988949; 38696 bytes, not expired at observation, expires 2027-01-04T13:03:17Z. Upload log and GitHub artifact metadata agree on digest cc37eb420368c5e2e6ad847356c4f4c780cc519f539c3bc74c2b60d588de8b9e. No fresh original ZIP download or rehash in this follow-up.",
+        "Prior audit reported 7/7 saved DOM / visible text / BTK extracted matches, six operation images, 67.186 s JUnit time and independent ZIP hash/CRC match for this artifact. These are prior observations, not newly reproduced here.",
+        "Migration history: https://github.com/myon-bioinformatics/Aoi/issues/533#issuecomment-7912258444 records the verified d361c9316a31bbd686ce810926624c252c3164db candidate and PSWB deletion. No new Gradio implementation or duplicate test is needed. Pylab-specific opt-in and C004 full physical frame verification are separate scopes."
+      ],
+      "source": "https://github.com/myon-bioinformatics/Aoi/blob/04f48ea2a80a28c1c0a0bb8439be3ce3a2d7e183/tests/test_portfolio_gradio.py",
+      "receipt": {
+        "run_id": 50806300113,
+        "attempt": null,
+        "artifact_run_id": 50806300113,
+        "artifact_attempt": null,
+        "scope": "Canonical package integration / Portfolio Gradio actual operations / Python 3.12",
+        "artifact_scope": null,
+        "artifact_source_sha": "04f48ea2a80a28c1c0a0bb8439be3ce3a2d7e183",
+        "artifact_sha256": "cc37eb420368c5e2e6ad847356c4f4c780cc519f539c3bc74c2b60d588de8b9e",
+        "checks": {
+          "source_sha": {
+            "status": "pass",
+            "detail": "Run queried by exact SHA, artifact workflow_run head SHA agrees, all three provider checkouts verified in job log."
+          },
+          "scope": {
+            "status": "pass",
+            "detail": "Actual Python 3.12 Gradio/Chromium/Portfolio step and artifact upload succeeded; 3.15 Gradio steps skipped by design."
+          },
+          "regression": {
+            "status": "pass",
+            "detail": "Actual log lists all four named tests and 14 passing subtests; JUnit generated."
+          },
+          "negative": {
+            "status": "pass",
+            "detail": "Actual named startup delay/failure/reload test passed; this is not universal malformed input coverage."
+          },
+          "artifact_hash": {
+            "status": "unknown",
+            "detail": "Upload and artifact metadata digests agree; previous audit reported independent verification; original bytes not re-fetched here."
+          },
+          "frames": {
+            "status": "unknown",
+            "detail": "Actual UI operations passed; this is not an all-physical-frame C004 check."
+          },
+          "run_relation": {
+            "status": "unknown",
+            "detail": "Exact run attempt not exposed; no inference."
+          }
+        }
+      }
     }
   ]
 }
