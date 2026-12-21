@@ -40,6 +40,11 @@ on:
         required: false
         type: string
         default: ""
+      node:
+        description: "With gif: optional Node version set up before prepare, for callers whose served pages run Node (for example 26.15.1)"
+        required: false
+        type: string
+        default: ""
       message:
         description: "Commit message"
         required: false
@@ -63,6 +68,10 @@ jobs:
         with:
           version: "latest"
           python-version: "3.15"
+      - if: inputs.node != ''
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ inputs.node }}
       - name: Check out the canonical font list
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
