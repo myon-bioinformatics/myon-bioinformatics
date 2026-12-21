@@ -353,7 +353,7 @@ merge commitが完全一致する場合だけ記録する。CI成功はrequired 
 
 依存・統合順序は `index.html#dependencies` に統一し、別の依存表を生成しません。作業状態は調査中・着手中・完了・保留・ブロッカーに統一し、既存の保存値は読込時に移行します。GitHubのopen/closedとは別です。
 
-PSWB #134へ5状態の手順カードとフィルタを還元しました。採用先のvendor pin更新はPSWBのmain統合後に行います。証跡ビューはレビューSHA/run/attempt/job、運用ガイドは実行手順を扱うため、現段階では役割の異なる画面として維持します。監査のPR一覧・依存計算の複製は追加しません。
+PSWB #ーはレビューSHA/run/attempt/job、運用ガイドは実行手順を扱うため、現段階では役割の異なる画面として維持します。監査のPR一覧・依存計算の複製は追加しません。
 
 ## PSWB 運用部品
 
@@ -498,7 +498,7 @@ Nodeから呼ぶ場合は OnTautoLogy の `vendor/py_launch.cjs`（親の起動�
 ~~~toon integration-evidence
 schema: integration-evidence/1
 reports:
-  Aoi[40]:
+  Aoi[44]:
     - sha: e564b04d0741051bbb886822165ef371a7b42d1c
       command: C004 vacuum real integration (Python 3.12) / verify-c004
       result: "Producer verified 12 required cases; 16 passed, 102 subtests passed. Historical Aoi main SHA; not the currently observed main."
@@ -550,7 +550,7 @@ reports:
           frames: pass,"All recorded stride-one frames, graph nodes and embedded HTML observation arrays matched; no claim of actual browser playback."
           run_relation: pass,Saved-run replay and different-run negative are required and passed.
           c004_same: pass,Saved same-run proposition replay preserves original verdict bytes; energy-decrease proposition is asserted in the real pipeline.
-          c004_other: pass,"Identical observations from distinct runs yield reason different_run, verdict null and observation null."
+          c004_other: paervations from distinct runs yield reason different_run, verdict null and observation null."
           artifact_hash: pass,"Downloaded original ZIP; independently recomputed SHA-256 equals published digest, CRC valid, all 92 indexed file lengths and digests match (12 indexes)."
           failure_evidence: unknown,Successful producer run retained original receipts and negative-case diagnostics; actual failing CI attempt and retry retention not observed.
     - sha: 29c7e1d5c7b711fd344a75351592f8baebcbc026
@@ -1584,4 +1584,107 @@ reports:
           artifact_hash: unknown,Upload and artifact metadata digests agree; previous audit reported independent verification; original bytes not re-fetched here.
           frames: unknown,Actual UI operations passed; this is not an all-physical-frame C004 check.
           run_relation: unknown,Exact run attempt not exposed; no inference.
+    - sha: 8fec4c540b39d37451678989ce55d06e1770a490
+      command: C004 vacuum real integration (Python 3.12) / verify-c004
+      result: "40 passed, 102 subtests passed (21.77 s, CI log); producer verified 12 required cases at exact archived Aoi checkout. Not new independent artifact-byte verification."
+      facts[4]: "Observed 2026-12-21 JST; C004 verifier printed exact checkout 8fec4c540b39d37451678989ce55d06e1770a490, tree c4de627b645cf923c27f9d62b77400e7b220de60. Push run 50816190896 attempt 1.","Job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50816190896/job/156826868040; original receipt: https://github.com/myon-bioinformatics/Aoi/actions/runs/50816190896/artifacts/17443909109; native JUnit: https://github.com/myon-bioinformatics/Aoi/actions/runs/50816190896/artifacts/17443628096.","Job checkout log: SSIS e71fc7506631bf181becf34860696d68b15474ed; FFSS ca28ee39e8a4266358d288bee63e90f4aab74b60; OnTautoLogy eebe80c31750f3d08feb7cf4b9fccc55fb595c10; TalkCompress 1c2428305a28609f58d61405929bc64d9412e634. No claim for newer provider revisions.","Producer verification, upload and artifact metadata agree on SHA/run; digest in job upload agrees with API. Original ZIP/JUnit bytes not retrieved, scope label not independently extracted. Source test runtime is not a parallel/reuse benchmark; all-process peak RSS/estimated J not measured."
+      source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/50816190896/attempts/1"
+      receipt:
+        run_id: 50816190896
+        attempt: 1
+        artifact_run_id: 50816190896
+        artifact_attempt: 1
+        scope: C004 vacuum real integration (Python 3.12)
+        artifact_scope: null
+        artifact_source_sha: 8fec4c540b39d37451678989ce55d06e1770a490
+        artifact_sha256: 1f11057a729f92dfd990ba94061d1050e960a7e8de003501ca6e591c7cb26e31
+        checks[12:]{status,detail}:
+          source_sha: pass,Exact producer verifier commit/tree and artifact API event head agree; archival internal content was not re-read.
+          artifact_hash: unknown,Upload digest equals artifact API digest; ZIP bytes not downloaded or rehashed.
+          scope: pass,Dedicated real offline C004 and required-case verification steps passed; exact job and attempt recorded.
+          regression: pass,"CI log: 40 passed, 102 subtests passed; producer gate verified all 12 required cases, none skipped."
+          analysis: pass,Producer verified required named recorded-pair SSIS independent-reference test; archived numerical values were not independently recomputed in this audit.
+          negative: pass,Producer verified named bad PDB/forcefield and tampered-receipt rejection cases; not general malformed-input coverage.
+          compression: pass,Producer verified required TalkCompress proposition round-trip case; archive bytes and compression before/after not independently measured.
+          frames: unknown,Producer verified recorded-pair and Etch handoff cases; full DRAW/BTK browser/ASCII frame replay was not observed.
+          run_relation: pass,Producer verified saved-run reuse and identical rerun unknown case; this is not evidence for arbitrary mixed attempts.
+          c004_same: pass,Producer verified pipeline and saved-run cases in required-case gate.
+          c004_other: pass,Producer verified identical-rerun-unknown case in required-case gate.
+          failure_evidence: unknown,Actual failed C004 attempt and mixed retry retention not observed.
+    - sha: 8fec4c540b39d37451678989ce55d06e1770a490
+      command: C004 vacuum real integration (Python 3.15) / verify-c004
+      result: "40 passed, 102 subtests passed (20.37 s, CI log); producer verified 12 required cases at exact archived Aoi checkout. Not new independent artifact-byte verification."
+      facts[4]: "Observed 2026-12-21 JST; C004 verifier printed exact checkout 8fec4c540b39d37451678989ce55d06e1770a490, tree c4de627b645cf923c27f9d62b77400e7b220de60. Push run 50816190896 attempt 1.","Job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50816190896/job/156826867733; original receipt: https://github.com/myon-bioinformatics/Aoi/actions/runs/50816190896/artifacts/17443971838; native JUnit: https://github.com/myon-bioinformatics/Aoi/actions/runs/50816190896/artifacts/17443228473.","Job checkout log: SSIS e71fc7506631bf181becf34860696d68b15474ed; FFSS ca28ee39e8a4266358d288bee63e90f4aab74b60; OnTautoLogy eebe80c31750f3d08feb7cf4b9fccc55fb595c10; TalkCompress 1c2428305a28609f58d61405929bc64d9412e634. No claim for newer provider revisions.","Producer verification, upload and artifact metadata agree on SHA/run; digest in job upload agrees with API. Original ZIP/JUnit bytes not retrieved, scope label not independently extracted. Source test runtime is not a parallel/reuse benchmark; all-process peak RSS/estimated J not measured."
+      source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/50816190896/attempts/1"
+      receipt:
+        run_id: 50816190896
+        attempt: 1
+        artifact_run_id: 50816190896
+        artifact_attempt: 1
+        scope: C004 vacuum real integration (Python 3.15)
+        artifact_scope: null
+        artifact_source_sha: 8fec4c540b39d37451678989ce55d06e1770a490
+        artifact_sha256: 4a130527af50023f6ead6d49c370f51bc8682d9f92270aba572a5cfb00cc7fa0
+        checks[12:]{status,detail}:
+          source_sha: pass,Exact producer verifier commit/tree and artifact API event head agree; archival internal content was not re-read.
+          artifact_hash: unknown,Upload digest equals artifact API digest; ZIP bytes not downloaded or rehashed.
+          scope: pass,Dedicated real offline C004 and required-case verification steps passed; exact job and attempt recorded.
+          regression: pass,"CI log: 40 passed, 102 subtests passed; producer gate verified all 12 required cases, none skipped."
+          analysis: pass,Producer verified required named recorded-pair SSIS independent-reference test; archived numerical values were not independently recomputed in this audit.
+          negative: pass,Producer verified named bad PDB/forcefield and tampered-receipt rejection cases; not general malformed-input coverage.
+          compression: pass,Producer verified required TalkCompress proposition round-trip case; archive bytes and compression before/after not independently measured.
+          frames: unknown,Producer verified recorded-pair and Etch handoff cases; full DRAW/BTK browser/ASCII frame replay was not observed.
+          run_relation: pass,Producer verified saved-run reuse and identical rerun unknown case; this is not evidence for arbitrary mixed attempts.
+          c004_same: pass,Producer verified pipeline and saved-run cases in required-case gate.
+          c004_other: pass,Producer verified identical-rerun-unknown case in required-case gate.
+          failure_evidence: unknown,Actual failed C004 attempt and mixed retry retention not observed.
+    - sha: 8fec4c540b39d37451678989ce55d06e1770a490
+      command: Portfolio / PSWB Gradio / BrowserTestKit real integration (Python 3.12)
+      result: "4 passed, 14 subtests passed in 80.39 s (actual CI log); Chromium/Gradio/Portfolio operations. The Python 3.15 Gradio lane was skipped by design."
+      facts[4]: Observation 2026-12-21 JST; run 50816190233 attempt 1 at exact push head 8fec4c540b39d37451678989ce55d06e1770a490.,"Job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50816190233/job/156826671711; artifact: https://github.com/myon-bioinformatics/Aoi/actions/runs/50816190233/artifacts/17443309758.","Reviewed checkouts in job log: Portfolio 2bd4e601deac54caf0bc43055b6f43607aa01b2f; PSWB a0fc7424594b2e9cdc4e5b0a2c4315779ddcef29; BrowserTestKit 8768bd7aef9e75c246c6adba48659c499845e240.","Actual tests: manuscript/editor; preview startup under script delay/failure/reload; provider editor/chart operations; saved code fragments. Artifact upload digest equals API digest; original archive not downloaded. This is not full physical-frame replay or performance comparison."
+      source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/50816190233/attempts/1"
+      receipt:
+        run_id: 50816190233
+        attempt: 1
+        artifact_run_id: 50816190233
+        artifact_attempt: null
+        scope: Canonical package integration / Portfolio Gradio actual operations / Python 3.12
+        artifact_scope: null
+        artifact_source_sha: 8fec4c540b39d37451678989ce55d06e1770a490
+        artifact_sha256: 72dcfad2884a318584792ed6591c17189e461fb7993f22f0ba1fa79af6f9b85c
+        checks[7:]{status,detail}:
+          source_sha: pass,Exact workflow head and artifact metadata agree; all three provider checkouts printed in CI log.
+          scope: pass,Python 3.12 actual operations step and artifact upload passed; 3.15 Gradio deliberately skipped.
+          regression: pass,Four named tests and 14 subtests passed in job log.
+          negative: pass,Startup script delay/failure/reload regression passed; not universal malformed-input coverage.
+          artifact_hash: unknown,Upload and API digests agree; original archive bytes not downloaded.
+          run_relation: unknown,Workflow attempt is 1; artifact attempt not independently encoded or recovered.
+          frames: unknown,"Actual BTK/Chromium UI operations passed, not a complete DRAW physical-frame replay."
+    - sha: 3de454429de6c59cad61a0101957047012f51095
+      command: follow-main / candidate full pytest (Python 3.15)
+      result: "2939 passed, 33 skipped, 829 subtests passed, 6 warnings in 109.57 s (CI log); 12 C004 required cases verified at prepared candidate SHA. Candidate was observed as Aoi main after the scheduled run; workflow event/metadata SHA is older base."
+      facts[5]: "Observation 2026-12-21 JST. Prepared SHA 3de454429de6c59cad61a0101957047012f51095; C004 verifier printed same candidate/tree 7facf8d94a6ae2ab1398949c9f1aacf20f1a7199. Workflow event SHA 8fec4c540b39d37451678989ce55d06e1770a490, so this is not an exact-head push CI receipt.","Run 50821494860 attempt 1, successful follow-main job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50821494860/job/156845082621; evidence: https://github.com/myon-bioinformatics/Aoi/actions/runs/50821494860/artifacts/17445089591; native JUnit: https://github.com/myon-bioinformatics/Aoi/actions/runs/50821494860/artifacts/17445209596.",Candidate test and C004 producer gate actually ran; 33 skips are not passes. Uploaded archive digests equal API digests; API artifact head is event base. Internal archive candidate/source/run/attempt and scope not recovered independently.,"TalkCompress existing evidence-packet measurement (job log): 29,644 B raw / 3,402 B zlib and 19,399 B raw / 2,618 B zlib, both status no_saving, no packet selected, roundtrip_verified null. These are separate follow-main evidence packets, not C004 proposition compression metrics.","No candidate Python 3.12 dedicated push run observed; no independent artifact bytes, full DRAW/BTK replay, actual failed attempt, aggregate RAM, estimated energy or matched serial/xdist/NagoyAction benchmark at this candidate."
+      source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/50821494860/attempts/1"
+      receipt:
+        run_id: 50821494860
+        attempt: 1
+        artifact_run_id: 50821494860
+        artifact_attempt: null
+        scope: follow-main / candidate full pytest (Python 3.15)
+        artifact_scope: null
+        artifact_source_sha: null
+        artifact_sha256: 9ff3e4d4526415a88973f10de3e925729fcfb5908a8f2616be6b4d04fd3a2ef1
+        checks[12:]{status,detail}:
+          source_sha: unknown,"Producer prepared SHA and C004 verifier SHA agree with candidate; archive API event head is older base, internal artifact source not fetched."
+          scope: pass,"Candidate check, full pytest and C004 verifier ran successfully; candidate Python 3.12 not observed."
+          regression: pass,"CI log reports 2939 passed, 829 passing subtests and 33 skipped; 12 required C004 cases verified."
+          artifact_hash: unknown,Upload digest agrees with API; archive bytes and native JUnit not independently rehashed.
+          run_relation: unknown,Run is known but artifact attempt/internal source not independently recovered.
+          analysis: unknown,12 required producer cases verified; independent numeric archive comparison not run.
+          negative: unknown,Producer gate passed; specific negative-test records not independently inspected.
+          compression: unknown,Evidence packet no_saving; roundtrip_verified null on those packets; C004 proposition bytes not inspected.
+          frames: unknown,Full DRAW/BTK frame replay not independently observed.
+          c004_same: unknown,Producer required-case gate passed; archived same-run proposition not inspected.
+          c004_other: unknown,Producer required-case gate passed; archived different-run result not inspected.
+          failure_evidence: unknown,Actual failed attempt/retry retention not observed.
 ~~~
