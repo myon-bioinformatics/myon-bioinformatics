@@ -213,7 +213,8 @@ CLIの終了コードは、確認済みの不整合なし・全Artifact検査済
 ## 週次記録と手入力
 
 サイドナビの「週次計測台帳」は、[`site/nano-environment-benchmarks.md`](../site/nano-environment-benchmarks.md) を
-固定した Markdown プロジェクトの `markdown_to_html()` で変換して公開します。
+固定した Markdown プロジェクトの `markdown_to_html(heading_ids=True)` で変換して公開します。
+同じ原稿から `table_of_contents()` で週次の見出しへ移動する目次を生成します。別の目次原稿・HTMLページは管理しません。
 件数・容量・セットアップ時間の前後値、比較条件、未計測・悪化、公開 PR とログの出典を掲載します。
 数値の3列は表示側で右揃えにし、広い表は既存のスクロール操作を使います。
 更新する場合は公開証跡を確認した行を Markdown に追記すると、main の次回 Pages ビルドで反映されます。

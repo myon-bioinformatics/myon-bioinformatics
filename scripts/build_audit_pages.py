@@ -240,15 +240,19 @@ def publish_brand_assets(stage, source_root):
 
 
 def publish_benchmark_ledger(stage, source, ui):
-    markdown_to_html = load_cli_args().load_vendored("myon_bioinformatics_markdown", ROOT / "vendor/markdown.py").markdown_to_html
-
-    content = markdown_to_html(source.read_text(encoding='utf-8'))
+    markdown = load_cli_args().load_vendored("myon_bioinformatics_markdown", ROOT / "vendor/markdown.py")
+    manuscript = source.read_text(encoding='utf-8')
+    content = markdown.markdown_to_html(manuscript, heading_ids=True)
+    toc = markdown.table_of_contents(manuscript, min_level=2, max_level=2)
+    contents = markdown.markdown_to_html(toc) if toc else ""
     content = re.sub(
         r'<table>.*?</table>',
         lambda match: ui.scroll_html(match[0], label='週次計測', kind='table'),
         content, flags=re.DOTALL,
     )
     nav = f'<p><a href="{source.name}" download>📝 Markdown原本</a></p>'           # (the way to the other pages is the site's header and 🚪)
+    if contents:
+        nav += f'<nav aria-label="台帳の目次">{contents}</nav>'
     page = ui.render_document(trusted_html=f'<main class="ui-page ui-elements">{nav}{content}</main><script type="module" src="pswb-scroll.js"></script>',
                               title='依存削減・環境軽量化の週次計測台帳', theme=THEME,
                               css=ui.core_css(THEME) + ui.css_source('scroll.css') + '.ui-elements table{min-width:1216px}')   # 9 columns: scroll sideways, not squeezed
@@ -558,8 +562,10 @@ def _build(out, *, repos, previous, previous_history, source_root, fleet,
             # Each repository is an independent read of its own default branch: observe them
             # side by side (bounded, input order kept) and keep the serial contract per
             # repository: an expected failure is that repository's UNKNOWN row.
+            open_prs = Counter(r['repository'] for r in snapshot['records'] if r['kind'] == 'pr')
+
             def observe(name):
-                count = sum(r['kind'] == 'pr' and r['repository'] == name for r in snapshot['records'])
+                count = open_prs[name]
                 start = timings.clock()
                 try:
                     row = ci.integration_status(name, count)
