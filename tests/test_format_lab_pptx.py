@@ -61,7 +61,7 @@ class PptxBenchmarkTests(unittest.TestCase):
                 (Path(command[-2]) / "slides.pdf").write_bytes(b"generated PDF")
             else:
                 for number in pages:
-                    Path(f"{command[-1]}-{number}.png").write_bytes(pswb.photo_png(64, 64, bytes((number * 64, 128, 192, 255)) * 4096))
+                    Path(f"{command[-1]}-{number}.png").write_bytes(pswb.studio_png_encode(64, 64, bytes((number * 64, 128, 192, 255)) * 4096))
             return subprocess.CompletedProcess(command, 0)
 
         with patch.object(bench.subprocess, "run", side_effect=run):
