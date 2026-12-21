@@ -2632,6 +2632,232 @@
           }
         }
       }
+    },
+    {
+      "sha": "f27459c61070c69f4aa3088e4f746f461343c8bd",
+      "command": "C003 four-factor performance / CPython 3.12.16",
+      "result": "18/18 trials, 54 passing named JUnit cases, all 123-proposition outputs equal. Serial reuse fastest (1.826 s vs 4.726 s); historical PR checkout, not current Aoi main or whole CI.",
+      "facts": [
+        "Source: https://github.com/myon-bioinformatics/Aoi/blob/bc9a842c6a330b738a7997a49269e79d2f0b997f/docs/evidence/c003-performance-20261221.md",
+        "Raw JSONL: https://github.com/myon-bioinformatics/Aoi/blob/bc9a842c6a330b738a7997a49269e79d2f0b997f/docs/evidence/c003-performance-20261221-3.12.jsonl",
+        "Heavy job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50640905066/job/156260763078",
+        "Artifact: https://github.com/myon-bioinformatics/Aoi/actions/runs/50640905066/artifacts/17371464984",
+        "Actual PR merge checkout f27459c61070c69f4aa3088e4f746f461343c8bd; artifact metadata head is e76b5cc0cc3b6f34dd29a25366f7bda574cf9716; provider documents identical tree. Measurement run overall did not pass (unrelated temporary workflow-step count guard); cleanup merge bc9a842c6a330b738a7997a49269e79d2f0b997f post-merge CI succeeded.",
+        "All 18 trials share output digest 0fb606c7554d64784f26bb6117afea8f51d0ca7acda9e011dccdad1b0a45b332; exact medians independently recomputed from committed rows. 2205/2212 RSS snapshots complete; incomplete snapshots excluded. Source report compared 40 JSONL rows to job log.",
+        "Artifact metadata SHA-256 sha256:02a469ce617f16b37a2b449a6304c158d47c17675b212f9806ff8c2a63a67c5d; archive not independently rehashed in this parent update. Producer did compare downloaded artifact records to job log; raw numeric evidence preserved in Aoi.",
+        "NagoyAction API execute_dependencies; serial evaluates 3→1, parallel worker-local reuse 3→2. RSS is sampled sum of concurrently visible command tree with shared pages counted per process; observer excluded. Energy is CPU-based estimate, not measured power. No fleet-wide or full CI performance claim."
+      ],
+      "source": "https://github.com/myon-bioinformatics/Aoi/actions/runs/50640905066/attempts/1",
+      "receipt": {
+        "run_id": 50640905066,
+        "attempt": 1,
+        "artifact_run_id": 50640905066,
+        "artifact_attempt": 1,
+        "scope": "C003 performance, 3 named read-only pytest cases, Python 3.12 and 3.15, six conditions × three repetitions per version (heavy job)",
+        "artifact_scope": "C003 performance, 3 named read-only pytest cases, Python 3.12 and 3.15, six conditions × three repetitions per version (heavy job)",
+        "artifact_source_sha": "f27459c61070c69f4aa3088e4f746f461343c8bd",
+        "artifact_sha256": "02a469ce617f16b37a2b449a6304c158d47c17675b212f9806ff8c2a63a67c5d",
+        "checks": {
+          "source_sha": {
+            "status": "pass",
+            "detail": "Committed source context and exact historical merge SHA; provider reports the same measurement-head tree; not current main."
+          },
+          "artifact_hash": {
+            "status": "unknown",
+            "detail": "GitHub archive digest metadata observed; ZIP not independently rehashed here. Provider matched downloaded records to log."
+          },
+          "scope": {
+            "status": "pass",
+            "detail": "18 trials, six lanes × three repeats in this Python version, three exact named JUnit cases per trial."
+          },
+          "regression": {
+            "status": "pass",
+            "detail": "54 passing JUnit cases and full 123-proposition digest identical; this is not the overall CI conclusion."
+          }
+        },
+        "performance": {
+          "workload": "Aoi C003: same three read-only proposition tests; same 123-proposition output digest",
+          "environment": "CPython 3.12.16; Ubuntu 26.04, 4 usable vCPUs, pytest 9.1.1, xdist 3.9.0, 2 workers, thread limits 1; cache/autoload disabled; n=3 medians per lane; NagoyAction execute_dependencies; actual checkout f27459c61070c69f4aa3088e4f746f461343c8bd",
+          "skip_condition": "Reuse one module-scoped evaluation per worker for identical immutable inputs; no test is skipped.",
+          "rss_method": "Median of each trial sampled simultaneous command+descendant RSS sum peak; 20 ms requested sleep; 2205/2212 complete snapshots; shared pages per-process, observer excluded; transient peaks may be missed.",
+          "energy_method": "NagoyAction ci_energy_estimate: 4.26 J per waited-child CPU core-second; not measured power or whole-runner CPU.",
+          "lanes": [
+            {
+              "executor": "serial",
+              "skip": false,
+              "workers": 1,
+              "wall_seconds": 4.725739011999991,
+              "peak_tree_rss_bytes": 475095040,
+              "estimated_energy_j": 20.406179579999996,
+              "result_match": "pass",
+              "detail": "3 repetitions; median CPU 4.790183 core-s; 3 evaluations; 1 sampled peak processes; identical JUnit/output; https://github.com/myon-bioinformatics/Aoi/blob/bc9a842c6a330b738a7997a49269e79d2f0b997f/docs/evidence/c003-performance-20261221-3.12.jsonl"
+            },
+            {
+              "executor": "serial",
+              "skip": true,
+              "workers": 1,
+              "wall_seconds": 1.8264889259999961,
+              "peak_tree_rss_bytes": 455581696,
+              "estimated_energy_j": 7.804903620000013,
+              "result_match": "pass",
+              "detail": "3 repetitions; median CPU 1.832137 core-s; 1 evaluations; 1 sampled peak processes; identical JUnit/output; https://github.com/myon-bioinformatics/Aoi/blob/bc9a842c6a330b738a7997a49269e79d2f0b997f/docs/evidence/c003-performance-20261221-3.12.jsonl"
+            },
+            {
+              "executor": "nagoyaction",
+              "skip": false,
+              "workers": 2,
+              "wall_seconds": 3.596366544999995,
+              "peak_tree_rss_bytes": 904040448,
+              "estimated_energy_j": 23.663222219999994,
+              "result_match": "pass",
+              "detail": "3 repetitions; median CPU 5.554747 core-s; 3 evaluations; 3 sampled peak processes; identical JUnit/output; https://github.com/myon-bioinformatics/Aoi/blob/bc9a842c6a330b738a7997a49269e79d2f0b997f/docs/evidence/c003-performance-20261221-3.12.jsonl"
+            },
+            {
+              "executor": "nagoyaction",
+              "skip": true,
+              "workers": 2,
+              "wall_seconds": 2.1509695909999778,
+              "peak_tree_rss_bytes": 900603904,
+              "estimated_energy_j": 17.4887697,
+              "result_match": "pass",
+              "detail": "3 repetitions; median CPU 4.105345 core-s; 2 evaluations; 3 sampled peak processes; identical JUnit/output; https://github.com/myon-bioinformatics/Aoi/blob/bc9a842c6a330b738a7997a49269e79d2f0b997f/docs/evidence/c003-performance-20261221-3.12.jsonl"
+            },
+            {
+              "executor": "xdist",
+              "skip": false,
+              "workers": 2,
+              "wall_seconds": 3.7928331770000057,
+              "peak_tree_rss_bytes": 923840512,
+              "estimated_energy_j": 24.651124739999986,
+              "result_match": "pass",
+              "detail": "3 repetitions; median CPU 5.786649 core-s; 3 evaluations; 3 sampled peak processes; identical JUnit/output; https://github.com/myon-bioinformatics/Aoi/blob/bc9a842c6a330b738a7997a49269e79d2f0b997f/docs/evidence/c003-performance-20261221-3.12.jsonl"
+            },
+            {
+              "executor": "xdist",
+              "skip": true,
+              "workers": 2,
+              "wall_seconds": 2.365678279000008,
+              "peak_tree_rss_bytes": 925536256,
+              "estimated_energy_j": 18.634969559999988,
+              "result_match": "pass",
+              "detail": "3 repetitions; median CPU 4.374406 core-s; 2 evaluations; 3 sampled peak processes; identical JUnit/output; https://github.com/myon-bioinformatics/Aoi/blob/bc9a842c6a330b738a7997a49269e79d2f0b997f/docs/evidence/c003-performance-20261221-3.12.jsonl"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "sha": "f27459c61070c69f4aa3088e4f746f461343c8bd",
+      "command": "C003 four-factor performance / CPython 3.15.3",
+      "result": "18/18 trials, 54 passing named JUnit cases, all 123-proposition outputs equal. Serial reuse fastest (1.956 s vs 4.955 s); historical PR checkout, not current Aoi main or whole CI.",
+      "facts": [
+        "Source: https://github.com/myon-bioinformatics/Aoi/blob/bc9a842c6a330b738a7997a49269e79d2f0b997f/docs/evidence/c003-performance-20261221.md",
+        "Raw JSONL: https://github.com/myon-bioinformatics/Aoi/blob/bc9a842c6a330b738a7997a49269e79d2f0b997f/docs/evidence/c003-performance-20261221-3.15.jsonl",
+        "Heavy job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50640905066/job/156260763078",
+        "Artifact: https://github.com/myon-bioinformatics/Aoi/actions/runs/50640905066/artifacts/17371464984",
+        "Actual PR merge checkout f27459c61070c69f4aa3088e4f746f461343c8bd; artifact metadata head is e76b5cc0cc3b6f34dd29a25366f7bda574cf9716; provider documents identical tree. Measurement run overall did not pass (unrelated temporary workflow-step count guard); cleanup merge bc9a842c6a330b738a7997a49269e79d2f0b997f post-merge CI succeeded.",
+        "All 18 trials share output digest 0fb606c7554d64784f26bb6117afea8f51d0ca7acda9e011dccdad1b0a45b332; exact medians independently recomputed from committed rows. 2362/2372 RSS snapshots complete; incomplete snapshots excluded. Source report compared 40 JSONL rows to job log.",
+        "Artifact metadata SHA-256 sha256:02a469ce617f16b37a2b449a6304c158d47c17675b212f9806ff8c2a63a67c5d; archive not independently rehashed in this parent update. Producer did compare downloaded artifact records to job log; raw numeric evidence preserved in Aoi.",
+        "NagoyAction API parallel_map(process); serial evaluates 3→1, parallel worker-local reuse 3→2. RSS is sampled sum of concurrently visible command tree with shared pages counted per process; observer excluded. Energy is CPU-based estimate, not measured power. No fleet-wide or full CI performance claim."
+      ],
+      "source": "https://github.com/myon-bioinformatics/Aoi/actions/runs/50640905066/attempts/1",
+      "receipt": {
+        "run_id": 50640905066,
+        "attempt": 1,
+        "artifact_run_id": 50640905066,
+        "artifact_attempt": 1,
+        "scope": "C003 performance, 3 named read-only pytest cases, Python 3.12 and 3.15, six conditions × three repetitions per version (heavy job)",
+        "artifact_scope": "C003 performance, 3 named read-only pytest cases, Python 3.12 and 3.15, six conditions × three repetitions per version (heavy job)",
+        "artifact_source_sha": "f27459c61070c69f4aa3088e4f746f461343c8bd",
+        "artifact_sha256": "02a469ce617f16b37a2b449a6304c158d47c17675b212f9806ff8c2a63a67c5d",
+        "checks": {
+          "source_sha": {
+            "status": "pass",
+            "detail": "Committed source context and exact historical merge SHA; provider reports the same measurement-head tree; not current main."
+          },
+          "artifact_hash": {
+            "status": "unknown",
+            "detail": "GitHub archive digest metadata observed; ZIP not independently rehashed here. Provider matched downloaded records to log."
+          },
+          "scope": {
+            "status": "pass",
+            "detail": "18 trials, six lanes × three repeats in this Python version, three exact named JUnit cases per trial."
+          },
+          "regression": {
+            "status": "pass",
+            "detail": "54 passing JUnit cases and full 123-proposition digest identical; this is not the overall CI conclusion."
+          }
+        },
+        "performance": {
+          "workload": "Aoi C003: same three read-only proposition tests; same 123-proposition output digest",
+          "environment": "CPython 3.15.3; Ubuntu 26.04, 4 usable vCPUs, pytest 9.1.1, xdist 3.9.0, 2 workers, thread limits 1; cache/autoload disabled; n=3 medians per lane; NagoyAction parallel_map(process); actual checkout f27459c61070c69f4aa3088e4f746f461343c8bd",
+          "skip_condition": "Reuse one module-scoped evaluation per worker for identical immutable inputs; no test is skipped.",
+          "rss_method": "Median of each trial sampled simultaneous command+descendant RSS sum peak; 20 ms requested sleep; 2362/2372 complete snapshots; shared pages per-process, observer excluded; transient peaks may be missed.",
+          "energy_method": "NagoyAction ci_energy_estimate: 4.26 J per waited-child CPU core-second; not measured power or whole-runner CPU.",
+          "lanes": [
+            {
+              "executor": "serial",
+              "skip": false,
+              "workers": 1,
+              "wall_seconds": 4.954593321000004,
+              "peak_tree_rss_bytes": 482529280,
+              "estimated_energy_j": 21.243371820000025,
+              "result_match": "pass",
+              "detail": "3 repetitions; median CPU 4.986707 core-s; 3 evaluations; 1 sampled peak processes; identical JUnit/output; https://github.com/myon-bioinformatics/Aoi/blob/bc9a842c6a330b738a7997a49269e79d2f0b997f/docs/evidence/c003-performance-20261221-3.15.jsonl"
+            },
+            {
+              "executor": "serial",
+              "skip": true,
+              "workers": 1,
+              "wall_seconds": 1.955805837000014,
+              "peak_tree_rss_bytes": 466649088,
+              "estimated_energy_j": 8.296626899999989,
+              "result_match": "pass",
+              "detail": "3 repetitions; median CPU 1.947565 core-s; 1 evaluations; 1 sampled peak processes; identical JUnit/output; https://github.com/myon-bioinformatics/Aoi/blob/bc9a842c6a330b738a7997a49269e79d2f0b997f/docs/evidence/c003-performance-20261221-3.15.jsonl"
+            },
+            {
+              "executor": "nagoyaction",
+              "skip": false,
+              "workers": 2,
+              "wall_seconds": 3.8143140280000125,
+              "peak_tree_rss_bytes": 1002135552,
+              "estimated_energy_j": 25.46593068,
+              "result_match": "pass",
+              "detail": "3 repetitions; median CPU 5.977918 core-s; 3 evaluations; 6 sampled peak processes; identical JUnit/output; https://github.com/myon-bioinformatics/Aoi/blob/bc9a842c6a330b738a7997a49269e79d2f0b997f/docs/evidence/c003-performance-20261221-3.15.jsonl"
+            },
+            {
+              "executor": "nagoyaction",
+              "skip": true,
+              "workers": 2,
+              "wall_seconds": 2.355379078999988,
+              "peak_tree_rss_bytes": 1018355712,
+              "estimated_energy_j": 19.348306559999997,
+              "result_match": "pass",
+              "detail": "3 repetitions; median CPU 4.541856 core-s; 2 evaluations; 6 sampled peak processes; identical JUnit/output; https://github.com/myon-bioinformatics/Aoi/blob/bc9a842c6a330b738a7997a49269e79d2f0b997f/docs/evidence/c003-performance-20261221-3.15.jsonl"
+            },
+            {
+              "executor": "xdist",
+              "skip": false,
+              "workers": 2,
+              "wall_seconds": 3.9191912170000194,
+              "peak_tree_rss_bytes": 944017408,
+              "estimated_energy_j": 25.93766603999996,
+              "result_match": "pass",
+              "detail": "3 repetitions; median CPU 6.088654 core-s; 3 evaluations; 3 sampled peak processes; identical JUnit/output; https://github.com/myon-bioinformatics/Aoi/blob/bc9a842c6a330b738a7997a49269e79d2f0b997f/docs/evidence/c003-performance-20261221-3.15.jsonl"
+            },
+            {
+              "executor": "xdist",
+              "skip": true,
+              "workers": 2,
+              "wall_seconds": 2.526868188999998,
+              "peak_tree_rss_bytes": 956567552,
+              "estimated_energy_j": 19.497206339999988,
+              "result_match": "pass",
+              "detail": "3 repetitions; median CPU 4.576809 core-s; 2 evaluations; 3 sampled peak processes; identical JUnit/output; https://github.com/myon-bioinformatics/Aoi/blob/bc9a842c6a330b738a7997a49269e79d2f0b997f/docs/evidence/c003-performance-20261221-3.15.jsonl"
+            }
+          ]
+        }
+      }
     }
   ]
 }

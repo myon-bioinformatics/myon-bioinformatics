@@ -161,7 +161,8 @@ lanes[1]:
 - [親 #677](https://github.com/myon-bioinformatics/myon-bioinformatics/pull/677) は統合済み（`8693e6d68853dbc144a1e237e76c7af3af7f3bcc`）。[統合後Pages CI](https://github.com/myon-bioinformatics/myon-bioinformatics/actions/runs/50074885681) は成功。試作の判定境界は吸収済みであり、再移植しない。
 - 比較基準：親main [`de703cc2`](https://github.com/myon-bioinformatics/myon-bioinformatics/commit/de703cc2c1dbd71c867763f06432689febf183bf) の `site/integration-evidence.json` にはAoiの33件の公開証跡（receiptあり）が存在する。履歴・未検証を含み、全件現行main成功ではない。
 - 今後の単一運用入口は親GitHub Pages・Markdown+TOON・公開提供元証跡。Aoiが結合試験、NagoyActionが実行・証跡保持、SSIS/FFSS/PythDRagorasが計算、OnTautoLogyが関係付け、DRAW/BTKが描画・実描画確認、親が観測と表示を担う。
-- 定期監視では旧Sitesへの同期・読出し・認証・再公開を一切行わない。私的記録の公開移管は行わず、試作の再取得ができない場合も正規提供元と既存台帳のみで継続する。旧Siteの削除は所有者に委ねる。
+- 定期監視では旧Sitesへの同期・読出し・認証・再公開を一切行わない。私的記録の公開移管は行わず、試作の再取得ができない場合も正規提供元と既存台帳のみで継続する。旧試作は運用終了し、今後公開・再利用しない。所有者の承認により閉鎖してよい。
+- 並列化×計算省略の初回実測は [Aoi #523](https://github.com/myon-bioinformatics/Aoi/pull/523) の[固定版証跡](https://github.com/myon-bioinformatics/Aoi/blob/bc9a842c6a330b738a7997a49269e79d2f0b997f/docs/evidence/c003-performance-20261221.md) を既存 `site/integration-evidence.json` の2環境・12条件行に採録した。36試行・108 JUnit結果一致、123命題の出力ダイジェスト一致。CPython 3.12/3.15 ともこのC003の3検査では直列＋再利用が最速（3.12: 4.726→1.826秒、3.15: 4.955→1.956秒）。全プロセス合計ピークRSSの標本値、CPU依存の推定J、xdist・NagoyActionとの比較も同じTOONに含める。実電力・他の検査・全CI性能は未測定。計測時のPRのshaとその後のマージ・CIは別記し、最新mainの検査成功へ転用しない。
 - 残る作業は、現行SHAでの必須結合試験、独立解析・反例・同一run/別run・圧縮復元・全フレーム、並列化×計算省略の時間/CPU/全ツリーRSS/推定Jの確認。機能完了と証拠完了を区別し、未計測を成功と扱わない。
 
 
