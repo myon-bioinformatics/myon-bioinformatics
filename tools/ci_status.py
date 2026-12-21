@@ -13,7 +13,7 @@ Use --verify-workflow for exact Actions attempt evidence or --heartbeat for one 
 Both output formats include the UTC observation timestamp. Exception text is omitted
 unless ``--explain`` is set; that flag adds detail (token values removed) and hint.
 """
-import argparse, base64, datetime, graphlib, importlib, json, os, re, sys, time, urllib.request
+import argparse, base64, datetime, graphlib, importlib, json, math, os, re, sys, time, urllib.request
 from html import escape
 from pathlib import Path; from urllib.parse import quote
 
@@ -455,12 +455,57 @@ INTEGRATION_CHECKS = (
 )
 
 
+def _integration_performance(value):
+    """Validate producer-reported comparison lanes, not the benchmark itself."""
+    fields = {"workload", "environment", "skip_condition", "rss_method", "energy_method", "lanes"}
+    if not isinstance(value, dict) or value.keys() != fields:
+        raise ValueError("invalid performance comparison fields")
+    for key in ("workload", "environment", "skip_condition", "rss_method"):
+        if not isinstance(value[key], str) or not value[key].strip():
+            raise ValueError(f"missing performance {key}")
+    energy_method = value["energy_method"]
+    if energy_method is not None and (not isinstance(energy_method, str) or not energy_method.strip()):
+        raise ValueError("invalid energy method")
+    if not isinstance(value["lanes"], list) or not value["lanes"]:
+        raise ValueError("performance lanes must be a nonempty list")
+    lane_fields = {"executor", "skip", "workers", "wall_seconds", "peak_tree_rss_bytes",
+                   "estimated_energy_j", "result_match", "detail"}
+    seen = set()
+    for lane in value["lanes"]:
+        if not isinstance(lane, dict) or lane.keys() != lane_fields:
+            raise ValueError("invalid performance lane fields")
+        executor, skip, workers = lane["executor"], lane["skip"], lane["workers"]
+        if executor not in ("serial", "xdist", "nagoyaction") or type(skip) is not bool:
+            raise ValueError("invalid performance condition")
+        if type(workers) is not int or workers < 1 or (executor == "serial" and workers != 1):
+            raise ValueError("invalid worker count")
+        identity = executor, skip, workers
+        if identity in seen:
+            raise ValueError("duplicate performance condition")
+        seen.add(identity)
+        for key in ("wall_seconds", "estimated_energy_j"):
+            number = lane[key]
+            if number is not None and (type(number) not in (int, float) or
+                                       number < 0 or (type(number) is float and not math.isfinite(number))):
+                raise ValueError(f"invalid performance metric {key}")
+        rss = lane["peak_tree_rss_bytes"]
+        if rss is not None and (type(rss) is not int or rss < 0):
+            raise ValueError("invalid process-tree peak RSS")
+        if lane["estimated_energy_j"] is not None and energy_method is None:
+            raise ValueError("estimated energy requires a method")
+        if lane["result_match"] not in ("pass", "fail", "unknown"):
+            raise ValueError("invalid performance result match")
+        if not isinstance(lane["detail"], str) or not lane["detail"].strip():
+            raise ValueError("performance lane requires evidence or unmeasured reason")
+    return value
+
+
 def integration_receipt(value):
     """Keep producer facts separate from observed CI; never infer a test pass."""
     if not isinstance(value, dict):
         raise ValueError("integration receipt must be an object")
     fields = {"run_id", "attempt", "artifact_run_id", "artifact_attempt", "scope",
-              "artifact_scope", "artifact_source_sha", "artifact_sha256", "checks"}
+              "artifact_scope", "artifact_source_sha", "artifact_sha256", "checks", "performance"}
     if value.keys() - fields:
         raise ValueError("unknown integration receipt field")
     result = {}
@@ -495,6 +540,8 @@ def integration_receipt(value):
         if key in ("c004_same", "c004_other") and check["status"] == "na":
             raise ValueError("C004 check cannot be declared not applicable; omit for other tests")
         result["checks"][key] = {"status": check["status"], "detail": detail}
+    if "performance" in value:
+        result["performance"] = _integration_performance(value["performance"])
     return result
 
 
