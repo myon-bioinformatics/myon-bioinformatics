@@ -183,6 +183,13 @@ class PublicationTests(unittest.TestCase):
             # 🔎 The reference, not the substring: PSWB's inline script may say ``box.style.cssText``.
             self.assertEqual([link.attributes.get('href') for link in blueprobe.HtmlTree(ledger).css('link[rel=stylesheet]')], [])
             self.assertIn('href="nano-environment-benchmarks.md" download', ledger)
+            ledger_tree = blueprobe.HtmlTree(ledger)
+            headings = [h.attributes.get('id') for h in ledger_tree.css('main.ui-page h2')]
+            from urllib.parse import unquote
+            contents = [unquote(link.attributes['href'])[1:] for link in ledger_tree.css('nav[aria-label="台帳の目次"] a')]
+            self.assertGreaterEqual(len(contents), 2)
+            self.assertEqual(contents, headings)
+            self.assertEqual(len(set(contents)), len(contents))
             self.assertIn('<script type="module" src="pswb-records.js"></script>', html)               # 🛰️ PSWB views and records, no app script
             self.assertNotIn('UnifiedModel', html)
             self.assertIn('Pagesサイト間のリンク検証', html)
@@ -699,6 +706,15 @@ class BuildTimingsTests(unittest.TestCase):
         together = threading.Barrier(2, timeout=30)   # passes only when two observations really overlap
         marker = contextvars.ContextVar('caller', default=None)
         seen = {}
+        audited = snapshot()
+        original = audited['records'][0]
+        audited['records'].extend([
+            dict(original, id='Demo#2', number=2,
+                 url='https://github.com/myon-bioinformatics/Demo/pull/2'),
+            dict(original, id='Late#3', number=3, repository='Late', kind='issue',
+                 url='https://github.com/myon-bioinformatics/Late/issues/3'),
+        ])
+        audited['summary'].update(pull_requests=2, issues=1)
 
         def status(name, count):
             seen[name] = (count, marker.get())
@@ -715,14 +731,14 @@ class BuildTimingsTests(unittest.TestCase):
         try:
             with tempfile.TemporaryDirectory() as tmp, \
                     patch.object(build, 'public_repositories', return_value=names), \
-                    patch.object(ci, 'audit', return_value=snapshot()), \
+                    patch.object(ci, 'audit', return_value=audited), \
                     patch.object(ci.ghi, 'request', side_effect=OSError('offline')), \
                     patch.object(ci, 'integration_status', side_effect=status):
                 made = build.build(Path(tmp) / 'dist', timings=timings)
         finally:
             marker.reset(token)
         self.assertEqual([row['repository'] for row in made['integrations']], names)
-        self.assertEqual(seen, {'Demo': (1, 'build'), 'Late': (0, 'build'), 'Broken': (0, 'build'), 'Last': (0, 'build')})
+        self.assertEqual(seen, {'Demo': (2, 'build'), 'Late': (0, 'build'), 'Broken': (0, 'build'), 'Last': (0, 'build')})
         self.assertEqual([row.get('error') for row in made['integrations']], ['OSError', 'OSError', 'RuntimeError', 'OSError'])
         phase = next(json.loads(line)['phase'] for line in emitted if json.loads(line)['phase']['name'] == 'integrations')
         self.assertEqual(phase['requests'], 3)
