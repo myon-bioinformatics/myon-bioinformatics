@@ -1663,28 +1663,28 @@ reports:
     - sha: 3de454429de6c59cad61a0101957047012f51095
       command: follow-main / candidate full pytest (Python 3.15)
       result: "2939 passed, 33 skipped, 829 subtests passed, 6 warnings in 109.57 s (CI log); 12 C004 required cases verified at prepared candidate SHA. Candidate was observed as Aoi main after the scheduled run; workflow event/metadata SHA is older base."
-      facts[5]: "Observation 2026-12-21 JST. Prepared SHA 3de454429de6c59cad61a0101957047012f51095; C004 verifier printed same candidate/tree 7facf8d94a6ae2ab1398949c9f1aacf20f1a7199. Workflow event SHA 8fec4c540b39d37451678989ce55d06e1770a490, so this is not an exact-head push CI receipt.","Run 50821494860 attempt 1, successful follow-main job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50821494860/job/156845082621; evidence: https://github.com/myon-bioinformatics/Aoi/actions/runs/50821494860/artifacts/17445089591; native JUnit: https://github.com/myon-bioinformatics/Aoi/actions/runs/50821494860/artifacts/17445209596.",Candidate test and C004 producer gate actually ran; 33 skips are not passes. Uploaded archive digests equal API digests; API artifact head is event base. Internal archive candidate/source/run/attempt and scope not recovered independently.,"TalkCompress existing evidence-packet measurement (job log): 29,644 B raw / 3,402 B zlib and 19,399 B raw / 2,618 B zlib, both status no_saving, no packet selected, roundtrip_verified null. These are separate follow-main evidence packets, not C004 proposition compression metrics.","No candidate Python 3.12 dedicated push run observed; no independent artifact bytes, full DRAW/BTK replay, actual failed attempt, aggregate RAM, estimated energy or matched serial/xdist/NagoyAction benchmark at this candidate."
+      facts[6]: "Observation 2026-12-21 JST. Prepared SHA 3de454429de6c59cad61a0101957047012f51095; C004 verifier printed same candidate/tree 7facf8d94a6ae2ab1398949c9f1aacf20f1a7199. Workflow event SHA 8fec4c540b39d37451678989ce55d06e1770a490, so this is not an exact-head push CI receipt.","Run 50821494860 attempt 1, successful follow-main job: https://github.com/myon-bioinformatics/Aoi/actions/runs/50821494860/job/156845082621; evidence: https://github.com/myon-bioinformatics/Aoi/actions/runs/50821494860/artifacts/17445089591; native JUnit: https://github.com/myon-bioinformatics/Aoi/actions/runs/50821494860/artifacts/17445209596.","Candidate test and C004 producer gate actually ran; 33 skips are not passes. At the initial observation only upload and API digests were compared; API artifact head is event base.","TalkCompress existing evidence-packet measurement (job log): 29,644 B raw / 3,402 B zlib and 19,399 B raw / 2,618 B zlib, both status no_saving, no packet selected, roundtrip_verified null. These are separate follow-main evidence packets, not C004 proposition compression metrics.","No candidate Python 3.12 dedicated push run observed; no independent physical recalculation, full DRAW/BTK replay, actual failed attempt, aggregate RAM, estimated energy or matched serial/xdist/NagoyAction benchmark at this candidate.","Independent archive observation 2026-12-22 JST: original ZIP 214582 B and native JUnit ZIP 65766 B SHA-256 both equal GitHub artifact metadata, CRC clean; all 12 C004 indices, 92 indexed files (size and SHA-256), producer references, 14 Aoi Git paths, 4 pinned provider commit/tree pairs and 12 unique non-skipped JUnit cases agree. Internal candidate SHA and producer run/attempt match; event SHA remains older. JUnit archive SHA-256 38a1464bca1cbb554a365ecf51676fc4d561b4bfec0c23a446abf332a2bbee65. Both expire 2027-01-04 UTC; archived same-run replay and restored verdict match original bytes; mixed run verdict null with reason different_run. No independent packet decoding or browser rerun."
       source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/50821494860/attempts/1"
       receipt:
         run_id: 50821494860
         attempt: 1
         artifact_run_id: 50821494860
-        artifact_attempt: null
+        artifact_attempt: 1
         scope: follow-main / candidate full pytest (Python 3.15)
         artifact_scope: null
-        artifact_source_sha: null
+        artifact_source_sha: 3de454429de6c59cad61a0101957047012f51095
         artifact_sha256: 9ff3e4d4526415a88973f10de3e925729fcfb5908a8f2616be6b4d04fd3a2ef1
         checks[12:]{status,detail}:
-          source_sha: unknown,"Producer prepared SHA and C004 verifier SHA agree with candidate; archive API event head is older base, internal artifact source not fetched."
+          source_sha: pass,"All 12 archive indices name candidate SHA/tree; 14 Aoi path IDs and four provider commit/tree pairs match independent GitHub reads. Workflow event SHA is still older."
           scope: pass,"Candidate check, full pytest and C004 verifier ran successfully; candidate Python 3.12 not observed."
           regression: pass,"CI log reports 2939 passed, 829 passing subtests and 33 skipped; 12 required C004 cases verified."
-          artifact_hash: unknown,Upload digest agrees with API; archive bytes and native JUnit not independently rehashed.
-          run_relation: unknown,Run is known but artifact attempt/internal source not independently recovered.
+          artifact_hash: pass,"Both ZIP SHA-256 and CRC match; 92 indexed file sizes and SHA-256 values plus producer references independently verified."
+          run_relation: pass,"All 12 indices and producer record agree on run 50821494860 attempt 1; artifact API event head remains older base. Exact artifact scope label is not independently established."
           analysis: unknown,12 required producer cases verified; independent numeric archive comparison not run.
           negative: unknown,Producer gate passed; specific negative-test records not independently inspected.
-          compression: unknown,Evidence packet no_saving; roundtrip_verified null on those packets; C004 proposition bytes not inspected.
+          compression: unknown,"Archived C004 restored-verdict.json equals proposition.json byte-for-byte; two source packet receipts report verified roundtrip. Packet decoding not independently executed; separate follow-main evidence packets had no_saving."
           frames: unknown,Full DRAW/BTK frame replay not independently observed.
-          c004_same: unknown,Producer required-case gate passed; archived same-run proposition not inspected.
-          c004_other: unknown,Producer required-case gate passed; archived different-run result not inspected.
+          c004_same: pass,"Archived replay.json equals proposition.json byte-for-byte; proposition verdict true."
+          c004_other: pass,"Archived mixed.json has verdict null and reason different_run."
           failure_evidence: unknown,Actual failed attempt/retry retention not observed.
 ~~~
