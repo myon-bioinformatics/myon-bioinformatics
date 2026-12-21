@@ -1,20 +1,45 @@
 name: Reusable evidence commit
 
-# 🎞️ Browser evidence (README GIFs and their receipts) renews itself: a caller's job records it and uploads an artifact,
-# and this workflow commits the named files back to the default branch in ONE commit through gh_ops commit-files
-# (Git Data API, no clone, fast-forward only, unchanged files skipped, verified after the write).
+# 🎞️ Browser evidence (README GIFs and their receipts) renews itself, and commits back to the default branch in ONE commit
+# through gh_ops commit-files (Git Data API, no clone, fast-forward only, unchanged files skipped, verified after the write).
+# Two ways in:
+#   - artifact + files: a caller's job already recorded the GIF and uploaded an artifact earlier in the same run.
+#   - gif + receipt: the `record` job here records it with BrowserTestKit's evidence-gif (the receipt is also its plan),
+#     after the caller's optional `prepare` command, in the caller's checkout with the canonical browser fonts.
 # A commit made with GITHUB_TOKEN starts no new workflow run, so the commit never re-records itself.
 on:
   workflow_call:
     inputs:
       artifact:
-        description: "Name of the artifact uploaded earlier in the same run"
-        required: true
+        description: "Name of an artifact uploaded earlier in the same run (with files)"
+        required: false
         type: string
+        default: ""
       files:
-        description: "Space-separated REPO_PATH=ARTIFACT_PATH pairs (gh_ops commit-files --file); ARTIFACT_PATH is relative to the artifact root and may be a glob, whose last match in name order (the newest UTC-stamped recording) is used"
-        required: true
+        description: "With artifact: space-separated REPO_PATH=ARTIFACT_PATH pairs (gh_ops commit-files --file); ARTIFACT_PATH is relative to the artifact root and may be a glob, whose last match in name order (the newest UTC-stamped recording) is used"
+        required: false
         type: string
+        default: ""
+      gif:
+        description: "Record here instead: the GIF's repository path (for example docs/evidence/browser.gif)"
+        required: false
+        type: string
+        default: ""
+      receipt:
+        description: "With gif: its receipt's repository path, also the plan the recording follows (for example docs/evidence/browser.json)"
+        required: false
+        type: string
+        default: ""
+      record:
+        description: "With gif: further evidence-gif arguments, for example --guide --max-bytes 640K, or --serve _site"
+        required: false
+        type: string
+        default: ""
+      prepare:
+        description: "With gif: optional shell command run in the caller's checkout before recording (build the served site, start a demo server)"
+        required: false
+        type: string
+        default: ""
       message:
         description: "Commit message"
         required: false
@@ -24,9 +49,78 @@ on:
 permissions: {}
 
 jobs:
+  record:
+    if: inputs.gif != '' && github.ref_name == github.event.repository.default_branch && github.event_name != 'pull_request'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "latest"
+          python-version: "3.15"
+      - name: Check out the canonical font list
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: myon-bioinformatics/BrowserTestKit
+          ref: main
+          path: .evidence-deps/browser-test-kit
+          sparse-checkout: ci/apt-fonts.txt
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Check out the canonical apt package provisioner
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: myon-bioinformatics/CaChereCyCle
+          ref: main
+          path: .evidence-deps/cacherecycle
+          sparse-checkout: ci/nano_apt.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      # 💾 the 61 MB fonts-noto-cjk .deb comes from the cache, not a mirror that can stall mid-download
+      - name: Restore font downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/apt-fonts
+          key: apt-ubuntu-26.04-fonts-${{ github.run_id }}
+          restore-keys: apt-ubuntu-26.04-fonts-
+      - name: 🔤 Provision the canonical browser fonts
+        id: fonts
+        timeout-minutes: 8
+        run: python3 -S .evidence-deps/cacherecycle/ci/nano_apt.py --list .evidence-deps/browser-test-kit/ci/apt-fonts.txt --install --strict --receipt "$RUNNER_TEMP/evidence-fonts.json" --archives "$RUNNER_TEMP/apt-fonts" --github-output "$GITHUB_OUTPUT"
+      - name: Save font downloads (when they changed)
+        if: steps.fonts.outputs.archives_changed == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/apt-fonts
+          key: apt-ubuntu-26.04-fonts-${{ github.run_id }}
+      - name: Prepare what the recording serves
+        if: inputs.prepare != ''
+        run: ${{ inputs.prepare }}
+      - name: 🎞️ Record the GIF from its receipt's plan
+        env:
+          GIF: ${{ inputs.gif }}
+          RECEIPT: ${{ inputs.receipt }}
+          RECORD: ${{ inputs.record }}
+        # The GIF goes under the runner's temp at its repository path; the receipt is written next to it.
+        run: uvx --from "git+https://github.com/myon-bioinformatics/BrowserTestKit" evidence-gif "$RUNNER_TEMP/evidence/$GIF" --plan "$RECEIPT" $RECORD --sha "$GITHUB_SHA" --force
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: evidence-record
+          path: ${{ runner.temp }}/evidence/
+          if-no-files-found: error
+          retention-days: 14
+
   commit:
     # Only the default branch, never a pull request; the caller chooses which events (push, schedule) renew it.
-    if: github.ref_name == github.event.repository.default_branch && github.event_name != 'pull_request'
+    needs: record
+    if: >-
+      ${{ !cancelled() && github.ref_name == github.event.repository.default_branch && github.event_name != 'pull_request'
+      && (needs.record.result == 'success' || (inputs.gif == '' && needs.record.result == 'skipped')) }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
@@ -46,13 +140,13 @@ jobs:
           sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ inputs.artifact }}
+          name: ${{ inputs.gif != '' && 'evidence-record' || inputs.artifact }}
           path: ${{ runner.temp }}/evidence
       - name: 🎞️ Commit the renewed evidence
         working-directory: ${{ runner.temp }}/evidence
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          FILES: ${{ inputs.files }}
+          FILES: ${{ inputs.gif != '' && format('{0}={0} {1}={1}', inputs.gif, inputs.receipt) || inputs.files }}
           MESSAGE: ${{ inputs.message }}
           GH_OPS: ${{ github.workspace }}/.evidence-tools/tools/gh_ops.py
         run: python3 -S "$GH_OPS" commit-files "$GITHUB_REPOSITORY" --branch "$GITHUB_REF_NAME" --files "$FILES" --message "$MESSAGE" --allow-default-branch --write
