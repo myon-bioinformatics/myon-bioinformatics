@@ -263,13 +263,14 @@ def rich_markdown(manuscript, *, terminal=False, color=True, width=80, heading_i
 
 def publish_markdown(stage, source, ui, page, *, title, contents='目次', table_label='表', css='', bundle=None, beside=()):
     """📝 One Markdown＋TOON manuscript (``source``) as the PSWB document ``stage/page`` beside its 📝 original, with its
-    contents and every Markdown table in its own sideways scroll box. ``beside`` (files next to the manuscript, such as the CLIs
+    contents and every Markdown table and code block in its own sideways scroll box. ``beside`` (files next to the manuscript, such as the CLIs
     the page describes) are copied next to the page; ``bundle`` also zips them with the manuscript as 📦 an offline ZIP."""
     markdown = load_cli_args().load_vendored("myon_bioinformatics_markdown", ROOT / "vendor/markdown.py")
     manuscript = source.read_text(encoding='utf-8')
-    content = re.sub(
-        r'<table>.*?</table>',
-        lambda match: ui.scroll_html(match[0], label=table_label, kind='table'),
+    content = re.sub(                                        # ↔️ a wide table or code line scrolls in its own box, never the phone's page
+        r'<(table|pre)>.*?</\1>',
+        lambda match: ui.scroll_html(match[0], label=table_label if match[1] == 'table' else 'コード',
+                                     kind='table' if match[1] == 'table' else 'row'),
         rich_markdown(manuscript, heading_ids=True), flags=re.DOTALL,
     )
     toc = markdown.table_of_contents(manuscript, min_level=2, max_level=2)
