@@ -31,9 +31,10 @@ def resolve(cli: list[str], profile: str) -> None:
         raise ValueError(f"unexpected Playwright version output: {version_text!r}")
     version = found[1]
 
-    key = f"playwright-chromium-v1-linux-{target}-{profile}-{version}"
+    prefix = f"playwright-chromium-v1-linux-{target}-{profile}-"
+    key = f"{prefix}{version}"
     path = Path(os.environ["RUNNER_TEMP"]) / "playwright-browsers" / key
-    append(os.environ["GITHUB_OUTPUT"], f"key={key}\npath={path}\n")
+    append(os.environ["GITHUB_OUTPUT"], f"key={key}\npath={path}\nrestore-prefix={prefix}\n")
     append(os.environ["GITHUB_ENV"], f"PLAYWRIGHT_BROWSERS_PATH={path}\n")
     print(f"Playwright {version}: Chromium {profile} on {target}")
 

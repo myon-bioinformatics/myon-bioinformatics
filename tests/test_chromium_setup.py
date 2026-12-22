@@ -31,9 +31,14 @@ def runner(tmp_path, monkeypatch):
 
     def resolve(cli, profile="shell"):
         chromium.resolve(cli, profile)
-        output = dict(line.split("=", 1) for line in (tmp_path / "output").read_text().splitlines()[-2:])
+        output = dict(line.split("=", 1) for line in (tmp_path / "output").read_text().splitlines()[-3:])
+        assert set(output) == {"key", "path", "restore-prefix"}
+        assert output["restore-prefix"].endswith("-")
+        assert output["key"].startswith(output["restore-prefix"])
+        assert output["key"] != output["restore-prefix"]
         assert (tmp_path / "env").read_text().splitlines()[-1] == f'PLAYWRIGHT_BROWSERS_PATH={output["path"]}'
         assert Path(output["path"]).is_relative_to(tmp_path)
+        assert Path(output["path"]).name == output["key"]
         return output["key"]
 
     return resolve, identity
@@ -89,14 +94,21 @@ def test_install_preserves_browser_profile_and_dependency_option(tmp_path, profi
     assert log.read_text().splitlines() == [f"{'|'.join(step)}@{browser_path}" for step in commands]
 
 
-def test_cache_uses_only_exact_binary_archive_and_saves_on_default_branch_pushes():
+def test_cache_restores_exact_or_prefix_archive_and_saves_on_default_branch_pushes():
     action = yaml.safe_load((ACTION / "action.yml").read_text())
     assert action["inputs"]["cache"]["default"] == "false"
     _, restore, install, save = action["runs"]["steps"]
     assert restore["uses"].startswith("actions/cache/restore@")
     assert save["uses"].startswith("actions/cache/save@")
-    assert restore["with"] == save["with"] == {"path": "${{ steps.browser.outputs.path }}", "key": "${{ steps.browser.outputs.key }}"}
+    assert restore["with"] == {
+        "path": "${{ steps.browser.outputs.path }}",
+        "key": "${{ steps.browser.outputs.key }}",
+        "restore-keys": "${{ steps.browser.outputs.restore-prefix }}\n",
+    }
+    assert save["with"] == {"path": "${{ steps.browser.outputs.path }}", "key": "${{ steps.browser.outputs.key }}"}
     assert restore["continue-on-error"] is save["continue-on-error"] is True
+    assert action["outputs"]["cache-hit"]["value"] == "${{ steps.restore.outputs.cache-hit == 'true' }}"
     assert "cache-hit" not in install.get("if", "")
+    assert "steps.restore.outputs.cache-hit != 'true'" in save["if"]
     assert "github.event_name == 'push'" in save["if"]
     assert "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)" in save["if"]
