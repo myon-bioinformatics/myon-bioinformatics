@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 """Read-only GitHub CI status index. Python stdlib only.
 
-The ``--audit`` mode takes the same observations across every open PR and Issue of the
-organization (via the vendored gh_identity) and writes ``data.json`` plus a read-only
-``index.html`` built from the pinned pysaiyanweboo helpers (PySaiyanWeBoo, the pyproject ``pages`` group): the
-parent audit dashboard.
+The ``--audit`` mode takes the same observations across every open PR and Issue of
+``--repos`` (default Ironmate,flutter_navigation_basic,markdown,ascii_artist), or of the
+owner's non-archived repositories with ``--all-repos`` (via the vendored gh_identity), and
+writes ``data.json`` plus a read-only ``index.html`` built from the pinned pysaiyanweboo
+helpers (PySaiyanWeBoo, the pyproject ``pages`` group): the parent audit dashboard.
 
 Exit codes: 0 = observation succeeded (with --ci-check, all states are COMPLETE or
 NO CHECKS); 1 = --ci-check observed a non-passing state; 2 = observation or usage error.
 Observation errors take precedence over --ci-check failures. --json uses the same codes.
-Use --verify-workflow for exact Actions attempt evidence or --heartbeat for one main workflow.
+Use --verify-workflow for exact Actions attempt evidence, --heartbeat for one main workflow,
+--timing for exact attempt job/step timing, --parallel-review to rank local timing reports,
+or --subtree-publication for one scheduled Aoi subtree publication.
 Both output formats include the UTC observation timestamp. Exception text is omitted
 unless ``--explain`` is set; that flag adds detail (token values removed) and hint.
 """
@@ -1913,7 +1916,7 @@ def main(argv=None):
     target = p.add_mutually_exclusive_group()
     target.add_argument("--pr", type=int,help="PR number in REPOSITORY")
     target.add_argument("--ref", help="observe checks at the resolved branch, tag or commit")
-    p.add_argument("--refresh", action="store_true", help="Force fresh API observation (default already fresh)")
+    p.add_argument("--refresh", action="store_true", help="Accepted for compatibility; observation is always fresh")
     p.add_argument("--format", choices=("text", "brief", "json"), default="text",
                    help="output format (default: text). brief prints one line per target: counts by icon and the failed checks by name")
     p.add_argument("--json", action="store_const", const="json", dest="format",help="print JSON instead of text")

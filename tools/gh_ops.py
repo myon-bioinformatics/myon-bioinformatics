@@ -3790,7 +3790,7 @@ def build_parser(argv: list[str] | None = None) -> GhOpsParser:
 
     p = _command_parser(sub, "records-import", help="merge a dashboard JSON export into site/records.jsonl, locally or as "
                                                 "one commit on a branch (+PR); planned unless --write")
-    p.add_argument("export", help="JSON written by the dashboard's export button (web-ui-drafts/1) or a {id:field: value} object")
+    p.add_argument("export", help="JSON written by the dashboard's export button (pswb-drafts/1) or a {id:field: value} object")
     p.add_argument("--records", default="site/records.jsonl", metavar="PATH", help="records file (default site/records.jsonl)")
     p.add_argument("--repo", metavar="OWNER/REPO", help="commit to this repository instead of the local file")
     p.add_argument("--branch", help="branch to commit to (created from the default branch when missing)")

@@ -3084,7 +3084,7 @@ def _fleet_parser():
             p.add_argument("--ssis-revision", metavar="SHA", help="optional full verified SSIS SHA for activity history")
             p.add_argument("--previous", metavar="FILE", help="previous report JSON (diff, carried test rows)")
             p.add_argument("--changed", action="append", default=[], metavar="REPO:PATH",help="limit to these changed sources, REPO:PATH (repeatable)")
-    p = sub.add_parser("query", help="🔎 ask the published graph: deps REPO · who NAME|ID · facts [TEXT]; no checkouts needed",
+    p = sub.add_parser("query", help="🔎 ask the published graph: deps REPO · who NAME|ID · facts [TEXT] · why · reverify; no checkouts needed",
                        allow_abbrev=False)
     p.add_argument("kind", choices=QUERY_KINDS,help="deps REPO, who NAME|ID, facts [TEXT], why or reverify")
     p.add_argument("term", nargs="?", default="", help="repository (deps), name / previous name / repository_id (who), "
