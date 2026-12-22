@@ -81,6 +81,66 @@ action lists latest artifacts; an older ID not returned by the action remains
 unavailable rather than being substituted. Existing name-based callers are
 unchanged.
 
+### Producer receipt (opt-in) and mixed-attempt evidence
+
+Run-level artifacts and the collector's own `github.run_attempt` never identify
+the attempt that produced a report: after a partial re-run, a collector in
+attempt 2 may import XML uploaded by an unchanged producer in attempt 1. An
+opt-in producer therefore records its own receipt in the job that wrote the
+JUnit, before upload, and puts it in the same artifact:
+
+```yaml
+      - name: Record producer receipt
+        if: always()
+        continue-on-error: true
+        env:
+          PYTHONPATH: shared-collector/vendor   # parent gh_identity (vendor/ in the parent itself)
+          RECEIPT_DIR: build/test-results       # directory holding the uploaded *.xml
+          PRODUCER_JOB_ID: ${{ job.check_run_id }}
+        run: python -S shared-collector/scripts/ci_failure_handoff.py producer-receipt
+      # upload both build/test-results/<report>.xml and build/test-results/producer-receipt.json
+```
+
+`producer-receipt.json` (`ci-producer-receipt/1`) holds repository, run ID,
+`run_attempt` and job key from gh_identity's `actions_environment_identity()`,
+the producer's own check-run ID, the event SHA, the actual checkout HEAD from
+gh_identity's `checkout_sha(".")` (never the event SHA or PR head) and the
+SHA-256 of every `*.xml` in the directory. Runtime environment is recorded as
+`not_observed`. Without a job ID, run attempt or report, nothing is written.
+
+The `import-reports` stage then verifies `reports/<artifact>/producer-receipt.json`
+for each expected artifact. `verified` requires the same repository and run,
+a receipt attempt not after the collection attempt, report digests equal to
+the `collected_sha256` of the exact imported bytes (no extra or missing
+reports), `checkout_sha` equal to the caller-stated `commit-sha`, and exactly
+one completed job with that ID in gh_identity's `jobs(run, attempt=<receipt
+attempt>)` listing. Otherwise the status is `missing`, `invalid`,
+`identity_mismatch`, `attempt_mismatch`, `digest_mismatch`,
+`checkout_unstated`, `checkout_mismatch`, `job_mismatch`,
+`job_listing_unavailable` or `verifier_unavailable`, and `producer_attempt`
+stays `null`. Only a verified receipt fills `producer_attempt` and
+`producer_job_id` in timing rows; `producer_attempts_verified` is true only
+when every expected report is verified and collection is complete. The
+collection attempt is never substituted. Receipt status is evidence and does
+not change collection success. Historical runs without receipts stay unknown.
+
+Opted in: the parent's own collector lane (`junit-collector-test.yml`) and
+FluidFullSpeedSimulation's `pytest (Python 3.15)` lane.
+
+**Recording a real partial re-run.** No manual re-run is started for this.
+When a natural partial re-run happens on an opted-in lane (for example
+"Re-run failed jobs" after a flaky runtime leg, where the producer job is
+reused), the collector of the new attempt records it automatically:
+`<output-artifact>/collection.json` → `producer_receipts.<artifact>` with
+`status: verified`, `producer_attempt` (earlier) and `producer_job_id`, and
+`timing.json` with that `producer_attempt` beside a different
+`collection_attempt`. The same step emits a `Mixed-attempt producer receipt`
+notice annotation and a 🔁 job-summary line naming both attempts, so the
+evidence can be found from the check-run annotations of the collector job.
+Until such a run is observed, the mixed-attempt path is covered by the
+collector tests only (`tests/test_junit_collection.py`, real gh_identity
+attempt checks with a replaced transport).
+
 The collector obtains xprobe and Ironmate's XML parser from explicitly pinned,
 verified provider revisions. It parses each bounded report once with Ironmate
 and passes the resulting ElementTree to xprobe, routing and optional timing.

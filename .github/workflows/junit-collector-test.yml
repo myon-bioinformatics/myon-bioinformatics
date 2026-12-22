@@ -91,13 +91,23 @@ jobs:
         env:
           XPROBE_SOURCE: shared-xprobe/xprobe.py
           IRONMATE_XML_SOURCE: shared-ironmate/ironlib/xml_structure.py
+      - name: Record producer receipt
+        if: always()
+        continue-on-error: true
+        env:
+          PYTHONPATH: vendor
+          RECEIPT_DIR: build
+          PRODUCER_JOB_ID: ${{ job.check_run_id }}
+        run: python -S scripts/ci_failure_handoff.py producer-receipt
       - name: Preserve raw JUnit
         id: raw_junit
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: junit-collector-tests
-          path: build/collector-tests.xml
+          path: |
+            build/collector-tests.xml
+            build/producer-receipt.json
           if-no-files-found: error
           retention-days: 14
   collect:

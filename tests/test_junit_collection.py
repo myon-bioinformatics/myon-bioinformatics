@@ -50,7 +50,8 @@ def investigation_outputs(tmp_path):
     return dict(line.split('=', 1) for line in (tmp_path / 'collection-output').read_text().splitlines())
 
 
-def run_collection(tmp_path, reports, expected=None, commit_sha=None, *, relocated=False, trace_parse=False):
+def run_collection(tmp_path, reports, expected=None, commit_sha=None, *, relocated=False, trace_parse=False,
+                   prelude='', extra_path=()):
     reports = {name if '/' in name else 'fixture/' + name: data for name, data in reports.items()}
     if expected is None:
         expected = list(reports)[:100] or ['fixture/report.xml']
@@ -64,7 +65,7 @@ def run_collection(tmp_path, reports, expected=None, commit_sha=None, *, relocat
         path = tmp_path / 'reports' / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
-    code = workflow_python('Import bounded reports')
+    code = prelude + workflow_python('Import bounded reports')
     if trace_parse:
         # Instrument the real provider in the child, without copying its algorithm.
         code = """
@@ -84,7 +85,7 @@ xprobe.cases_from_junit = observed_identity
 atexit.register(lambda: Path("parse-observation.json").write_text(
     json.dumps({"parses": len(roots), "same_root": identities}), encoding="utf-8"))
 """ + code
-    env = dict(os.environ, PYTHONPATH=os.pathsep.join((str(importer), str(parser), str(tmp_path / 'shared-erroroadrunner'))), SOURCE_REPOSITORY='owner/repo',
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join((str(importer), str(parser), str(tmp_path / 'shared-erroroadrunner'), *map(str, extra_path))), SOURCE_REPOSITORY='owner/repo',
                EXPECTED_REPORTS=json.dumps(expected), GITHUB_OUTPUT=str(tmp_path / 'collection-output'))
     env.pop('COMMIT_SHA', None)
     if commit_sha is not None:
@@ -370,6 +371,150 @@ def test_partial_rerun_does_not_attest_producer_attempt(tmp_path, monkeypatch):
     assert sorted((row["case_seconds"], row["producer_attempt"]) for row in timing["reports"]) == [
         (1.0, None), (2.0, None),
     ]
+
+
+VENDOR = WORKFLOW.parents[2] / "vendor"
+RECEIPT_XML = b'<testsuite><testcase name="ok" time="1.5"/></testsuite>'
+# Replace only GitHub transport; gh_identity's own attempt/job checks still run.
+JOBS_TRANSPORT = r"""
+import json, os
+import gh_identity as ghi
+def request(method, path, **kwargs):
+    assert method == "GET" and kwargs["transport"] == "urllib"
+    rows = json.loads(os.environ["FAKE_JOBS"])
+    attempt = path.split("/attempts/", 1)[1].split("/", 1)[0]
+    assert path == f"repos/owner/repo/actions/runs/77/attempts/{attempt}/jobs?per_page=100&page=1", path
+    return {"total_count": len(rows), "jobs": [
+        {"id": job_id, "run_id": 77, "run_attempt": job_attempt, "head_sha": "e" * 40,
+         "status": "completed", "conclusion": "success", "steps": []} for job_id, job_attempt in rows]}
+ghi.request = request
+"""
+
+
+def write_producer_receipt(folder, *, attempt="1", job_id="555", env_extra=None):
+    """Run the actual producer stage in a real Git checkout, as the producer job does."""
+    folder.mkdir(parents=True, exist_ok=True)
+    git = lambda *args: run_command(Command(["git", *args]), cwd=folder, timeout=30, max_output_bytes=65_536)
+    git("init", "-q")
+    (folder / "build").mkdir()
+    (folder / "build/pytest.xml").write_bytes(RECEIPT_XML)
+    git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "x")
+    head = git("rev-parse", "HEAD").stdout.strip()
+    env = dict(os.environ, PYTHONPATH=str(VENDOR), RECEIPT_DIR="build", PRODUCER_JOB_ID=job_id,
+               GITHUB_REPOSITORY="owner/repo", GITHUB_RUN_ID="77", GITHUB_RUN_ATTEMPT=attempt,
+               GITHUB_JOB="test", GITHUB_EVENT_NAME="pull_request", GITHUB_SHA="e" * 40)
+    env.update(env_extra or {})
+    result = run_command(Command([sys.executable, "-S", str(DISPATCHER), "producer-receipt"]), cwd=folder,
+                         env=env, timeout=30, max_output_bytes=65_536)
+    assert result.returncode == 0, result.stderr
+    path = folder / "build/producer-receipt.json"
+    return head, (json.loads(path.read_text()) if path.exists() else None)
+
+
+def collect_with_receipt(tmp_path, monkeypatch, receipt, head, *, collection_attempt="2", jobs=((555, 1),),
+                         xml=RECEIPT_XML):
+    provider = tmp_path / "shared-erroroadrunner" / "errlib"
+    provider.mkdir(parents=True)
+    (provider / "triage.py").write_text(
+        "def junit_timing(root):\n"
+        "    return {'complete': True, 'case_seconds': float(root[0].attrib['time'])}\n")
+    if receipt is not None:
+        target = tmp_path / "reports/junit-py/producer-receipt.json"
+        target.parent.mkdir(parents=True)
+        target.write_text(json.dumps(receipt))
+    monkeypatch.setenv("SOURCE_RUN_ID", "77")
+    monkeypatch.setenv("SOURCE_RUN_ATTEMPT", collection_attempt)
+    monkeypatch.setenv("FAKE_JOBS", json.dumps(jobs))
+    summary_file = tmp_path / "step-summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary_file))
+    result, collection, _ = run_collection(tmp_path, {"junit-py/pytest.xml": xml}, commit_sha=head,
+                                           prelude=JOBS_TRANSPORT, extra_path=(VENDOR,))
+    timing = json.loads((tmp_path / "identity/timing.json").read_text())
+    return result, collection, timing, summary_file
+
+
+def test_producer_receipt_binds_report_digest_job_and_actual_checkout(tmp_path):
+    head, receipt = write_producer_receipt(tmp_path / "producer")
+    assert receipt == {
+        "schema": "ci-producer-receipt/1", "repository": "owner/repo", "run_id": "77", "run_attempt": "1",
+        "job": "test", "job_id": 555, "event": "pull_request", "event_sha": "e" * 40,
+        "checkout_sha": head, "reports": {"pytest.xml": hashlib.sha256(RECEIPT_XML).hexdigest()},
+        "runtime_environment": "not_observed"}
+    # Actual HEAD, never the event SHA supplied by Actions.
+    assert receipt["checkout_sha"] != receipt["event_sha"]
+
+
+@pytest.mark.parametrize("missing", ["PRODUCER_JOB_ID", "GITHUB_RUN_ATTEMPT"])
+def test_producer_receipt_is_not_written_without_identity(tmp_path, missing):
+    _, receipt = write_producer_receipt(tmp_path / "producer", env_extra={missing: ""})
+    assert receipt is None
+
+
+def test_mixed_attempt_receipt_verifies_producer_without_collector_attempt(tmp_path, monkeypatch):
+    head, receipt = write_producer_receipt(tmp_path / "producer", attempt="1")
+    result, collection, timing, summary = collect_with_receipt(tmp_path / "collector", monkeypatch, receipt, head)
+    assert result.returncode == 0 and collection["complete"], result.stderr
+    assert collection["producer_receipts"] == {
+        "junit-py": {"status": "verified", "producer_attempt": 1, "producer_job_id": 555}}
+    assert collection["producer_attempts_verified"] is True
+    assert timing["collection_attempt"] == "2" and timing["producer_attempts_verified"] is True
+    assert [(row["producer_attempt"], row["producer_job_id"]) for row in timing["reports"]] == [(1, 555)]
+    assert "Mixed-attempt producer receipt" in result.stdout
+    assert "🧾 producer receipt junit-py: verified (attempt 1, job 555)" in result.stdout
+    assert "producer attempt 1 job 555, collection attempt 2" in summary.read_text()
+
+
+def test_same_attempt_receipt_verifies_without_mixed_notice(tmp_path, monkeypatch):
+    head, receipt = write_producer_receipt(tmp_path / "producer", attempt="2")
+    result, collection, timing, summary = collect_with_receipt(
+        tmp_path / "collector", monkeypatch, receipt, head, jobs=((555, 2),))
+    assert collection["producer_receipts"]["junit-py"]["producer_attempt"] == 2
+    assert timing["producer_attempts_verified"] is True
+    assert "Mixed-attempt" not in result.stdout and not summary.exists()
+
+
+@pytest.mark.parametrize("case, status", [
+    ("missing", "missing"),
+    ("digest", "digest_mismatch"),
+    ("extra_report", "digest_mismatch"),
+    ("future_attempt", "attempt_mismatch"),
+    ("api_attempt", "attempt_mismatch"),
+    ("job", "job_mismatch"),
+    ("checkout", "checkout_mismatch"),
+    ("repository", "identity_mismatch"),
+    ("schema", "invalid"),
+])
+def test_unverified_receipt_keeps_producer_attempt_unknown(tmp_path, monkeypatch, case, status):
+    head, receipt = write_producer_receipt(tmp_path / "producer", attempt="1")
+    jobs, xml, stated = ((555, 1),), RECEIPT_XML, head
+    if case == "missing":
+        receipt = None
+    elif case == "digest":
+        xml = RECEIPT_XML + b"\n"  # mutated after the producer hashed it
+    elif case == "extra_report":
+        receipt["reports"]["other.xml"] = "0" * 64
+    elif case == "future_attempt":
+        receipt["run_attempt"] = "3"
+    elif case == "api_attempt":
+        jobs = ((555, 2),)  # the listing for attempt 1 reports another attempt
+    elif case == "job":
+        jobs = ((556, 1),)
+    elif case == "checkout":
+        stated = "f" * 40
+    elif case == "repository":
+        receipt["repository"] = "other/repo"
+    else:
+        receipt["schema"] = "ci-producer-receipt/0"
+    result, collection, timing, _ = collect_with_receipt(
+        tmp_path / "collector", monkeypatch, receipt, stated, jobs=jobs, xml=xml)
+    # Receipt verification is evidence; it never changes collection success.
+    assert result.returncode == 0 and collection["complete"], result.stderr
+    assert collection["producer_receipts"] == {"junit-py": {"status": status}}
+    assert collection["producer_attempts_verified"] is False
+    assert timing["producer_attempts_verified"] is False and timing["collection_attempt"] == "2"
+    assert [(row["producer_attempt"], row["producer_job_id"]) for row in timing["reports"]] == [(None, None)]
+    assert "Mixed-attempt" not in result.stdout
+    assert f"🧾 producer receipt junit-py: {status}\n" in result.stdout
 
 
 def test_failure_investigation_keeps_passing_matrix_legs(tmp_path):

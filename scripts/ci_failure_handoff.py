@@ -56,6 +56,119 @@ def select_layout():
             output.write("artifact_id=" + artifact_id + "\n")
 
 
+def producer_receipt():
+    """Producer job: record its own attempt and check-run ID beside its JUnit.
+
+    Opt-in lanes run this in the job that wrote the reports, before upload.
+    It binds the exact report bytes (SHA-256) to this job's Actions identity
+    and the actual checkout HEAD. Runtime environment is not observed here.
+    A missing identity writes no receipt, so the collector keeps unknown.
+    """
+    import hashlib
+    import json
+    import os
+    from pathlib import Path
+    import re
+
+    import gh_identity
+
+    folder = Path(os.environ["RECEIPT_DIR"])
+    identity = gh_identity.actions_environment_identity()
+    job_id = os.environ.get("PRODUCER_JOB_ID", "")
+    reports = {}
+    for path in sorted(folder.glob("*.xml"))[:100]:
+        if path.is_symlink() or not path.is_file():
+            continue
+        with path.open("rb") as stream:
+            raw = stream.read(4_000_001)
+        if len(raw) <= 4_000_000:
+            reports[path.name] = hashlib.sha256(raw).hexdigest()
+    try:
+        head = gh_identity.checkout_sha(".")
+    except (gh_identity.GitInspectionError, OSError, ValueError, RuntimeError):
+        head = None
+    if (not reports or not re.fullmatch(r"[1-9][0-9]{0,19}", job_id)
+            or None in (identity["repository"], identity["run_id"], identity["run_attempt"])):
+        print("::warning title=Producer receipt::not written; producer attempt stays unknown")
+        return
+    doc = {"schema": "ci-producer-receipt/1", "repository": identity["repository"],
+           "run_id": identity["run_id"], "run_attempt": identity["run_attempt"],
+           "job": identity["job"], "job_id": int(job_id), "event": identity["event"],
+           "event_sha": identity["event_sha"], "checkout_sha": head, "reports": reports,
+           "runtime_environment": "not_observed"}
+    (folder / "producer-receipt.json").write_text(json.dumps(doc, sort_keys=True, indent=2), encoding="utf-8")
+
+
+def verify_producer_receipt(artifact, members, collected, commit_sha):
+    """Collector: accept a producer receipt only when bytes, checkout and job agree.
+
+    Any gap returns a non-verified status; the collector's own attempt is
+    never substituted for the producer's.
+    """
+    import json
+    import os
+    from pathlib import Path
+    import re
+
+    repo = os.environ["SOURCE_REPOSITORY"]
+    run_id = os.environ.get("SOURCE_RUN_ID") or ""
+    collection_attempt = os.environ.get("SOURCE_RUN_ATTEMPT") or ""
+    root = Path("reports").absolute()
+    path = Path("reports") / artifact / "producer-receipt.json"
+    if not path.exists() and not path.is_symlink():
+        return {"status": "missing"}
+    try:
+        if path.is_symlink() or not path.is_file() or not path.resolve().is_relative_to(root):
+            raise ValueError("non_regular")
+        with path.open("rb") as stream:
+            raw = stream.read(65_537)
+        if len(raw) > 65_536:
+            raise ValueError("byte_limit")
+        doc = json.loads(raw)
+    except (OSError, ValueError, UnicodeError):
+        return {"status": "invalid"}
+    if not isinstance(doc, dict) or doc.get("schema") != "ci-producer-receipt/1":
+        return {"status": "invalid"}
+    attempt, job_id, listed = doc.get("run_attempt"), doc.get("job_id"), doc.get("reports")
+    if (doc.get("repository") != repo or doc.get("run_id") != run_id or not run_id.isdecimal()
+            or not isinstance(attempt, str) or not re.fullmatch(r"[1-9][0-9]{0,9}", attempt)
+            or type(job_id) is not int or job_id < 1 or not isinstance(listed, dict)):
+        return {"status": "identity_mismatch"}
+    if not collection_attempt.isdecimal() or int(attempt) > int(collection_attempt):
+        return {"status": "attempt_mismatch"}
+    expected = {member.split("/", 1)[1]: collected.get(member) for member in members}
+    if None in expected.values() or listed != expected:
+        return {"status": "digest_mismatch"}
+    if commit_sha is None:
+        return {"status": "checkout_unstated"}
+    if doc.get("checkout_sha") != commit_sha:
+        return {"status": "checkout_mismatch"}
+    try:
+        import gh_identity
+    except ImportError:
+        return {"status": "verifier_unavailable"}
+    try:
+        with gh_identity.operation(max_pages=2, max_items=100, max_bytes=2_000_000, timeout=15):
+            observed = gh_identity.jobs(repo, int(run_id), attempt=int(attempt), transport="urllib", timeout=15)
+    except gh_identity.Error as exc:
+        return {"status": "attempt_mismatch" if getattr(exc, "code", "") == "attempt_mismatch"
+                else "job_listing_unavailable"}
+    except (OSError, ValueError, TypeError, KeyError):
+        return {"status": "job_listing_unavailable"}
+    matches = [job for job in observed.get("jobs", []) if job.get("job_id") == job_id]
+    if (observed.get("complete") is not True or len(matches) != 1
+            or matches[0].get("attempt") != int(attempt) or matches[0].get("status") != "completed"):
+        return {"status": "job_mismatch"}
+    if attempt != collection_attempt:
+        # A natural partial rerun: record it where later audits can find it.
+        note = (f"producer attempt {attempt} job {job_id}, collection attempt {collection_attempt}")
+        print(f"::notice title=Mixed-attempt producer receipt::{artifact}: {note}")
+        if os.environ.get("GITHUB_STEP_SUMMARY"):
+            with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
+                handle.write(f"\n- 🔁 Mixed-attempt producer receipt verified for `{artifact}`: {note}\n")
+    return {"status": "verified", "producer_attempt": int(attempt), "producer_job_id": job_id}
+
+
 def import_reports():
     import hashlib
     import itertools
@@ -125,6 +238,8 @@ def import_reports():
     # A digest mismatch may leave extracted files behind. Never import them
     # in exact-ID mode, and never replace a missing ID with a name match.
     paths = () if exact_failed else Path("reports").rglob("*.xml")
+    collected = {}
+    row_reports = {}
     for path in itertools.islice(paths, 101):
         count += 1
         if count > 100:
@@ -162,6 +277,7 @@ def import_reports():
                 # Bind the exact bounded bytes already parsed, not a second read.
                 # This is collector evidence, not a producer attempt attestation.
                 item["collected_sha256"] = hashlib.sha256(raw).hexdigest()
+                collected[relative] = item["collected_sha256"]
         except (OSError, ValueError, UnicodeError, RuntimeError) as error:
             item["error"] = type(error).__name__
             summary["complete"] = False
@@ -179,7 +295,8 @@ def import_reports():
                         # earlier producer attempts after a partial rerun.
                         timing_rows.append({"report_id": report_id, **junit_timing(parsed_root),
                                             "collected_sha256": item["collected_sha256"],
-                                            "producer_attempt": None})
+                                            "producer_attempt": None, "producer_job_id": None})
+                        row_reports[report_id] = relative
                     except (ValueError, TypeError, OverflowError, RuntimeError) as exc:
                         timing_errors.append({"report_id": report_id, "error": type(exc).__name__})
         summary["reports"].append(item)
@@ -191,6 +308,26 @@ def import_reports():
     summary["unexpected_reports"] = unexpected
     if summary["missing_reports"]:
         summary["complete"] = False
+    # Producer attempt comes only from the producer's own receipt, bound to
+    # these bytes and confirmed by the Actions jobs API; never from this job.
+    receipts = {}
+    for relative in expected:
+        artifact = relative.split("/", 1)[0]
+        receipts.setdefault(artifact, []).append(relative)
+    receipts = {artifact: verify_producer_receipt(artifact, members, collected, commit_sha)
+                for artifact, members in sorted(receipts.items())}
+    summary["producer_receipts"] = receipts
+    for artifact, row in receipts.items():
+        print(f"🧾 producer receipt {artifact}: {row['status']}"
+              + (f" (attempt {row['producer_attempt']}, job {row['producer_job_id']})" if "producer_job_id" in row else ""))
+    producer_verified = (summary["complete"] and bool(receipts)
+                         and all(row["status"] == "verified" for row in receipts.values()))
+    summary["producer_attempts_verified"] = producer_verified
+    for row in timing_rows:
+        receipt = receipts.get(row_reports[row["report_id"]].split("/", 1)[0], {})
+        if receipt.get("status") == "verified":
+            row.update(producer_attempt=receipt["producer_attempt"],
+                       producer_job_id=receipt["producer_job_id"])
     (output / "failure-identity.jsonl").write_text(xprobe.corpus_to_json(cases, jsonl=True), encoding="utf-8")
     (output / "collection.json").write_text(json.dumps(summary, sort_keys=True, indent=2), encoding="utf-8")
     # Preserve performance evidence even when provider or report timing is
@@ -203,7 +340,7 @@ def import_reports():
               "repository": os.environ["SOURCE_REPOSITORY"], "commit_sha": commit_sha,
               "run_id": os.environ.get("SOURCE_RUN_ID") or None,
               "collection_attempt": os.environ.get("SOURCE_RUN_ATTEMPT") or None,
-              "producer_attempts_verified": False,
+              "producer_attempts_verified": producer_verified and len(timing_rows) == len(expected),
               "complete": timing_complete, "provider_available": junit_timing is not None,
               "collection_complete": summary["complete"], "reports": timing_rows,
               "errors": timing_errors, "missing_reports": summary["missing_reports"]}
@@ -638,6 +775,7 @@ def pack_declared_artifacts():
 
 COMMANDS = {
     "select-layout": select_layout,
+    "producer-receipt": producer_receipt,
     "import-reports": import_reports,
     "investigate-junit": investigate_junit,
     "investigate-setup": investigate_setup,
