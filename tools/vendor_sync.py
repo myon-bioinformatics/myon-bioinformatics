@@ -3208,7 +3208,7 @@ def main(argv=None, *, get=_get):
             "resolve-parent-pr",
             "follow-main",
         ),
-    help="check verifies placed files against the lock; materialize and recreate write them from the pins; follow-main moves own sources onto main; the rest update pins or audit children")
+    help="check verifies placed files against the lock; materialize and recreate write them from the pins; update, promote and enroll change pins; evidence writes a runtime receipt; follow-main moves own sources onto main; the remaining modes audit children or resolve parent CI identity")
     parser.add_argument("--manifest", default="vendor.lock.json",help="vendor-lock/1 file (default: %(default)s)")
     parser.add_argument("--root", default=".",help="checkout (default: .)")
     parser.add_argument("--runtime-evidence", action="append", default=[],help="runtime evidence file to include (repeatable)")
@@ -3228,7 +3228,7 @@ def main(argv=None, *, get=_get):
     parser.add_argument("--skip-source-diff", action="store_true",
                         help="skip cross-repo branch diff scan (pull request validation only)")
     parser.add_argument("--pr-validation", action="store_true",
-                        help="pull request mode: SHA drift is report-only; only repository id mismatch fails")
+                        help="pull request mode: SHA drift is report-only; repository id mismatch, extra heads, and adopted-file or template audit failures still fail")
     parser.add_argument("--pr-base-sha", help="Exact PR event base commit for scope and registry")
     parser.add_argument("--scope-output", help="GitHub step output for parent-child-ci-scope")
     parser.add_argument("--base-registry",
