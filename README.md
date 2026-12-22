@@ -23,7 +23,7 @@
 <!-- PRESENTATION:START badges -->
 <p align="center">
   <a href="https://github.com/myon-bioinformatics"><img alt="GitHub followers" src="https://img.shields.io/github/followers/myon-bioinformatics?style=social"></a>
-  <a href="https://twitter.com/myonitbusiness"><img alt="Twitter Follow" src="https://img.shields.io/twitter/follow/myonitbusiness?style=social"></a>
+  <a href="https://x.com/myonitbusiness"><img alt="Twitter Follow" src="https://img.shields.io/twitter/follow/myonitbusiness?style=social"></a>
 </p>
 <p align="center">
   <img alt="Repo license" src="https://img.shields.io/github/license/myon-bioinformatics/myon-bioinformatics">
