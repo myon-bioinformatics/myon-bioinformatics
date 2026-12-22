@@ -1,11 +1,11 @@
 """Use IRONMATE_CHECKOUT and tools on PATH to enable the real rendering test."""
-from base64 import b64encode
 from contextlib import redirect_stderr, redirect_stdout
 import importlib.util
 import io
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -169,145 +169,67 @@ class PptxBenchmarkTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 1)
         self.assertFalse(json.loads(proc.stdout)["match"])
 
-    def test_format_lab_in_a_phone_browser(self):
-        """📱 392×800, the published page and its offline ZIP: 🔗 the Markdown preview drops unsafe links, then 📦 a benchmark.json is
-        trusted only with every page's PNG and matching SHA-256. PSWB_GIFS keeps format-lab-deck (pysaiyanweboo.gif_targets_from naming)."""
-        try:
-            from playwright.sync_api import expect, sync_playwright
-        except ImportError:
-            self.skipTest("Playwright is not installed")
-        spec = importlib.util.spec_from_file_location("format_lab_build", ROOT / "tools/format-lab/build.py")
-        build = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(build)
+    def test_cli_requires_a_report_and_its_source(self):
         report = self.benchmark()
-        images = [self.output / entry["file"] for entry in report["preview_pages"]]
-        site, offline = build.publish(self.ironmate / "site"), self.ironmate / "offline"
-        with ZipFile(site / "format-lab.zip") as archive:
-            archive.extractall(offline)
-        tricky = "\n".join(("| Link | Code |", "| --- | --- |", "| [bad](javascript:1) | `[hidden](./no)` |", "", "[guide][id]", "",
-                            "[id]: ./manual", "", "~~~js", "<raw>", "~~~"))
-        with sync_playwright() as playwright:
-            browser = playwright.chromium.launch()
-            try:
-                page = browser.new_page(viewport={"width": 392, "height": 800})
-                errors = []
-                page.on("pageerror", lambda error: errors.append(str(error)))
-                for root in (site, offline):                                       # 🔗 the same preview contract in both copies
-                    page.goto((root / "index.html").as_uri())
-                    page.locator("[data-fl-source]").fill(tricky)
-                    preview = page.locator("[data-fl-preview]")
-                    self.assertEqual(preview.locator("td").all_text_contents(), ["bad", "[hidden](./no)"])
-                    self.assertEqual(preview.locator("pre code.language-js").text_content(), "<raw>\n")
-                    self.assertNotRegex(page.locator("[data-fl-code]").text_content(), r'(?i)(?:href|src)="javascript:')
-                    self.assertEqual(page.locator("[data-fl-refs] code").all_text_contents(), ["🌐 外部リンク　javascript:1", "📄 ファイル　./manual"])
-                # Exercise the shipped ZIP, not a separately served successor.
-                page.context.set_offline(True)
-                original = FIXTURE.read_text(encoding="utf-8")
-                another = "# 照合ノート\n\n[根拠](./notes.md)\n"
-                sources = [("slides.md", original), ("notes.md", another)]
-                documents = [
-                    {"name": name, "source": source, "base64": b64encode(source.encode()).decode(), "state": "調査中"}
-                    for name, source in sources
-                ]
-                documents[1]["checks"] = {"./notes.md": {"state": "完了", "note": "オフラインで確認"}}
-                page.locator("[data-fl-import]").set_input_files({
-                    "name": "workspace.json", "mimeType": "application/json",
-                    "buffer": json.dumps({"version": 1, "documents": documents}).encode(),
-                })
-                page.get_by_role("button", name="置き換える").click()
-                page.locator("[data-fl-docs]").select_option("1")
-                expect(page.locator("[data-fl-source]")).to_have_value(another)
-                with page.expect_download() as saved:
-                    page.locator("[data-fl-export]").click()
-                workspace = offline / "roundtrip.json"
-                saved.value.save_as(workspace)
-                restored = json.loads(workspace.read_text(encoding="utf-8"))
-                self.assertEqual(restored["version"], 1)
-                self.assertEqual([(d["name"], d["source"]) for d in restored["documents"]], sources)
-                self.assertEqual(restored["documents"][1]["checks"], documents[1]["checks"])
-                verify = [sys.executable, str(offline / "verify.py"), str(workspace)]
-                checked = subprocess.run(verify, capture_output=True, text=True)
-                self.assertEqual(checked.returncode, 0, checked.stderr)
-                self.assertEqual([json.loads(line)["match"] for line in checked.stdout.splitlines()], [True, True])
-                restored["documents"][1]["base64"] = b64encode(b"different").decode()
-                workspace.write_text(json.dumps(restored), encoding="utf-8")
-                checked = subprocess.run(verify, capture_output=True, text=True)
-                self.assertEqual(checked.returncode, 1, checked.stderr)
-                self.assertEqual([json.loads(line)["match"] for line in checked.stdout.splitlines()], [True, False])
-                page.locator("[data-fl-docs]").select_option("0")
+        verify_cli = CLI.with_name("verify.py")
+        for argv in ([str(self.output / "benchmark.json")],                           # 🧾 --source is required
+                     [str(FIXTURE), "--source", str(FIXTURE)]):                       # not a benchmark.json
+            proc = subprocess.run([sys.executable, str(verify_cli), *argv], capture_output=True, text=True, timeout=15)
+            self.assertEqual(proc.returncode, 2, proc.stderr)
+            self.assertEqual(proc.stdout, "")
+        self.assertEqual(report["status"], "passed")
 
-                # GIF evidence is an optional export, not a requirement for the real browser assertions.
-                # The locked browser lane does not install Pillow.
-                gif_dir = os.environ.get("PSWB_GIFS")
-                cam = pswb.GifCamera(page) if gif_dir else None
-                page.locator("[data-fl-source]").fill(FIXTURE.read_text(encoding="utf-8"))
-                if cam is not None:
-                    cam.hold(400)
-                summary, deck, status = (page.locator(f"[data-fl-deck{part}]") for part in ("-summary", "", "-status"))
 
-                def load(record, expected=None):                                  # 📦 import a benchmark.json from the first tab
-                    page.locator(".ui-tab").first.click()
-                    page.locator("[data-fl-pptx]").set_input_files({"name": "benchmark.json", "mimeType": "application/json",
-                                                                     "buffer": json.dumps(record).encode()})
-                    summary.wait_for(state="visible")
-                    if expected:
-                        self.assertRegex(summary.text_content(), expected)
-                        self.assertFalse(deck.is_visible())
-                    if cam is not None:
-                        cam.hold(240)
+class FormatLabPageTests(unittest.TestCase):
+    """🗃️ The format lab is one Markdown＋TOON manuscript (tools/format-lab/index.md), drawn for a page and a rich terminal."""
 
-                load({**report, "rendering": {"status": "not_run", "requested": False}, "preview_pages": []}, "最終描画 未実施")
-                load({**report, "schema": "format-lab-pptx/1", "preview_error": "missing renderer"}, "構造検査 成功.*最終描画 失敗.*終了コード 0")
-                load({**report, "preview_pages": report["preview_pages"][:1]}, "最終描画 ページ数不一致")
-                load(report)
-                self.assertEqual(status.text_content(), "PNG未照合")
-                picker, shown = page.locator("[data-fl-deck-images]"), page.locator("[data-fl-deck-pages] img")
-                picker.set_input_files(images[:1])
-                page.get_by_text("PNGページ不足").wait_for()
-                self.assertEqual(shown.count(), 0)
-                if cam is not None:
-                    cam.hold(240)
-                picker.set_input_files([{"name": path.name, "mimeType": "image/png", "buffer": images[0].read_bytes()} for path in images])
-                page.get_by_text("PNGのSHA-256不一致").wait_for()
-                self.assertEqual(shown.count(), 0)
-                if cam is not None:
-                    cam.hold(240)
-                picker.set_input_files(images[::-1])                                 # 🔀 any order: the pages sort by the report
-                page.get_by_text("全2ページのPNGを照合済み").wait_for()
-                self.assertEqual(page.locator("[data-fl-deck-pages] figcaption").all_text_contents(), ["1 / 2", "2 / 2"])
-                deck.scroll_into_view_if_needed()
-                if cam is not None:
-                    cam.hold(400)
-                self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), 392)
-                self.assertEqual(errors, [])
-                if cam is not None:
-                    gif = pswb.encode_gif(cam.shots)
-                    self.assertTrue(gif.startswith(b"GIF89a"))
-                    pswb.gif_targets_from(gif_dir, ["format-lab-deck"])["format-lab-deck"].write_bytes(gif)
+    MANUSCRIPT = CLI.with_name("index.md")
+    CLIS = ("inspect_format.py", "pptx_bench.py", "verify.py")
 
-                # Reject invalid evidence before replacing the last record.
-                notice = page.locator("[data-ui-formatlab] [data-ui-status-line]")
+    def blocks(self):
+        from ci_status import _load_vendor_module
+        markdown, structure = _load_vendor_module("markdown"), _load_vendor_module("json_structure")
+        return [block for fence in markdown.extract_code_blocks(self.MANUSCRIPT.read_text(encoding="utf-8")) if fence["info"] == "toon"
+                for block in structure.parse_toon(fence["code"])["blocks"]]
 
-                def reject(record, message):
-                    page.locator(".ui-tab").first.click()
-                    page.locator("[data-fl-pptx]").set_input_files({
-                        "name": "benchmark.json", "mimeType": "application/json",
-                        "buffer": json.dumps(record).encode(),
-                    })
-                    expect(notice).to_have_text(message)
-                    self.assertFalse(deck.is_visible())
+    def test_manuscript_names_every_cli_stage_and_reason_of_the_receipt(self):
+        rows = {block.get("caption"): block["rows"] for block in self.blocks() if block["type"] == "table"}
+        self.assertEqual([row[1] for row in rows["🧰 CLI"]], list(self.CLIS))                # 📄 every CLI, each once
+        links = next(block["items"] for block in self.blocks() if block["type"] == "links")
+        self.assertEqual([link["href"] for link in links], list(self.CLIS))
+        tables = {caption: [row[0] for row in table] for caption, table in rows.items()}
+        self.assertEqual([row.rsplit(" ", 1)[1] for row in tables["🧾 benchmark.json の 3 段階"]],
+                         ["generation", "inspection", "rendering"])
+        reasons = set(re.findall(r'"reason": "([a-z0-9_]+)"', CLI.with_name("verify.py").read_text(encoding="utf-8")))
+        self.assertEqual(set(tables["🧾 verify.py の match: false"]), reasons)
+        badges = next(block["items"] for block in self.blocks() if block["type"] == "badges")
+        self.assertEqual({item["text"] if isinstance(item, dict) else item for item in badges}, verify.STATES)
 
-                page.locator(".ui-tab").first.click()
-                page.locator("[data-fl-source]").fill(original + "\nChanged")
-                reject(report, "原稿が計測時と異なります")
-                page.locator("[data-fl-source]").fill(original)
-                reject({**report, "preview_pages": report["preview_pages"][::-1]},
-                       "PNGのページ番号またはSHA-256が不正です")
-                reject({**report, "rendering": {**report["rendering"], "requested": False}},
-                       "描画の計測結果が矛盾しています")
-                self.assertEqual(errors, [])
-            finally:
-                browser.close()
+    def test_page_zip_and_terminal_come_from_the_same_manuscript(self):
+        from scripts import build_audit_pages as producer
+        with tempfile.TemporaryDirectory() as work:
+            stage = Path(work)
+            producer.publish_markdown(stage, self.MANUSCRIPT, pswb, "tools/format-lab/index.html", title="🗃️ フォーマットラボ",
+                                      bundle="format-lab.zip", beside=self.CLIS)
+            folder = stage / "tools/format-lab"
+            for name in ("index.md", *self.CLIS):
+                self.assertEqual((folder / name).read_bytes(), self.MANUSCRIPT.with_name(name).read_bytes(), name)
+            with ZipFile(folder / "format-lab.zip") as archive:                         # 📦 offline: the manuscript and its CLIs
+                self.assertEqual(sorted(archive.namelist()), sorted(("index.md", *self.CLIS)))
+                self.assertEqual(archive.read("verify.py"), CLI.with_name("verify.py").read_bytes())
+            page = (folder / "index.html").read_text(encoding="utf-8")
+            for href in ('href="index.md" download', 'href="format-lab.zip" download', 'href="../../favicon.ico"',
+                         'src="../../pswb-scroll.js"', *(f'href="{name}"' for name in self.CLIS)):
+                self.assertIn(href, page)
+            self.assertNotIn("<script>", page.split("<main", 1)[1].split("</main>", 1)[0])      # 🌐 the page runs nothing of its own
+            self.assertNotIn("```toon", page)
+            for reason in ("source_sha256_mismatch", "missing_png", "unexpected_png", "png_sha256_mismatch"):
+                self.assertIn(f"<td>{reason}</td>", page)
+        terminal = producer.rich_markdown(self.MANUSCRIPT.read_text(encoding="utf-8"), terminal=True, color=False)
+        self.assertNotIn("\x1b", terminal)
+        for text in ("🗃️ フォーマットラボ", "│ 🧾 照合", "png_sha256_mismatch", "[page_count_mismatch]"):
+            self.assertIn(text, terminal)
+        self.assertNotIn("blocks[", terminal)                                            # 🖥️ drawn, not the TOON source
 
 
 class NativeTableRenderingTests(unittest.TestCase):

@@ -16,14 +16,11 @@ for path in (str(ROOT), str(ROOT / "tools")):  # scripts.* and the parent tools 
 
 
 def run_phone_contract() -> None:
-    """Run the existing real phone navigation and offline Format Lab tests; fail closed on skips."""
-    targets = (
-        "tests.test_audit_pages.PublicationTests.test_btk_walks_every_site_page_in_a_phone_browser",
-        "tests.test_format_lab_pptx.PptxBenchmarkTests.test_format_lab_in_a_phone_browser",
-    )
+    """Run the existing real phone navigation test over every site page (🗃️ the format lab included); fail closed on skips."""
+    targets = ("tests.test_audit_pages.PublicationTests.test_btk_walks_every_site_page_in_a_phone_browser",)
     result = unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromNames(targets))
     if result.testsRun != len(targets) or result.skipped or not result.wasSuccessful():
-        raise RuntimeError("The phone navigation and Format Lab offline contracts must both run and pass without skips.")
+        raise RuntimeError("The phone navigation contract must run and pass without skips.")
 
 
 def render_dashboard_site(observations_gz: Path, site_dir: Path, repo_root: Path) -> Path:
@@ -50,7 +47,7 @@ def render_dashboard_site(observations_gz: Path, site_dir: Path, repo_root: Path
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("phone-contract", help="exercise the site navigation and offline Format Lab phone contracts (fail on skip)")
+    sub.add_parser("phone-contract", help="exercise the site navigation phone contract on every page (fail on skip)")
     dash = sub.add_parser("render-dashboard", help="render checked-in observations into a static site directory")
     dash.add_argument("--observations", type=Path, default=Path("site/evidence/observations.json.gz"))
     dash.add_argument("--site", type=Path, default=Path("evidence-site"))

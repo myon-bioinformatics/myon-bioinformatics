@@ -17,7 +17,6 @@ import datetime as dt
 import json
 from pathlib import Path
 import shutil
-import subprocess
 import sys
 import tempfile
 import threading
@@ -226,9 +225,10 @@ def pswb_migration(snapshot, fetch, *, map_repositories=map):
     return result
 
 
-def favicon_link_tags():
-    """Relative favicon links. A root-absolute href would hit the portfolio host, not this Pages site."""
-    ico, png = "favicon.ico", "favicon.png"
+def favicon_link_tags(base=""):
+    """Relative favicon links (``base`` leads a page in a folder back to the site's root, e.g. ``../../``).
+    A root-absolute href would hit the portfolio host, not this Pages site."""
+    ico, png = base + "favicon.ico", base + "favicon.png"
     return (
         f'<link rel="icon" href="{ico}" sizes="16x16 32x32 48x48">'
         f'<link rel="icon" type="image/png" href="{png}">'
@@ -246,25 +246,49 @@ def publish_brand_assets(stage, source_root):
         shutil.copyfile(src, Path(stage) / output)
 
 
-def publish_benchmark_ledger(stage, source, ui):
+def rich_markdown(manuscript, *, terminal=False, color=True, width=80, heading_ids=False):
+    """📝 A Markdown＋TOON manuscript for 🌐 a page (HTML) or, with ``terminal``, 🖥️ a rich terminal (ANSI, or plain with
+    ``color=False``), both from the same source: vendor/markdown.py draws the prose and PySaiyanWeBoo's render_market the
+    ```toon fences (its page blocks), with the vendored TOON codec. Nothing here draws or parses a block of its own."""
+    from pswlib import render_market
+
+    markdown = load_cli_args().load_vendored("myon_bioinformatics_markdown", ROOT / "vendor/markdown.py")
+    toon = ci._load_vendor_module('json_structure')._toon()
+    if terminal:
+        fences = render_market.terminal_fence_renderers(markdown=markdown, toon=toon, color=color, width=width)
+        return markdown.markdown_to_terminal(manuscript, color=color, width=width, fence_renderers=fences)
+    return markdown.markdown_to_html(manuscript, heading_ids=heading_ids,
+                                     fence_renderers=render_market.fence_renderers(markdown=markdown, toon=toon))
+
+
+def publish_markdown(stage, source, ui, page, *, title, contents='目次', table_label='表', css='', bundle=None, beside=()):
+    """📝 One Markdown＋TOON manuscript (``source``) as the PSWB document ``stage/page`` beside its 📝 original, with its
+    contents and every Markdown table in its own sideways scroll box. ``beside`` (files next to the manuscript, such as the CLIs
+    the page describes) are copied next to the page; ``bundle`` also zips them with the manuscript as 📦 an offline ZIP."""
     markdown = load_cli_args().load_vendored("myon_bioinformatics_markdown", ROOT / "vendor/markdown.py")
     manuscript = source.read_text(encoding='utf-8')
-    content = markdown.markdown_to_html(manuscript, heading_ids=True)
-    toc = markdown.table_of_contents(manuscript, min_level=2, max_level=2)
-    contents = markdown.markdown_to_html(toc) if toc else ""
     content = re.sub(
         r'<table>.*?</table>',
-        lambda match: ui.scroll_html(match[0], label='週次計測', kind='table'),
-        content, flags=re.DOTALL,
+        lambda match: ui.scroll_html(match[0], label=table_label, kind='table'),
+        rich_markdown(manuscript, heading_ids=True), flags=re.DOTALL,
     )
-    nav = f'<p><a href="{source.name}" download>📝 Markdown原本</a></p>'           # (the way to the other pages is the site's header and 🚪)
-    if contents:
-        nav += f'<nav aria-label="台帳の目次">{contents}</nav>'
-    page = ui.render_document(trusted_html=f'<main class="ui-page ui-elements">{nav}{content}</main><script type="module" src="pswb-scroll.js"></script>',
-                              title='依存削減・環境軽量化の週次計測台帳', theme=THEME,
-                              css=ui.core_css(THEME) + ui.css_source('scroll.css') + '.ui-elements table{min-width:1216px}')   # 9 columns: scroll sideways, not squeezed
-    (stage / 'nano-environment-benchmarks.html').write_text(page.replace('</title>', '</title>' + favicon_link_tags(), 1), encoding='utf-8')
-    shutil.copyfile(source, stage / source.name)
+    toc = markdown.table_of_contents(manuscript, min_level=2, max_level=2)
+    bundled = f' · <a href="{bundle}" download>📦 オフライン ZIP</a>' if bundle else ''
+    nav = f'<p><a href="{source.name}" download>📝 Markdown原本</a>{bundled}</p>'   # (the way to the other pages is the site's header and 🚪)
+    if toc:
+        nav += f'<nav aria-label="{contents}">{markdown.markdown_to_html(toc)}</nav>'
+    root = '../' * page.count('/')
+    document = ui.render_document(trusted_html=f'<main class="ui-page ui-elements">{nav}{content}</main><script type="module" src="{root}pswb-scroll.js"></script>',
+                                  title=title, theme=THEME, css=ui.core_css(THEME) + ui.css_source('scroll.css') + css)
+    target = Path(stage) / page
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(document.replace('</title>', '</title>' + favicon_link_tags(root), 1), encoding='utf-8')
+    for name in (source.name, *beside):
+        shutil.copyfile(source.parent / name, target.parent / name)
+    if bundle:
+        with zipfile.ZipFile(target.parent / bundle, 'w', zipfile.ZIP_DEFLATED) as archive:
+            for name in (source.name, *beside):
+                archive.write(source.parent / name, name)
 
 
 def previous_json(source):
@@ -684,13 +708,14 @@ def _build(out, *, repos, previous, previous_history, source_root, fleet,
             write_workspace(workspace_snapshot, evidence, history, stage, source_root, previous=before,
                                         ui=ci._load_pysaiyanweboo(), head=favicon_link_tags())
         with timings.phase('generate_pages'):
-            # 🗃️ The format lab (PySaiyanWeBoo's formatlab component) with its CLIs and offline ZIP.
-            if (source_root / 'tools/format-lab').is_dir():
-                subprocess.run([sys.executable, source_root / 'tools/format-lab/build.py',
-                                stage / 'tools/format-lab'], check=True)
             ui = ci._load_pysaiyanweboo()
+            # 🗃️ The format lab: its Markdown＋TOON manuscript as a page, beside its CLIs and 📦 their offline ZIP.
+            publish_markdown(stage, source_root / 'tools/format-lab/index.md', ui, 'tools/format-lab/index.html',
+                             title='🗃️ フォーマットラボ', bundle='format-lab.zip',
+                             beside=('inspect_format.py', 'pptx_bench.py', 'verify.py'))
             ledger = source_root / 'site/nano-environment-benchmarks.md'
-            publish_benchmark_ledger(stage, ledger, ui)
+            publish_markdown(stage, ledger, ui, 'nano-environment-benchmarks.html', title='依存削減・環境軽量化の週次計測台帳',
+                             contents='台帳の目次', table_label='週次計測', css='.ui-elements table{min-width:1216px}')   # 9 columns: scroll sideways, not squeezed
             # 🗜️ compaction.html: the pswb-page/1 data in site/ui, drawn by PSWB (its 🧾 journal keeps the reader's records in the browser).
             compaction = source_root / 'site/ui/compaction.page.json'
             if compaction.exists():

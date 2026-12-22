@@ -58,7 +58,7 @@ jobs:
       - name: Install Noto CJK fonts for Stagehand via CCCC nano_apt
         if: matrix.engine == 'stagehand'
         run: sudo python3 -S .nano-apt/ci/nano_apt.py --list ci/apt-fonts.txt --install --strict
-      - name: Exercise the phone navigation and offline Format Lab contracts
+      - name: Exercise the phone navigation contract on every site page
         if: matrix.engine == 'playwright'
         run: uv run --locked --only-group pages --only-group observe --with "${{ matrix.package }}" python scripts/browser_evidence_site.py phone-contract
       - name: Draw the 🛰️ dashboard from the checked-in observations
