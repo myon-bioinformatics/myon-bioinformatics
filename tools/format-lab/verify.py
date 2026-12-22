@@ -1,11 +1,8 @@
-"""Verify a workspace or PPTX benchmark receipt (Python 3.12+).
+"""Verify a PPTX benchmark receipt against its Markdown and every page's PNG (Python 3.12+).
 
-Workspace: python verify.py workspace.json
-PPTX: python verify.py benchmark.json --source slides.md --pages slide-1.png slide-2.png
+python verify.py benchmark.json --source slides.md --pages slide-1.png slide-2.png
 """
 import argparse
-import base64
-import binascii
 import hashlib
 import json
 import re
@@ -103,36 +100,16 @@ def verify_report_files(report, source, pages):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("workspace", type=Path)
-    parser.add_argument("--source", type=Path, help="PPTX benchmark's original Markdown")
-    parser.add_argument("--pages", type=Path, nargs="+", default=[], help="PPTX benchmark PNGs (any selection order)")
+    parser.add_argument("report", type=Path, help="pptx_bench.py's benchmark.json")
+    parser.add_argument("--source", type=Path, required=True, help="the benchmark's original Markdown")
+    parser.add_argument("--pages", type=Path, nargs="+", default=[], help="the benchmark's PNGs (any selection order)")
     args = parser.parse_args()
-    data = json.loads(args.workspace.read_text(encoding="utf-8"))
-    if isinstance(data, dict) and data.get("schema") in {"format-lab-pptx/1", "format-lab-pptx/2"}:
-        if args.source is None:
-            parser.error("PPTX verification requires --source")
-        try:
-            result = verify_report_files(data, args.source, args.pages)
-        except (OSError, ValueError) as exc:
-            parser.error(str(exc))
-        print(json.dumps(result, ensure_ascii=False))
-        return int(not result["match"])
-    if args.source is not None or args.pages:
-        parser.error("--source/--pages are only for PPTX benchmark receipts")
-    if data.get("version") != 1 or not data.get("documents"):
-        parser.error("expected a version 1 workspace with at least one document")
-    failures = 0
-    for document in data["documents"]:
-        original = document["source"].encode("utf-8")
-        try:
-            restored = base64.b64decode(document["base64"], validate=True)
-            matched = restored == original
-        except (binascii.Error, ValueError):
-            matched = False
-        print(json.dumps({"name": document["name"], "bytes": len(original),
-                          "match": matched}, ensure_ascii=False))
-        failures += not matched
-    return int(bool(failures))
+    try:
+        result = verify_report_files(json.loads(args.report.read_text(encoding="utf-8")), args.source, args.pages)
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
+    print(json.dumps(result, ensure_ascii=False))
+    return int(not result["match"])
 
 
 if __name__ == "__main__":
