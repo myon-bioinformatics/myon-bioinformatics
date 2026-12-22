@@ -460,6 +460,7 @@ def test_mixed_attempt_receipt_verifies_producer_without_collector_attempt(tmp_p
     assert timing["collection_attempt"] == "2" and timing["producer_attempts_verified"] is True
     assert [(row["producer_attempt"], row["producer_job_id"]) for row in timing["reports"]] == [(1, 555)]
     assert "Mixed-attempt producer receipt" in result.stdout
+    assert "🧾 producer receipt junit-py: verified (attempt 1, job 555)" in result.stdout
     assert "producer attempt 1 job 555, collection attempt 2" in summary.read_text()
 
 
@@ -513,6 +514,7 @@ def test_unverified_receipt_keeps_producer_attempt_unknown(tmp_path, monkeypatch
     assert timing["producer_attempts_verified"] is False and timing["collection_attempt"] == "2"
     assert [(row["producer_attempt"], row["producer_job_id"]) for row in timing["reports"]] == [(None, None)]
     assert "Mixed-attempt" not in result.stdout
+    assert f"🧾 producer receipt junit-py: {status}\n" in result.stdout
 
 
 def test_failure_investigation_keeps_passing_matrix_legs(tmp_path):

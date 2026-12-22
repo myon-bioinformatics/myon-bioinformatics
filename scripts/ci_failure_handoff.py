@@ -317,6 +317,9 @@ def import_reports():
     receipts = {artifact: verify_producer_receipt(artifact, members, collected, commit_sha)
                 for artifact, members in sorted(receipts.items())}
     summary["producer_receipts"] = receipts
+    for artifact, row in receipts.items():
+        print(f"🧾 producer receipt {artifact}: {row['status']}"
+              + (f" (attempt {row['producer_attempt']}, job {row['producer_job_id']})" if "producer_job_id" in row else ""))
     producer_verified = (summary["complete"] and bool(receipts)
                          and all(row["status"] == "verified" for row in receipts.values()))
     summary["producer_attempts_verified"] = producer_verified
