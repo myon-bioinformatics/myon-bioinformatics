@@ -133,7 +133,9 @@ jobs:
         id: import_reports
         if: ${{ !inputs.log-only && always() }}
         env:
-          PYTHONPATH: shared-xprobe:shared-ironmate/ironlib:shared-erroroadrunner
+          # gh_identity verifies an optional producer receipt against the jobs API.
+          GH_TOKEN: ${{ github.token }}
+          PYTHONPATH: shared-xprobe:shared-ironmate/ironlib:shared-erroroadrunner:shared-collector/vendor
           SOURCE_REPOSITORY: ${{ github.repository }}
           SOURCE_RUN_ID: ${{ github.run_id }}
           SOURCE_RUN_ATTEMPT: ${{ github.run_attempt }}

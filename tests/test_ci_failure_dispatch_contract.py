@@ -57,6 +57,24 @@ class SharedHandoffContract(unittest.TestCase):
             self.assertIn(f'- "{contract}"', trigger)
         self.assertIn(f"tests/test_junit_collection.py {contract} --junitxml=", lane)
 
+    def test_collector_lane_producer_writes_receipt_and_collector_verifies_it(self):
+        lane = (ROOT / ".github/workflows/junit-collector-test.yml").read_text(encoding="utf-8")
+        producer = lane.split("\n  test:\n", 1)[1].split("\n  collect:\n", 1)[0]
+        step = producer.split("      - name: Record producer receipt\n", 1)[1].split("\n      - name: ", 1)[0]
+        # The producer records its own check-run ID; the collector never supplies it.
+        self.assertIn("PRODUCER_JOB_ID: ${{ job.check_run_id }}", step)
+        self.assertIn("run: python -S scripts/ci_failure_handoff.py producer-receipt", step)
+        self.assertIn("if: always()", step)
+        self.assertIn("continue-on-error: true", step)
+        upload = producer.split("      - name: Preserve raw JUnit\n", 1)[1]
+        self.assertIn("build/producer-receipt.json", upload)
+        self.assertLess(producer.index("Record producer receipt"), producer.index("Preserve raw JUnit"))
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        importer = workflow.split("      - name: Import bounded reports\n", 1)[1].split("\n      - name: ", 1)[0]
+        self.assertIn(":shared-collector/vendor", importer)
+        self.assertIn("GH_TOKEN: ${{ github.token }}", importer)
+        self.assertNotIn("producer-receipt", workflow)
+
     def test_recovery_writer_belongs_to_the_same_parent_revision(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         investigator = workflow.split("      - name: Fetch failure investigator\n", 1)[1].split("\n      - name: ", 1)[0]
