@@ -154,6 +154,13 @@ def test_dependency_checkout_is_not_scanned_as_consumer(tmp_path):
     (dependency / "other.py").write_text("def canonical(): return 42\n")
     assert not any(name.startswith(".rfp-deps/") for name, _ in scanner.python_files(root))
     assert scanner.scan(root, policy) == []
+    # A provider's own file under a retired name is not this consumer's copy; the consumer's own still is.
+    (dependency / "old.py").write_text("VALUE = 1\n")
+    (root / ".test-deps/provider").mkdir(parents=True)
+    (root / ".test-deps/provider/old.py").write_text("VALUE = 1\n")
+    assert scanner.scan(root, policy) == []
+    (root / "src/old.py").write_text("VALUE = 1\n")
+    assert scanner.scan(root, policy) == [{"kind": "retired-path", "owner": "owner/shared", "path": "src/old.py"}]
 
 
 def test_explicit_test_retirement_keeps_unregistered_and_dependency_sources_excluded(tmp_path):

@@ -148,6 +148,9 @@ def scan(root, policy):
 
         for pattern in rule.get("retired_paths", []):
             for candidate in sorted(root.glob(pattern)):
+                # A dependency checkout holds its provider's own files, not this consumer's (as in python_files).
+                if {".rfp-deps", ".test-deps"}.intersection(candidate.relative_to(root).parts[:-1]):
+                    continue
                 # A fixed-SHA canonical vendor is allowed even when its basename
                 # matches a retired independent implementation pattern.
                 if vendor and candidate == source_path(root, vendor):

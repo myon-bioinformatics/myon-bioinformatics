@@ -147,6 +147,63 @@ jobs:
         run: python -S tests/stdlib_runtime_smoke.py
       - name: Verify committed uv.lock matches pyproject.toml
         run: uv lock --check
+      # 🐺🎭 The sentinel and its gate follow main, like the xprobe provider above.
+      - name: Fetch the sentinel (Err-o-RoadRunner)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: myon-bioinformatics/Err-o-RoadRunner
+          ref: main
+          path: .rfp-deps/erroroadrunner
+          persist-credentials: false
+          sparse-checkout: |
+            /erroroadrunner.py
+            /errlib/
+            /pyproject.toml
+          sparse-checkout-cone-mode: false
+      - name: Fetch the gate (NagoyAction role-report)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: myon-bioinformatics/NagoyAction
+          ref: main
+          path: .rfp-deps/nagoyaction
+          persist-credentials: false
+          sparse-checkout: |
+            /nagoyaction.py
+            /nagoyalib/__init__.py
+            /nagoyalib/role_tests.py
+            /nagoyalib/parallel.py
+            /vendor/cli_args.py
+          sparse-checkout-cone-mode: false
+      - name: Fetch the graph provider (ONTO)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: myon-bioinformatics/ONTO
+          ref: main
+          path: .rfp-deps/onto
+          persist-credentials: false
+          sparse-checkout: |
+            /onto.py
+          sparse-checkout-cone-mode: false
+      - name: Fetch the condition judge (PythDRagoras)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: myon-bioinformatics/PythDRagoras
+          ref: main
+          path: .rfp-deps/pythdragoras
+          persist-credentials: false
+          sparse-checkout: |
+            /pythlib/conditions.py
+          sparse-checkout-cone-mode: false
+      - name: Fetch the proportion provider (SakAnalytics)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: myon-bioinformatics/SakAnalytics
+          ref: main
+          path: .rfp-deps/sakanalytics
+          persist-credentials: false
+          sparse-checkout: |
+            /sakalib/metrics.py
+          sparse-checkout-cone-mode: false
       # Five long files (about half of the suite's time) run beside the rest, not before it.
       # tests/test_workflows.py keeps the two lists equal, so every test file runs exactly once.
       - name: Run the long test files with JUnit
@@ -156,12 +213,37 @@ jobs:
           uv run pytest -q tests/test_pages_guide_cache.py tests/test_js_adopt.py tests/test_tools.py
           tests/test_follow_main_guard.py tests/test_vendor_child_heads.py --junitxml=reports/junit-long.xml
       - name: Run tests with JUnit
+        # 🐺 A hang is stopped at 600 s, before the 15-minute job limit, with its last words kept; the exit code is pytest's.
         run: >-
+          python -S .rfp-deps/erroroadrunner/erroroadrunner.py run --timeout 600 --summary --junit reports/junit.xml
+          --report-json build/sentinel/sentinel.json --facts-json build/sentinel/sentinel-facts.json
+          --require "finishes=timed_out == false" --require "not_hung=hung == false"
+          --expect "keeps_talking=longest_silence_seconds < 300" --
           uv run pytest -q --ignore=tests/test_pages_guide_cache.py --ignore=tests/test_js_adopt.py
           --ignore=tests/test_tools.py --ignore=tests/test_follow_main_guard.py
           --ignore=tests/test_vendor_child_heads.py --junitxml=reports/junit.xml
       # The long files join here: their failure fails this job.
       - wait: pytest_long
+      # 🎭 NagoyAction gates that observation on the propositions declared above; PythDRagoras judges each condition.
+      - name: Gate the suite observation on its declared propositions
+        if: ${{ !cancelled() && hashFiles('build/sentinel/sentinel-facts.json') != '' }}
+        run: >-
+          python -S .rfp-deps/nagoyaction/nagoyaction.py role-report build/sentinel/sentinel-facts.json
+          --observation run=build/sentinel/sentinel-facts.json
+          --scope "${{ github.run_id }}/attempt-${{ github.run_attempt }}/py${{ matrix.python }}"
+          --onto-source .rfp-deps/onto/onto.py
+          --pyth-source .rfp-deps/pythdragoras/pythlib/conditions.py
+          --saka-source .rfp-deps/sakanalytics/sakalib/metrics.py
+          --report build/sentinel/role-report.json
+      # Not junit-*: the collector's expected reports stay as they are.
+      - name: Preserve sentinel observation
+        if: ${{ !cancelled() && hashFiles('build/sentinel/sentinel-facts.json') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sentinel-py${{ matrix.python }}
+          path: build/sentinel/
+          if-no-files-found: error
+          retention-days: 14
       - name: Exercise JavaScript launcher with JUnit
         if: ${{ !cancelled() && steps.launcher_node.outcome == 'success' && steps.launcher_python.outcome == 'success' }}
         run: node --test --test-reporter=junit --test-reporter-destination=reports/launcher-node.xml tests/py_launch.test.cjs
