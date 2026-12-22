@@ -62,17 +62,17 @@ Bioinformatics was my starting point. My background includes genomic data pipeli
 
 ### Domain
 - Bioinformatics (85%)
+- GUI / Desktop (80%)
 - Network Security (75%)
 - Backend / API (65%)
-- GUI / Desktop (80%)
 
 ### Tools & Infra
 - Linux / CLI (85%)
-- Docker (60%)
+- Git / GitHub (80%)
 - AWS (70%)
 - Azure (70%)
-- Git / GitHub (80%)
 - Wireshark / Scapy / Ghidra (70%)
+- Docker (60%)
 - Flutter / Dart (60%)
 
 ## 🧑‍💻 What I’m Working On
