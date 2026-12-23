@@ -2347,8 +2347,24 @@ def run_parent_child_ci(registry, document, *, parent_root=".", remotes=None, to
             autofix_audit_document = validate_child_heads({
                 "schema": CHILD_HEADS_SCHEMA, "ref": ref, "heads": autofix_heads,
             })
+        # Follow a candidate's own vendor topology: its live lock becomes the registry row,
+        # but only if the full source/byte audit below passes with that row.
+        import vendor_consumers
+        follow_registry, followed_locks = registry, {}
+        for name in drift_candidates:
+            if name.casefold() == parent_repository.casefold():
+                continue
+            try:
+                candidate_lock = _load_recorded_child_lock(
+                    registry, autofix_audit_document, name, token=token)
+                if vendor_consumers.compare(follow_registry, candidate_lock, name)["matches"]:
+                    continue
+                follow_registry = vendor_consumers.follow_lock(follow_registry, candidate_lock, name)
+                followed_locks[name] = candidate_lock
+            except (ValueError, OSError, subprocess.SubprocessError):
+                continue  # the candidate audit reports it
         autofix_audit_blocked, candidate_templates, candidate_files = _baseline_audit_blocked(
-            registry,
+            follow_registry,
             autofix_audit_document,
             drift_candidates,
             template_text,
@@ -2365,13 +2381,30 @@ def run_parent_child_ci(registry, document, *, parent_root=".", remotes=None, to
         encoded_heads = validate_child_heads({
             "schema": CHILD_HEADS_SCHEMA, "ref": ref, "heads": refresh_plan["heads"],
         })
+        refreshed = {name.casefold() for name in drift_candidates
+                     if refresh_plan["heads"].get(name) == proposed_heads.get(name)}
+        followed = [name for name in followed_locks if name.casefold() in refreshed]
+        # Registry before heads: if the second write fails, the old heads still drift and
+        # the next run retries; the reverse order would leave heads that no run revisits.
+        autofix_files = {}
+        message = "chore: refresh child default-branch heads"
+        if followed:
+            followed_registry = registry
+            for name in followed:
+                followed_registry = vendor_consumers.follow_lock(
+                    followed_registry, followed_locks[name], name)
+            autofix_files[vendor_consumers.REGISTRY_PATH] = (
+                vendor_consumers.dumps_jsonl(followed_registry).encode("utf-8"))
+            message = "chore: refresh child heads and follow their vendor topology"
+        autofix_files["child-heads.json"] = _encode_child_heads(encoded_heads)
         autofix_result = _push_autofix_to_main(
             parent_repository,
-            "chore: refresh child default-branch heads",
-            {"child-heads.json": _encode_child_heads(encoded_heads)},
+            message,
+            autofix_files,
             token,
             parent_root=parent_root,
         )
+        autofix_result["registry_followed"] = followed
         autofix_result["candidate_audit_failures"] = [
             {**row, "sha": autofix_audit_document["heads"][row["repository"]]["sha"], "kind": kind}
             for kind, failures in (("workflow_template", candidate_templates["failures"]),

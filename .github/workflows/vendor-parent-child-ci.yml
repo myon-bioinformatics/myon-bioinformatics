@@ -94,8 +94,9 @@ jobs:
           # Pull requests restore the cache and never write it; only main saves it.
           save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           prune-cache: true
-      # No branch and no pull request: the refreshed child-heads.json is committed straight to main, only onto
-      # the bytes this run read. Heads whose lock, workflow or identity changed are held back and fail the run.
+      # No branch and no pull request: the refreshed child-heads.json (and, when a child's vendored files changed,
+      # its vendor-consumers.jsonl row) is committed straight to main, only onto the bytes this run read.
+      # Heads whose sources fail the audit, or whose workflow or identity changed, are held back and fail the run.
       - name: Audit the fleet, then commit refreshed child-heads to main
         env:
           GH_TOKEN: ${{ github.token }}

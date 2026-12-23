@@ -626,3 +626,98 @@ def test_parent_candidate_ref_keeps_independent_source_check(tmp_path, monkeypat
     report = sync.audit_adopted_child_files(registry, heads, [NAME],
                                             parent_root=tmp_path, parent_repository=NAME)
     assert report['failure_count'] == (0 if fault is None else 1)
+
+
+def _new_row_lock(lock, data=DATA):
+    grown = copy.deepcopy(lock)
+    grown['files'].append({
+        'repository': 'owner/source', 'ref': SHA, 'commit': SHA,
+        'source': 'extra.py', 'destination': 'vendor/extra.py',
+        'blob_sha': sync.git_blob(data), 'sha256': hashlib.sha256(data).hexdigest()})
+    return grown
+
+
+def _follow_fixture(tmp_path, monkeypatch, live_lock, snapshot):
+    registry, lock, heads = fixture(monkeypatch)
+    (tmp_path / 'templates').mkdir()
+    (tmp_path / sync.CHILD_CI_TEMPLATE).write_text(TEMPLATE.decode())
+    monkeypatch.setattr(sync, 'monitored_repositories', lambda *a, **k: [NAME])
+    monkeypatch.setattr(sync, 'fetch_child_head_record', lambda *a, **k: {'sha': NEW, 'repository_id': 42})
+    monkeypatch.setattr(sync, 'audit_child_workflow_templates', lambda *a, **k: {'failures': [], 'missing': []})
+    monkeypatch.setattr(sync, '_copy_parent_vendor_baseline', lambda *a: tmp_path)
+    monkeypatch.setattr(sync, '_offline_parent_vendor_check', lambda *a: {})
+    monkeypatch.setattr(sync, 'commit_merged_into_default', lambda *a, **k: True)
+    monkeypatch.setattr(sync, '_fetch_repo_text', lambda name, path, sha, token=None:
+                        TEMPLATE.decode() if path == sync.CHILD_CI_WORKFLOW_PATH
+                        else json.dumps(live_lock if sha == NEW else lock))
+    monkeypatch.setattr(sync, '_public_git_snapshot', snapshot)
+    captured = {}
+
+    def capture(repo, message, files, token, **kwargs):
+        captured['order'] = list(files)
+        captured['files'] = files
+        captured['message'] = message
+        return {'branch': 'main', 'commits': [], 'url': 'https://example.invalid/1'}
+
+    monkeypatch.setattr(sync, '_push_autofix_to_main', capture)
+    report = sync.run_parent_child_ci(registry, heads, parent_root=tmp_path,
+                                      skip_source_diff=True, autofix=True, token='fixture')
+    return report, captured
+
+
+def test_autofix_follows_new_child_vendor_rows_once_sources_verify(tmp_path, monkeypatch):
+    import vendor_consumers
+    _, lock, _ = fixture(monkeypatch)
+    report, captured = _follow_fixture(
+        tmp_path, monkeypatch, _new_row_lock(lock),
+        lambda repo, sha, paths: (sha, {p: (sync.git_blob(DATA), DATA) for p in paths}))
+    assert captured['order'] == [vendor_consumers.REGISTRY_PATH, 'child-heads.json']
+    followed = vendor_consumers.loads_jsonl(captured['files'][vendor_consumers.REGISTRY_PATH].decode())
+    assert [e['destination'] for e in followed['consumers'][0]['entries']] == [
+        'vendor/tool.py', 'vendor/extra.py']
+    assert json.loads(captured['files']['child-heads.json'])['heads'][NAME]['sha'] == NEW
+    assert report['autofix']['registry_followed'] == [NAME]
+    assert report['heads_refresh_skipped'] == []
+
+
+def test_autofix_holds_back_new_vendor_rows_that_fail_source_audit(tmp_path, monkeypatch):
+    import vendor_consumers
+    _, lock, _ = fixture(monkeypatch)
+    edited = b'locally edited copy\n'
+
+    def snapshot(repo, sha, paths):
+        # Upstream holds DATA; the child's new row claims the edited bytes.
+        return sha, {p: (sync.git_blob(DATA), DATA) for p in paths}
+
+    report, captured = _follow_fixture(tmp_path, monkeypatch, _new_row_lock(lock, edited), snapshot)
+    assert list(captured['files']) == ['child-heads.json']
+    assert json.loads(captured['files']['child-heads.json'])['heads'][NAME]['sha'] == SHA
+    assert report['autofix']['registry_followed'] == []
+    assert any(row['reason'] == 'adopted_baseline_audit_failure' for row in report['heads_refresh_skipped'])
+    assert vendor_consumers.REGISTRY_PATH not in captured['files']
+
+
+def test_follow_lock_keeps_written_rows_and_drops_removed_ones():
+    import vendor_consumers
+    registry = {'schema': 'vendor-consumers/1', 'consumers': [{
+        'repository': NAME, 'lock': 'vendor.lock.json',
+        'entries': [
+            {'repository': 'owner/source', 'source': 'tool.py', 'destination': 'vendor/tool.py',
+             'license': 'vendor/source-LICENSE'},
+            {'repository': 'owner/source', 'source': 'gone.py', 'destination': 'vendor/gone.py'},
+        ]}]}
+
+    def row(source, destination):
+        return {'repository': 'owner/source', 'ref': SHA, 'commit': SHA, 'source': source,
+                'destination': destination, 'blob_sha': sync.git_blob(DATA),
+                'sha256': hashlib.sha256(DATA).hexdigest()}
+
+    lock = {'schema': sync.SCHEMA, 'files': [
+        row('tool.py', 'vendor/tool.py'), row('LICENSE', 'vendor/source-LICENSE'),
+        row('new.py', 'vendor/new.py')]}
+    followed = vendor_consumers.follow_lock(registry, lock, NAME)
+    assert followed['consumers'][0]['entries'] == [
+        registry['consumers'][0]['entries'][0],
+        {'repository': 'owner/source', 'source': 'new.py', 'destination': 'vendor/new.py'}]
+    assert registry['consumers'][0]['entries'][1]['source'] == 'gone.py'  # caller's copy untouched
+    assert vendor_consumers.compare(followed, lock, NAME)['matches']
