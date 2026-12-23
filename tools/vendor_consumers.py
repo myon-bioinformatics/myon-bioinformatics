@@ -325,6 +325,43 @@ def compare(registry, lock, repository):
 
 
 
+def follow_lock(registry, lock, repository):
+    """Return a copy whose topology for repository equals the lock's.
+
+    Rows the lock still has stay as written (license shorthand included), rows it
+    dropped go, and new lock rows are appended in destination order. Sources and
+    bytes are not approved here: the caller re-runs the adopted-files audit.
+    """
+    lock = vendor_sync.validate(lock)
+    repository = _repository(repository)
+    result = copy.deepcopy(registry)
+    consumer = next((c for c in result["consumers"]
+                     if c["repository"].casefold() == repository.casefold()), None)
+    if consumer is None:
+        raise ValueError("consumer not registered: " + repository)
+
+    def key(entry):
+        return (entry["repository"].casefold(), entry["source"], entry["destination"].casefold())
+
+    wanted = {key(entry): _topology_entry(entry) for entry in lock["files"]}
+    kept, covered = [], set()
+    for entry in consumer["entries"]:
+        rows = [{k: v for k, v in entry.items() if k != "license"}]
+        if "license" in entry:
+            rows.append({"repository": entry["repository"], "source": "LICENSE",
+                         "destination": entry["license"]})
+        keys = [key(row) for row in rows]
+        if all(k in wanted for k in keys):
+            kept.append(entry)
+            covered.update(keys)
+    added = sorted((row for k, row in wanted.items() if k not in covered),
+                   key=lambda row: (row["destination"].casefold(), row["repository"].casefold()))
+    consumer["entries"] = kept + added
+    if not compare(result, lock, repository)["matches"]:
+        raise ValueError("followed topology still differs from lock")
+    return result
+
+
 def parent_observation(root, commit):
     """Project validated parent policy at one local, immutable Git revision.
 
