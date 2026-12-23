@@ -10,7 +10,7 @@ source = { git = "https://github.com/myon-bioinformatics/BlueProbe?rev=main#d80a
 [[package]]
 name = "browsertestkit"
 version = "0.1.0"
-source = { git = "https://github.com/myon-bioinformatics/BrowserTestKit?rev=main#fb106cddf15bf86575dd6081e5364c6a09c81bf4" }
+source = { git = "https://github.com/myon-bioinformatics/BrowserTestKit?rev=main#fa9262f15ce83817557dc1002cc7a9b903cbd0cb" }
 
 [[package]]
 name = "colorama"

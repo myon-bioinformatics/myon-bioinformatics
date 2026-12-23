@@ -8,7 +8,7 @@ inputs:
     description: "'shell' installs Headless Shell and its helper binaries. 'full' also installs Chromium for channel-based or headed tests."
     default: shell
   install-deps:
-    description: Install Linux libraries on this runner with Playwright install-deps.
+    description: Install the Linux libraries Playwright lists, reusing debs cached for the same runner image.
     default: "true"
   cache:
     description: Restore a matching browser archive and save misses on default-branch pushes.
@@ -43,12 +43,23 @@ runs:
         key: ${{ steps.browser.outputs.key }}
         restore-keys: |
           ${{ steps.browser.outputs.restore-prefix }}
+    - name: Restore Linux library debs for this runner image
+      if: inputs.install-deps == 'true'
+      id: debs
+      continue-on-error: true
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.browser.outputs.debs-path }}
+        key: ${{ steps.browser.outputs.debs-key }}
+        restore-keys: |
+          ${{ steps.browser.outputs.debs-prefix }}
     - name: Prepare Chromium and report setup times
       shell: bash
       env:
         CHROMIUM_CLI: ${{ inputs.cli }}
         CHROMIUM_PROFILE: ${{ inputs.profile }}
         CHROMIUM_INSTALL_DEPS: ${{ inputs.install-deps }}
+        CHROMIUM_DEBS_HIT: ${{ steps.debs.outputs.cache-hit }}
         PLAYWRIGHT_BROWSERS_PATH: ${{ steps.browser.outputs.path }}
       run: python3 -S "$GITHUB_ACTION_PATH/chromium.py" install
     - name: Save Chromium binaries from the default branch
@@ -58,3 +69,10 @@ runs:
       with:
         path: ${{ steps.browser.outputs.path }}
         key: ${{ steps.browser.outputs.key }}
+    - name: Save Linux library debs from the default branch
+      if: inputs.install-deps == 'true' && steps.debs.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+      continue-on-error: true
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.browser.outputs.debs-path }}
+        key: ${{ steps.browser.outputs.debs-key }}

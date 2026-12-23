@@ -904,7 +904,8 @@ class DashboardTests(unittest.TestCase):
                         errors = []
                         p.on('pageerror', lambda error: errors.append(str(error)))
                         p.goto(base)
-                        cam = pswb.GifCamera(p)
+                        from btklib import gif_recorder
+                        cam = gif_recorder.GifCamera(p)
                         cam.hold(400)
                         for name in ('queue', 'overview', 'audit', 'ops', 'research', 'records', 'plan', 'artifacts', 'tasks'):
                             p.goto(f'{base}#{name}')
@@ -936,10 +937,10 @@ class DashboardTests(unittest.TestCase):
                         self.assertTrue(p.locator('#op-1').is_visible())
                         cam.hold(400)
                         self.assertEqual(errors, [])
-                        gif = pswb.encode_gif(cam.shots)
+                        gif = gif_recorder.encode_gif(cam.shots)
                         self.assertTrue(gif.startswith(b'GIF89a'))
                         if os.environ.get('PSWB_GIFS'):
-                            pswb.gif_targets_from(os.environ['PSWB_GIFS'], ['dashboard-queue'])['dashboard-queue'].write_bytes(gif)
+                            gif_recorder.gif_targets_from(os.environ['PSWB_GIFS'], ['dashboard-queue'])['dashboard-queue'].write_bytes(gif)
                     finally:
                         browser.close()
             finally:
