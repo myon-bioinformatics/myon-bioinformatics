@@ -295,6 +295,21 @@ class DiscoveryAndGraph(FleetFixture):
             self.assertEqual(f.stats["fetches"], 2)
             self.assertEqual(sum(c.args[1:3] == ("cat-file", "-e") for c in observed.call_args_list), 4)
 
+    def test_prefetch_remembers_blobs_per_repository(self):
+        """⏱ A blob id shared by two blob-less clones (a vendored copy) is fetched into each, not lazily one by one."""
+        from unittest.mock import patch
+
+        f = self.fleet(fetch=True)
+        shared = blob(b"VALUE = 1\n")
+        with patch.object(f, "_cached_clone", return_value=True), \
+                patch.object(f, "files", return_value={"vendor/tool.py": shared}), \
+                patch.object(f, "run") as run:
+            for repo in ("app", "tool", "app"):
+                f.prefetch(repo, "main", ["vendor/tool.py"])
+        fetched = [(c.args[0], c.args[-1]) for c in run.call_args_list]
+        self.assertEqual(fetched, [(f.location("app"), shared), (f.location("tool"), shared)])
+        self.assertEqual(f.stats["fetches"], 2)
+
 
 class Plans(FleetFixture):
     def test_moved_commit_with_identical_content_is_skipped(self):
