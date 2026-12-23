@@ -147,7 +147,7 @@ Treats explanations as propositions and tests them against counterexamples, with
 
 ### [DRAgoWing](https://github.com/myon-bioinformatics/DRAgoWing)
 
-Renders research records as Plotly.js HTML reports and proposition tables from one standard-library file, with optional SVG drawn by its own standard-library plotly_min (no browser) and no Python plotting libraries.
+Renders research records as Plotly.js HTML reports and proposition tables from one standard-library file, with optional SVG drawn by the parent's standard-library plotly_min (no browser) and no Python plotting libraries.
 
 `baseball` `visualization` `plotly`
 
