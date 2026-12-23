@@ -36,7 +36,7 @@ def resolve(cli: list[str], profile: str) -> None:
     image = f'{os.environ.get("ImageOS", "unknown")}-{os.environ.get("ImageVersion", "unknown")}'
     if not re.fullmatch(r"[A-Za-z0-9_.-]+", image):
         raise ValueError("unsupported runner image identity")
-    debs = f"playwright-debs-v1-linux-{target}-"
+    debs = f"playwright-debs-v2-linux-{target}-"
     append(os.environ["GITHUB_OUTPUT"], f"debs-key={debs}{image}-{version}-{DEPS[profile]}\n"
                                         f"debs-path={debs_path()}\ndebs-prefix={debs}\n")
 
@@ -108,10 +108,11 @@ def install_deps(cli: list[str], target: str, archive: Path, hit: bool) -> None:
         apt(archive, "install", "-y", "--no-install-recommends", "--download-only", *packages, limits=(60, 60, None))
         apt(archive, "install", "-y", "--no-install-recommends", *packages)
     # 🧹 Keep only the debs now installed, owned by the runner user so the cache can save them.
+    # The file's architecture can name the archive variant (amd64v3) rather than dpkg's (amd64), so match name_version.
     installed = set(subprocess.check_output(
-        ["dpkg-query", "-W", "-f", "${Package}_${Version}_${Architecture}.deb\n"], text=True).replace(":", "%3a").split())
+        ["dpkg-query", "-W", "-f", "${Package}_${Version}\n"], text=True).replace(":", "%3a").split())
     sudo = ["sudo"] if os.geteuid() else []
-    stale = [str(path) for path in archive.iterdir() if path.name not in installed]
+    stale = [str(path) for path in archive.iterdir() if path.name.rsplit("_", 1)[0] not in installed]
     if stale:
         subprocess.run([*sudo, "rm", "-rf", *stale], check=True)
     subprocess.run([*sudo, "chown", "-R", f"{os.getuid()}:{os.getgid()}", str(archive)], check=True)
