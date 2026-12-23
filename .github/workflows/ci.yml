@@ -15,6 +15,7 @@ on:
       - "vendor/**"
       - ".github/workflows/ci.yml"
       - ".github/actions/compare-python-results/**"
+      - ".github/actions/sentinel/**"
       - ".github/workflows/reusable-actionlint.yml"
       - ".github/workflows/reusable-stdlib-runtime.yml"
       - ".github/workflows/lean-verification.yml"
@@ -53,6 +54,7 @@ on:
       - "vendor/**"
       - ".github/workflows/ci.yml"
       - ".github/actions/compare-python-results/**"
+      - ".github/actions/sentinel/**"
       - ".github/workflows/reusable-actionlint.yml"
       - ".github/workflows/reusable-stdlib-runtime.yml"
       - ".github/workflows/lean-verification.yml"
@@ -147,63 +149,12 @@ jobs:
         run: python -S tests/stdlib_runtime_smoke.py
       - name: Verify committed uv.lock matches pyproject.toml
         run: uv lock --check
-      # 🐺🎭 The sentinel and its gate follow main, like the xprobe provider above.
-      - name: Fetch the sentinel (Err-o-RoadRunner)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # 🐺🎭 The sentinel and its gate providers follow main through the shared action, like the xprobe provider above.
+      - name: Fetch the sentinel and its gate providers
+        uses: ./.github/actions/sentinel
         with:
-          repository: myon-bioinformatics/Err-o-RoadRunner
-          ref: main
-          path: .rfp-deps/erroroadrunner
-          persist-credentials: false
-          sparse-checkout: |
-            /erroroadrunner.py
-            /errlib/
-            /pyproject.toml
-          sparse-checkout-cone-mode: false
-      - name: Fetch the gate (NagoyAction role-report)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: myon-bioinformatics/NagoyAction
-          ref: main
-          path: .rfp-deps/nagoyaction
-          persist-credentials: false
-          sparse-checkout: |
-            /nagoyaction.py
-            /nagoyalib/__init__.py
-            /nagoyalib/role_tests.py
-            /nagoyalib/parallel.py
-            /vendor/cli_args.py
-          sparse-checkout-cone-mode: false
-      - name: Fetch the graph provider (ONTO)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: myon-bioinformatics/ONTO
-          ref: main
-          path: .rfp-deps/onto
-          persist-credentials: false
-          sparse-checkout: |
-            /onto.py
-          sparse-checkout-cone-mode: false
-      - name: Fetch the condition judge (PythDRagoras)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: myon-bioinformatics/PythDRagoras
-          ref: main
-          path: .rfp-deps/pythdragoras
-          persist-credentials: false
-          sparse-checkout: |
-            /pythlib/conditions.py
-          sparse-checkout-cone-mode: false
-      - name: Fetch the proportion provider (SakAnalytics)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: myon-bioinformatics/SakAnalytics
-          ref: main
-          path: .rfp-deps/sakanalytics
-          persist-credentials: false
-          sparse-checkout: |
-            /sakalib/metrics.py
-          sparse-checkout-cone-mode: false
+          stage: fetch
+          path: .rfp-deps
       # Five long files (about half of the suite's time) run beside the rest, not before it.
       # tests/test_workflows.py keeps the two lists equal, so every test file runs exactly once.
       - name: Run the long test files with JUnit
@@ -224,26 +175,16 @@ jobs:
           --ignore=tests/test_vendor_child_heads.py --junitxml=reports/junit.xml
       # The long files join here: their failure fails this job.
       - wait: pytest_long
-      # 🎭 NagoyAction gates that observation on the propositions declared above; PythDRagoras judges each condition.
-      - name: Gate the suite observation on its declared propositions
+      # 🎭 NagoyAction gates that observation on the propositions declared above (PythDRagoras judges each condition) and
+      # the shared action keeps it. Not junit-*: the collector's expected reports stay as they are.
+      - name: Gate and preserve the suite observation
         if: ${{ !cancelled() && hashFiles('build/sentinel/sentinel-facts.json') != '' }}
-        run: >-
-          python -S .rfp-deps/nagoyaction/nagoyaction.py role-report build/sentinel/sentinel-facts.json
-          --observation run=build/sentinel/sentinel-facts.json
-          --scope "${{ github.run_id }}/attempt-${{ github.run_attempt }}/py${{ matrix.python }}"
-          --onto-source .rfp-deps/onto/onto.py
-          --pyth-source .rfp-deps/pythdragoras/pythlib/conditions.py
-          --saka-source .rfp-deps/sakanalytics/sakalib/metrics.py
-          --report build/sentinel/role-report.json
-      # Not junit-*: the collector's expected reports stay as they are.
-      - name: Preserve sentinel observation
-        if: ${{ !cancelled() && hashFiles('build/sentinel/sentinel-facts.json') != '' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: ./.github/actions/sentinel
         with:
-          name: sentinel-py${{ matrix.python }}
-          path: build/sentinel/
-          if-no-files-found: error
-          retention-days: 14
+          stage: gate
+          path: .rfp-deps
+          scope: ${{ github.run_id }}/attempt-${{ github.run_attempt }}/py${{ matrix.python }}
+          artifact: sentinel-py${{ matrix.python }}
       - name: Exercise JavaScript launcher with JUnit
         if: ${{ !cancelled() && steps.launcher_node.outcome == 'success' && steps.launcher_python.outcome == 'success' }}
         run: node --test --test-reporter=junit --test-reporter-destination=reports/launcher-node.xml tests/py_launch.test.cjs

@@ -1,0 +1,109 @@
+name: Sentinel observation
+description: >-
+  Fetch Err-o-RoadRunner's sentinel and its gate providers from main (stage fetch), then gate the observation the caller's
+  wrapped command left behind on its declared propositions and keep it as an artifact (stage gate).
+inputs:
+  stage:
+    description: "'fetch' before the wrapped command, 'gate' after it."
+    required: true
+  path:
+    description: Directory that receives the providers (erroroadrunner, nagoyaction, onto, pythdragoras, sakanalytics).
+    default: build/sentinel-deps
+  observation:
+    description: Directory the wrapped command wrote sentinel.json and sentinel-facts.json into.
+    default: build/sentinel
+  scope:
+    description: "Gate stage: run/attempt/lane identity recorded in the role report."
+    default: ""
+  artifact:
+    description: "Gate stage: artifact name for the observation directory."
+    default: ""
+runs:
+  using: composite
+  steps:
+    - name: Fetch the sentinel (Err-o-RoadRunner)
+      if: inputs.stage == 'fetch'
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        repository: myon-bioinformatics/Err-o-RoadRunner
+        ref: main
+        path: ${{ inputs.path }}/erroroadrunner
+        persist-credentials: false
+        sparse-checkout: |
+          /erroroadrunner.py
+          /errlib/
+          /pyproject.toml
+        sparse-checkout-cone-mode: false
+    - name: Fetch the gate (NagoyAction role-report)
+      if: inputs.stage == 'fetch'
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        repository: myon-bioinformatics/NagoyAction
+        ref: main
+        path: ${{ inputs.path }}/nagoyaction
+        persist-credentials: false
+        sparse-checkout: |
+          /nagoyaction.py
+          /nagoyalib/__init__.py
+          /nagoyalib/role_tests.py
+          /nagoyalib/parallel.py
+          /vendor/cli_args.py
+        sparse-checkout-cone-mode: false
+    - name: Fetch the graph provider (ONTO)
+      if: inputs.stage == 'fetch'
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        repository: myon-bioinformatics/ONTO
+        ref: main
+        path: ${{ inputs.path }}/onto
+        persist-credentials: false
+        sparse-checkout: |
+          /onto.py
+        sparse-checkout-cone-mode: false
+    - name: Fetch the condition judge (PythDRagoras)
+      if: inputs.stage == 'fetch'
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        repository: myon-bioinformatics/PythDRagoras
+        ref: main
+        path: ${{ inputs.path }}/pythdragoras
+        persist-credentials: false
+        sparse-checkout: |
+          /pythlib/conditions.py
+        sparse-checkout-cone-mode: false
+    - name: Fetch the proportion provider (SakAnalytics)
+      if: inputs.stage == 'fetch'
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        repository: myon-bioinformatics/SakAnalytics
+        ref: main
+        path: ${{ inputs.path }}/sakanalytics
+        persist-credentials: false
+        sparse-checkout: |
+          /sakalib/metrics.py
+        sparse-checkout-cone-mode: false
+    # 🎭 NagoyAction gates the observation on the propositions the caller declared; PythDRagoras judges each condition.
+    - name: Gate the suite observation on its declared propositions
+      if: inputs.stage == 'gate'
+      shell: bash
+      env:
+        SENTINEL_DEPS: ${{ inputs.path }}
+        SENTINEL_OBSERVATION: ${{ inputs.observation }}
+        SENTINEL_SCOPE: ${{ inputs.scope }}
+      run: >-
+        python -S "$SENTINEL_DEPS/nagoyaction/nagoyaction.py" role-report "$SENTINEL_OBSERVATION/sentinel-facts.json"
+        --observation "run=$SENTINEL_OBSERVATION/sentinel-facts.json"
+        --scope "$SENTINEL_SCOPE"
+        --onto-source "$SENTINEL_DEPS/onto/onto.py"
+        --pyth-source "$SENTINEL_DEPS/pythdragoras/pythlib/conditions.py"
+        --saka-source "$SENTINEL_DEPS/sakanalytics/sakalib/metrics.py"
+        --report "$SENTINEL_OBSERVATION/role-report.json"
+    # The observation stays even when the gate fails; the caller's collector patterns do not match this name.
+    - name: Preserve sentinel observation
+      if: ${{ !cancelled() && inputs.stage == 'gate' }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ inputs.artifact }}
+        path: ${{ inputs.observation }}/
+        if-no-files-found: error
+        retention-days: 14

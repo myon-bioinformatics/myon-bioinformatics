@@ -2065,33 +2065,58 @@ def test_wrapper_coverage_is_in_primary_ci_without_retired_duplicate_lane():
         "--require", '"finishes=timed_out', "==", 'false"', "--require", '"not_hung=hung', "==", 'false"',
         "--expect", '"keeps_talking=longest_silence_seconds', "<", '300"']
     assert set(suite) == {"name", "run"} and steps[steps.index(suite) - 1] is long
-    # 🎭 NagoyAction gates that observation once the long files have joined (PythDRagoras judges each condition).
+    # 🎭 The shared action gates that observation once the long files have joined, and keeps it (PythDRagoras judges).
     observed = "${{ !cancelled() && hashFiles('build/sentinel/sentinel-facts.json') != '' }}"
-    gate, kept = steps[steps.index(suite) + 2:steps.index(suite) + 4]
-    assert gate == {"name": "Gate the suite observation on its declared propositions", "if": observed, "run": gate["run"]}
-    assert gate["run"].split() == [
-        "python", "-S", ".rfp-deps/nagoyaction/nagoyaction.py", "role-report", "build/sentinel/sentinel-facts.json",
-        "--observation", "run=build/sentinel/sentinel-facts.json",
-        "--scope", '"${{', "github.run_id", "}}/attempt-${{", "github.run_attempt", "}}/py${{", "matrix.python", '}}"',
-        "--onto-source", ".rfp-deps/onto/onto.py",
-        "--pyth-source", ".rfp-deps/pythdragoras/pythlib/conditions.py",
-        "--saka-source", ".rfp-deps/sakanalytics/sakalib/metrics.py",
-        "--report", "build/sentinel/role-report.json"]
+    gate = steps[steps.index(suite) + 2]
     # Not junit-*: the collector's expected reports and the reports/ artifact stay as they are.
-    assert kept["name"] == "Preserve sentinel observation" and kept["if"] == observed and "continue-on-error" not in kept
+    assert gate == {"name": "Gate and preserve the suite observation", "if": observed, "uses": "./.github/actions/sentinel",
+                    "with": {"stage": "gate", "path": ".rfp-deps",
+                             "scope": "${{ github.run_id }}/attempt-${{ github.run_attempt }}/py${{ matrix.python }}",
+                             "artifact": "sentinel-py${{ matrix.python }}"}}
+    fetch = next(s for s in steps if s.get("name") == "Fetch the sentinel and its gate providers")
+    assert steps.index(fetch) < steps.index(long)
+    assert fetch == {"name": fetch["name"], "uses": "./.github/actions/sentinel", "with": {"stage": "fetch", "path": ".rfp-deps"}}
+    for event in ("push", "pull_request"):
+        assert ".github/actions/sentinel/**" in primary.get("on", primary.get(True))[event]["paths"]
+
+
+def test_shared_sentinel_action_fetches_main_providers_and_gates_the_callers_observation():
+    action = yaml.safe_load((ROOT / ".github/actions/sentinel/action.yml").read_text(encoding="utf-8"))
+    assert action["runs"]["using"] == "composite" and action["inputs"]["stage"]["required"] is True
+    assert {k: v.get("default") for k, v in action["inputs"].items()} == {
+        "stage": None, "path": "build/sentinel-deps", "observation": "build/sentinel", "scope": "", "artifact": ""}
+    steps = action["runs"]["steps"]
+    sparse = {"Err-o-RoadRunner": ["/erroroadrunner.py", "/errlib/", "/pyproject.toml"],
+              "NagoyAction": ["/nagoyaction.py", "/nagoyalib/__init__.py", "/nagoyalib/role_tests.py",
+                              "/nagoyalib/parallel.py", "/vendor/cli_args.py"],
+              "ONTO": ["/onto.py"], "PythDRagoras": ["/pythlib/conditions.py"], "SakAnalytics": ["/sakalib/metrics.py"]}
+    for fetched, (repository, files) in zip(steps[:5], sparse.items(), strict=True):
+        assert fetched["if"] == "inputs.stage == 'fetch'" and fetched["uses"].startswith("actions/checkout@")
+        assert fetched["with"] == {
+            "repository": f"myon-bioinformatics/{repository}", "ref": "main",
+            "path": "${{ inputs.path }}/" + repository.lower().replace("-", ""), "persist-credentials": False,
+            "sparse-checkout": "".join(f"{f}\n" for f in files), "sparse-checkout-cone-mode": False}
+    gate, kept = steps[5:]
+    assert gate["if"] == "inputs.stage == 'gate'" and gate["shell"] == "bash" and "continue-on-error" not in gate
+    # Inputs reach the shell as environment values, never as script text.
+    assert gate["env"] == {"SENTINEL_DEPS": "${{ inputs.path }}", "SENTINEL_OBSERVATION": "${{ inputs.observation }}",
+                           "SENTINEL_SCOPE": "${{ inputs.scope }}"} and "${{" not in gate["run"]
+    assert gate["run"].split() == [
+        "python", "-S", '"$SENTINEL_DEPS/nagoyaction/nagoyaction.py"', "role-report",
+        '"$SENTINEL_OBSERVATION/sentinel-facts.json"',
+        "--observation", '"run=$SENTINEL_OBSERVATION/sentinel-facts.json"', "--scope", '"$SENTINEL_SCOPE"',
+        "--onto-source", '"$SENTINEL_DEPS/onto/onto.py"',
+        "--pyth-source", '"$SENTINEL_DEPS/pythdragoras/pythlib/conditions.py"',
+        "--saka-source", '"$SENTINEL_DEPS/sakanalytics/sakalib/metrics.py"',
+        "--report", '"$SENTINEL_OBSERVATION/role-report.json"']
+    # A failed gate still leaves the observation behind.
+    assert kept["if"] == "${{ !cancelled() && inputs.stage == 'gate' }}" and "continue-on-error" not in kept
     assert kept["uses"].startswith("actions/upload-artifact@")
-    assert kept["with"] == {"name": "sentinel-py${{ matrix.python }}", "path": "build/sentinel/",
+    assert kept["with"] == {"name": "${{ inputs.artifact }}", "path": "${{ inputs.observation }}/",
                             "if-no-files-found": "error", "retention-days": 14}
-    for name, repository, path in (("Fetch the sentinel (Err-o-RoadRunner)", "Err-o-RoadRunner", "erroroadrunner"),
-                                   ("Fetch the gate (NagoyAction role-report)", "NagoyAction", "nagoyaction"),
-                                   ("Fetch the graph provider (ONTO)", "ONTO", "onto"),
-                                   ("Fetch the condition judge (PythDRagoras)", "PythDRagoras", "pythdragoras"),
-                                   ("Fetch the proportion provider (SakAnalytics)", "SakAnalytics", "sakanalytics")):
-        fetched = next(s for s in steps if s.get("name") == name)
-        assert steps.index(fetched) < steps.index(long) and fetched["uses"].startswith("actions/checkout@")
-        assert fetched["with"]["repository"] == f"myon-bioinformatics/{repository}" and fetched["with"]["ref"] == "main"
-        assert fetched["with"]["path"] == f".rfp-deps/{path}" and fetched["with"]["persist-credentials"] is False
-        assert fetched["with"]["sparse-checkout-cone-mode"] is False
+
+
+def test_adopted_action_lockfile_generator_step_stays_retired():
     assert "Verify adopted action lockfile with official generator" not in (WORKFLOWS / "actionlint.yml").read_text()
 
 
