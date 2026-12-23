@@ -871,8 +871,12 @@ class ProviderMainVerificationTests(unittest.TestCase):
             "TalkCompress": ("pytest (Python 3.15, main)", "pytest (Python 3.15, heavy)",
                              "Python result parity", "pytest (Python 3.15, Chromium, SVG L2 pixels)"),
             "ascii_artist": ("test (3.12)", "test (3.15)", "Python result parity"),
-            "MAKIMONO": ("test (3.12.15, 26.15.1)", "test (3.15, 26.15.1)",
-                         "test (3.15, 26.15.1, browser_modules)"),
+            "MAKIMONO": ("test (3.12.15, 26.15.1, --ignore=tests/test_portable_summary.py)",
+                         "test (3.15, 26.15.1, --ignore=tests/test_portable_summary.py)",
+                         "test (3.12.15, 26.15.1, portable_summary)",
+                         "test (3.15, 26.15.1, portable_summary)",
+                         "test (3.15, 26.15.1, browser_modules, real, -k test_real_browser_modules)",
+                         "test (3.15, 26.15.1, browser_modules, rest, -k 'not test_real_browser_modules')"),
             "markdown": ("test (3.15)", "Python result parity"),
             "BrowserTestKit": ("Stdlib and base package / Python 3.12",
                                "Images and development / Python 3.12", "python",
@@ -880,8 +884,10 @@ class ProviderMainVerificationTests(unittest.TestCase):
                                "Python browser integration (Firefox and WebKit)"),
             "FluidFullSpeedSimulation": ("pytest (Python 3.15)",
                                         "Compare CLI results against Python 3.15",
-                                        "runtime / runtime (ubuntu-latest, 3.12)",
-                                        "runtime / runtime (windows-latest, 3.15)"),
+                                        "runtime (test_e*.py) / runtime (ubuntu-latest, 3.12)",
+                                        "runtime (test_e*.py) / runtime (windows-latest, 3.15)",
+                                        "runtime (test_[!e]*.py) / runtime (ubuntu-latest, 3.12)",
+                                        "runtime (test_[!e]*.py) / runtime (windows-latest, 3.15)"),
         }
         for provider, names in observed.items():
             with patch.object(self, "provider", "myon-bioinformatics/" + provider):
@@ -917,7 +923,12 @@ class ProviderMainVerificationTests(unittest.TestCase):
             report, _, _ = self.observe(*self.evidence(old))
             self.assertEqual(report["state"], "unknown")
             self.assertEqual(report["unverified_job"], {
-                "name": "test (3.12.15, 26.15.1)", "matches": 0})
+                "name": "test (3.12.15, 26.15.1, --ignore=tests/test_portable_summary.py)", "matches": 0})
+            # The previous unsplit matrix is not equivalent evidence, even on the current Node pin.
+            report, _, _ = self.observe(*self.evidence(tuple(name.replace("26.15.0", "26.15.1") for name in old)))
+            self.assertEqual(report["state"], "unknown")
+            self.assertEqual(report["unverified_job"], {
+                "name": "test (3.12.15, 26.15.1, --ignore=tests/test_portable_summary.py)", "matches": 0})
 
     def test_all_registered_providers_have_nonempty_ci_policy(self):
         root = Path(ci.__file__).resolve().parents[1]
