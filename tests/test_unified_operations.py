@@ -734,8 +734,8 @@ class DashboardTests(unittest.TestCase):
     def test_focus_view_uses_shared_plotly_svg_and_keeps_observed_fields(self):
         import base64
         import xml.etree.ElementTree as ET
-        from scripts.unified_operations import _focus_figure, _focus_graph
-        from tools.stdlib_min.plotly_min import Figure
+        from scripts.unified_operations import _focus_figure, _focus_graph, plotly_min
+        Figure = plotly_min().Figure
         from copy import deepcopy
         item = {'label': '<script>label</script>', 'row': {'state': '調査中'}}
         facts = [('Job', 'hasJob', '<script>unsafe</script>', None)] * 15
