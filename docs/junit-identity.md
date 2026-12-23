@@ -76,10 +76,14 @@ this mode. A missing, malformed or unavailable ID fails closed without falling
 back to name/pattern; a failed or digest-mismatched download is not imported,
 even if extraction left XML behind. A successful selection records
 `selected_artifact_id` in collection and timing evidence. This is selection
-metadata, not proof of the producer attempt or environment. The pinned download
-action lists latest artifacts; an older ID not returned by the action remains
-unavailable rather than being substituted. Existing name-based callers are
-unchanged.
+metadata, not proof of the producer attempt or environment. Exact-ID downloads
+fetch the archive directly by ID via `gh_identity.artifact_archive` (verifying
+run ownership, artifact name and SHA-256 digest and extracting under bounded
+path/size/member limits) rather than `actions/download-artifact`'s `artifact-ids`
+input, because the action's `listArtifacts({latest: true})` filter drops rerun
+artifacts whose distributed ID happens to be lower than an earlier attempt's
+same-name artifact (observed in FFSS run 51302282691 attempt 2). Existing
+name-based callers are unchanged.
 
 ### Producer receipt (opt-in) and mixed-attempt evidence
 

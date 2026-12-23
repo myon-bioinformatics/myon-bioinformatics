@@ -13,6 +13,7 @@ WORKFLOW = ROOT / ".github/workflows/reusable-junit-identity.yml"
 DISPATCHER = ROOT / "scripts/ci_failure_handoff.py"
 COMMANDS = {
     "Select single-artifact layout": "select-layout",
+    "Download exact raw report": "download-artifact",
     "Import bounded reports": "import-reports",
     "Investigate failing reports": "investigate-junit",
     "Investigate incomplete CI evidence": "investigate-setup",
@@ -30,7 +31,7 @@ class SharedHandoffContract(unittest.TestCase):
             lane = workflow.split(marker, 1)[1].split("\n      - name: ", 1)[0]
             self.assertIn("run: python -S shared-collector/scripts/ci_failure_handoff.py " + command, lane)
             self.assertNotIn("python - <<'PY'", lane)
-        self.assertEqual(workflow.count("run: python -S shared-collector/scripts/ci_failure_handoff.py"), 6)
+        self.assertEqual(workflow.count("run: python -S shared-collector/scripts/ci_failure_handoff.py"), 7)
         checkout = workflow.split("      - name: Checkout shared CI handoff dispatcher\n", 1)[1]
         checkout = checkout.split("\n      - name: ", 1)[0]
         self.assertIn("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", checkout)
@@ -151,11 +152,20 @@ class SharedHandoffContract(unittest.TestCase):
     def test_exact_artifact_download_is_exclusive_and_gated(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         download = workflow.split("      - name: Download raw reports\n", 1)[1].split("\n      - name: ", 1)[0]
-        self.assertIn("artifact-ids: ${{ steps.layout.outputs.artifact_id }}", download)
-        self.assertIn("name: ${{ steps.layout.outputs.artifact_id == '' &&", download)
-        self.assertIn("pattern: ${{ steps.layout.outputs.artifact_id == '' &&", download)
+        exact = workflow.split("      - name: Download exact raw report\n", 1)[1].split("\n      - name: ", 1)[0]
+        self.assertIn("steps.layout.outcome == 'success' && steps.layout.outputs.artifact_id == ''", download)
+        self.assertNotIn("artifact-ids:", download)
         self.assertIn("digest-mismatch: error", download)
-        self.assertIn("RAW_DOWNLOAD_OUTCOME: ${{ steps.raw_download.outcome }}", workflow)
+        self.assertIn("steps.layout.outcome == 'success' && steps.layout.outputs.artifact_id != ''", exact)
+        self.assertIn("GH_TOKEN: ${{ github.token }}", exact)
+        self.assertIn("PYTHONPATH: shared-collector/vendor", exact)
+        self.assertIn("SELECTED_ARTIFACT_ID: ${{ steps.layout.outputs.artifact_id }}", exact)
+        self.assertIn("SINGLE_ARTIFACT: ${{ steps.layout.outputs.single_artifact }}", exact)
+        self.assertIn("gh_identity.artifact_archive(", DISPATCHER.read_text(encoding="utf-8"))
+        self.assertIn(
+            "RAW_DOWNLOAD_OUTCOME: ${{ steps.layout.outputs.artifact_id != '' && steps.exact_download.outcome || steps.raw_download.outcome }}",
+            workflow,
+        )
         lane = (ROOT / ".github/workflows/junit-collector-test.yml").read_text(encoding="utf-8")
         self.assertIn("artifact-id: ${{ needs.test.outputs.junit-artifact-id }}", lane)
         self.assertIn("require-artifact-id: true", lane)

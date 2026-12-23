@@ -104,15 +104,26 @@ jobs:
         run: python -S shared-collector/scripts/ci_failure_handoff.py select-layout
       - name: Download raw reports
         id: raw_download
-        if: ${{ !inputs.log-only }}
+        if: ${{ !inputs.log-only && steps.layout.outcome == 'success' && steps.layout.outputs.artifact_id == '' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ steps.layout.outputs.artifact_id == '' && steps.layout.outputs.single_artifact || '' }}
-          pattern: ${{ steps.layout.outputs.artifact_id == '' && inputs.artifact-pattern || '' }}
-          artifact-ids: ${{ steps.layout.outputs.artifact_id }}
+          name: ${{ steps.layout.outputs.single_artifact }}
+          pattern: ${{ steps.layout.outputs.single_artifact == '' && inputs.artifact-pattern || '' }}
           digest-mismatch: error
           path: reports/${{ steps.layout.outputs.single_artifact }}
           merge-multiple: false
+      - name: Download exact raw report
+        id: exact_download
+        if: ${{ !inputs.log-only && steps.layout.outcome == 'success' && steps.layout.outputs.artifact_id != '' }}
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONPATH: shared-collector/vendor
+          SOURCE_REPOSITORY: ${{ github.repository }}
+          SOURCE_RUN_ID: ${{ github.run_id }}
+          SELECTED_ARTIFACT_ID: ${{ steps.layout.outputs.artifact_id }}
+          SINGLE_ARTIFACT: ${{ steps.layout.outputs.single_artifact }}
+        run: python -S shared-collector/scripts/ci_failure_handoff.py download-artifact
       - name: Fetch failure investigator
         id: erroroadrunner
         if: ${{ !cancelled() }}
@@ -143,7 +154,7 @@ jobs:
           COMMIT_SHA: ${{ inputs.commit-sha }}
           REQUIRE_ARTIFACT_ID: ${{ inputs.require-artifact-id || inputs.artifact-id != '' }}
           SELECTED_ARTIFACT_ID: ${{ steps.layout.outputs.artifact_id }}
-          RAW_DOWNLOAD_OUTCOME: ${{ steps.raw_download.outcome }}
+          RAW_DOWNLOAD_OUTCOME: ${{ steps.layout.outputs.artifact_id != '' && steps.exact_download.outcome || steps.raw_download.outcome }}
         run: python -S shared-collector/scripts/ci_failure_handoff.py import-reports
       - name: Preserve collection evidence
         if: ${{ !inputs.log-only && always() }}

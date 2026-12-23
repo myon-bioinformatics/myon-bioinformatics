@@ -56,6 +56,110 @@ def select_layout():
             output.write("artifact_id=" + artifact_id + "\n")
 
 
+def download_artifact():
+    """Collector: fetch one exact run artifact by ID via gh_identity.artifact_archive.
+
+    actions/download-artifact's artifact-ids mode calls listArtifacts({latest: true}),
+    which deduplicates same-name rerun artifacts by highest ID and fails when a later
+    attempt receives a lower artifact ID (observed in FFSS run 51302282691 attempt 2).
+    """
+    import hashlib
+    import io
+    import os
+    from pathlib import Path, PurePosixPath
+    import re
+    import shutil
+    import stat
+    import tempfile
+    import zipfile
+
+    import gh_identity
+
+    repo = os.environ.get("SOURCE_REPOSITORY", "")
+    run_id = os.environ.get("SOURCE_RUN_ID", "")
+    artifact_id = os.environ.get("SELECTED_ARTIFACT_ID", "")
+    single = os.environ.get("SINGLE_ARTIFACT", "")
+    if (not repo or not re.fullmatch(r"[1-9][0-9]{0,19}", run_id)
+            or not re.fullmatch(r"[1-9][0-9]{0,15}", artifact_id)
+            or int(artifact_id) > 2**53 - 1
+            or not re.fullmatch(r"[A-Za-z0-9_.-]{1,160}", single)
+            or single in (".", "..")):
+        raise SystemExit("invalid exact artifact download inputs")
+
+    max_archive_bytes = 20_000_000
+    max_member_bytes = 4_000_000
+    max_total_bytes = 20_000_000
+    max_members = 200
+    try:
+        with gh_identity.operation(max_pages=2, max_items=100,
+                                   max_bytes=max_archive_bytes, timeout=30):
+            receipt = gh_identity.artifact_archive(
+                repo, int(run_id), int(artifact_id),
+                max_bytes=max_archive_bytes, transport="urllib", timeout=30,
+            )
+    except gh_identity.Error as exc:
+        raise SystemExit("exact artifact download failed: " + (getattr(exc, "code", "") or "provider_error"))
+    except (OSError, ValueError, TypeError, KeyError):
+        raise SystemExit("exact artifact download failed: provider_error")
+
+    data = receipt.get("data")
+    if (receipt.get("repository") != repo or receipt.get("run_id") != int(run_id)
+            or receipt.get("artifact_id") != int(artifact_id)
+            or receipt.get("name") != single
+            or not isinstance(data, bytes)
+            or receipt.get("sha256") != hashlib.sha256(data).hexdigest()):
+        raise SystemExit("exact artifact download failed: identity_mismatch")
+
+    reports_root = Path("reports")
+    reports_root.mkdir(exist_ok=True)
+    target = reports_root / single
+    with tempfile.TemporaryDirectory(dir=reports_root) as folder:
+        stage = Path(folder) / "extracted"
+        stage.mkdir()
+        stage_root = stage.resolve()
+        try:
+            with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                infos = archive.infolist()
+                if len(infos) > max_members:
+                    raise ValueError("member_limit")
+                seen = set()
+                total = 0
+                for info in infos:
+                    if info.is_dir():
+                        continue
+                    if stat.S_ISLNK(info.external_attr >> 16):
+                        raise ValueError("symlink_member")
+                    member = info.filename
+                    if "\\" in member or member.startswith("/"):
+                        raise ValueError("unsafe_member_path")
+                    parts = PurePosixPath(member).parts
+                    if not parts or any(p in ("", ".", "..") or ":" in p for p in parts):
+                        raise ValueError("unsafe_member_path")
+                    normalized = "/".join(parts)
+                    if normalized in seen:
+                        raise ValueError("duplicate_member")
+                    seen.add(normalized)
+                    if info.file_size > max_member_bytes:
+                        raise ValueError("member_byte_limit")
+                    with archive.open(info) as stream:
+                        raw = stream.read(max_member_bytes + 1)
+                    if len(raw) != info.file_size or len(raw) > max_member_bytes:
+                        raise ValueError("member_size_mismatch")
+                    total += len(raw)
+                    if total > max_total_bytes:
+                        raise ValueError("total_byte_limit")
+                    dest = stage.joinpath(*parts)
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    if not dest.resolve().is_relative_to(stage_root):
+                        raise ValueError("unsafe_member_path")
+                    dest.write_bytes(raw)
+        except (zipfile.BadZipFile, OSError, ValueError) as exc:
+            raise SystemExit("exact artifact extraction failed: " + str(exc))
+        if target.exists():
+            shutil.rmtree(target)
+        stage.rename(target)
+
+
 def producer_receipt():
     """Producer job: record its own attempt and check-run ID beside its JUnit.
 
@@ -775,6 +879,7 @@ def pack_declared_artifacts():
 
 COMMANDS = {
     "select-layout": select_layout,
+    "download-artifact": download_artifact,
     "producer-receipt": producer_receipt,
     "import-reports": import_reports,
     "investigate-junit": investigate_junit,
