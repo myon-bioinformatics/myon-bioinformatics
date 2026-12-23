@@ -88,7 +88,7 @@ def test_debs_are_keyed_by_runner_image_playwright_version_and_dependency_target
     version = "Version 1.64.1\n"
     monkeypatch.setattr(chromium.subprocess, "check_output", lambda args, *, text: version)
     warm = resolve(["playwright"], debs=True)
-    assert warm == "playwright-debs-v1-linux-X64-ubuntu-24.04-ubuntu26-20261215.1-1.64.1-chromium-headless-shell"
+    assert warm == "playwright-debs-v2-linux-X64-ubuntu-24.04-ubuntu26-20261215.1-1.64.1-chromium-headless-shell"
     assert resolve(["playwright"], "full", debs=True) != warm
     monkeypatch.setenv("ImageVersion", "20261222.2")
     assert resolve(["playwright"], debs=True) != warm
@@ -143,7 +143,8 @@ class FakeRunner:
     """apt, dpkg and Playwright's dry-run report as a runner image would answer them."""
 
     MIRROR = {"fonts-ipafont-gothic": "fonts-ipafont-gothic_00303-23ubuntu1_all.deb",
-              "fonts-tlwg-loma-otf": "fonts-tlwg-loma-otf_1%3a0.7.3-1build1_all.deb"}
+              "fonts-tlwg-loma-otf": "fonts-tlwg-loma-otf_1%3a0.7.3-1build1_all.deb",
+              "libpango-1.0-0": "libpango-1.0-0_1.57.0-1ubuntu0.1_amd64v3.deb"}
 
     def __init__(self, monkeypatch, archive, slow=0, report=None):
         self.archive, self.slow, self.calls, self.installed = archive, slow, [], {"bash_5.3-1_amd64.deb"}
@@ -171,7 +172,8 @@ class FakeRunner:
 
     def check_output(self, args, text):
         assert args[0] == "dpkg-query"
-        return "\n".join(deb.replace("%3a", ":") for deb in self.installed)
+        assert args[-1] == "${Package}_${Version}\n"
+        return "\n".join(deb.replace("%3a", ":").rsplit("_", 1)[0] for deb in self.installed)
 
     def popen(self, command):
         options = command[command.index("apt-get") + 1:]
@@ -222,7 +224,7 @@ def test_cache_miss_fetches_playwright_list_with_retries_and_keeps_only_installe
     fake = FakeRunner(monkeypatch, archive, slow=1)
     chromium.install_deps(["playwright"], "chromium", archive, hit=False)
     apt = [call for call in fake.calls if call[0] in {"update", "install", "terminate"}]
-    packages = ("fonts-ipafont-gothic", "fonts-tlwg-loma-otf")
+    packages = ("fonts-ipafont-gothic", "fonts-tlwg-loma-otf", "libpango-1.0-0")
     assert apt == [
         ("update",),
         ("install", "-y", "--no-install-recommends", "--download-only", *packages),
