@@ -954,3 +954,104 @@ def test_declared_transport_exact_members_and_one_archive(tmp_path, monkeypatch,
     assert rows[5]["source_sha256"] != rows[1]["source_sha256"]
     assert len(list(Path("transport-extra").glob("*.packet.json"))) == 1
     assert repeated not in json.dumps(report)
+
+
+def _zip_bytes(entries):
+    import io
+    import zipfile
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as archive:
+        for name, content in entries:
+            if isinstance(content, tuple):
+                info = zipfile.ZipInfo(name)
+                info.external_attr = content[0]
+                archive.writestr(info, content[1])
+            else:
+                archive.writestr(name, content)
+    return buf.getvalue()
+
+
+def test_download_artifact_fetches_exact_id_and_extracts_bounded(tmp_path, monkeypatch):
+    from contextlib import nullcontext
+    import types
+
+    data = _zip_bytes([
+        ("pytest-3.15.xml", b'<testsuite tests="1"><testcase classname="t" name="a"/></testsuite>'),
+        ("producer-receipt.json", b'{"schema":"ci-producer-receipt/1"}'),
+    ])
+    repo = "myon-bioinformatics/FluidFullSpeedSimulation"
+    seen = []
+    fake = types.SimpleNamespace(
+        Error=type("Err", (RuntimeError,), {"__init__": lambda self, code: (RuntimeError.__init__(self, code), setattr(self, "code", code)) and None}),
+        operation=lambda **kwargs: nullcontext(),
+        artifact_archive=lambda r, run_id, artifact_id, **kwargs: (
+            seen.append((r, run_id, artifact_id, kwargs.get("transport"))) or {
+                "repository": r, "run_id": run_id, "artifact_id": artifact_id,
+                "name": "junit-py3.15", "sha256": hashlib.sha256(data).hexdigest(), "data": data,
+            }
+        ),
+    )
+    monkeypatch.setitem(sys.modules, "gh_identity", fake)
+    spec = importlib.util.spec_from_file_location("exact_download_dispatcher", DISPATCHER.resolve())
+    dispatcher = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(dispatcher)
+    monkeypatch.chdir(tmp_path)
+    for key, value in {
+        "SOURCE_REPOSITORY": repo, "SOURCE_RUN_ID": "51302282691",
+        "SELECTED_ARTIFACT_ID": "17648854625", "SINGLE_ARTIFACT": "junit-py3.15",
+    }.items():
+        monkeypatch.setenv(key, value)
+    dispatcher.download_artifact()
+    assert seen == [(repo, 51302282691, 17648854625, "urllib")]
+    assert (tmp_path / "reports/junit-py3.15/pytest-3.15.xml").read_bytes().startswith(b"<testsuite")
+    assert (tmp_path / "reports/junit-py3.15/producer-receipt.json").is_file()
+
+
+@pytest.mark.parametrize("case,override,entries", [
+    ("name_mismatch", {"name": "other-artifact"}, [("a.xml", b"<testsuite/>")]),
+    ("run_mismatch", {"run_id": 999}, [("a.xml", b"<testsuite/>")]),
+    ("sha_mismatch", {"sha256": "0" * 64}, [("a.xml", b"<testsuite/>")]),
+    ("zip_slip", {}, [("../escape.xml", b"<testsuite/>")]),
+    ("symlink", {}, [("link.xml", (0o120777 << 16, b"target"))]),
+    ("provider_error", "error", []),
+])
+def test_download_artifact_rejects_bad_identity_and_archives_without_leaking_files(
+    tmp_path, monkeypatch, case, override, entries
+):
+    from contextlib import nullcontext
+    import types
+
+    data = _zip_bytes(entries) if entries else b""
+    repo = "myon-bioinformatics/FluidFullSpeedSimulation"
+    class FakeErr(RuntimeError):
+        def __init__(self, code):
+            super().__init__(code)
+            self.code = code
+
+    def fetch(r, run_id, artifact_id, **kwargs):
+        if override == "error":
+            raise FakeErr("artifact_digest_mismatch")
+        receipt = {
+            "repository": r, "run_id": run_id, "artifact_id": artifact_id,
+            "name": "junit-py3.15", "sha256": hashlib.sha256(data).hexdigest(), "data": data,
+        }
+        receipt.update(override)
+        return receipt
+
+    fake = types.SimpleNamespace(Error=FakeErr, operation=lambda **kwargs: nullcontext(), artifact_archive=fetch)
+    monkeypatch.setitem(sys.modules, "gh_identity", fake)
+    spec = importlib.util.spec_from_file_location("exact_download_neg_" + case, DISPATCHER.resolve())
+    dispatcher = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(dispatcher)
+    monkeypatch.chdir(tmp_path)
+    for key, value in {
+        "SOURCE_REPOSITORY": repo, "SOURCE_RUN_ID": "51302282691",
+        "SELECTED_ARTIFACT_ID": "17648854625", "SINGLE_ARTIFACT": "junit-py3.15",
+    }.items():
+        monkeypatch.setenv(key, value)
+    with pytest.raises(SystemExit):
+        dispatcher.download_artifact()
+    assert not (tmp_path / "reports/junit-py3.15").exists()
+    assert not (tmp_path / "reports/escape.xml").exists()
+
