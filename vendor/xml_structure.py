@@ -359,6 +359,37 @@ def xml_to_structure(raw):
         return {"schema": SCHEMA, "children": [convert(node) for node in document.childNodes]}
 
 
+# Apple's normal FCPXML header declares only the root name. Never pass this marker
+# to a DTD parser: remove that exact declaration from the XML prolog in opt-in mode.
+_FCPXML_HEADER = b'<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE fcpxml>\n'
+_FCPXML_MARKER = re.compile(rb'\A(?P<before>(?:\xef\xbb\xbf)?(?:<\?xml[ \t\r\n][^?<>]{0,128}\?>)?[ \t\r\n]*)<!DOCTYPE fcpxml>')
+
+
+def _require_fcpxml_root(tree):
+    root = next(child for child in tree["children"] if child["kind"] == "element")
+    if root["name"] != "fcpxml" or root["attributes"].get("xmlns"):
+        raise ValueError("expected an unnamespaced fcpxml root")
+    return tree
+
+
+def fcpxml_to_structure(raw):
+    """Use the regular bounded XML reader without resolving a DTD."""
+    if len(raw) > MAX_XML_BYTES:
+        raise ValueError("XML input size limit exceeded")
+    xml = _FCPXML_MARKER.sub(rb'\g<before>', raw, count=1)
+    return _require_fcpxml_root(xml_to_structure(xml))
+
+
+def structure_to_fcpxml(tree):
+    """Write FCPXML's header around an exactly round-trippable ordered tree."""
+    payload = structure_to_xml(tree)
+    _require_fcpxml_root(tree)
+    result = _FCPXML_HEADER + payload
+    if len(result) > MAX_XML_BYTES:
+        raise ValueError("XML output size limit exceeded")
+    return result
+
+
 def _structured_fields(node):
     if type(node) is not dict:
         raise ValueError("invalid XML node")
@@ -1547,10 +1578,11 @@ def main(argv=None):
     parser = ToolParser(prog="ironmate.py xml", tool="ironmate.py xml", description=__doc__)
     parser.add_argument("mode", choices=("extract", "edit", "diff", "to-json", "from-json", "to-toon", "from-toon", "to-nested", "from-nested", "profile", "inventory", "inspect-package", "mathml"))
     parser.add_argument("source", help="input file or - for stdin")
-    parser.add_argument("--part", help="exact XML member of a package (not from-json, from-toon, from-nested or mathml)")
+    parser.add_argument("--part", help="exact XML member of a package (not from-json, from-toon, from-nested, mathml or inspect-package)")
     parser.add_argument("--package-format", choices=("ooxml", "odf", "epub"),
                         help="package family for --part (default: ooxml)")
     parser.add_argument("--external-doctype", help="profile only: expected root of an inert external DTD")
+    parser.add_argument("--fcpxml", action="store_true", help="TOON/JSON conversion: accept and emit the bare Final Cut Pro XML header")
     parser.add_argument("-o", "--output", type=Path)
     parser.add_argument("--rules", type=Path, help="edit: TOML file with [[rules]]")
     parser.add_argument("--import-source", action="append", default=[], metavar="NAME=FILE",
@@ -1564,6 +1596,11 @@ def main(argv=None):
         package_format = args.package_format or "ooxml"
         if args.package_format is not None and args.part is None:
             raise ValueError("--package-format requires --part")
+        if args.fcpxml and (args.mode not in ("to-toon", "from-toon", "to-json", "from-json")
+                            or args.part is not None):
+            raise ValueError("--fcpxml requires a standalone TOON or JSON conversion")
+        read_structure = fcpxml_to_structure if args.fcpxml else xml_to_structure
+        write_structure = structure_to_fcpxml if args.fcpxml else structure_to_xml
         if args.external_doctype is not None and args.mode != "profile":
             raise ValueError("--external-doctype requires profile")
         if args.package_output and package_format != "ooxml":
@@ -1651,8 +1688,8 @@ def main(argv=None):
             # reparses and refuses a tree that would not come back unchanged, so only round-trippable XML is written.
             from ironlib.json_structure import dump_toon, parse_toon
 
-            result = (dump_toon(xml_to_structure(raw)).encode("utf-8") if args.mode == "to-toon"
-                      else structure_to_xml(parse_toon(raw)))
+            result = (dump_toon(read_structure(raw)).encode("utf-8") if args.mode == "to-toon"
+                      else write_structure(parse_toon(raw)))
         elif args.mode in ("mathml", "from-json"):
             from ironlib.json_structure import parse_json
 
@@ -1662,9 +1699,9 @@ def main(argv=None):
 
                 result = (formula(value) + "\n").encode("utf-8")
             else:
-                result = structure_to_xml(value)
+                result = write_structure(value)
         else:
-            report = xml_to_structure(raw)
+            report = read_structure(raw)
             result = (json.dumps(report, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
         if len(result) > MAX_JSON_BYTES:
             raise ValueError("output size limit exceeded")

@@ -91,6 +91,7 @@ __all__ = [
     "markdown_to_email",
     "markdown_to_man",
     "markdown_to_terminal",
+    "markdown_to_plain_text",
     "markdown_to_slack_mrkdwn",
     "slack_mrkdwn_to_markdown",
     "chat_messages_to_markdown",
@@ -237,7 +238,8 @@ SUPPORTED = {
         "escape-injection safe, color=False for pipes; fences drawn by the caller's "
         "fence_renderers, the same hook as markdown_to_html (e.g. ascii_artist figures as text); "
         "footnotes collected at the end, :::details as ▸ summary + indented body, "
-        "inline/display math as plain-text approximations)",
+        "inline/display math as plain-text approximations), Markdown -> plain text (markers dropped, "
+        "links as words (url), fenced code kept)",
         "dialects: Markdown <-> Slack mrkdwn / Org-mode / MediaWiki / Jira wiki on the markdown lite "
         "subset (headings, lines, fences, nested lists, quotes, rules, bold/italic/strike/code/links); "
         "LLM chat messages <-> ## Role sections (string content, known roles, ambiguity rejected)",
@@ -309,12 +311,24 @@ _FENCE_RE = re.compile(r"^(`{3,}|~{3,})(.*)$")
 _INLINE_LINK_RE = re.compile(
     r"(?<!!)\[([^\]]*)\]\(([^)\s]+)(?:\s+\"([^\"]*)\")?\)"
 )
+# With ``markdown_to_html(link_label_escapes=True)`` a ``\]`` in the label does not close it, so a
+# table-of-contents label can escape ``]`` as ``\]``. The default regex above is unchanged.
+_INLINE_LINK_ESCAPED_RE = re.compile(
+    r"(?<!!)\[((?:\\\]|[^\]])*)\]\(([^)\s]+)(?:\s+\"([^\"]*)\")?\)"
+)
+# A label that could only be read with ``\\]`` is read with the backslash escapes that table_of_contents writes:
+# ``\\\\`` is one backslash, and ``\\`` + backtick, ``\\*``, ``\\_``, ``\\[`` and ``\\]`` are the escaped character.
+# A label without ``]`` cannot hold ``\\]``, so links that rendered before this keep their label as written.
+_LINK_LABEL_ESCAPABLE = frozenset("\\`*_[]")
 _INLINE_IMAGE_RE = re.compile(
     r"!\[([^\]]*)\]\(([^)\s]+)(?:\s+\"([^\"]*)\")?\)"
 )
 # Consume the first complete construct before parsing any syntax inside it.
 _INLINE_HTML_TOKEN_RE = re.compile(
     rf"(?P<code>`[^`]+`)|(?P<image>{_INLINE_IMAGE_RE.pattern})|(?P<link>{_INLINE_LINK_RE.pattern})"
+)
+_INLINE_HTML_TOKEN_ESCAPED_RE = re.compile(
+    rf"(?P<code>`[^`]+`)|(?P<image>{_INLINE_IMAGE_RE.pattern})|(?P<link>{_INLINE_LINK_ESCAPED_RE.pattern})"
 )
 _LINKED_IMAGE_RE = re.compile(
     r"\[(?:!\[[^\]]*\]\([^)]+\))\]\(([^)\s]+)(?:\s+\"([^\"]*)\")?\)"
@@ -887,8 +901,15 @@ def extract_images(content: str) -> list[dict[str, Any]]:
     return images
 
 
-def extract_code_blocks(content: str) -> list[dict[str, Any]]:
-    """Extract fenced code blocks (``` or ~~~)."""
+def extract_code_blocks(content: str, *, line_numbers: bool = False) -> list[dict[str, Any]]:
+    """Extract fenced code blocks (``` or ~~~), optionally with one-based line numbers.
+
+    With ``line_numbers``, each block also has ``line`` (its opening fence) and
+    ``end_line`` (its closing fence, or the last line when it is never closed)
+    and ``closed`` (whether a matching closing fence was found). A caller can
+    require ``closed`` before replacing a block or acting on a directive,
+    without a fence scanner of its own.
+    """
     blocks: list[dict[str, Any]] = []
     lines = content.splitlines()
     scanned = _scan_lines(lines)
@@ -903,17 +924,21 @@ def extract_code_blocks(content: str) -> list[dict[str, Any]]:
         info = match.group(2).strip()
         lang = info.split()[0] if info else ""
         body: list[str] = []
+        opened = i + 1
         i += 1
         while i < len(lines) and not scanned[i].is_fence_close:
             body.append(lines[i])
             i += 1
-        blocks.append(
-            {
-                "language": lang,
-                "info": info,
-                "code": "\n".join(body),
-            }
-        )
+        block: dict[str, Any] = {
+            "language": lang,
+            "info": info,
+            "code": "\n".join(body),
+        }
+        if line_numbers:
+            block["line"] = opened
+            block["end_line"] = min(i + 1, len(lines))
+            block["closed"] = i < len(lines)
+        blocks.append(block)
         if i < len(lines):
             i += 1
     return blocks
@@ -1212,6 +1237,39 @@ def _heading_anchors(content: str, *, raw_html: bool = False,
     return [(position, level, title, slugs[position]) for position, level, title in rendered]
 
 
+class _TocHeadingText(HTMLParser):
+    """Collect the text of the first heading of rendered HTML; an image contributes its alt text."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+        self.depth = 0
+        self.done = False
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if re.fullmatch(r"h[1-6]", tag):
+            self.depth += 1
+        elif tag == "img" and self.depth:
+            self.parts.append(dict(attrs).get("alt") or "")
+
+    def handle_endtag(self, tag: str) -> None:
+        if self.depth and re.fullmatch(r"h[1-6]", tag):
+            self.depth -= 1
+            self.done = True
+
+    def handle_data(self, data: str) -> None:
+        if self.depth and not self.done:
+            self.parts.append(data)
+
+
+def _toc_heading_text(title: str) -> str:
+    """The text ``markdown_to_html`` shows for the heading ``title``, under the notation flags set by the caller."""
+    parser = _TocHeadingText()
+    parser.feed(markdown_to_html("# " + title + "\n"))
+    parser.close()
+    return "".join(parser.parts)
+
+
 def table_of_contents(
     content: str,
     *,
@@ -1219,8 +1277,18 @@ def table_of_contents(
     max_level: int = 6,
     raw_html: bool = False,
     reserved_ids: Iterable[str] = (),
+    definition_lists: bool = False,
+    table_alignment: bool = False,
+    bracketed_spans: bool = False,
+    inline_marks: bool = False,
+    abbreviations: bool = False,
+    image_figures: bool = False,
+    ruby: bool = False,
+    captions: bool = False,
+    caption_labels: Mapping[str, str] | None = None,
+    rendered_labels: bool = False,
 ) -> str:
-    """Generate a Markdown bullet list from the ATX headings that ``markdown_to_html`` renders.
+    r"""Generate a Markdown bullet list from the ATX headings that ``markdown_to_html`` renders.
 
     The headings are the ones ``markdown_to_html`` renders as ``<h1>``–``<h6>``: fenced code,
     ``:::details`` containers, plain blockquotes, ATX headings indented by spaces, and a bare
@@ -1243,6 +1311,32 @@ def table_of_contents(
     reserved before allocating heading ids in document order. This is not a
     complete GitHub Markdown renderer.
 
+    By default the labels are the same as before: escaped plain text of the heading, so a heading
+    such as ``# Title [x]`` gives ``- [Title \[x\]](#title-x)``, which ``markdown_to_html`` does not
+    render as a link, and labels can show ``\_`` or a double-escaped ``&lt;``.
+
+    ``rendered_labels=True``, keyword-only and off by default, makes each label the text that the
+    rendered heading shows, with emphasis, code, links and images reduced to their text. A label
+    that holds ``]`` then writes ``]`` as ``\]`` and escapes ``\\``, backticks, ``*``, ``_`` and
+    ``[`` the same way. ``markdown_to_html`` reads these escapes only with
+    ``link_label_escapes=True`` (off by default), so with both options the entries of ``# [x]``,
+    ``# \[x\]``, ``# a \] b`` and ``# [x`` render as links whose text is the heading text. A label
+    without ``]`` is written as the heading text. Inline HTML comments in a heading are dropped
+    from the label, as before. Any of the notation options ``bracketed_spans``, ``inline_marks``,
+    ``abbreviations`` or ``ruby`` also selects these labels, and so does any of ``definition_lists``,
+    ``table_alignment``, ``image_figures`` or ``captions``, so that calls that pass one of them keep
+    the labels they produced before.
+
+    Notation options, keyword-only and off by default, mirror ``markdown_to_html``: with
+    ``bracketed_spans``, ``inline_marks`` or ``ruby`` true, the heading is rendered with the same
+    option, so labels read ``H^2^O``, ``==m==``, ``++k++``, ``[x]{.info}`` and ``{漢字|かんじ}`` as
+    ``H2O``, ``m``, ``k``, ``x`` and ``漢字かんじ``. Each option works on its own. ``abbreviations``
+    does not change the visible text of a heading, so the label stays equal to the heading text.
+    ``definition_lists``, ``table_alignment``, ``image_figures``, ``captions`` and ``caption_labels``
+    are accepted so that the options of ``markdown_to_html`` can be passed through, but they do not
+    change heading text or labels; ``caption_labels`` without ``captions=True`` raises
+    ``ValueError`` as in ``markdown_to_html``.
+
     :param content: Markdown source string.
     :param min_level: Minimum heading level (1..6) to include.
     :param max_level: Maximum heading level (1..6) to include.
@@ -1253,7 +1347,28 @@ def table_of_contents(
         raise ValueError("max_level must be an integer between 1 and 6")
     if min_level > max_level:
         raise ValueError("min_level cannot be greater than max_level")
+    if caption_labels is not None and not captions:
+        raise ValueError("caption_labels requires captions=True")
+    # The same flags markdown_to_html sets for these options; abbreviations do not change the visible text.
+    tokens = [(var, var.set(True)) for var, on in ((_BRACKETED_SPANS, bracketed_spans), (_INLINE_MARKS, inline_marks),
+                                                  (_RUBY, ruby)) if on]
+    try:
+        rendered = (rendered_labels or bracketed_spans or inline_marks or abbreviations or ruby
+                    or definition_lists or table_alignment or image_figures or captions)
+        return _table_of_contents_entries(content, min_level, max_level, raw_html, reserved_ids, rendered)
+    finally:
+        for var, token in reversed(tokens):
+            var.reset(token)
 
+
+def _table_of_contents_entries(
+    content: str,
+    min_level: int,
+    max_level: int,
+    raw_html: bool,
+    reserved_ids: Iterable[str],
+    rendered: bool,
+) -> str:
     items: list[str] = []
     level_stack: list[int] = []
 
@@ -1267,8 +1382,21 @@ def table_of_contents(
             level_stack.append(lvl)
 
         indent = "  " * (len(level_stack) - 1)
-        link_label = html_module.escape(_lite_plain(_lite_inline(title)), quote=False)
-        link_label = re.sub(r"([\\`*_\[\]])", r"\\\1", link_label)
+        if not rendered:
+            # Default output: the same label as before, byte for byte.
+            link_label = html_module.escape(_lite_plain(_lite_inline(title)), quote=False)
+            link_label = re.sub(r"([\\`*_\[\]])", r"\\\1", link_label)
+            items.append(f"{indent}- [{link_label}](#{slug})")
+            continue
+        # The label is the text the rendered heading shows (notation flags included).
+        plain = _toc_heading_text(title)
+        if "]" in plain:
+            # ``]`` must be written as ``\]``; a label that holds ``]`` is read with its backslash escapes, so
+            # backslashes and the characters that could start emphasis or code are escaped as well.
+            link_label = re.sub(r"([\\`*_\[\]])", r"\\\1", plain)
+        else:
+            # Without ``]`` a link label is shown as written, and ``*``, ``_`` and backticks stay literal inside it.
+            link_label = plain
         items.append(f"{indent}- [{link_label}](#{slug})")
 
     return "\n".join(items) + ("\n" if items else "")
@@ -1576,10 +1704,25 @@ def html_link_to_markdown(html: str) -> str:
 
 def markdown_link_to_html(markdown: str) -> str:
     """Convert a Markdown inline link to an ``<a>`` tag."""
-    match = _INLINE_LINK_RE.search(markdown.strip())
+    link_re = _INLINE_LINK_ESCAPED_RE if _LINK_LABEL_ESCAPES.get() else _INLINE_LINK_RE
+    match = link_re.search(markdown.strip())
     if not match:
         return ""
     text, url, title = match.group(1), match.group(2), match.group(3) or ""
+    if _LINK_LABEL_ESCAPES.get() and "]" in text:
+        chars: list[str] = []
+        index = 0
+        # Every step advances ``index``, so ``len(text)`` steps are always enough.
+        for _step in range(len(text)):
+            if index >= len(text):
+                break
+            if text[index] == "\\" and index + 1 < len(text) and text[index + 1] in _LINK_LABEL_ESCAPABLE:
+                chars.append(text[index + 1])
+                index += 2
+                continue
+            chars.append(text[index])
+            index += 1
+        text = "".join(chars)
     safe_url = _sanitize_url_scheme(url)
     if not safe_url:
         return html_module.escape(text)
@@ -1975,18 +2118,73 @@ class ToonValueRenderer:
         return self.render(value)
 
 
+_TOON_HEADER_QUOTED = r'"(?:[^"\\]|\\.)*"'
+
+
+def _toon_fence_has_key(body: str) -> bool:
+    """True when the first TOON content line names a top-level key.
+
+    Comment and blank lines are skipped. A quoted formula such as
+    ``"H"_2"O"`` is not a key, because the text after the closing quote is
+    not a key suffix. Tabular headers such as ``hints[1]{target,title}:``
+    are keys, including nested field groups and quoted field names.
+    """
+    for line in body.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if stripped.startswith('"'):
+            token = re.match(_TOON_HEADER_QUOTED, stripped)
+            if token is None:
+                return False
+            rest = stripped[token.end():].lstrip()
+        else:
+            index = 0
+            while index < len(stripped) and stripped[index] not in ":[\t {":
+                index += 1
+            rest = stripped[index:].lstrip()
+        if rest.startswith("["):
+            bracket = re.match(r"\[(?:0|[1-9][0-9]*):?[\t|]?\]", rest)
+            if bracket is None:
+                return False
+            rest = rest[bracket.end():].lstrip()
+        if rest.startswith("{"):
+            depth = 0
+            close = -1
+            for token in re.finditer(_TOON_HEADER_QUOTED + r'|[{}"]', rest):
+                char = token.group(0)
+                if char == '"':
+                    return False
+                if char == "{":
+                    depth += 1
+                elif char == "}":
+                    depth -= 1
+                    if depth == 0:
+                        close = token.start()
+                        break
+            if close < 1:
+                return False
+            rest = rest[close + 1:].lstrip()
+        return rest.startswith(":")
+    return False
+
+
 def toon_fence_renderer(
     toon: Any, *,
     text_renderers: Mapping[str, Callable[[str], str]] | None = None,
     value_renderers: Mapping[str, Callable[[Any], str]] | None = None,
+    plain_renderer: Callable[[str], str] | None = None,
 ) -> Callable[[str], str]:
     """Compose a bounded TOON fence callback using a caller-supplied codec.
 
     The document has one key naming a caller-selected renderer, with its
     input directly below it (for example ``math: {frac: [x, 2]}``). Text
     renderers receive bounded JSON for existing fence contracts; value
-    renderers receive the decoded input. The document cannot select imports
-    or register handlers. Producer-specific schemas stay with their owners.
+    renderers receive the decoded input. A fence with no top-level key is
+    passed unchanged to ``plain_renderer`` when the host supplies one, so a
+    quoted formula line is not decoded as TOON. The document cannot select
+    imports or register handlers. Producer-specific schemas stay with their
+    owners.
     """
     loads = getattr(toon, "loads", None)
     if not callable(loads):
@@ -1999,6 +2197,8 @@ def toon_fence_renderer(
         for name, callback in callbacks.items()
     ):
         raise ValueError("expected distinct named TOON renderers")
+    if plain_renderer is not None and not callable(plain_renderer):
+        raise ValueError("expected a callable plain TOON renderer")
 
     extended = {name: callback.max_bytes for name, callback in value_callbacks.items()
                 if isinstance(callback, ToonValueRenderer)}
@@ -2018,6 +2218,8 @@ def toon_fence_renderer(
                         if size <= limit and header.startswith((key + ":", key + "["))}
             if not admitted:
                 raise ValueError("TOON fence byte limit exceeded")
+        if plain_renderer is not None and not _toon_fence_has_key(body):
+            return plain_renderer(body)
         remaining = 8192
 
         def bounded_object(value):
@@ -5421,8 +5623,14 @@ _BRACKETED_SPANS: contextvars.ContextVar[bool] = contextvars.ContextVar("markdow
 _SPAN_TONES = ("neutral", "accent", "info", "success", "warning", "danger")
 _SPAN_TONE = "|".join(_SPAN_TONES)
 # [text]{.tone}, [text]{.badge}, [text]{.badge .tone} or [text]{.tone .badge}; any other class or attribute stays text.
+_LINK_LABEL_ESCAPES: contextvars.ContextVar[bool] = contextvars.ContextVar("markdown_link_label_escapes", default=False)
 _INLINE_SPAN_TOKEN_RE = re.compile(
     _INLINE_HTML_TOKEN_RE.pattern
+    + rf"|(?P<span>(?<![!\]])\[(?!\^)(?P<span_text>[^\[\]\n]+)\]\{{[ \t]*(?:\.(?P<span_badge>badge)(?:[ \t]+\.(?P<span_tone>{_SPAN_TONE}))?"
+    + rf"|\.(?P<span_tone_first>{_SPAN_TONE})(?:[ \t]+\.(?P<span_badge_last>badge))?)[ \t]*\}})"
+)
+_INLINE_SPAN_TOKEN_ESCAPED_RE = re.compile(
+    _INLINE_HTML_TOKEN_ESCAPED_RE.pattern
     + rf"|(?P<span>(?<![!\]])\[(?!\^)(?P<span_text>[^\[\]\n]+)\]\{{[ \t]*(?:\.(?P<span_badge>badge)(?:[ \t]+\.(?P<span_tone>{_SPAN_TONE}))?"
     + rf"|\.(?P<span_tone_first>{_SPAN_TONE})(?:[ \t]+\.(?P<span_badge_last>badge))?)[ \t]*\}})"
 )
@@ -5531,7 +5739,8 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
                      fence_renderers: Mapping[str, Callable[[str], str]] | None = None,
                      heading_ids: bool = False, reserved_ids: Iterable[str] = (),
                      definition_lists: bool = False, table_alignment: bool = False, bracketed_spans: bool = False, inline_marks: bool = False, abbreviations: bool = False, image_figures: bool = False, ruby: bool = False,
-                     captions: bool = False, caption_labels: Mapping[str, str] | None = None) -> str:
+                     captions: bool = False, caption_labels: Mapping[str, str] | None = None,
+                     link_label_escapes: bool = False) -> str:
     """Conservatively convert a Markdown *subset* to HTML.
 
     Opt-in modes (all off by default; the default output is
@@ -5766,6 +5975,18 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
         raise ValueError("heading_ids cannot be combined with attr_list")
     if caption_labels is not None and not captions:
         raise ValueError("caption_labels requires captions=True")
+    if link_label_escapes:
+        # One flag for the whole document, like definition_lists below.
+        token = _LINK_LABEL_ESCAPES.set(True)
+        try:
+            return markdown_to_html(content, raw_html=raw_html, attr_list=attr_list, fence_renderers=fence_renderers,
+                                    heading_ids=heading_ids, reserved_ids=reserved_ids,
+                                    definition_lists=definition_lists, table_alignment=table_alignment,
+                                    bracketed_spans=bracketed_spans, inline_marks=inline_marks,
+                                    abbreviations=abbreviations, image_figures=image_figures, ruby=ruby,
+                                    captions=captions, caption_labels=caption_labels)
+        finally:
+            _LINK_LABEL_ESCAPES.reset(token)
     if captions:
         labels = dict(_CAPTION_LABELS)
         for kind, label in dict(caption_labels or {}).items():
@@ -5920,7 +6141,10 @@ def _markdown_to_html_run(content: str, renderers: Mapping[str, Callable[[str], 
                 return stash(f'<span class="{" ".join(classes)}">{render_inline(match.group("span_text"))}</span>')
             return stash(markdown_link_to_html(token))
 
-        token_re = _INLINE_SPAN_TOKEN_RE if _BRACKETED_SPANS.get() else _INLINE_HTML_TOKEN_RE
+        if _LINK_LABEL_ESCAPES.get():
+            token_re = _INLINE_SPAN_TOKEN_ESCAPED_RE if _BRACKETED_SPANS.get() else _INLINE_HTML_TOKEN_ESCAPED_RE
+        else:
+            token_re = _INLINE_SPAN_TOKEN_RE if _BRACKETED_SPANS.get() else _INLINE_HTML_TOKEN_RE
         text = token_re.sub(render_token, text)
         text = _ANGLE_URL_RE.sub(
             lambda m: stash(_angle_autolink_html(m.group(1))),
@@ -6502,6 +6726,22 @@ _SPAN_STYLESHEET = """\
 .md-tone-success { --md-tone: #1a7f37; }
 .md-tone-warning { --md-tone: #9a6700; }
 .md-tone-danger { --md-tone: #cf222e; }
+@supports (color: light-dark(#000, #fff)) {
+  .md-tone, .md-badge { --md-tone: light-dark(#57606a, #9ea7b0); background-color: light-dark(transparent, #0d1117); }
+  .md-tone-neutral { --md-tone: light-dark(#57606a, #9ea7b0); }
+  .md-tone-accent { --md-tone: light-dark(#8250df, #bf9bff); }
+  .md-tone-info { --md-tone: light-dark(#0969da, #6cb6ff); }
+  .md-tone-success { --md-tone: light-dark(#1a7f37, #4cc260); }
+  .md-tone-warning { --md-tone: light-dark(#9a6700, #e3b341); }
+  .md-tone-danger { --md-tone: light-dark(#cf222e, #ff8a80); }
+}
+:where([data-md-scheme="dark"]) :is(.md-tone, .md-badge), :is(.md-tone, .md-badge):where([data-md-scheme="dark"]) { --md-tone: #9ea7b0; background-color: #0d1117; }
+:where([data-md-scheme="dark"]) .md-tone-neutral, .md-tone-neutral:where([data-md-scheme="dark"]) { --md-tone: #9ea7b0; }
+:where([data-md-scheme="dark"]) .md-tone-accent, .md-tone-accent:where([data-md-scheme="dark"]) { --md-tone: #bf9bff; }
+:where([data-md-scheme="dark"]) .md-tone-info, .md-tone-info:where([data-md-scheme="dark"]) { --md-tone: #6cb6ff; }
+:where([data-md-scheme="dark"]) .md-tone-success, .md-tone-success:where([data-md-scheme="dark"]) { --md-tone: #4cc260; }
+:where([data-md-scheme="dark"]) .md-tone-warning, .md-tone-warning:where([data-md-scheme="dark"]) { --md-tone: #e3b341; }
+:where([data-md-scheme="dark"]) .md-tone-danger, .md-tone-danger:where([data-md-scheme="dark"]) { --md-tone: #ff8a80; }
 """
 
 
@@ -6511,7 +6751,22 @@ def span_stylesheet() -> str:
     One color per tone (six tones); badges are pills that wrap long
     labels instead of overflowing. Static (no animation or transition), no
     external URLs, and not part of ``default_stylesheet()``, so existing pages
-    keep their CSS. Embed it only when the HTML has those classes::
+    keep their CSS. Embed it only when the HTML has those classes.
+
+    The tone colors declared first are for light backgrounds. Where the used
+    ``color-scheme`` is dark, each tone switches to a lighter color for dark
+    backgrounds (``light-dark()``), and the span paints a dark background
+    (``#0d1117``) of its own, so it also reads on a light surface inside a
+    dark page, such as the ``#f6f8fa`` background of ``alert_stylesheet()``.
+    ``light-dark()`` follows the used ``color-scheme``, not the background a
+    page paints and not ``prefers-color-scheme``: a dark page that declares no
+    ``color-scheme`` keeps the light colors. Such a page can set
+    ``data-md-scheme="dark"`` on the span or on an ancestor (``html`` or
+    ``body``) to get the dark colors without declaring ``color-scheme``.
+    Where the used ``color-scheme`` is light or not declared and no
+    ``data-md-scheme="dark"`` applies, the colors are the ones for light
+    backgrounds, and the span paints no background. A browser without
+    ``light-dark()`` keeps the light colors::
 
         <style>{span_stylesheet()}</style>
     """
@@ -6966,6 +7221,56 @@ def _lite_plain(tokens: list[tuple[Any, ...]]) -> str:
         else:
             parts.append(_lite_plain(token[1]))
     return "".join(parts)
+
+
+def markdown_to_plain_text(content: str) -> str:
+    """Markdown as plain text, for a clipboard, a notification or a search index (one-way).
+
+    The public face of the lite writers' plain flattening: block markers go (``#``, ``>``, list marks and task
+    boxes, fence lines, rules), inline marks are unwrapped (bold, italic, strike, code), an image is its alt text
+    and a link is its words, followed by `` (url)`` when they differ. Fenced code is kept as written, a nested item
+    keeps two spaces per level, tables stay as their pipe lines, and lines end with ``\\n`` (none for empty input).
+    The rich counterparts are :func:`markdown_to_terminal` (``color=False`` for a decorated layout) and
+    :func:`markdown_to_html`.
+
+    >>> markdown_to_plain_text("# T\\n> **b** [l](u)\\n- [x] `c`\\n```py\\nkeep **this**\\n```")
+    'T\\nb l (u)\\nc\\nkeep **this**\\n'
+    """
+    if not isinstance(content, str):
+        raise TypeError("markdown_to_plain_text expects text")
+
+    def flat(tokens: list[tuple[Any, ...]]) -> str:
+        parts: list[str] = []
+        for token in tokens:
+            if token[0] == "link":
+                label = flat(token[1])
+                parts.append(label if _lite_plain(token[1]) == token[2] else f"{label} ({token[2]})" if label else token[2])
+            elif token[0] in {"text", "code", "image"}:
+                parts.append(token[1])
+            else:
+                parts.append(flat(token[1]))
+        return "".join(parts)
+
+    out: list[str] = []
+    for block in _lite_blocks(content):
+        kind = block[0]
+        if kind == "code":
+            out.extend(block[2].split("\n"))
+        elif kind in {"blank", "hr"}:
+            out.append("")
+        elif kind == "heading":
+            out.append(flat(_lite_inline(block[2])))
+        elif kind == "list":
+            out.append("  " * block[2] + flat(_lite_inline(re.sub(r"^\[[ xX]\][ \t]+", "", block[3]))))
+        elif kind == "quote":
+            text = block[1]
+            while (inner := _LITE_QUOTE_RE.match(text)):
+                text = inner.group(1)
+            out.append(flat(_lite_inline(text)))
+        else:
+            out.append(flat(_lite_inline(block[1])))
+    text = "\n".join(out).strip("\n")
+    return text + "\n" if text else ""
 
 
 # === SECTION: system formats ===

@@ -361,6 +361,26 @@ def add_execution_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--cwd", type=Path, help="working directory for the child process")
 
 
+def add_nudge_arguments(parser: argparse.ArgumentParser, *, default: float = 60.0) -> None:
+    """Add ``--nudge SECONDS``: the command may press long-running work for status at this pace.
+
+    🐺 A shared declaration, not a behaviour: each consumer decides what a nudge does (ask a
+    child for its state, print progress, add load). ``0`` turns nudging off; negative or
+    non-finite values are usage errors.
+    """
+    def nudge_seconds(value: str) -> float:
+        try:
+            number = float(value)
+        except ValueError as exc:
+            raise argparse.ArgumentTypeError("expected finite seconds >= 0 (0 = off)") from exc
+        if not math.isfinite(number) or number < 0:
+            raise argparse.ArgumentTypeError("expected finite seconds >= 0 (0 = off)")
+        return number
+
+    parser.add_argument("--nudge", type=nudge_seconds, default=default, metavar="SECONDS",
+                        help=f"🐺 nudge pace: press long-running work for status (0 = off, default {default:g})")
+
+
 def add_node_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--node", metavar="PATH", help="Node.js executable path")
     parser.add_argument("--node-flag", action="append", default=[], dest="node_flags",
@@ -1570,7 +1590,7 @@ def _main(argv: Sequence[str] | None = None) -> int:
         "--response-max-bytes",
         type=int,
         default=None,
-        help="reject stdout larger than this UTF-8 byte cap (Node bridge sets CLI_RENDER_RESPONSE_MAX_BYTES)",
+        help="reject stdout larger than this UTF-8 byte cap (default: no cap)",
     )
     try:
         args = parser.parse_args(None if argv is None else list(argv))

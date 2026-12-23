@@ -93,6 +93,7 @@ __all__ = [
     "numeric_search",
     "pagerank",
     "prize_collecting_steiner_tree",
+    "proper_coloring_count",
     "random_walk",
     "relation_cycles",
     "rooted_tree",
@@ -1218,9 +1219,79 @@ def greedy_coloring(graph, *, predicates=None):
     return colors
 
 
+MAX_PROPER_COLORING_NODES = 12
+
+
+def _coloring_key(adj):
+    nodes = tuple(sorted(adj))
+    edges = tuple(sorted(tuple(sorted((node, other))) for node in adj for other in adj[node] if node < other))
+    return nodes, edges
+
+
+def _contract_coloring(adj, left, right):
+    merged = left + "\0" + right
+    while merged in adj:
+        merged += "\0"
+    contracted = {}
+    for node, neighbors in adj.items():
+        if node in (left, right):
+            continue
+        contracted[node] = {merged if other in (left, right) else other for other in neighbors}
+    contracted[merged] = (adj[left] | adj[right]) - {left, right}
+    return contracted
+
+
+def _proper_coloring_count(adj, colors, memo):
+    key = _coloring_key(adj)
+    if key in memo:
+        return memo[key]
+    edge = None
+    for node in sorted(adj):
+        if adj[node]:
+            edge = (node, min(adj[node]))
+            break
+    if edge is None:
+        result = colors ** len(adj)
+    else:
+        left, right = edge
+        deleted = {node: set(neighbors) for node, neighbors in adj.items()}
+        deleted[left].discard(right)
+        deleted[right].discard(left)
+        result = (
+            _proper_coloring_count(deleted, colors, memo)
+            - _proper_coloring_count(_contract_coloring(adj, left, right), colors, memo)
+        )
+    memo[key] = result
+    return result
+
+
+def proper_coloring_count(graph, colors, *, predicates=None):
+    """Count proper colorings with ``colors`` labeled colors.
+
+    Uses deletion-contraction on the simple undirected projection. The count
+    is exact. A self-loop makes every coloring improper, so the count is 0.
+    The implementation is limited to ``MAX_PROPER_COLORING_NODES`` nodes.
+    """
+    _integer(colors, "colors", 0)
+    raw = _adjacency(graph, predicates, "both")
+    if len(raw) > MAX_PROPER_COLORING_NODES:
+        raise ValueError(f"proper coloring count is limited to {MAX_PROPER_COLORING_NODES} nodes")
+    if any(node in neighbors for node, neighbors in raw.items()):
+        return 0
+    # Reuse the validated projection; a predicate iterator has already been consumed.
+    adj = {node: set(neighbors) for node, neighbors in raw.items()}
+    return _proper_coloring_count(adj, colors, {})
+
+
 def minimum_spanning_forest(graph, *, predicates=None, weights=None):
     """Kruskal minimum spanning forest of the simple undirected cost projection."""
     adj = _adjacency(graph, predicates, "both", weights)
+    forest, _ = _minimum_spanning_forest(adj)
+    return forest
+
+
+def _minimum_spanning_forest(adj):
+    """Reuse one validated projection; retain the final component lookup."""
     index = {node: i for i, node in enumerate(adj)}
     parent = {node: node for node in adj}
     size = dict.fromkeys(adj, 1)
@@ -1243,7 +1314,7 @@ def minimum_spanning_forest(graph, *, predicates=None, weights=None):
         size[a] += size[b]
         result.append((s, t, w))
     return {"edges": result, "weight": math.fsum(w for _, _, w in result),
-            "components": len(adj) - len(result)}
+            "components": len(adj) - len(result)}, root
 
 
 def maximum_flow(graph, source, sink, *, predicates=None, capacities):
@@ -2019,11 +2090,11 @@ def k_spanning_tree(graph, source, k, *, predicates=None, weights=None):
     _integer(k, "k", 1)
     if isinstance(predicates, (str, bytes)):
         raise ValueError("predicates must be a collection")
-    selected = None if predicates is None else tuple(predicates)
-    adj = _adjacency(graph, selected, "both", weights)
+    adj = _adjacency(graph, predicates, "both", weights)
     _require_node(adj, source)
-    component = {source, *graph.traverse(source, selected, direction="both")}
-    forest = minimum_spanning_forest(graph, predicates=selected, weights=weights)
+    forest, root = _minimum_spanning_forest(adj)
+    representative = root(source)
+    component = {node for node in adj if root(node) == representative}
     edges = [(s, t, w) for s, t, w in forest["edges"] if s in component]
     degrees = Counter(n for s, t, _ in edges for n in (s, t))
     while len(component) > k:

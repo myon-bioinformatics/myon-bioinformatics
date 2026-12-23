@@ -996,7 +996,7 @@ def _share_main(argv=None) -> int:
                         ("export", "📦 bundle the matching 200/404 rows"),
                         ("verify", "✅ check the bodies of the matching rows (exit 3 when none match)")):
         command = sub.add_parser(name, help=about)
-        command.add_argument("--key", help="🔑 key glob, e.g. npb_calendar:2024_*")
+        command.add_argument("--key", help="🔑 key glob, e.g. source:2024_*")
         command.add_argument("--url", help="🌐 URL glob")
         command.add_argument("--group", help="🗂️ exact group")
         command.add_argument("--status", type=int, action="append", help="🔢 HTTP status, repeatable")
@@ -1455,7 +1455,7 @@ def main(argv=None) -> int:
         return tool.main(argv[1:])
     ap = argparse.ArgumentParser(description="📥 取得元からページを集め、観測データセットを作る",
                                  epilog="🧰 tools: 🗃️ share · 📦 blob · 🧹 post · 😀 emoji · ask · suggest · graph-query (require queryulib)（python queryu.py <tool> --help）")
-    ap.add_argument("--source", required=True, help="取得元モジュール（例: probelib.npb_calendar）。pages(scope) と parse(html, url) が必要")
+    ap.add_argument("--source", required=True, help="取得元モジュール（例: package.module）。pages(scope) と parse(html, url) が必要")
     ap.add_argument("--years", required=True, help="例: 2012-2025")
     ap.add_argument("--cache", type=Path, default=None,
                     help="生ページのキャッシュ。省略時は取ったページをこの実行の中だけで使い、何も書かない")
@@ -1466,7 +1466,7 @@ def main(argv=None) -> int:
     ap.add_argument("--month-key", default=None,
                     help="月のページの key。YYYY_MM のような見本（引用符なしで書ける）か、名前付きの year・month を持つ正規表現。"
                          "省略時は未来の月を分けない")
-    ap.add_argument("--frozen", type=Path, default=None, help="手動の凍結リスト JSON。省略時は queryu/frozen_seasons.json")
+    ap.add_argument("--frozen", type=Path, default=None, help="手動の凍結リスト JSON。省略時は queryu.py と同じ場所の frozen_seasons.json")
     ap.add_argument("--freeze", action="append", default=[], type=int, help="この年を凍結リストに足す。--plan では書き出さない")
     ap.add_argument("--plan", action="store_true", help="取得せず、キャッシュ済み・条件付きGET・新規の件数と待ち時間の見積もりを出す")
     args = ap.parse_args(argv)

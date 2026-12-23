@@ -1138,11 +1138,14 @@ def main(argv=None, *, commands=(), load=None):
         except ModuleNotFoundError as error:
             print(f"Install ontautology[exchange] for graph exchange ({error})", file=sys.stderr)
             return 1
-    parser = argparse.ArgumentParser(description="🧪 check · 💥 reach · 🔎 why · 🔁 cycles · 🪜 order / ladder · 🔑 keys · 🧩 define / roundtrip"
+    parser = argparse.ArgumentParser(description="🧪 check · 💥 reach · 🔎 why · 🔁 cycles · 🪜 order / ladder · 🔑 keys · 🧩 define / roundtrip · exchange · mermaid · entails"
+                                     + (" · graph" if not commands else "")
                                      + "".join(f" · {name}" for name, *_ in commands))
     sub = parser.add_subparsers(dest="command", required=True)
+    graph_input = "graph JSON, concept corpus, .jsonl#corpus-id, or - for stdin"
+    corpus_input = "concept corpus JSON, .jsonl#corpus-id, or - for stdin"
     for name, text in (("check", "shape, references, basis, duplicates"), ("ladder", "edges per basis")):
-        sub.add_parser(name, help=text).add_argument("graph", type=Path,help="graph JSON")
+        sub.add_parser(name, help=text).add_argument("graph", type=Path,help=graph_input)
     for name, text, terms in (("reach", "what a change of these nodes touches", "node ids"), ("why", "what these nodes rest on", "node ids"),
                               ("order", "batches, sources first", "edge kinds that mean 'before' (default: all)"),
                               ("cycles", "representative cycles", "edge kinds to look at (default: all)"),
@@ -1150,7 +1153,10 @@ def main(argv=None, *, commands=(), load=None):
                               ("define", "derive genus + differentia definitions from similar concept pairs", "concept names (default: all)"),
                               ("roundtrip", "reverse-lookup concepts that satisfy all given elements", "elements")):
         add = sub.add_parser(name, help=text)
-        add.add_argument("graph", type=Path,help="graph JSON")
+        add.add_argument("graph", type=Path, help=(
+            corpus_input if name in ("define", "roundtrip")
+            else 'graph JSON with "items"' if name == "keys"
+            else graph_input))
         add.add_argument("terms", nargs="*" if name in ("order", "cycles", "define") else "+", help=terms)
     sub.add_parser("exchange", help="import/export named RDF statements and query RDF files (optional exchange extra)")
     mermaid = sub.add_parser("mermaid", help="render an ONTO graph or OTL concept corpus as Mermaid Markdown")
