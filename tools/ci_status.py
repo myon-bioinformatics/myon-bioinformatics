@@ -1235,13 +1235,9 @@ _PROVIDER_MAIN_JOBS = {
     "cli_args": ("test (3.15)", "Python result parity"),
     "dragowing": ("pytest (Python 3.12)", "pytest (Python 3.15)"),
     "err-o-roadrunner": ("pytest (Python 3.15)", "Python result parity"),
-    # macOS portability remains in the daily full schedule (FFSS #188);
+    # 🗓 The stdlib runtime lanes (3.12, Windows, macOS) run on the daily full schedule only;
     # this policy verifies the exact main-push run, never a schedule at another SHA.
-    "fluidfullspeedsimulation": ("pytest (Python 3.15)", "Compare CLI results against Python 3.15",
-                                 "runtime (test_e*.py) / runtime (ubuntu-latest, 3.12)",
-                                 "runtime (test_e*.py) / runtime (windows-latest, 3.15)",
-                                 "runtime (test_[!e]*.py) / runtime (ubuntu-latest, 3.12)",
-                                 "runtime (test_[!e]*.py) / runtime (windows-latest, 3.15)"),
+    "fluidfullspeedsimulation": ("pytest (Python 3.15)", "Compare CLI results against Python 3.15"),
     "gh_identity": ("test", "Python result parity"),
     "ironmate": ("test",),
     "makimono": ("test (3.12.15, 26.15.1, --ignore=tests/test_portable_summary.py)",
