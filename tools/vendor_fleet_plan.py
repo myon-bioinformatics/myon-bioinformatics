@@ -387,12 +387,14 @@ class Fleet:
         if rev in (None, WORKTREE) or not self.fetch or not self._cached_clone(repo):
             return
         files = self.files(repo, rev)
-        wanted = sorted({files[p] for p in paths if p in files} - self._fetched)
+        # Per repository: the same bytes (a vendored copy, a LICENSE) have the same blob id in many
+        # repositories, and a blob fetched into one clone is still missing from the others.
+        wanted = sorted({files[p] for p in paths if p in files} - {b for r, b in self._fetched if r == repo})
         for start in range(0, len(wanted), 200):
             self.stats["fetches"] += 1
             self.run(self.location(repo), "-c", "fetch.negotiationAlgorithm=noop", "fetch", "--quiet", "--no-tags",
                      "--no-write-fetch-head", "--filter=blob:none", "origin", *wanted[start:start + 200])
-        self._fetched.update(wanted)
+        self._fetched.update((repo, blob) for blob in wanted)
 
     def read(self, repo, rev, path):
         files = self.files(repo, rev)
