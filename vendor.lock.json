@@ -243,6 +243,24 @@
       "destination": "vendor/toon_format/LICENSE",
       "blob_sha": "679332713b53b3b339cdc3a9e4bc860bccdeea77",
       "sha256": "26da95efc362eba3999b4b72a7e163c37908f5515cacac36c46011e595ee8d42"
+    },
+    {
+      "repository": "myon-bioinformatics/DRAgoWing",
+      "ref": "main",
+      "commit": "cda7bd8c1167d2045c9d458ba372f721e7304704",
+      "source": "draglib/plotly_min.py",
+      "destination": "vendor/plotly_min.py",
+      "blob_sha": "dad65f674893d268b2bd494932c4460e0472e876",
+      "sha256": "424896c954d2f30400cfe30e902066e044eaac7f9003b81fbe94ba99a6d82c9a"
+    },
+    {
+      "repository": "myon-bioinformatics/DRAgoWing",
+      "ref": "main",
+      "commit": "cda7bd8c1167d2045c9d458ba372f721e7304704",
+      "source": "LICENSE",
+      "destination": "vendor/DRAgoWing-LICENSE",
+      "blob_sha": "4ec4989b801bf1a3df6184d21f79e6e7ed5931f6",
+      "sha256": "15f66204c4a6a1ce0c94f0ed4319ff9400f872e85fd32c95f21695c2f231af59"
     }
   ]
 }
