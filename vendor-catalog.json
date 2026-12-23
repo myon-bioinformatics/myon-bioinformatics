@@ -662,13 +662,29 @@
       "repository": "myon-bioinformatics/Ironmate",
       "commit": "0802279b09fde22ef584895f16b8316d8c886d4c",
       "source": "ironlib/json_structure.py",
-      "reason": "Ironmate validates JSON values and JSON Lines for PSWB document blocks, DRAgoWing records and matrix input.",
+      "reason": "Ironmate validates JSON values and JSON Lines and reads/writes TOON (parse_json_or_toon, dump_toon) for PSWB document blocks, DRAgoWing records and matrix input, and the JSON-or-TOON CLIs of ONTO, QueRyu, BlueProbe and NagoyAction.",
       "consumers": {
+        "myon-bioinformatics/BlueProbe": {
+          "enrollment": "enrolled",
+          "reason": "reviewed_consumer_use"
+        },
         "myon-bioinformatics/DRAgoWing": {
           "enrollment": "enrolled",
           "reason": "reviewed_consumer_use"
         },
+        "myon-bioinformatics/NagoyAction": {
+          "enrollment": "enrolled",
+          "reason": "reviewed_consumer_use"
+        },
+        "myon-bioinformatics/ONTO": {
+          "enrollment": "enrolled",
+          "reason": "reviewed_consumer_use"
+        },
         "myon-bioinformatics/PySaiyanWeBoo": {
+          "enrollment": "enrolled",
+          "reason": "reviewed_consumer_use"
+        },
+        "myon-bioinformatics/QueRyu": {
           "enrollment": "enrolled",
           "reason": "reviewed_consumer_use"
         }
