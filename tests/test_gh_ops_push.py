@@ -113,6 +113,53 @@ def test_plan_then_write_one_verified_commit():
     assert text.startswith("OK commit-files octo/demo@feat (applied) head c0c0c0c ->") and "changed   edit.txt" in text
 
 
+
+@pytest.mark.parametrize("kind,verified,readbacks,delays", [
+    ("stale_ref", True, 2, [0.5]),
+    ("stale_tree", True, 2, [0.5]),
+    ("truncated_tree", False, 4, [0.5, 2, 5]),
+    ("old_ref", False, 4, [0.5, 2, 5]),
+    ("other_head", False, 1, []),
+])
+def test_commit_files_retries_readback_only(kind, verified, readbacks, delays, monkeypatch):
+    remote = Remote({"a.txt": b"old", "remove.txt": b"old"})
+    original_head = remote.head
+    count = 0
+    patched = False
+    sleeps = []
+
+    def transport(method, url, body, headers):
+        nonlocal patched, count
+        response = remote(method, url, body, headers)
+        path = urllib.parse.urlsplit(url).path
+        if method == "PATCH":
+            patched = True
+        if not patched or method != "GET":
+            return response
+        if "/git/ref/heads/" in path:
+            count += 1
+            if kind == "old_ref" or kind == "stale_ref" and count == 1:
+                return gh_ops_gh_ops_commit_files.Response(200, {"object": {"sha": original_head}}, {})
+            if kind == "other_head":
+                return gh_ops_gh_ops_commit_files.Response(200, {"object": {"sha": "f" * 40}}, {})
+        if "/git/trees/" in path:
+            if kind == "truncated_tree":
+                response.data["truncated"] = True
+            if kind == "stale_tree" and count == 1:
+                response.data["tree"] = []
+        return response
+
+    monkeypatch.setattr(gh_ops_gh_ops_commit_files.time, "sleep", sleeps.append)
+    client = gh_ops_gh_ops_commit_files.Client(token="t0ken", transport=transport)
+    result = gh_ops_gh_ops_commit_files.commit_files(REPO, "feat", {"a.txt": b"new"}, "msg",
+        deletes=("remove.txt",), write=True, client=client)
+    assert result["changed"] and result["verified"] is verified and result["ok"] is verified
+    assert remote.head == result["commit_sha"]
+    assert count == readbacks and sleeps == delays
+    assert sum(method == "PATCH" for method, _ in remote.calls) == 1
+    assert sum(method == "POST" and path.endswith("/git/commits") for method, path in remote.calls) == 1
+
+
 def test_file_spec_reads_the_newest_glob_match(tmp_path):
     for stamp, data in (("20261221T0100Z", b"old"), ("20261221T0900Z", b"new")):
         (tmp_path / f"demo-{stamp}.gif").write_bytes(data)
