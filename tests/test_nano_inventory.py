@@ -9,7 +9,8 @@ ROOT = Path(__file__).resolve().parents[1]
 class NanoInventoryTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.catalog = json.loads((ROOT / "docs/stdlib-shrink-queue.json").read_text())
+        from tools.nano_export import _toon
+        cls.catalog = _toon().parse_toon((ROOT / "docs/stdlib-shrink-queue.toon").read_bytes())
         cls.snapshot = cls.catalog["current_snapshot"]
 
     def test_nano_acceptance_covers_the_registered_fleet(self):
@@ -98,7 +99,7 @@ class NanoInventoryTests(unittest.TestCase):
             self.assertNotIn("commit", entry)
             self.assertNotIn("sha", entry)
             self.assertEqual(entry["source_commit"], historical)
-        inventory = {"docs/stdlib-shrink-queue.json": json.dumps(self.catalog)}
+        inventory = {"docs/stdlib-shrink-queue.toon": (ROOT / "docs/stdlib-shrink-queue.toon").read_text()}
         self.assertEqual(scan_text_files(inventory), [])
 
         # Provenance is not a blanket exclusion: real consumer locks/workflows

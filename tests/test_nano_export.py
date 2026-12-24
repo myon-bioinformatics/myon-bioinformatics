@@ -34,7 +34,7 @@ class NanoExportTests(unittest.TestCase):
         self.parent = self.root / "outputs"
         self.source.mkdir()
         self.parent.mkdir()
-        self.inventory = self.root / "inventory.json"
+        self.inventory = self.root / "inventory.toon"
         (self.source / "pyproject.toml").write_bytes(PROJECT)
         (self.source / "uv.lock").write_bytes(LOCK)
         self.catalog = {"current_snapshot": {
@@ -49,7 +49,7 @@ class NanoExportTests(unittest.TestCase):
         self.calls = []
 
     def write_inventory(self):
-        self.inventory.write_text(json.dumps(self.catalog), encoding="utf-8")
+        self.inventory.write_text(ne._toon().dump_toon(self.catalog), encoding="utf-8")
 
     def run_fake(self, argv, cwd, env, stdin, stdout, stderr, timeout, check):
         self.calls.append((argv, cwd, env))

@@ -2,7 +2,7 @@
 
 ## Current screening (2026-10-31)
 
-The additive `current_snapshot` in [stdlib-shrink-queue.json](stdlib-shrink-queue.json)
+The additive `current_snapshot` in [stdlib-shrink-queue.toon](stdlib-shrink-queue.toon)
 screens the 24 public, non-archived repositories at immutable default-branch
 commits. Read [nano environments](nano-environments.md) for feature boundaries,
 minimal setup recipes, test preservation and explicitly unmeasured costs.
@@ -26,7 +26,7 @@ to resolve latest packages**. Later implementations and removals are recorded in
 `current_snapshot`; do not repeat them. In particular, the old SheetJS and
 Pillow-required descriptions below are not statements about current main.
 
-Three production dependencies are ready to hand to parallel agents, one item each (NumPy stays the real package: `numpy_min` was retired on 2026-12-07). The machine-readable list is [stdlib-shrink-queue.json](stdlib-shrink-queue.json). Everything else in the public account is a test harness, an optional accelerator that already has a stdlib path, a native or framework library, a vendored copy of an archived template, or work already owned inside Aoi.
+Three production dependencies are ready to hand to parallel agents, one item each (NumPy stays the real package: `numpy_min` was retired on 2026-12-07). The machine-readable list is [stdlib-shrink-queue.toon](stdlib-shrink-queue.toon). Everything else in the public account is a test harness, an optional accelerator that already has a stdlib path, a native or framework library, a vendored copy of an archived template, or work already owned inside Aoi.
 
 | Priority | Repo | Package | Difficulty | Approach |
 | --- | --- | --- | --- | --- |

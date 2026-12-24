@@ -33,7 +33,7 @@ checks. A local pass never waives a required check.
 ## Scope and result
 
 The 2026-10-31 `current_snapshot` in
-[the existing dependency inventory](stdlib-shrink-queue.json) screens **24 public,
+[the existing dependency inventory](stdlib-shrink-queue.toon) screens **24 public,
 non-archived repositories** at the listed immutable default-branch commits.
 It supersedes the old queue's current-action claims, without erasing its dated
 evidence. This is source/manifests screening, not a complete transitive closure,
