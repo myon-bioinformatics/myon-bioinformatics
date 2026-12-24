@@ -286,8 +286,8 @@ class _Svg:
 
     def text(self, x, y, text, *, anchor='middle', size=None, color=None, rotate=None, weight=None, family=None,
              valign='middle', halo=None):
-        """Text with plotly's markup (``<br>`` lines, ``<b>``, entities); ``valign`` places the block on y; ``halo`` (a
-        colour) strokes each glyph 3 px wide beneath it, as plotly's ``textfont.shadow`` does around it."""
+        """Text with plotly's markup (``<br>`` lines, ``<b>``, entities); ``valign`` places the block on y; ``halo``
+        (colour, width px) strokes each glyph that wide beneath it, as plotly's ``textfont.shadow`` does around it."""
         size = size or self.size
         lines = _lines(text)
         step = size * 1.3
@@ -299,8 +299,8 @@ class _Svg:
             extra += ' font-weight="bold"' if (bold or weight) else ''
             if halo:   # its own element beneath (not paint-order, which not every SVG renderer reads)
                 self.out.append(f'<text x="{_n(x)}" y="{_n(ly)}" text-anchor="{anchor}" dominant-baseline="middle" '
-                                f'font-family="{escape(family or self.family)}" font-size="{_n(size)}" fill="{escape(halo)}" '
-                                f'stroke="{escape(halo)}" stroke-width="3" stroke-linejoin="round"{extra}>'
+                                f'font-family="{escape(family or self.family)}" font-size="{_n(size)}" fill="{escape(halo[0])}" '
+                                f'stroke="{escape(halo[0])}" stroke-width="{_n(halo[1])}" stroke-linejoin="round"{extra}>'
                                 f'{escape(line, quote=False)}</text>')
             self.out.append(f'<text x="{_n(x)}" y="{_n(ly)}" text-anchor="{anchor}" dominant-baseline="middle" '
                             f'font-family="{escape(family or self.family)}" font-size="{_n(size)}" '
@@ -891,16 +891,21 @@ def _scatter(svg: _Svg, t: dict, index: int, ax: _Axis, ay: _Axis, theme: dict, 
     if 'text' in mode and t.get('text') is not None:
         texts = t['text'] if isinstance(t['text'], (list, tuple)) else [t['text']] * len(pts)
         below = t.get('textposition', 'top center').startswith('bottom')
-        # textfont as plotly reads it: colour, size, bold weight and a text-shadow's colour as a halo; above/below a
-        # marker larger than the default, the text clears it as plotly's does (its radius / .8 + 1, plus .6 em)
+        # textfont as plotly reads it: colour, size, bold weight and a text-shadow as a halo (its first colour, as wide
+        # as twice its farthest reach: an offset's length or half a blur); above/below a marker larger than the
+        # default, the text clears it as plotly's does (its radius / .8 + 1, plus .6 em)
         font = t.get('textfont', {})
         size = t.get('marker', {}).get('size', 6) if 'markers' in mode else 0
         rise = max(12, size / 1.6 + 1 + .6 * font.get('size', 12)) if type(size) in (int, float) else 12
-        halo = re.search(r'#[0-9a-fA-F]{3,6}\b|rgba?\([^)]*\)', font.get('shadow', 'none'))
+        shadow = font.get('shadow', 'none')
+        halo = re.search(r'#[0-9a-fA-F]{3,6}\b|rgba?\([^)]*\)', shadow)
+        reach = [max(math.hypot(float(x), float(y)), float(b or 0) / 2)
+                 for x, y, b in re.findall(r'(-?[\d.]+)px\s+(-?[\d.]+)px(?:\s+([\d.]+)px)?', shadow)]
+        halo = halo and (halo[0], 2 * max(reach, default=0))
         for (x, y), label in zip(pts, texts):
             svg.text(x, y + (rise if below else -rise), label, size=font.get('size'), color=font.get('color'),
                      weight=font.get('weight') in ('bold', 700, 800, 900) or None, family=font.get('family'),
-                     halo=halo and halo[0])
+                     halo=halo)
     if faded:
         svg.raw('</g>')
 
