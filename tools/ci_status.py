@@ -1257,6 +1257,7 @@ _PROVIDER_MAIN_JOBS = {
     "queryu": ("pytest (Python 3.12)", "pytest (Python 3.15)"),
     "sakanalytics": ("pytest (Python 3.x)", "Python result parity"),
     "sciseqinfsuites": ("unittest (Python 3.12, stdlib only)", "unittest (Python 3.15, stdlib only)"),
+    "taxontoy": ("test (3.x)", "Python result parity"),
     "talkcompress": ("pytest (Python 3.15, main)", "pytest (Python 3.15, heavy)",
                      "Python result parity", "pytest (Python 3.15, Chromium, SVG L2 pixels)"),
     "xprobe": ("pytest (ubuntu-latest, Python 3.15)", "Python result parity"),
