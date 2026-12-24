@@ -588,7 +588,7 @@ See [Pages operation, tests and recovery](docs/audit-pages.md).
 ### 正規実装の再発検出（Implementation Ownership Scan）
 
 [`scripts/implementation_scan.py`](scripts/implementation_scan.py) は Python 標準ライブラリのみの読み取り専用スキャナーです。
-[`docs/implementation-ownership.json`](docs/implementation-ownership.json) に登録した正規提供元の固定SHA vendor、退役パス、禁止関数・クラスを検査し、既存の Python tests CI を失敗させます。
+[`docs/implementation-ownership.toon`](docs/implementation-ownership.toon) に登録した正規提供元の固定SHA vendor、退役パス、禁止関数・クラスを検査し、既存の Python tests CI を失敗させます。
 違反時は終了コード1、壊れた契約やチェックアウト指定は終了コード2です。
 
 ```sh

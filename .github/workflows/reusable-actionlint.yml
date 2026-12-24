@@ -54,8 +54,10 @@ jobs:
             /scripts/ci_actionlint.py
             /tools/repo_cli.py
             /scripts/implementation_scan.py
-            /docs/implementation-ownership.json
+            /docs/implementation-ownership.toon
             /vendor/cli_args.py
+            /vendor/json_structure.py
+            /vendor/toon_format/
           sparse-checkout-cone-mode: false
       - name: Enforce registered implementation ownership
         run: >-

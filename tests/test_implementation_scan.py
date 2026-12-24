@@ -9,6 +9,10 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import implementation_scan as scanner
+sys.path.insert(0, str(ROOT / "tools"))
+from repo_cli import load_json_structure
+
+TOON = load_json_structure()
 
 
 def setup_repo(tmp_path):
@@ -26,13 +30,13 @@ def setup_repo(tmp_path):
         "canonical_symbols": ["canonical"], "retired_paths": ["**/old.py"],
         "retired_symbols": [{"glob": "src/*.py", "kind": "function", "name": "canonical"}]
     }]}
-    contract = tmp_path / "rules.json"
-    contract.write_text(json.dumps({"schema": scanner.SCHEMA, "policies": [policy]}))
+    contract = tmp_path / "rules.toon"
+    contract.write_text(TOON.dump_toon({"schema": scanner.SCHEMA, "policies": [policy]}), encoding="utf-8")
     return root, contract, policy
 
 
 def test_parent_contract_is_valid_and_passes():
-    policies = scanner.read_contract(ROOT / "docs/implementation-ownership.json")["policies"]
+    policies = scanner.read_contract(ROOT / "docs/implementation-ownership.toon")["policies"]
     current = next(p for p in policies if p["consumer"] == "myon-bioinformatics/myon-bioinformatics")
     assert scanner.scan(ROOT, current) == []
     assert len(policies) >= 5
@@ -68,10 +72,10 @@ def test_mutated_or_unpinned_vendor_fails(tmp_path):
 def test_invalid_contract_and_missing_checkout_fail_closed(tmp_path, capsys):
     root, contract, policy = setup_repo(tmp_path)
     policy["owners"][0]["retired_paths"] = ["../bad.py"]
-    contract.write_text(json.dumps({"schema": scanner.SCHEMA, "policies": [policy]}))
+    contract.write_text(TOON.dump_toon({"schema": scanner.SCHEMA, "policies": [policy]}), encoding="utf-8")
     assert scanner.main(["--contract", str(contract), "--checkout", f"user/repo={root}"]) == 2
     assert "unsafe relative" in capsys.readouterr().err
-    assert scanner.main(["--contract", str(ROOT / "docs/implementation-ownership.json")]) == 2
+    assert scanner.main(["--contract", str(ROOT / "docs/implementation-ownership.toon")]) == 2
 
 
 def test_discovery_is_nonblocking(tmp_path, capsys):
@@ -116,7 +120,7 @@ def test_does_not_execute_target_sources(tmp_path):
 def test_canonical_scanner_is_in_existing_ci_job():
     workflow = (ROOT / ".github/workflows/ci.yml").read_text()
     assert "python -S scripts/implementation_scan.py --checkout myon-bioinformatics/myon-bioinformatics=." in workflow
-    assert workflow.count('"docs/implementation-ownership.json"') == 2
+    assert workflow.count('"docs/implementation-ownership.toon"') == 2
     assert "repository: myon-bioinformatics/xprobe" in workflow
     assert "ref: main" in workflow
     assert "--discover .rfp-deps/xprobe/xprobe.py" in workflow
@@ -140,7 +144,9 @@ def test_ownership_gate_runs_for_code_only_changes_in_existing_actionlint_job():
     steps = workflow["jobs"]["actionlint"]["steps"]
     checkout = next(s for s in steps if s.get("name") == "Checkout workflow adapter at the calling workflow revision")
     assert "/scripts/implementation_scan.py" in checkout["with"]["sparse-checkout"]
-    assert "/docs/implementation-ownership.json" in checkout["with"]["sparse-checkout"]
+    assert "/docs/implementation-ownership.toon" in checkout["with"]["sparse-checkout"]
+    assert {"/tools/repo_cli.py", "/vendor/cli_args.py", "/vendor/json_structure.py", "/vendor/toon_format/"} <= set(
+        checkout["with"]["sparse-checkout"].split())  # 📜 the pinned TOON reader
     gate = next(s for s in steps if s.get("name") == "Enforce registered implementation ownership")
     assert '--current-checkout "$GITHUB_REPOSITORY=."' in gate["run"]
     assert "if" not in gate and "continue-on-error" not in gate
@@ -182,7 +188,7 @@ def test_explicit_test_retirement_keeps_unregistered_and_dependency_sources_excl
 
 
 def test_queryu_retired_archive_implementations_use_locked_cccc(tmp_path):
-    policies = scanner.read_contract(ROOT / "docs/implementation-ownership.json")["policies"]
+    policies = scanner.read_contract(ROOT / "docs/implementation-ownership.toon")["policies"]
     queryu = next(p for p in policies if p["consumer"] == "myon-bioinformatics/QueRyu")
     owner = next(o for o in queryu["owners"] if o["owner"] == "myon-bioinformatics/CaChereCyCle")
     assert owner["source"] == "cccc.py"
@@ -235,7 +241,7 @@ def test_canonical_file_does_not_exempt_repeated_definition(tmp_path):
 
 def _retirement_cases():
     """Every registered prohibition gets a separate JUnit case."""
-    policies = scanner.read_contract(ROOT / "docs/implementation-ownership.json")["policies"]
+    policies = scanner.read_contract(ROOT / "docs/implementation-ownership.toon")["policies"]
     for policy in policies:
         for owner in policy["owners"]:
             prefix = f"{policy['consumer']}:{owner['owner']}:{owner['source']}"
@@ -266,8 +272,8 @@ def test_each_registered_retirement_rejects_recurrence(tmp_path, capsys, policy,
                          "destination": rule["vendor"], "commit": "a" * 40,
                          "sha256": hashlib.sha256(payload).hexdigest()})
     (root / "vendor.lock.json").write_text(json.dumps({"schema": "vendor-lock/1", "files": rows}))
-    contract = tmp_path / "contract.json"
-    contract.write_text(json.dumps({"schema": scanner.SCHEMA, "policies": [policy]}))
+    contract = tmp_path / "contract.toon"
+    contract.write_text(TOON.dump_toon({"schema": scanner.SCHEMA, "policies": [policy]}), encoding="utf-8")
     args = ["--contract", str(contract), "--current-checkout", f"{policy['consumer']}={root}"]
 
     def observe():
@@ -317,7 +323,7 @@ def test_ownership_sources_follow_the_catalogued_source_paths():
     The scanner compares a consumer's lock row with the rule, so a rule left on a path the owner has since moved
     fails every consumer's offline check (TalkCompress, after ONTO moved typed_graph.py to ontolib/).
     """
-    policy = json.loads((ROOT / "docs/implementation-ownership.json").read_text(encoding="utf-8"))
+    policy = scanner.read_contract(ROOT / "docs/implementation-ownership.toon")
     import vendor_catalog
     catalog = vendor_catalog.load(ROOT / "vendor-catalog.toon")
     listed = {(tool["repository"], tool["source"]) for tool in catalog["tools"]}
