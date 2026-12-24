@@ -25,7 +25,12 @@ def _safe_rel(text: str) -> Path:
 
 
 def read_inventory(path: Path) -> dict:
-    data = json.loads(path.read_text(encoding="utf-8"))
+    """📜 The inventory's TOON original, read by the parent's pinned Ironmate json_structure."""
+    tools = str(Path(__file__).resolve().parents[1] / "tools")
+    if tools not in sys.path:
+        sys.path.insert(0, tools)
+    from repo_cli import load_json_structure
+    data = load_json_structure().parse_toon(Path(path).read_bytes())
     if data.get("schema") != SCHEMA or not isinstance(data.get("repositories"), list):
         raise ValueError("unsupported module placement inventory")
     seen = set()
@@ -118,7 +123,7 @@ def audit(record: dict, checkout: Path) -> list[str]:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--inventory", type=Path,
-                        default=Path(__file__).resolve().parents[1] / "docs/module-placement-inventory.json")
+                        default=Path(__file__).resolve().parents[1] / "docs/module-placement-inventory.toon")
     parser.add_argument("--checkout", action="append", default=[], metavar="REPO=PATH",
                         help="explicit checked-out repository; repeat to audit multiple owners")
     args = parser.parse_args(argv)

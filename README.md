@@ -459,7 +459,7 @@ runners must remain until their replacement is verified. Repository metadata's
 contract/generator pair is still maintained in
 [Ironmate](https://github.com/myon-bioinformatics/Ironmate).
 
-The organization-wide target survey is in [docs/vendor-target-inventory.json](docs/vendor-target-inventory.json).
+The organization-wide target survey is in [docs/vendor-target-inventory.toon](docs/vendor-target-inventory.toon).
 Single-file candidates are catalogued even when they require an explicit skip:
 `default_enrollment` records a machine-readable default for every consumer;
 individual `consumers` entries override it. Without either, existing adopted

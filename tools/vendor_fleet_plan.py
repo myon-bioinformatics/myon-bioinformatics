@@ -553,8 +553,8 @@ def discover(fleet, records=None, *, listing=None):
     are never part of the output.
     """
     records = records or load_records(fleet)
-    placement = fleet.json(PARENT, records["revision"], "docs/module-placement-inventory.json")
-    placement = placement or {"schema": "responsibility-placement/1", "repositories": []}
+    placement = fleet.read(PARENT, records["revision"], "docs/module-placement-inventory.toon")
+    placement = (_sibling("repo_cli").load_json_structure().parse_toon(placement) if placement is not None else None) or {"schema": "responsibility-placement/1", "repositories": []}
     if placement.get("schema") != "responsibility-placement/1" or not isinstance(placement.get("repositories"), list):
         raise ValueError("invalid responsibility placement inventory")
     placement_by_name = {item["name"].casefold(): item for item in placement["repositories"]}

@@ -9,7 +9,7 @@ This lane neither updates a child repository nor enrolls any catalog entry.
 ```bash
 python -S tools/vendor_lock_reconcile.py \
   --consumer myon-bioinformatics/MAKIMONO \
-  --review docs/vendor-registration-review.json \
+  --review docs/vendor-registration-review.toon \
   --output reports/vendor-lock-reconciliation.json
 ```
 
@@ -81,7 +81,7 @@ make the parent registry green; reconcile stale registry intent separately.
 
 ## Candidate triage and consumer CI gates
 
-`docs/vendor-registration-review.json` records one manually reviewed
+`docs/vendor-registration-review.toon` records one manually reviewed
 observation for each of the **13** candidates, including consumer SHA,
 recommended upstream SHA, proposed path, upstream LICENSE, dependency notes,
 observed namespace collision and the existing consumer CI workflow.

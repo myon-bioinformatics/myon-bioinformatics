@@ -154,7 +154,7 @@ class DiscoveryAndGraph(FleetFixture):
             "special.py": "raise AssertionError('explicit root entry')\n",
             "legacy.py": "raise AssertionError('not declared')\n",
         })
-        commit(self.parent, {"docs/module-placement-inventory.json": json.dumps({
+        commit(self.parent, {"docs/module-placement-inventory.toon": fleet._sibling("repo_cli").load_json_structure().dump_toon({
             "schema": "responsibility-placement/1",
             "repositories": [{"name": "app", "layout": "core-plus-specialists",
                               "entries": ["special.py", "missing.py", "tests/app.py"]}],
