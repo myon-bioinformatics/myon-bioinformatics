@@ -61,7 +61,7 @@ and a new parent-approved digest, not a template rollout or silent refresh.
 The end state is uv management for every Python tool, including stdlib-only
 single-file tools. A standalone copy is not a reason to leave a tool off uv.
 When a standalone file is wanted, copy the file from the GitHub repo.
-`pilot/vendor_dispatch.py` reads `vendor-catalog.json` and, for an installable
+`pilot/vendor_dispatch.py` reads `vendor-catalog.toon` and, for an installable
 repository root, runs `uv pip install` against the git URL at branch main.
 Resolved commits are written back into that catalog's `commit` fields in the
 CI workspace. Consumer repositories get no project file or committed lock from

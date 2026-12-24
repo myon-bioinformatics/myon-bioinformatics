@@ -18,7 +18,7 @@ dependency graph and aggregates the results::
     python -S tools/vendor_fleet_plan.py query facts xprobe --severity updated
 
 Inputs, none of them new: the parent's ``vendor-consumers.jsonl``, ``child-heads.json``,
-``vendor-catalog.json`` and ``vendor.lock.json``; every repository's ``vendor.lock.json``, a hub's own
+``vendor-catalog.toon`` and ``vendor.lock.json``; every repository's ``vendor.lock.json``, a hub's own
 ``child-heads.json`` (Aoi), workflow pins to the parent, the test layout, and each ``uv.lock``'s git
 sources of this owner (📦 ``uv-git``: ✅ the parent's own ``uv.lock`` commit, else the source's main;
 🟡 behind it but on main, best effort; ❌ a commit off main's first-parent history).
@@ -67,7 +67,7 @@ VOCAB = "https://myon-bioinformatics.github.io/myon-bioinformatics/fleet#"
 CLASSES = {
     "Repository": ("📦", "a repository (\"Repo:\"), identified by its GitHub repository_id when a hub records it"),
     "Directory": ("📁", "a subtree prefix of a hub (\"Hub:prefix/\")"),
-    "Record": ("🗂️", "a record the fleet writes back: a lock, child-heads.json or vendor-catalog.json"),
+    "Record": ("🗂️", "a record the fleet writes back: a lock, child-heads.json or vendor-catalog.toon"),
     "Workflow": ("⚙️", "a GitHub Actions workflow file"),
     "File": ("📄", "any other tracked file"),
     "Entry": ("🔖", "one entry of a record (\"Repo:path#key\"): a proposition, a ledger judgement, a corpus case"),
@@ -100,7 +100,7 @@ EVIDENCE_KINDS = ("tested_by", "produced_by", "derived_from", "observed_in", "ve
 UPDATE_KINDS = tuple(k for k, r in RELATIONS.items() if r[5] == "vendor")
 CODE_KINDS = {k for k, r in RELATIONS.items() if r[4] == "code"}
 ICON_OF = {k: r[1] for k, r in RELATIONS.items()}
-RECORD_NAMES = {"child-heads.json", "vendor-catalog.json", *LOCK_NAMES}
+RECORD_NAMES = {"child-heads.json", "vendor-catalog.toon", *LOCK_NAMES}
 PARENT_REFRESH = ["python", "-S", "tools/vendor_sync.py", "refresh-child-heads",
                   "--heads", "child-heads.json"]
 __all__ = ["plan", "Fleet", "load_records", "discover", "build_graph", "parse_node", "impact", "plan_updates",
@@ -483,17 +483,17 @@ def load_records(fleet):
     raw_registry = fleet.read(PARENT, rev, registry_path)
     if raw_registry is None:
         raise ValueError("parent record missing: " + registry_path)
-    documents = {}
-    for name in ("child-heads.json", "vendor-catalog.json"):
-        documents[name] = fleet.json(PARENT, rev, name)
-        if documents[name] is None:
+    documents = {"child-heads.json": fleet.json(PARENT, rev, "child-heads.json"),
+                 "vendor-catalog.toon": fleet.read(PARENT, rev, "vendor-catalog.toon")}
+    for name, document in documents.items():
+        if document is None:
             raise ValueError("parent record missing: " + name)
     records = {
         "registry": registry_api.validate(registry_api.parse_registry(raw_registry) if rev == WORKTREE
                                           else registry_api.parse_revision_registry(raw_registry, registry_path)),
         "registry_path": registry_path,
         "heads": _sibling("vendor_sync").validate_child_heads(documents["child-heads.json"]),
-        "catalog": _sibling("vendor_catalog").validate(documents["vendor-catalog.json"]),
+        "catalog": _sibling("vendor_catalog").validate(_sibling("vendor_catalog").load(documents["vendor-catalog.toon"])),
         "revision": rev,
     }
     fleet.recorded = {short(name): head["sha"] for name, head in records["heads"]["heads"].items()}
@@ -825,8 +825,8 @@ def build_graph(fleet, discovery, records=None, *, evidence=True, snapshot=None)
                 if info.get("prefix"):
                     edges.append(_edge("subtree", f"{hub}:{info['prefix']}/", f"{r['repository']}:", f"{hub}:child-heads.json"))
     for tool in records["catalog"]["tools"]:
-        edges.append(_edge("catalog", f"{short(tool['repository'])}:{tool['source']}", f"{PARENT}:vendor-catalog.json",
-                           f"{PARENT}:vendor-catalog.json", pin=tool["commit"]))
+        edges.append(_edge("catalog", f"{short(tool['repository'])}:{tool['source']}", f"{PARENT}:vendor-catalog.toon",
+                           f"{PARENT}:vendor-catalog.toon", pin=tool["commit"]))
     seen, disagree = {}, {}
     for e in list(edges):  # one dependency recorded in two locks counts once; a disagreement is a finding
         key = (e["kind"], e["source"], e["target"])
@@ -2999,7 +2999,7 @@ COMMANDS = ("targets", "graph", "impact", "plan", "test", "report", "query")
 def _registration_main(argv=None):
     parser = argparse.ArgumentParser(description="Read-only vendor fleet registration plan "
                                      f"(fleet commands: {', '.join(COMMANDS)}; see --help of each).")
-    parser.add_argument("--catalog", default="vendor-catalog.json",help="parent vendor catalog JSON (default: %(default)s)")
+    parser.add_argument("--catalog", default="vendor-catalog.toon",help="parent vendor catalog TOON original (default: %(default)s)")
     registry_api = _sibling("vendor_consumers")
     parser.add_argument("--registry", default=registry_api.REGISTRY_PATH,help="vendor consumer registry (default: %(default)s)")
     parser.add_argument("--consumer", action="append", default=[],help="limit the plan to this consumer repository (repeatable)")
@@ -3009,7 +3009,7 @@ def _registration_main(argv=None):
                         help="write the JSON registration plan to FILE (creating parent dirs) and print counts")
     args = parser.parse_args(argv)
     try:
-        cat = json.loads(Path(args.catalog).read_text(encoding="utf-8"))
+        cat = _sibling("vendor_catalog").load(args.catalog)
         reg = registry_api.load_registry(args.registry)
         result = plan(cat, reg, active_consumers=args.consumer or None)
         encoded = json.dumps(result, indent=2, ensure_ascii=False)

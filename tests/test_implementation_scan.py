@@ -318,7 +318,8 @@ def test_ownership_sources_follow_the_catalogued_source_paths():
     fails every consumer's offline check (TalkCompress, after ONTO moved typed_graph.py to ontolib/).
     """
     policy = json.loads((ROOT / "docs/implementation-ownership.json").read_text(encoding="utf-8"))
-    catalog = json.loads((ROOT / "vendor-catalog.json").read_text(encoding="utf-8"))
+    import vendor_catalog
+    catalog = vendor_catalog.load(ROOT / "vendor-catalog.toon")
     listed = {(tool["repository"], tool["source"]) for tool in catalog["tools"]}
     catalogued = {repository for repository, _ in listed}
     stale = sorted((rule["owner"], rule["source"]) for entry in policy["policies"] for rule in entry["owners"]

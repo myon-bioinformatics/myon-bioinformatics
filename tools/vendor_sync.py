@@ -1607,6 +1607,7 @@ def run_child_ci(root, parent_ref_path, consumer, *, token=None,
                  parent_repository=PARENT_REPOSITORY, get=_get, parent_root=None):
     """Check a child against the adopted lock anchored in the executed parent pin."""
     import vendor_consumers
+    import vendor_catalog
     root = Path(root).resolve()
     consumer = _normalize_repository(consumer)
     reference = validate_parent_pr_ref(json.loads(Path(parent_ref_path).read_text(encoding="utf-8")))
@@ -1622,7 +1623,7 @@ def run_child_ci(root, parent_ref_path, consumer, *, token=None,
     # The workflow verifies PR/repository identity before running this code.
     # Never resolve a mutable open PR a second time or read data from another SHA.
     registry = vendor_consumers.load_registry(parent_root / vendor_consumers.REGISTRY_PATH)
-    catalog = json.loads((parent_root / "vendor-catalog.json").read_text(encoding="utf-8"))
+    catalog = vendor_catalog.load(parent_root / "vendor-catalog.toon")
     template = (parent_root / CHILD_CI_TEMPLATE).read_bytes()
     copied_path = _target(root, CHILD_CI_WORKFLOW_PATH)
     verify_workflow_template_copy(copied_path.read_bytes(), template)
@@ -3192,7 +3193,7 @@ def promote(manifest, root, *, get=_get):
 # is accepted, not a moving branch name or a user-supplied Git expression.
 _PARENT_CI_PATHS = frozenset({
     "child-heads.json", "vendor-consumers.jsonl", "tools/vendor_consumers.py",
-    "vendor-catalog.json", "vendor_sync.py", "vendor.lock.json",
+    "vendor-catalog.toon", "vendor_sync.py", "vendor.lock.json",
     "templates/vendor-child-ci.workflow.yml", "templates/parent-pr.ref.json",
     "tests/test_parent_ci_api_recovery.py", "tests/test_vendor_public_fetch_retry.py",
     "tests/test_vendor_child_heads.py", "tests/test_vendor_child_bootstrap.py",

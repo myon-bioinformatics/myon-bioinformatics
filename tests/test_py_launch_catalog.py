@@ -16,7 +16,8 @@ LAUNCHERS = pytest.mark.parametrize("pin", [
 
 
 def _catalog_tool(pin):
-    catalog = json.loads((ROOT / "vendor-catalog.json").read_text(encoding="utf-8"))
+    import vendor_catalog
+    catalog = vendor_catalog.load(ROOT / "vendor-catalog.toon")
     return next(tool for tool in catalog["tools"] if tool["source"] == pin["source"])
 
 

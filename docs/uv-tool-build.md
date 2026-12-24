@@ -97,6 +97,6 @@ alone does not verify those paths.
 ## Distribution
 
 Same path as `py_launch.cjs`: after merge, the parent merge commit is registered in
-`vendor-catalog.json`, Aoi vendors it, and the Aoi children receive it from Aoi
+`vendor-catalog.toon`, Aoi vendors it, and the Aoi children receive it from Aoi
 (merge-commit pins only, no generation skipping). Each child then drops its own
 builder and calls the vendored copy.

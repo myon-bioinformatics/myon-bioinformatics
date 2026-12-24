@@ -79,14 +79,15 @@ class RuntimePlanTests(unittest.TestCase):
         self.assert_status("unsupported", "stdlib-core")
 
     def test_catalog_sources_refer_to_existing_advisory_entries(self):
-        catalog = runtime.load_json(ROOT / "vendor-catalog.json")
+        from tools import vendor_catalog
+        catalog = vendor_catalog.load(ROOT / "vendor-catalog.toon")
         entries = {(item["repository"], item["source"]) for item in catalog["tools"]}
         live = runtime.load_json(ROOT / "runtime-profiles.json")
         self.assertEqual(set(live["profiles"]), {"stdlib-core"})  # the numpy_min native profile is retired
         self.assertEqual(live["profiles"]["stdlib-core"], self.manifest["profiles"]["stdlib-core"])
         core = live["profiles"]["stdlib-core"]
         for source in core["sources"]:
-            self.assertEqual(source["ledger"], "vendor-catalog.json")
+            self.assertEqual(source["ledger"], "vendor-catalog.toon")
             self.assertIn((source["repository"], source["path"]), entries)
             self.assertIsNone(source["evidence_url"])
         numeric = self.manifest["profiles"]["native-lapack-example"]["sources"][0]

@@ -664,8 +664,8 @@ def _build(out, *, repos, previous, previous_history, source_root, fleet,
             if parent and parent.get('head_sha'):
                 try:
                     import base64
-                    content = ci.ghi.request("GET", f"/repos/{ci.OWNER}/{ci.OWNER}/contents/vendor-catalog.json?ref={parent['head_sha']}")
-                    catalog = json.loads(base64.b64decode(content['content']))
+                    content = ci.ghi.request("GET", f"/repos/{ci.OWNER}/{ci.OWNER}/contents/vendor-catalog.toon?ref={parent['head_sha']}")
+                    catalog = ci._load_vendor_module('json_structure').parse_toon(base64.b64decode(content['content']))
                     snapshot['catalog_observation'] = {'ref': parent['head_sha'], 'blob': content['sha'],
                                                        'tools': len(catalog['tools']), 'status': '取得済み',
                                                        'adoption': '親main版を取得。利用側の採用変更・再生成は別確認。'}

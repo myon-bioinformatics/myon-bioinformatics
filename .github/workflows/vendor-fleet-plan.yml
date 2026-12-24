@@ -3,7 +3,7 @@ name: Vendor fleet registration plan
 on:
   pull_request:
     paths:
-      - "vendor-catalog.json"
+      - "vendor-catalog.toon"
       - "vendor-consumers.jsonl"
       - "tools/vendor_catalog.py"
       - "tools/vendor_consumers.py"
@@ -20,7 +20,7 @@ on:
   push:
     branches: [main]
     paths:
-      - "vendor-catalog.json"
+      - "vendor-catalog.toon"
       - "vendor-consumers.jsonl"
       - "tools/vendor_catalog.py"
       - "tools/vendor_consumers.py"

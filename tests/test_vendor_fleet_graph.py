@@ -117,7 +117,7 @@ class FleetFixture(unittest.TestCase):
         catalog = {"schema": "vendor-catalog/1", "tools": [
             {"repository": f"{OWNER}/tool", "source": "tool.py", "commit": self.tool_v1, "reason": "reviewed"}]}
         commit(self.parent, {consumers.REGISTRY_PATH: consumers.dumps_jsonl(registry), "child-heads.json": json.dumps(heads),
-                             "vendor-catalog.json": json.dumps(catalog),
+                             "vendor-catalog.toon": fleet._sibling("vendor_catalog").dumps(catalog),
                              ".github/workflows/ci.yml": "name: CI\non: [push]\njobs:\n  a:\n    runs-on: x\n    steps: []\n"})
 
     def tearDown(self):
@@ -196,7 +196,7 @@ class DiscoveryAndGraph(FleetFixture):
         self.assertIn(("tool:tool.py", "app:vendor/tool.py", "vendor"), pairs)
         self.assertIn(("app:vendor/tool.py", "relay:vendor/tool.py", "vendor"), pairs)
         self.assertIn(("hub:child/", "child:", "subtree"), pairs)
-        self.assertIn(("tool:tool.py", f"{fleet.PARENT}:vendor-catalog.json", "catalog"), pairs)
+        self.assertIn(("tool:tool.py", f"{fleet.PARENT}:vendor-catalog.toon", "catalog"), pairs)
         self.assertEqual(graph["cycles"], [])
         self.assertLess(graph["order"].index("app:vendor/tool.py"), graph["order"].index("relay:vendor/tool.py"))
         reach = fleet.impact(graph, ["tool:tool.py"])
@@ -479,7 +479,7 @@ class RepositoryMetabolism(unittest.TestCase):
             {"kind": "vendor", "source": "unused:README.md", "target": "app:README.md"},
             {"kind": "license", "source": "unused:LICENSE", "target": "app:LICENSE"},
             {"kind": "heads", "source": "unused:", "target": "hub:child-heads.json"},
-            {"kind": "catalog", "source": "unused:unused.py", "target": "hub:vendor-catalog.json"},
+            {"kind": "catalog", "source": "unused:unused.py", "target": "hub:vendor-catalog.toon"},
         ], "findings": []}
 
     def test_distinct_delivery_pairs_and_runtime_unknown(self):

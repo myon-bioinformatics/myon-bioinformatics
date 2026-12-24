@@ -59,7 +59,7 @@ consumer lock that pins `gh_ops.py` must be refreshed to the new commit/blob
 
 ### Catalog baseline vs consumer locks
 
-`vendor-catalog.json` recommends the accepted parent main commit
+`vendor-catalog.toon` recommends the accepted parent main commit
 `1eda992aa6fa31a902e2c06428e53ab17e8fe3c1`, matching Flutter #197's
 reviewed gh_identity request/search delegation contract. The new git-commit
 implementation is introduced by #96 but is not yet an adopted consumer pin.
@@ -557,7 +557,7 @@ comment. CI results, approvals and thread resolution remain separate observation
 `gh_ops.py` is the parent tool for explicit GitHub and local git writes.
 This audit looked for other parent scripts, modules, and workflows that still
 perform the same kind of write, then checked callers in this repository,
-`vendor-catalog.json`, `vendor-consumers.json`, `vendor.lock.json`, and public
+`vendor-catalog.toon`, `vendor-consumers.json`, `vendor.lock.json`, and public
 code search under the `myon-bioinformatics` account.
 
 Every parent write path listed below still has a live caller, and deleting it

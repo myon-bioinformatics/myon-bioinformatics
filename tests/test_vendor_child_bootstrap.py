@@ -4,6 +4,7 @@ from pathlib import Path; from types import SimpleNamespace; from urllib.error i
 
 import pytest
 import yaml
+import vendor_catalog
 import vendor_consumers as consumers
 import vendor_sync as sync
 
@@ -101,7 +102,7 @@ def child_fixture(tmp_path, monkeypatch):
         target = child / item['destination']; target.parent.mkdir(exist_ok=True); target.write_bytes(data)
     (child / 'vendor.lock.json').write_text(json.dumps(lock))
     (parent / consumers.REGISTRY_PATH).write_text(consumers.dumps_jsonl(registry), encoding="utf-8")
-    (parent / 'vendor-catalog.json').write_text(json.dumps({
+    (parent / 'vendor-catalog.toon').write_text(vendor_catalog.dumps({
         'schema': 'vendor-catalog/1',
         'tools': [{
             'repository': 'owner/tool', 'source': 'tool.py', 'commit': SHA, 'reason': 'test',

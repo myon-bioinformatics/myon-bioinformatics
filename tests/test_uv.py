@@ -247,11 +247,15 @@ def test_dispatch_installs_fetches_and_records(tmp_path):
     assert "py_launch.cjs" in changed
     assert catalog["tools"][1]["commit"] == "a" * 40
     module._validate_catalog(catalog)
-    manifest = tmp_path / "vendor-catalog.json"
+    manifest = tmp_path / "vendor-catalog.toon"  # 📜 the catalog original is TOON
     module.write_catalog(manifest, catalog)
-    reloaded = json.loads(manifest.read_text(encoding="utf-8"))
+    written = manifest.read_bytes()
+    reloaded = module.read_manifest(manifest)
+    assert reloaded == catalog and not written.lstrip().startswith(b"{")
     assert reloaded["tools"][0]["commit"] == "c" * 40
     assert set(reloaded) == {"schema", "tools"}
+    module.write_catalog(manifest, reloaded)  # write → read → write keeps the same bytes
+    assert manifest.read_bytes() == written
 
 
 def test_dry_run_does_not_install():
@@ -267,7 +271,7 @@ def test_dry_run_does_not_install():
 
 
 def test_cli_skip_lanes_do_not_rewrite_the_catalog():
-    before = (ROOT / "vendor-catalog.json").read_bytes()
+    before = (ROOT / "vendor-catalog.toon").read_bytes()
     locked = (ROOT / "vendor.lock.json").read_bytes()
     for options, args in (
         (("-S",), ("--dry-run", "--offline")),
@@ -286,7 +290,7 @@ def test_cli_skip_lanes_do_not_rewrite_the_catalog():
         node_rows = [row for row in report["entries"] if row["source"].endswith((".js", ".cjs", ".mjs"))]
         assert node_rows
         assert all(row["action"] == "skip" for row in node_rows)
-    assert (ROOT / "vendor-catalog.json").read_bytes() == before
+    assert (ROOT / "vendor-catalog.toon").read_bytes() == before
     assert (ROOT / "vendor.lock.json").read_bytes() == locked
 
 
@@ -313,7 +317,7 @@ def test_vendor_lock_and_template_stay():
     assert 'python-version: "3.15"' in template
     assert "activate-environment: true" in template
     note = (ROOT / "docs" / "uv-git-source-migration.md").read_text(encoding="utf-8")
-    assert "vendor-catalog.json" in note
+    assert "vendor-catalog.toon" in note
     assert "package = false" in note
     assert "packages/" not in note
     assert "Move later" in note

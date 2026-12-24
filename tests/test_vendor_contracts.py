@@ -43,11 +43,11 @@ run_command = _cli_args.run_command
 @pytest.mark.parametrize('fault', [None, 'file', 'file_and_lock', 'unregistered', 'source_failure'])
 def test_skipped_adopted_copy_still_requires_source_and_child_integrity(tmp_path, monkeypatch, fault):
     parent, child, lock = child_fixture(tmp_path, monkeypatch)
-    catalog_path = parent / 'vendor-catalog.json'
-    catalog = json.loads(catalog_path.read_text())
+    catalog_path = parent / 'vendor-catalog.toon'
+    catalog = vendor_catalog.load(catalog_path)
     for row in catalog['tools']:
         row['consumers']['owner/child'] = {'enrollment': 'skipped', 'reason': 'parent_managed_tool'}
-    catalog_path.write_text(json.dumps(catalog))
+    catalog_path.write_text(vendor_catalog.dumps(catalog))
     if fault in ('file', 'file_and_lock'):
         altered = b'altered\n'
         (child / 'vendor/tool.py').write_bytes(altered)
@@ -822,7 +822,7 @@ def test_current_registration_has_no_retired_identities():
     old = {pair[0].casefold() for pair in PAIRS}
     registry = consumers.load_registry(root / consumers.REGISTRY_PATH)
     heads = json.loads((root / 'child-heads.json').read_text())
-    catalog = json.loads((root / 'vendor-catalog.json').read_text())
+    catalog = vendor_catalog.load(root / 'vendor-catalog.toon')
     def check(value, history=False):
         if isinstance(value, dict):
             for k, v in value.items():
@@ -984,7 +984,7 @@ def test_canonical_registry_reader_preserves_raw_topology_and_rejects_duplicate_
 
 def test_parent_observation_uses_only_one_immutable_revision(monkeypatch, capsys):
     sha = "b" * 40
-    paths = (consumers.REGISTRY_PATH, "vendor-catalog.json", "child-heads.json")
+    paths = (consumers.REGISTRY_PATH, "vendor-catalog.toon", "child-heads.json")
     reads = []
 
     def git(argv):
@@ -1022,7 +1022,7 @@ def test_parent_observation_invalid_source_fails_without_partial_evidence(monkey
         if "ls-tree" in argv:
             return (consumers.REGISTRY_PATH + "\0").encode()
         path = argv[-1].split(":", 1)[1]
-        return b"{}" if path == "vendor-catalog.json" else (ROOT / path).read_bytes()
+        return b"{}" if path == "vendor-catalog.toon" else (ROOT / path).read_bytes()
 
     monkeypatch.setattr(sync, "_git_run", git)
     assert consumers.main(["observe", "--root", str(ROOT), "--commit", "c" * 40]) == 2
