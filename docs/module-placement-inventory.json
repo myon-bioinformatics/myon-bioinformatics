@@ -58,12 +58,12 @@
         "dragowing.py"
       ],
       "specialists": [
-        "draglib"
+        "dragolib"
       ],
       "avoid_eager": [
-        "draglib"
+        "dragolib"
       ],
-      "reason": "stdlib figure/HTML core is standalone; optional native overlap and scientific sibling APIs stay in draglib."
+      "reason": "stdlib figure/HTML core is standalone; optional native overlap and scientific sibling APIs stay in dragolib."
     },
     {
       "name": "SciSeqInfSuites",

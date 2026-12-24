@@ -151,7 +151,7 @@ Linux package installation is an optional CI specialist owned by CCCC
 `ci/nano_apt.py`; it is not imported into the copyable `cccc.py`,
 while parent governance owns only strict distribution and source pins.
 BlueProbe retains domain parsers in `probelib`; NagoyAction's `nagoyalib`
-contains optional inbox/research work; DRAgoWing's `draglib` contains native
+contains optional inbox/research work; DRAgoWing's `dragolib` contains native
 overlap while stdlib rendering remains in `dragowing.py`. The large FFSS entry
 is not a violation by its size. SSIS now exposes MCP/webhook service through
 `ssis.py service` (merged #155); QueRyu exposes its optional specialists through

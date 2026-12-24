@@ -55,7 +55,7 @@ Apply the [portable rich Markdown policy](https://github.com/myon-bioinformatics
 
 ## 🎯 DRAgoWing: own role and boundaries
 
-- 🎯 Role: figures, axes, units, legends, labels, annotations, layout and visual tracking of graphs, execution paths, trends and spatial trajectories (`dragowing.py`: `graph_figure`, `graph_lane_positions`, `series_figure`, `matrix_figure`, `bar_figure`, `spatial_figure`; specialists in `draglib/`), and the owner of `draglib/plotly_min.py`, the Chrome-free Plotly stand-in every repository locks from here (full Plotly operations plus DRAgoWing's own extras; no Kaleido or Chrome).
+- 🎯 Role: figures, axes, units, legends, labels, annotations, layout and visual tracking of graphs, execution paths, trends and spatial trajectories (`dragowing.py`: `graph_figure`, `graph_lane_positions`, `series_figure`, `matrix_figure`, `bar_figure`, `spatial_figure`; specialists in `dragolib/`), and the owner of `dragolib/static_svg.py`, its own standard-library static SVG renderer for Plotly-format figure JSON that every repository locks from here (full Plotly operations plus DRAgoWing's own extras; no Kaleido or Chrome).
 - ✅ Required when: interpreted graphs or numbers are shown.
 - 🚫 Not here: relation strength or critical-path judgments, physical/numerical simulation, duplicated coordinate/curve solvers (taken as input), document parsing or page assembly (Ironmate/markdown/PySaiyanWeBoo as appropriate).
 

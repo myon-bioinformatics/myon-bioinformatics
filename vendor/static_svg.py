@@ -1,4 +1,5 @@
-"""Stdlib stand-in for the plotly ``graph_objects`` calls our consumers make (Python 3.9+).
+"""DRAgoWing's own standard-library static SVG renderer for Plotly-format figure JSON, behind the plotly
+``graph_objects`` calls our consumers make (Python 3.9+).
 
 The figure is plotly's own JSON (``{"data": [...], "layout": {...}}``), so ``to_dict`` / ``to_json`` /
 ``write_html`` feed plotly.js unchanged. Static export is the difference: plotly needs Kaleido and a
@@ -11,7 +12,7 @@ Covered: ``Figure`` (``add_trace`` / ``update_layout`` / ``add_shape`` / ``add_a
 plotly's "magic underscore" keywords (``line_color=...``). One cartesian plot area (``xaxis`` /
 ``yaxis``), one Sankey or one Pie per figure; no subplots, 3D, geo, polar, templates or animation. Text uses
 ``FONT`` (Meiryo first) unless ``layout.font.family`` says otherwise. Scope and differences:
-``docs/plotly-min.md``.
+``docs/static-svg.md``.
 """
 from __future__ import annotations
 
@@ -130,7 +131,7 @@ class Figure:
             trace = dict(trace)
             kind = trace.pop('type', 'scatter')
             if kind not in _TRACES:
-                raise ValueError(f'trace type {kind!r} is not covered by plotly_min')
+                raise ValueError(f'trace type {kind!r} is not covered by static_svg')
             trace = _TRACES[kind](trace)
         self.data.append(trace)
         return self
@@ -181,7 +182,7 @@ class Figure:
                  *, id_prefix: str = '') -> bytes:
         """Give each inline SVG in a shared document a distinct, stable ID prefix."""
         if format != 'svg':
-            raise ValueError('plotly_min draws SVG only (plotly needs Kaleido and Chrome for other formats)')
+            raise ValueError('static_svg draws SVG only (plotly needs Kaleido and Chrome for other formats)')
         if not isinstance(id_prefix, str) or (id_prefix and not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_-]*', id_prefix)):
             raise ValueError('id_prefix must be an empty string or an ASCII identifier')
         return _svg(self, width, height, id_prefix=id_prefix).encode('utf-8')
@@ -424,7 +425,7 @@ def _svg(fig: Figure, width=None, height=None, *, id_prefix='') -> str:
     m = {'l': 80, 'r': 80, 't': 100, 'b': 80, **lay.get('margin', {})}
     pies = [t for t in fig.data if t['type'] == 'pie']
     if pies and len(fig.data) != 1:
-        raise ValueError('plotly_min supports one pie per figure, without other traces')
+        raise ValueError('static_svg supports one pie per figure, without other traces')
     parts = _pie_parts(pies[0], theme) if pies else []
     if pies:
         legend = ([{'type': 'bar', 'name': label, 'marker': {'color': color}}
