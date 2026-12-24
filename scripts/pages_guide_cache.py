@@ -69,6 +69,20 @@ def read_json(path):
     return value
 
 
+def read_spec(path):
+    """📜 A guide spec in docs/guide.page.toon reads through the parent's pinned Ironmate TOON reader; .json stays JSON."""
+    if Path(path).suffix != ".toon":
+        return read_json(path)
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("pages_json_structure", Path(__file__).resolve().parents[1] / "vendor/json_structure.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    value = module.parse_toon(Path(path).read_bytes())
+    if not isinstance(value, dict):
+        raise ValueError("expected a TOON object")
+    return value
+
+
 def write_json(path, value):
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     Path(path).write_bytes(canonical(value) + b"\n")
@@ -293,7 +307,7 @@ def plan(root, tools):
         raise ValueError("guide cache explicitly disabled by the caller")
     if inputs.get("build"):
         raise ValueError("custom build requires fresh execution")
-    spec = read_json(inside(root, inputs["guide_page"]))
+    spec = read_spec(inside(root, inputs["guide_page"]))
     check_spec(spec)
     snapshot = source_snapshot(root, ignored=ignored_paths(root, tools, inputs))
     source_inputs(root, inputs, snapshot)

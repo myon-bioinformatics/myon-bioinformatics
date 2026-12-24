@@ -984,3 +984,14 @@ def test_verifier_installs_the_measured_playwright_chromium_revision(monkeypatch
     with pytest.raises(ValueError, match="expected package pins"):
         cache.prepare_verification_runtime("plan", "different-btk", "pinned-pswb")
     assert len(calls) == 1
+
+
+def test_a_toon_guide_spec_reads_as_the_same_value_as_its_json(tmp_path):
+    """📜 docs/guide.page.toon is the guide's original; the planner reads it with the parent's pinned Ironmate reader."""
+    spec = {"schema": "pswb-page/1", "title": "W", "blocks": [{"type": "text", "text": "a, b: c"}, {"type": "text", "text": "1"}]}
+    (tmp_path / "g.json").write_text(json.dumps(spec), encoding="utf-8")
+    (tmp_path / "g.toon").write_text('schema: pswb-page/1\ntitle: W\nblocks[2]{type,text}:\n  text,"a, b: c"\n  text,"1"\n', encoding="utf-8")
+    assert cache.read_spec(tmp_path / "g.toon") == cache.read_spec(tmp_path / "g.json") == spec
+    (tmp_path / "list.toon").write_text("[1]: a\n", encoding="utf-8")
+    with pytest.raises(ValueError):
+        cache.read_spec(tmp_path / "list.toon")

@@ -21,7 +21,7 @@ On a cacheable miss, the build transfers its measured generation plan to the ver
 
 ## Time and maintenance costs
 
-The parent PR benchmark runs only for `tests/fixtures/guide-backlinks/guide.page.json` with `guide_cache: true` and no custom build. Opted-out guides, other guide specs and custom builds keep their normal generation and verification without requiring benchmark evidence. The dedicated fixture still fails when its generation plan, saved bundle or successful restore measurement is missing.
+The parent PR benchmark runs only for `tests/fixtures/guide-backlinks/guide.page.toon` with `guide_cache: true` and no custom build. Opted-out guides, other guide specs and custom builds keep their normal generation and verification without requiring benchmark evidence. The dedicated fixture still fails when its generation plan, saved bundle or successful restore measurement is missing.
 
 The [hosted fixture run](https://github.com/myon-bioinformatics/myon-bioinformatics/actions/runs/46651329708/job/142656232868), at revision `681ce46c967217b772814ecc4a1a4081aa9f093c`, measured one generation and strict final browser check, then restored the successful bundle in a separate checkout on the same run.
 

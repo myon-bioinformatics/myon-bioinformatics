@@ -36,7 +36,7 @@ jobs:
     uses: myon-bioinformatics/myon-bioinformatics/.github/workflows/reusable-pages-static.yml@FULL_COMMIT_SHA
     with:
       artifact_path: "_site"
-      guide_page: "docs/guide.page.json"
+      guide_page: "docs/guide.page.toon"
       guide_assets: "docs/brand/icon.png=icon.png docs/brand/favicon.png=favicon.png"
 
   parent-pins:
