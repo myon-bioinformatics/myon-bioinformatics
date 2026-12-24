@@ -837,6 +837,11 @@ def _scatter(svg: _Svg, t: dict, index: int, ax: _Axis, ay: _Axis, theme: dict, 
     mode, color = _mode(t), _trace_color(t, index, theme)
     line = t.get('line', {})
     fill = t.get('fill')
+    # Plotly's trace ``opacity`` fades the whole trace as one layer: a line over its own arrowhead or crossing
+    # itself is composited once, never darker where it overlaps (an opacity per path would stack).
+    faded = t.get('opacity', 1) < 1
+    if faded:
+        svg.raw(f'<g opacity="{_n(t["opacity"])}">')
     clip_lines = line_clip is not None and ('lines' in mode or fill in ('tozeroy', 'toself'))
     if clip_lines:
         svg.raw(f'<g clip-path="url(#{line_clip})">')
@@ -844,7 +849,7 @@ def _scatter(svg: _Svg, t: dict, index: int, ax: _Axis, ay: _Axis, theme: dict, 
         base = ay.pos(0) if fill == 'tozeroy' else None
         ring = pts + ([(pts[-1][0], base), (pts[0][0], base)] if base is not None else [])
         svg.raw(f'<path d="M{" L".join(f"{_n(x)} {_n(y)}" for x, y in ring)} Z" '
-                f'fill="{escape(t.get("fillcolor", color))}" fill-opacity="{_n(t.get("opacity", 0.5))}" stroke="none"/>')
+                f'fill="{escape(t.get("fillcolor", color))}" fill-opacity="{1 if "fillcolor" in t else 0.5}" stroke="none"/>')
     if 'lines' in mode:
         # Plotly's default connectgaps=False: missing coordinates break the
         # path, not just disappear from it (especially graph edges/arrows).
@@ -875,6 +880,8 @@ def _scatter(svg: _Svg, t: dict, index: int, ax: _Axis, ay: _Axis, theme: dict, 
         below = t.get('textposition', 'top center').startswith('bottom')
         for (x, y), label in zip(pts, texts):
             svg.text(x, y + (12 if below else -12), label)
+    if faded:
+        svg.raw('</g>')
 
 
 def _marker(svg: _Svg, x: float, y: float, marker: dict, color: str) -> None:
