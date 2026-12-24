@@ -1555,7 +1555,7 @@ def test_parent_validates_guide_backlinks_by_calling_the_reusable_workflow(tmp_p
     assert job.get("permissions") == {"contents": "read", "pages": "write", "id-token": "write"}
     assert job["with"] == {
         "artifact_path": "_site",
-        "guide_page": "tests/fixtures/guide-backlinks/guide.page.json",
+        "guide_page": "tests/fixtures/guide-backlinks/guide.page.toon",
     }
     fixture = ROOT / job["with"]["guide_page"]
     assert fixture.is_file()
@@ -1591,7 +1591,7 @@ def test_readme_sync_is_python_and_writes_the_four_blocks():
         sync_readme.sync("no markers", blocks)
 
 PARENT_GUIDE_PR = ("inputs.guide_cache && inputs.build == '' && "
-                   "inputs.guide_page == 'tests/fixtures/guide-backlinks/guide.page.json' && "
+                   "inputs.guide_page == 'tests/fixtures/guide-backlinks/guide.page.toon' && "
                    "github.event_name == 'pull_request' && github.repository == job.workflow_repository")
 
 
@@ -1613,7 +1613,7 @@ def test_parent_cache_benchmark_is_limited_to_its_enabled_pr_fixture(changes, pl
     """Opt-out and ordinary guides must not fail because the benchmark has no plan."""
     doc, build, _ = _pages()
     context = {'inputs.guide_cache': True, 'inputs.build': '',
-               'inputs.guide_page': 'tests/fixtures/guide-backlinks/guide.page.json',
+               'inputs.guide_page': 'tests/fixtures/guide-backlinks/guide.page.toon',
                'github.event_name': 'pull_request', 'github.repository': 'example/parent',
                'job.workflow_repository': 'example/parent', 'github.ref_name': 'feature',
                'github.event.repository.default_branch': 'main',

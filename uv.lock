@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.12"
 
 [[package]]
@@ -225,7 +225,7 @@ wheels = [
 [[package]]
 name = "pysaiyanweboo"
 version = "0.1.0"
-source = { git = "https://github.com/myon-bioinformatics/PySaiyanWeBoo?rev=main#fcad1a297fe33a0315edd2ee68b63aa3a4383e0c" }
+source = { git = "https://github.com/myon-bioinformatics/PySaiyanWeBoo?rev=main#df53abdc2920684624f53d98d8ec7dab90573227" }
 
 [[package]]
 name = "pytest"

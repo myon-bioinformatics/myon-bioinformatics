@@ -107,7 +107,7 @@ jobs:
     uses: ./.github/workflows/reusable-pages-static.yml
     with:
       artifact_path: _site
-      guide_page: tests/fixtures/guide-backlinks/guide.page.json
+      guide_page: tests/fixtures/guide-backlinks/guide.page.toon
   deploy:
     needs: validate
     if: github.event_name != 'pull_request'
