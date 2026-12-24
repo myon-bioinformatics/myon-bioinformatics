@@ -1388,22 +1388,22 @@ def _focus_figure(item, facts):
                 shapes=shapes, annotations=annotations))
 
 
-def plotly_min():
-    """🖼️ DRAgoWing's Chrome-free plotly_min, locked at vendor/plotly_min.py (DRAgoWing owns it since 2026-12-23)."""
-    module = sys.modules.get('parent_plotly_min')
+def static_svg():
+    """🖼️ DRAgoWing's Chrome-free static_svg, locked at vendor/static_svg.py (DRAgoWing owns it since 2026-12-23)."""
+    module = sys.modules.get('parent_static_svg')
     if module is None:
         import importlib.util
         spec = importlib.util.spec_from_file_location(
-            'parent_plotly_min', Path(__file__).resolve().parents[1] / 'vendor' / 'plotly_min.py')
+            'parent_static_svg', Path(__file__).resolve().parents[1] / 'vendor' / 'static_svg.py')
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        sys.modules['parent_plotly_min'] = module
+        sys.modules['parent_static_svg'] = module
     return module
 
 
 def _focus_graph(item, facts):
     from base64 import b64encode
-    svg = plotly_min().Figure(_focus_figure(item, facts)).to_image('svg')
+    svg = static_svg().Figure(_focus_figure(item, facts)).to_image('svg')
     return ('<img alt="選択した観測の関連項目" style="max-width:100%;height:auto" '
             'src="data:image/svg+xml;base64,' + b64encode(svg).decode('ascii') + '">')
 
