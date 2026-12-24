@@ -9,6 +9,23 @@ import vendor_sync
 SCHEMA = "vendor-catalog/1"
 
 
+def _toon():
+    """📜 The catalog original is TOON, read and written only by the parent's vendored Ironmate json_structure."""
+    from repo_cli import ROOT, load_cli_args
+    return load_cli_args().load_vendored("vendor_catalog_json_structure", ROOT / "vendor/json_structure.py")
+
+
+def load(source):
+    """The catalog value from its TOON original: a path, or the document's bytes (e.g. read at a Git revision)."""
+    return _toon().parse_toon(source if isinstance(source, bytes) else Path(source).read_bytes())
+
+
+def dumps(catalog) -> str:
+    """A valid catalog, as written, in its TOON original; load(dumps(c)) == c and dumps(load(text)) == text."""
+    validate(catalog)
+    return _toon().dump_toon(catalog)
+
+
 def normalized_module_name(repo_name: str) -> str:
     """Lowercase repository name and map '-' and '.' to '_' for module identity."""
     module = repo_name.casefold().replace("-", "_").replace(".", "_")
@@ -131,15 +148,12 @@ def verify(catalog):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("validate", "compare", "verify"),help="validate the catalog and that each pin exists, compare it with --lock, or verify each pinned source")
-    parser.add_argument("--catalog", default="vendor-catalog.json",help="vendor catalog JSON (default: %(default)s)")
+    parser.add_argument("--catalog", default="vendor-catalog.toon",help="vendor catalog TOON original (default: %(default)s)")
     parser.add_argument("--lock",help="consumer vendor lock to compare (compare)")
     parser.add_argument("--consumer",help="consumer repository, OWNER/REPO (compare)")
     args = parser.parse_args(argv)
     try:
-        catalog = validate(
-            json.loads(Path(args.catalog).read_text(encoding="utf-8")),
-            verify_pins=(args.mode == "validate"),
-        )
+        catalog = validate(load(args.catalog), verify_pins=(args.mode == "validate"))
         if args.mode == "compare":
             if not args.lock or not args.consumer:
                 raise ValueError("compare requires --lock and --consumer")

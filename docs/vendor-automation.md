@@ -139,7 +139,7 @@ bytes in a consumer checkout.
 Keep the three ownership layers distinct:
 
 1. `vendor-consumers.jsonl` — intended consumer/source/destination topology.
-2. `vendor-catalog.json` — reviewed recommended upstream baselines and
+2. `vendor-catalog.toon` — reviewed recommended upstream baselines and
    enrollment policy.
 3. Consumer `vendor.lock.json` — exact adopted commit/blob/SHA-256 identity.
 
@@ -188,7 +188,7 @@ unless the script inserts its own directory (for example
 `sys.path.insert(0, os.path.dirname(__file__))`, as Ironmate `flow_workspace`
 did when invoking `python -I -S` directly).
 
-Add the `vendor-catalog.json` recommendation only after the launcher is on
+Add the `vendor-catalog.toon` recommendation only after the launcher is on
 default branch (merge commit pin), then enroll with `vendor_sync.py` like any
 other catalog source (`destination`: `vendor/py_launch.cjs`, plus `blob_sha`
 and `sha256` from `inspect_source` or `vendor_catalog.py verify`). Thin
@@ -472,7 +472,7 @@ concurrent directory/manifest changes are unsupported, as in `vendor_sync`.
 
 ## Recommended baseline catalog (#46, first phase)
 
-`vendor-catalog.json` is a separate, explicit recommendation, not a consumer
+`vendor-catalog.toon` is a separate, explicit recommendation, not a consumer
 lock or an alias for development main. `vendor_catalog.py` (stdlib-only, beside
 canonical `vendor_sync.py` in this repository) provides read-only operations:
 
@@ -482,7 +482,7 @@ python tools/vendor_catalog.py compare --lock vendor.lock.json --consumer owner/
 python tools/vendor_catalog.py verify
 ```
 
-The parent `vendor-catalog.json` and consumer-held catalog snapshots must
+The parent `vendor-catalog.toon` and consumer-held catalog snapshots must
 always declare `source` explicitly. Missing paths are rejected; callers must
 migrate their data rather than infer a path from the repository name.
 
@@ -743,7 +743,7 @@ a run needs in one batch per repository. Every tree and blob is read once per ru
 
 | Need | Already there (reused) | Added here |
 | --- | --- | --- |
-| Targets | `vendor-consumers.jsonl`, `child-heads.json` (parent and Aoi), `vendor-catalog.json`, each lock, `vendor_consumers.compare` | One classification with reasons: archived/source-only are 🚫, a consumer without a head, a head without topology, registry ≠ lock, a lock outside every hub are ❔ |
+| Targets | `vendor-consumers.jsonl`, `child-heads.json` (parent and Aoi), `vendor-catalog.toon`, each lock, `vendor_consumers.compare` | One classification with reasons: archived/source-only are 🚫, a consumer without a head, a head without topology, registry ≠ lock, a lock outside every hub are ❔ |
 | Graph | Lock rows, `vendor_sync.collect_workflow_pins`, hubs' `subtree_prefix` | File-level edges (`vendor`, `launcher`, `license`, `workflow-pin`, `heads`, `subtree`, `catalog`), `graphlib.TopologicalSorter` order; 🔁 repository-level mutual references are information, ⭕ file-level cycles are errors |
 | Impact and plan | `vendor_sync.py update` (no-churn), `refresh-child-heads`, `pilot/vendor_dispatch.py --record`, `gh_ops.py subtree-push`, `tools/parent_pin_check.py` | Direct/indirect consumers; ordered waves vendor → regenerate → verify → record; identical bytes are ⏭️ even when the source commit moved; `vendor_sync.py update --only DEST --to-ref SHA` updates only the planned entries |
 | Tests | `unittest.TestLoader`, each repository's `uv.lock`, the [2026-11-03 recipes](unittest-discovery.md) | Per repository: offline `vendor_sync.py check` first, then unittest groups (`loadTestsFromNames`, `testNamePatterns`) or one pytest group in `uv run --locked`; disposable detached worktree per job, cleaned environment, graphlib order, parallel `--jobs`; a failed check blocks its tests |

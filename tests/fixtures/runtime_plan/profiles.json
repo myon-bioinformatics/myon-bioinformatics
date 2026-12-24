@@ -8,7 +8,7 @@
           "repository": "myon-bioinformatics/myon-bioinformatics",
           "path": "tools/py_launch.cjs",
           "scope": "optional",
-          "ledger": "vendor-catalog.json",
+          "ledger": "vendor-catalog.toon",
           "evidence_url": null
         }
       ],

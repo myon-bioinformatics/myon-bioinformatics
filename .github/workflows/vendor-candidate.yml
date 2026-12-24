@@ -7,7 +7,7 @@ on:
       - "tools/vendor_catalog.py"
       - "tools/vendor_consumers.py"
       - "tools/vendor_sync.py"
-      - "vendor-catalog.json"
+      - "vendor-catalog.toon"
       - "vendor-consumers.jsonl"
       - "vendor.lock.json"
       - "vendor/**"

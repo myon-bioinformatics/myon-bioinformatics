@@ -377,8 +377,7 @@ def parent_observation(root, commit):
 
     registry_path, document = read_git_registry(root, commit)
     registry = validate(document)
-    catalog = vendor_catalog.validate(json.loads(read("vendor-catalog.json"),
-                                                 object_pairs_hook=_unique_json_object))
+    catalog = vendor_catalog.validate(vendor_catalog.load(read("vendor-catalog.toon")))
     heads = vendor_sync.validate_child_heads(json.loads(read("child-heads.json"),
                                                        object_pairs_hook=_unique_json_object))
     used = {(entry["repository"], entry["source"], registry_path)

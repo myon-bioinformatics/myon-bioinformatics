@@ -438,7 +438,7 @@ compatibility from development tooling and records the governed template boundar
 uv is the intended management path for these Python tools, including stdlib-only
 single-file tools. A tool is not kept off uv because someone also runs the file
 directly. When a standalone copy is what you want, copy the file from the GitHub repo
-(the repository and source path in `vendor-catalog.json`). Environments
+(the repository and source path in `vendor-catalog.toon`). Environments
 where uv does not apply, such as `python -S` or Python 3.9, are skipped with a
 reason. See [the migration note](docs/uv-git-source-migration.md).
 

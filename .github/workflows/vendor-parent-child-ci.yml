@@ -8,7 +8,7 @@ on:
     paths:
       - "child-heads.json"
       - "vendor-consumers.jsonl"
-      - "vendor-catalog.json"
+      - "vendor-catalog.toon"
       - "tools/vendor_sync.py"
       - "tools/vendor_consumers.py"
       - "vendor.lock.json"

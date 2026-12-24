@@ -161,8 +161,8 @@ def test_recommendation_change_never_changes_lock_or_source(tmp_path, monkeypatc
     for commit in (OLD, NEW):
         doc['tools'][0]['commit'] = commit
         catalog.compare(doc, lock, 'owner/consumer')
-        cp = tmp_path / 'catalog.json'
-        cp.write_text(json.dumps(doc))
+        cp = tmp_path / 'vendor-catalog.toon'
+        cp.write_text(catalog.dumps(doc), encoding='utf-8')
         assert catalog.main(['compare', '--catalog', str(cp), '--lock', str(path), '--consumer', 'owner/consumer']) == 0
     assert lock == original
     assert path.read_bytes() == before
@@ -328,7 +328,7 @@ def test_validate_verify_pins_rejects_missing_commit(monkeypatch):
 def test_checked_in_catalog_and_cli_errors(tmp_path, monkeypatch):
     root = Path(__file__).resolve().parents[1]
     monkeypatch.setattr(sync, 'public_commit_exists', lambda repo, commit, **kwargs: commit)
-    value = catalog.validate(json.loads((root / 'vendor-catalog.json').read_text()), verify_pins=True)
+    value = catalog.validate(catalog.load(root / 'vendor-catalog.toon'), verify_pins=True)
     assert {'gh_identity.py', 'xprobe.py', 'yourself.py', 'cli_args.py', 'markdown.py', 'ascii_artist.py'} <= {t['source'] for t in value['tools']}
     assert catalog.main(['validate', '--catalog', str(tmp_path / 'missing')]) == 2
     result = run_cli(root / 'tools/vendor_catalog.py', '--help', cwd=tmp_path)
@@ -358,7 +358,7 @@ def test_invalid_default_decision(decision):
 def test_public_inventory_has_complete_catalog_coverage(monkeypatch):
     root = Path(__file__).resolve().parents[1]
     monkeypatch.setattr(sync, 'public_commit_exists', lambda repo, commit, **kwargs: commit)
-    doc = catalog.validate(json.loads((root / "vendor-catalog.json").read_text()), verify_pins=True)
+    doc = catalog.validate(catalog.load(root / "vendor-catalog.toon"), verify_pins=True)
     inventory = json.loads((root / "docs/vendor-target-inventory.json").read_text())
     tools = {(t["repository"], t["source"]): t for t in doc["tools"]}
     assert len(inventory["repositories"]) + inventory["private_repositories_omitted"] == inventory["inspected_repositories"]

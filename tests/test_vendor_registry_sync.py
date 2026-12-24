@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 
+import vendor_catalog
 import vendor_consumers
 import vendor_fleet_plan
 
@@ -16,6 +17,8 @@ CLI_ARGS = "myon-bioinformatics/cli_args"
 
 
 def load(path):
+    if path.endswith(".toon"):  # 📜 the catalog original
+        return vendor_catalog.load(ROOT / path)
     return json.loads((ROOT / path).read_text())
 
 
@@ -25,7 +28,7 @@ def load_registry():
 
 def test_py_launch_is_registered_for_cli_args_not_auto_proposed():
     result = vendor_fleet_plan.plan(
-        load("vendor-catalog.json"),
+        load("vendor-catalog.toon"),
         load_registry(),
         active_consumers=[CLI_ARGS],
     )
@@ -67,7 +70,7 @@ def test_archived_ironmate_vendor_sources_are_not_in_live_registry():
 
 
 def test_retired_sources_are_not_proposed_for_reenrollment():
-    result = vendor_fleet_plan.plan(load('vendor-catalog.json'), load_registry(),
+    result = vendor_fleet_plan.plan(load('vendor-catalog.toon'), load_registry(),
                                    active_consumers=[IRONMATE])
     assert not [x for x in result['rows'] if x['tool_repository'] ==
                 'myon-bioinformatics/myon-bioinformatics' and x['source'] == 'git_inspector.py']
@@ -93,7 +96,7 @@ MARKDOWN = "myon-bioinformatics/markdown"
 
 def test_markdown_topology_needs_no_auto_registration():
     result = vendor_fleet_plan.plan(
-        load("vendor-catalog.json"),
+        load("vendor-catalog.toon"),
         load_registry(),
         active_consumers=[MARKDOWN],
     )
@@ -108,7 +111,7 @@ MAKIMONO = "myon-bioinformatics/MAKIMONO"
 
 def test_makimono_web_ui_is_the_only_needed_registration():
     result = vendor_fleet_plan.plan(
-        load("vendor-catalog.json"),
+        load("vendor-catalog.toon"),
         load_registry(),
         active_consumers=[MAKIMONO],
     )
@@ -127,7 +130,7 @@ XPROBE = "myon-bioinformatics/xprobe"
 
 
 def test_xprobe_topology_needs_no_auto_registration():
-    result = vendor_fleet_plan.plan(load("vendor-catalog.json"), load_registry(), active_consumers=[XPROBE])
+    result = vendor_fleet_plan.plan(load("vendor-catalog.toon"), load_registry(), active_consumers=[XPROBE])
     assert not [x for x in result["rows"] if x["action"] == "needs_registration"]
 
 
@@ -143,7 +146,7 @@ GH_OPS_CATALOG_COMMIT = "09831b992dc91d83b15c44861a788e03b1e654c4"
 
 
 def test_heartbeat_sources_have_only_reviewed_consumer_enrollments():
-    registry, catalog = load_registry(), load("vendor-catalog.json")
+    registry, catalog = load_registry(), load("vendor-catalog.toon")
     parent = "myon-bioinformatics/myon-bioinformatics"
     keys = {("QueRyu", "queryu.py"), ("OnTautoLogy", "ontautology.py"),
             ("PythDRagoras", "pythlib/conditions.py")}
@@ -175,7 +178,7 @@ def test_heartbeat_sources_have_only_reviewed_consumer_enrollments():
 def test_ironmate_unconsumed_environment_inventory_is_not_enrolled():
     row = vendor_consumers.get_consumer(load_registry(), IRONMATE)
     assert not any(entry["repository"] == "myon-bioinformatics/yourself" for entry in row["entries"])
-    result = vendor_fleet_plan.plan(load("vendor-catalog.json"), load_registry(),
+    result = vendor_fleet_plan.plan(load("vendor-catalog.toon"), load_registry(),
                                    active_consumers=[IRONMATE])
     rows = [entry for entry in result["rows"] if entry["tool_repository"] == "myon-bioinformatics/yourself"]
     assert len(rows) == 1 and rows[0]["action"] == "skipped"
@@ -187,7 +190,7 @@ def test_ironmate_unused_parent_cli_copies_are_not_enrolled():
     row = vendor_consumers.get_consumer(registry, IRONMATE)
     assert not any(entry["repository"] == "myon-bioinformatics/myon-bioinformatics"
                    and entry["source"] in retired for entry in row["entries"])
-    result = vendor_fleet_plan.plan(load("vendor-catalog.json"), registry,
+    result = vendor_fleet_plan.plan(load("vendor-catalog.toon"), registry,
                                    active_consumers=[IRONMATE])
     rows = [entry for entry in result["rows"]
             if entry["tool_repository"] == "myon-bioinformatics/myon-bioinformatics"
@@ -203,7 +206,7 @@ def test_ironmate_retired_nvd_and_git_ops_do_not_reenroll():
     assert retired.isdisjoint(entry["destination"] for entry in row["entries"])
     assert sum(entry["destination"] == "vendor/myon-bioinformatics-LICENSE"
                for entry in row["entries"]) == 1
-    result = vendor_fleet_plan.plan(load("vendor-catalog.json"), registry, active_consumers=[IRONMATE])
+    result = vendor_fleet_plan.plan(load("vendor-catalog.toon"), registry, active_consumers=[IRONMATE])
     skipped = [item for item in result["rows"] if (item["tool_repository"], item["source"]) in {
         ("myon-bioinformatics/myon-bioinformatics", "tools/gh_ops.py"),
         ("myon-bioinformatics/nvd_nist_known_vulns", "nvd_nist_known_vulns.py")}]
@@ -212,14 +215,14 @@ def test_ironmate_retired_nvd_and_git_ops_do_not_reenroll():
 
 def test_retired_empty_pkgmin_sources_are_not_distributed():
     retired = {f"tools/stdlib_min/{name}_min.py" for name in ("requests", "tqdm", "biopython")}
-    registry, catalog = load_registry(), load("vendor-catalog.json")
+    registry, catalog = load_registry(), load("vendor-catalog.toon")
     assert not any(entry["source"] in retired for row in registry["consumers"] for entry in row["entries"])
     assert not any(tool["source"] in retired for tool in catalog["tools"])
     assert not any((ROOT / path).exists() for path in retired)
 
 
 def test_retired_gh_identity_is_not_reenrolled():
-    registry, catalog = load_registry(), load("vendor-catalog.json")
+    registry, catalog = load_registry(), load("vendor-catalog.toon")
     consumers = ["myon-bioinformatics/yourself", "myon-bioinformatics/nvd_nist_known_vulns"]
     result = vendor_fleet_plan.plan(catalog, registry, active_consumers=consumers)
     for consumer in consumers:
@@ -236,7 +239,7 @@ def test_json_structure_reader_matches_both_adopted_packages():
         "myon-bioinformatics/PySaiyanWeBoo": "pswlib/json_structure.py",
         "myon-bioinformatics/DRAgoWing": "vendor/ironmate/ironlib/json_structure.py",
     }
-    plan = vendor_fleet_plan.plan(load("vendor-catalog.json"), load_registry(),
+    plan = vendor_fleet_plan.plan(load("vendor-catalog.toon"), load_registry(),
                                   active_consumers=list(targets))
     rows = [row for row in plan["rows"] if row["tool_repository"] == IRONMATE
             and row["source"] == "ironlib/json_structure.py"]
@@ -245,7 +248,7 @@ def test_json_structure_reader_matches_both_adopted_packages():
 
 
 def test_ironmate_screenshot_receipt_uses_canonical_btk_registration():
-    registry, catalog = load_registry(), load("vendor-catalog.json")
+    registry, catalog = load_registry(), load("vendor-catalog.toon")
     entries = vendor_consumers.get_consumer(registry, IRONMATE)["entries"]
     assert not any(row["source"] == "tools/browser_evidence.py" for row in entries)
     btk = [row for row in entries if row["repository"] == "myon-bioinformatics/BrowserTestKit"]
@@ -281,7 +284,7 @@ def test_dragowing_rss_provider_placements_are_registered():
         ("yourself.py", "vendor/yourself/yourself.py"),
         ("LICENSE", "vendor/yourself/LICENSE"),
     }
-    result = vendor_fleet_plan.plan(load("vendor-catalog.json"), registry,
+    result = vendor_fleet_plan.plan(load("vendor-catalog.toon"), registry,
                                    active_consumers=[consumer])
     rows = [row for row in result["rows"]
             if row["tool_repository"] == source and row["source"] == "yourself.py"]

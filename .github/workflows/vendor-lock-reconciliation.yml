@@ -5,7 +5,7 @@ on:
     - cron: "30 0 * * *"  # daily read-only drift report (00:30 UTC = 09:30 JST, after the children's follow-main)
   pull_request:
     paths:
-      - "vendor-catalog.json"
+      - "vendor-catalog.toon"
       - "vendor-consumers.jsonl"
       - "child-heads.json"
       - "tools/vendor_catalog.py"
@@ -24,7 +24,7 @@ on:
   push:
     branches: [main]
     paths:
-      - "vendor-catalog.json"
+      - "vendor-catalog.toon"
       - "vendor-consumers.jsonl"
       - "child-heads.json"
       - "tools/vendor_catalog.py"

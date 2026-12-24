@@ -79,13 +79,13 @@ def test_unknown_consumer_is_error():
 
 def test_checked_in_fleet_and_cli_read_only(tmp_path):
     root = Path(__file__).resolve().parents[1]
-    cat = json.loads((root / "vendor-catalog.json").read_text(encoding="utf-8"))
+    cat = vendor_fleet_plan._sibling("vendor_catalog").load(root / "vendor-catalog.toon")
     reg = consumers.load_registry(root / consumers.REGISTRY_PATH)
     result = vendor_fleet_plan.plan(cat, reg, active_consumers=["myon-bioinformatics/Ironmate"])
     assert result["rows"]
     assert result["candidate_compatibility"] == "unverified"
     assert all(r["consumer"] == "myon-bioinformatics/Ironmate" for r in result["rows"])
-    out = run_cli(root / "tools/vendor_fleet_plan.py", "--catalog", root / "vendor-catalog.json",
+    out = run_cli(root / "tools/vendor_fleet_plan.py", "--catalog", root / "vendor-catalog.toon",
                   "--registry", root / consumers.REGISTRY_PATH, "--consumer", "myon-bioinformatics/Ironmate",
                   python_options=("-S",), cwd=tmp_path)
     assert out.returncode == 0, out.stderr
@@ -108,9 +108,9 @@ def test_strict_mode_detects_missing_without_mutation(tmp_path):
     cat, reg = fixtures()
     cat["tools"][0]["consumers"] = {
         "owner/other": {"enrollment": "enrolled", "reason": "reviewed_consumer_use"}}
-    catalog = tmp_path / "catalog.json"
+    catalog = tmp_path / "vendor-catalog.toon"
     registry = tmp_path / "registry.jsonl"
-    catalog.write_text(json.dumps(cat), encoding="utf-8")
+    catalog.write_text(vendor_fleet_plan._sibling("vendor_catalog").dumps(cat), encoding="utf-8")
     registry.write_text(consumers.dumps_jsonl(reg), encoding="utf-8")
     root = Path(__file__).resolve().parents[1]
     args = [root / "tools/vendor_fleet_plan.py", "--catalog", catalog, "--registry", registry,
@@ -119,7 +119,7 @@ def test_strict_mode_detects_missing_without_mutation(tmp_path):
     assert result.returncode == 1
     assert result.json()["counts"]["needs_registration"] == 1
     assert run_cli(*args[:-1], python_options=("-S",), cwd=tmp_path).returncode == 0
-    assert json.loads(catalog.read_text(encoding="utf-8")) == cat
+    assert vendor_fleet_plan._sibling("vendor_catalog").load(catalog) == cat
     assert registry.read_text(encoding="utf-8") == consumers.dumps_jsonl(reg)
     assert consumers.load_registry(registry) == reg
 

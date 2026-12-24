@@ -3,7 +3,7 @@
 The end state is uv management for every Python tool across these repositories,
 including stdlib-only single-file tools. A standalone copy is not a reason to
 leave a tool off uv. When someone wants the file itself, copy the file from
-the GitHub repo (the `repository` and `source` path in `vendor-catalog.json`).
+the GitHub repo (the `repository` and `source` path in `vendor-catalog.toon`).
 
 This is a parent-only migration pilot. It now makes the parent's `py_launch.cjs`
 installable as a minimal npm Git package, but does not yet edit child
@@ -13,7 +13,7 @@ A green parent check does not block a child merge and is not reviewer approval.
 
 ## Environments, not a permanent exclusion
 
-`pilot/vendor_dispatch.py` reads `vendor-catalog.json` only. It skips with a
+`pilot/vendor_dispatch.py` reads `vendor-catalog.toon` only. It skips with a
 reason when the current environment cannot run uv: `python -S`, Python older
 than 3.11, uv missing, or an offline run. Node older than 26, or Node missing,
 skips Node entries the same way. Those skips are the environment. They do not

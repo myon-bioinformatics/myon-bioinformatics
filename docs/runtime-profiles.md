@@ -19,7 +19,7 @@ runtime profiles.
 | `stdlib-core` | Python 3.9+ and its `json` module; no third-party package | Parent-owned `py_launch.cjs` (Node→Python) and the locked `cli_args.run_node` (Python→Node), with Node 26+ only when the bridge is needed |
 
 `runtime-profiles.json` is descriptive metadata, **not a second adoption ledger**.
-The core source references point to existing advisory `vendor-catalog.json`
+The core source references point to existing advisory `vendor-catalog.toon`
 entries, not duplicated commits. The planner does not resolve or verify those
 references. Actual consumer adoption still uses `vendor-consumers.json`,
 `child-heads.json` and `vendor-lock/1`, with source/byte/license checks. None of
@@ -78,7 +78,7 @@ execution evidence needs a separate explicit contract, not a caller-supplied
   `equal` (string or nonnegative integer), `contains_all` (symbol strings), and
   `present` (`expected=true`). No expressions, shell, templating or imports.
 - Source: `repository`, relative `path`, `scope`, `ledger`, `evidence_url`.
-  Either reference `vendor-catalog.json` with no duplicate source pin, or use a
+  Either reference `vendor-catalog.toon` with no duplicate source pin, or use a
   null ledger with a GitHub blob URL naming that same source at a full commit SHA.
   A URL is evidence metadata only, never fetched. No `main` URLs or traversal.
 - Environment: exactly `schema: nano-environment/1`, `kind: synthetic|provided`,

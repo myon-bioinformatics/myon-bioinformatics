@@ -1,4 +1,4 @@
-"""Dispatch vendor-catalog entries from the catalog JSON alone.
+"""Dispatch vendor-catalog entries from the catalog (its TOON original) alone.
 
 Each tool already names ``repository``, ``commit``, and ``source``. Those
 three fields are the GitHub location: ``https://github.com/<repository>`` at
@@ -23,7 +23,7 @@ import argparse, hashlib, json, os, re, shutil, subprocess, sys, tempfile, time
 from pathlib import Path; from typing import NamedTuple; from urllib.error import HTTPError, URLError; from urllib.parse import quote; from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_MANIFEST = ROOT / "vendor-catalog.json"
+DEFAULT_MANIFEST = ROOT / "vendor-catalog.toon"
 PYTHON_FLOOR = (3, 12)  # the fleet's requires-python; uv runs and the CI lock both need it
 NODE_FLOOR = 26
 NODE_SUFFIXES = {".js", ".cjs", ".mjs"}
@@ -671,19 +671,30 @@ def apply_record(catalog, results):
     return changed
 
 
-def _validate_catalog(catalog):
+def _catalog_api():
     root = str(ROOT / "tools")
     if root not in sys.path:
         sys.path.insert(0, root)
     import vendor_catalog
 
-    vendor_catalog.validate(catalog)
+    return vendor_catalog
+
+
+def _validate_catalog(catalog):
+    _catalog_api().validate(catalog)
+
+
+def read_manifest(path):
+    """📜 The catalog's TOON original (.toon) or a vendor lock (JSON, owned by vendor_sync)."""
+    path = Path(path)
+    return _catalog_api().load(path) if path.suffix == ".toon" else json.loads(path.read_text(encoding="utf-8"))
 
 
 def write_catalog(path, catalog):
     if catalog.get("schema") == CATALOG_SCHEMA:
         _validate_catalog(catalog)
-    payload = (json.dumps(catalog, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+    payload = (_catalog_api().dumps(catalog) if Path(path).suffix == ".toon"
+               else json.dumps(catalog, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
     temporary = path.with_suffix(path.suffix + ".tmp")
     temporary.write_bytes(payload)
     temporary.replace(path)
@@ -805,7 +816,7 @@ def main(argv=None):
     if args.verify_ci_lock is not None:
         verify_ci_checkout(args.verify_ci_lock, env)
     manifest = Path(args.manifest)
-    catalog = json.loads(manifest.read_text(encoding="utf-8"))
+    catalog = read_manifest(manifest)
     if not isinstance(catalog, dict) or catalog.get("schema") not in (CATALOG_SCHEMA, LOCK_SCHEMA):
         raise SystemExit("manifest must be vendor-catalog/1 or vendor-lock/1")
     if not isinstance(entries_of(catalog), list):

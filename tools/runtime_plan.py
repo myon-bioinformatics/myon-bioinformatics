@@ -116,7 +116,7 @@ def validate_manifest(manifest):
                 raise ValueError("duplicate source")
             seen_sources.add(key)
             # References only: no second ledger or mutable branch pin.
-            if source["ledger"] == "vendor-catalog.json":
+            if source["ledger"] == "vendor-catalog.toon":
                 if source["evidence_url"] is not None:
                     raise ValueError("catalog reference must not duplicate a source pin")
             elif source["ledger"] is None:

@@ -79,9 +79,10 @@ def test_missing_lock_fails_closed():
 def test_cli_offline_and_failure_codes(tmp_path):
     catalog, registry, consumer, lock = fixture()
     files = []
-    for filename, data in (("catalog.json", catalog), ("registry.jsonl", registry), ("lock.json", lock)):
+    for filename, data in (("vendor-catalog.toon", catalog), ("registry.jsonl", registry), ("lock.json", lock)):
         p = tmp_path / filename
-        p.write_text(consumers.dumps_jsonl(data) if filename == "registry.jsonl" else json.dumps(data), encoding="utf-8")
+        p.write_text(consumers.dumps_jsonl(data) if filename == "registry.jsonl" else
+                     mod.vendor_catalog.dumps(data) if filename.endswith(".toon") else json.dumps(data), encoding="utf-8")
         files.append(p)
     out = tmp_path / "report.json"
     args = ["--catalog", str(files[0]), "--registry", str(files[1]),
@@ -187,9 +188,9 @@ def test_remote_rejects_malformed_revision_and_missing_lock(monkeypatch):
 def test_public_access_blocked_exits_nonzero(monkeypatch, tmp_path):
     catalog, registry, consumer, lock = fixture()
     paths = []
-    for name, value in (("catalog.json", catalog), ("registry.jsonl", registry)):
+    for name, value in (("vendor-catalog.toon", catalog), ("registry.jsonl", registry)):
         file = tmp_path / name
-        file.write_text(consumers.dumps_jsonl(value) if name == "registry.jsonl" else json.dumps(value), encoding="utf-8")
+        file.write_text(consumers.dumps_jsonl(value) if name == "registry.jsonl" else mod.vendor_catalog.dumps(value), encoding="utf-8")
         paths.append(file)
     monkeypatch.setattr(
         mod.vendor_sync, "public_ref_sha",
@@ -212,9 +213,9 @@ def test_real_review_snapshot_has_no_approved_registration():
 def test_cli_online_records_requested_ref_and_resolved_commit(tmp_path, monkeypatch):
     catalog, registry, consumer, lock = fixture()
     paths = []
-    for name, value in (("catalog.json", catalog), ("registry.jsonl", registry)):
+    for name, value in (("vendor-catalog.toon", catalog), ("registry.jsonl", registry)):
         file = tmp_path / name
-        file.write_text(consumers.dumps_jsonl(value) if name == "registry.jsonl" else json.dumps(value), encoding="utf-8")
+        file.write_text(consumers.dumps_jsonl(value) if name == "registry.jsonl" else mod.vendor_catalog.dumps(value), encoding="utf-8")
         paths.append(file)
     revision = "f" * 40
     monkeypatch.setattr(mod, "fetch_revision", lambda *a, **k: revision)
@@ -237,7 +238,7 @@ def test_reconcile_workflow_refreshes_on_parent_registry_and_code_changes():
     pr_section = workflow.split("  pull_request:\n", 1)[1].split("  push:\n", 1)[0]
     push_section = workflow.split("  push:\n", 1)[1].split("\npermissions:", 1)[0]
     assert "    branches: [main]" in push_section
-    for required in ("vendor-catalog.json", "vendor-consumers.jsonl", "tools/vendor_catalog.py",
+    for required in ("vendor-catalog.toon", "vendor-consumers.jsonl", "tools/vendor_catalog.py",
                      "tools/vendor_consumers.py", "tools/vendor_fleet_plan.py", "tools/vendor_sync.py",
                      "tools/vendor_lock_reconcile.py", "docs/vendor-registration-review.json",
                      "tests/test_vendor_lock_reconcile.py",
@@ -264,8 +265,9 @@ def test_cli_recorded_heads_fetch_exact_revision_without_live_fallback(tmp_path,
     elif fault == 'invalid':
         heads['heads'][consumer]['sha'] = 'main'
     for name, value in [('catalog', catalog), ('registry', registry), ('heads', heads)]:
-        path = tmp_path / (name + ('.jsonl' if name == 'registry' else '.json'))
-        path.write_text(consumers.dumps_jsonl(value) if name == 'registry' else json.dumps(value), encoding='utf-8')
+        path = tmp_path / (name + {'registry': '.jsonl', 'catalog': '.toon'}.get(name, '.json'))
+        path.write_text(consumers.dumps_jsonl(value) if name == 'registry' else
+                        mod.vendor_catalog.dumps(value) if name == 'catalog' else json.dumps(value), encoding='utf-8')
     monkeypatch.setattr(mod, 'fetch_revision', lambda *a, **k: pytest.fail('live fallback'))
     calls = []
 
@@ -275,7 +277,7 @@ def test_cli_recorded_heads_fetch_exact_revision_without_live_fallback(tmp_path,
 
     monkeypatch.setattr(mod, 'fetch_lock', fetch)
     output = tmp_path / 'report.json'
-    args = ['--catalog', str(tmp_path / 'catalog.json'), '--registry', str(tmp_path / 'registry.jsonl'),
+    args = ['--catalog', str(tmp_path / 'catalog.toon'), '--registry', str(tmp_path / 'registry.jsonl'),
             '--heads', str(tmp_path / 'heads.json'), '--consumer', consumer, '--output', str(output)]
     assert mod.main(args) == (0 if fault is None else 2)
     if fault is None:
@@ -324,7 +326,7 @@ def test_reconciliation_does_not_repeat_canonical_pytest_suite():
     assert "python -S tools/vendor_lock_reconcile.py" in reconciliation
     assert "duplicate_files_report.py" in reconciliation
     assert ci.count("uv run pytest -q") == 3 and ci.count("--junitxml=reports/junit.xml") == 1
-    for path in ("**.py", "tests/**", "vendor-catalog.json", "vendor-consumers.jsonl",
+    for path in ("**.py", "tests/**", "vendor-catalog.toon", "vendor-consumers.jsonl",
                  "child-heads.json", "docs/vendor-registration-review.json",
                  ".github/workflows/vendor-lock-reconciliation.yml"):
         assert ci.count(f'      - "{path}"') == 2, path

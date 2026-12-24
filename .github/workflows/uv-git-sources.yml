@@ -4,7 +4,7 @@ on:
   pull_request:
     paths:
       - "pilot/**"
-      - "vendor-catalog.json"
+      - "vendor-catalog.toon"
       - "package.json"
       - "docs/uv-git-source-migration.md"
       - "docs/python-ci-policy.md"
@@ -13,7 +13,7 @@ on:
     branches: [main]
     paths:
       - "pilot/**"
-      - "vendor-catalog.json"
+      - "vendor-catalog.toon"
       - "package.json"
       - "docs/uv-git-source-migration.md"
       - "docs/python-ci-policy.md"

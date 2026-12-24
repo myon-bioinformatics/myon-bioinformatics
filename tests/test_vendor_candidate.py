@@ -151,8 +151,8 @@ def test_topology_skip_missing_enrollment_and_no_tests(fixture):
 
 def test_cli_reserves_output_and_writes_unverified_receipt(fixture, tmp_path):
     root, catalog, registry = fixture
-    cp, rp = tmp_path / 'catalog.json', tmp_path / 'registry.jsonl'
-    cp.write_text(json.dumps(catalog)); rp.write_text(consumers.dumps_jsonl(registry), encoding="utf-8")
+    cp, rp = tmp_path / 'vendor-catalog.toon', tmp_path / 'registry.jsonl'
+    cp.write_text(candidate.vendor_catalog.dumps(catalog), encoding='utf-8'); rp.write_text(consumers.dumps_jsonl(registry), encoding="utf-8")
     args = ['--root', str(root), '--catalog', str(cp), '--registry', str(rp),
             '--consumer', 'owner/consumer', '--repository', 'owner/example', '--source', 'example.py',
             '--output', str(tmp_path / 'result')]
