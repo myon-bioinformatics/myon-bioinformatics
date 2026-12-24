@@ -1,8 +1,8 @@
 """Strict JSON values, streaming JSON Lines and TOON originals for document and data readers."""
-import importlib.util, json, math, sys
+import importlib.util, json, math, re, sys
 from pathlib import Path
 
-__all__ = ["dump_toon", "iter_jsonl", "parse_json", "parse_toon"]
+__all__ = ["dump_toon", "iter_jsonl", "parse_json", "parse_json_or_toon", "parse_toon"]
 
 
 def _unique(pairs):
@@ -136,17 +136,22 @@ def _check_model(value, depth=0):
         raise ValueError(f"not a JSON value: {type(value).__name__}")
 
 
-def parse_toon(source):
+def parse_toon(source, *, preserve_numbers=False):
     """Read one UTF-8 TOON document (strict: declared lengths, unique keys, even indentation).
 
+    Numbers follow parse_json: Python integers and finite floats, or each number as (token,) with preserve_numbers.
     Errors are ValueError and name the line. Callers own size limits and schemas, as with parse_json.
     """
-    if not isinstance(source, (str, bytes)):
-        raise ValueError("expected TOON text or UTF-8 bytes")
+    if not isinstance(source, (str, bytes)) or type(preserve_numbers) is not bool:
+        raise ValueError("expected TOON text or UTF-8 bytes and a boolean number mode")
     text = source.decode("utf-8") if isinstance(source, bytes) else source
     try:
-        value = _toon().loads(text, strict=True)
-        _check_model(value)
+        value = _toon().loads(text, strict=True, parse_int=_number_token if preserve_numbers else int,
+                              parse_float=_number_token if preserve_numbers else _finite_float)
+        if not preserve_numbers:
+            _check_model(value)
+        else:
+            _check_strings(value)
         return value
     except UnicodeEncodeError as exc:
         raise ValueError("unpaired surrogate in TOON string") from exc
@@ -154,11 +159,43 @@ def parse_toon(source):
         raise ValueError("TOON nesting limit exceeded") from exc
 
 
-def dump_toon(value):
-    """Write one JSON value as a TOON document, refusing anything that would not read back as the same value."""
+def _toon_root_array(text):
+    # 📜 A TOON root array opens with its declared length, e.g. "[3]: a,b,c" or "[2]{id,name}:", never a JSON value.
+    return re.match(r"\[\d+[\t|]?\](\{[^}\n]*\})?:", text) is not None
+
+
+def parse_json_or_toon(source, *, preserve_numbers=False):
+    """Read one value written as either JSON or TOON, for inputs that take both (a file, stdin or a fence).
+
+    A document that opens with { is JSON only, and one that opens with a declared length ([3]: ...) is TOON only;
+    anything else is read as JSON first and as TOON when it is not JSON. Errors are ValueError, as in the two readers.
+    """
+    if not isinstance(source, (str, bytes)) or type(preserve_numbers) is not bool:
+        raise ValueError("expected JSON or TOON text or UTF-8 bytes and a boolean number mode")
+    text = source.decode("utf-8") if isinstance(source, bytes) else source
+    text = text.removeprefix("\ufeff")
+    stripped = text.lstrip(" \t\r\n")
+    if stripped.startswith("{") or (stripped.startswith("[") and not _toon_root_array(stripped)):
+        return parse_json(text, preserve_numbers=preserve_numbers)
+    if _toon_root_array(stripped):
+        return parse_toon(text, preserve_numbers=preserve_numbers)
+    try:
+        return parse_json(text, preserve_numbers=preserve_numbers)
+    except ValueError:
+        return parse_toon(text, preserve_numbers=preserve_numbers)
+
+
+def dump_toon(value, *, delimiter=","):
+    """Write one JSON value as a TOON document, refusing anything that would not read back as the same value.
+
+    delimiter ("," "\\t" or "|") separates array items and table cells; a tab is the most compact for tables of
+    numbers and plain words, and the reader takes any of them from the document's own headers.
+    """
+    if delimiter not in (",", "\t", "|"):
+        raise ValueError("TOON delimiter must be a comma, a tab or a pipe")
     try:
         _check_model(value)
-        text = _toon().dumps(value)
+        text = _toon().dumps(value, delimiter=delimiter)
         if parse_toon(text) != value:
             raise ValueError("value does not round-trip through TOON")
     except UnicodeEncodeError as exc:
@@ -166,3 +203,62 @@ def dump_toon(value):
     except RecursionError as exc:
         raise ValueError("TOON nesting limit exceeded") from exc
     return text if text.endswith("\n") or not text else text + "\n"
+
+
+def main(argv=None):
+    """📜 ironmate.py toon: convert between JSON and TOON, or check that a document reads, from a file or stdin."""
+    from ironlib.ironmate_cli import ToolParser, guard
+    from ironlib.xml_structure import MAX_JSON_BYTES
+
+    parser = ToolParser(prog="ironmate.py toon", tool="ironmate.py toon", description=main.__doc__)
+    parser.add_argument("mode", choices=("from-json", "to-json", "check"),
+                        help="from-json: JSON → TOON; to-json: JSON or TOON → JSON; check: read JSON or TOON and report its shape")
+    parser.add_argument("source", help="input file or - for stdin")
+    parser.add_argument("--delimiter", choices=("comma", "tab", "pipe"), default="comma",
+                        help="from-json: item and table-cell separator (default: %(default)s)")
+    parser.add_argument("--keep-numbers", action="store_true",
+                        help="to-json: write every number exactly as the source spelled it")
+    parser.add_argument("-o", "--output", type=Path)
+    parser.add_json_flag()
+    args = parser.parse_args(argv)
+
+    def work():
+        if args.source == "-":
+            raw = sys.stdin.buffer.read(MAX_JSON_BYTES + 1)
+        else:
+            with open(args.source, "rb") as stream:
+                raw = stream.read(MAX_JSON_BYTES + 1)
+        if len(raw) > MAX_JSON_BYTES:
+            raise ValueError("input size limit exceeded")
+        if args.mode == "from-json":
+            result = dump_toon(parse_json(raw), delimiter={"comma": ",", "tab": "\t", "pipe": "|"}[args.delimiter])
+        else:
+            value = parse_json_or_toon(raw, preserve_numbers=args.keep_numbers and args.mode == "to-json")
+            if args.mode == "to-json":
+                result = _json_text(value) + "\n"
+            else:
+                kind = type(value).__name__.replace("dict", "object").replace("list", "array")
+                size = len(value) if isinstance(value, (dict, list)) else 1
+                result = json.dumps({"ok": True, "root": kind, "items": size}, ensure_ascii=False) + "\n"
+        data = result.encode("utf-8")
+        if len(data) > MAX_JSON_BYTES:
+            raise ValueError("output size limit exceeded")
+        if args.output is None:
+            sys.stdout.buffer.write(data)
+        else:
+            with args.output.open("xb") as stream:
+                stream.write(data)
+        return 0
+
+    return guard("ironmate.py toon", work, json_mode=args.json)
+
+
+def _json_text(value):
+    # (token,) numbers from preserve_numbers are written back with their own spelling.
+    if type(value) is tuple:
+        return value[0]
+    if type(value) is dict:
+        return "{" + ",".join(json.dumps(key, ensure_ascii=False) + ":" + _json_text(item) for key, item in value.items()) + "}"
+    if type(value) is list:
+        return "[" + ",".join(_json_text(item) for item in value) + "]"
+    return json.dumps(value, ensure_ascii=False, allow_nan=False)

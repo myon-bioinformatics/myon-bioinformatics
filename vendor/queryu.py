@@ -6,9 +6,9 @@
 
 同じファイルの道具（標準ライブラリのみ。Python からは queryu.<tool>.…(…)）:
   📥 python queryu.py --source NAME --years Y [--cache DIR] …     取得と観測データセット
-  🗃️ python queryu.py share --cache DIR query|export|verify|import  キャッシュの検索・共有・照合（--spell でじゅもんにも）
+  🗃️ python queryu.py share --cache DIR [--format toon] query|export|verify|import  キャッシュの検索・共有・照合（--spell でじゅもんにも）
   😀 python queryu.py emoji --lookup TEXT [--names FILE] …          絵文字の名前（任意の queryulib.emoji が必要）
-  🧹 python queryu.py post -i EXTRACTED.json [--sort …] [--filter …]  抽出結果の並べ替え・絞り込み
+  🧹 python queryu.py post -i EXTRACTED.json|.toon [--sort …] [--filter …] [--format toon]  抽出結果の並べ替え・絞り込み
      （Python から: sort_table / filter_table / arrange_table・arrange_text ＝ 名指しした順に行を並べる。曲のパートを曲順に、など）
   python queryu.py ask|suggest|graph-query ...                 専門機能（queryulib を必要時に読む）
 検証付き取得キャッシュと来歴付きbundleは queryu.py に含む。汎用tar・一時圧縮は CaChereCyCle が担当する。
@@ -748,6 +748,27 @@ def _cccc():
     return load_vendored("queryu_cacherecycle", "vendor/cacherecycle.py")
 
 
+# 📜 TOON: Ironmate's json_structure owns the reader and writer (its pinned codec sits in vendor/toon_format).
+# JSON stays stdlib, so a lone queryu.py still reads and writes JSON; TOON loads Ironmate only when asked.
+def read_json_or_toon(text):
+    """One hand-fed value, JSON or TOON (Ironmate's parse_json_or_toon decides what is not JSON)."""
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as error:
+        try:
+            structure = load_vendored("queryu_json_structure", "vendor/json_structure.py")
+        except OSError:
+            raise error from None  # a lone queryu.py reads JSON only
+        return structure.parse_json_or_toon(text)
+
+
+def dump_json_or_toon(value, fmt="json", *, indent=None):
+    """📤 One value as JSON or 📜 TOON text, without the final newline."""
+    if fmt == "toon":
+        return load_vendored("queryu_json_structure", "vendor/json_structure.py").dump_toon(value).removesuffix("\n")
+    return json.dumps(value, ensure_ascii=False, indent=indent)
+
+
 def _bundle_created_at() -> str:
     """Timestamp for a new export; tests fix it when comparing distinct encodings."""
     return dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
@@ -991,6 +1012,8 @@ def _share_main(argv=None) -> int:
     import sys
     parser = argparse.ArgumentParser(prog="queryu.py share", description="🗃️ Query, share and supply a QueRyu cache (stdlib only)")
     parser.add_argument("--cache", required=True, type=Path, help="📁 QueRyu cache directory")
+    parser.add_argument("--format", choices=("json", "toon"), default="json",
+                        help="📤 json (query: JSON lines) · 📜 toon (query: one table)")
     sub = parser.add_subparsers(dest="command", required=True)
     for name, about in (("query", "🔎 matching rows as JSON lines, bodyless ones (304, 5xx, errors) too"),
                         ("export", "📦 bundle the matching 200/404 rows"),
@@ -1013,7 +1036,7 @@ def _share_main(argv=None) -> int:
     args = parser.parse_args(argv)
     cache = _Cache(args.cache)
     if args.command == "import":
-        print(json.dumps(import_bundle(cache, args.bundle, spell=args.spell), ensure_ascii=False))
+        print(dump_json_or_toon(import_bundle(cache, args.bundle, spell=args.spell), args.format))
         return 0
     # query is an inspection path: it also lists rows without a body (304, 5xx, errors);
     # export packs bodies, so it keeps the 200/404 rows only;
@@ -1023,19 +1046,19 @@ def _share_main(argv=None) -> int:
                  history=args.history or args.command == "verify",
                  with_body=args.command in ("export", "verify"))
     if args.command == "query":
-        for row in rows:
-            sys.stdout.write(json.dumps(row, ensure_ascii=False) + "\n")
+        sys.stdout.write(dump_json_or_toon(rows, "toon") + "\n" if args.format == "toon"
+                         else "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows))
         return 0
     if args.command == "verify":
         result = verify_cache(cache, rows)
-        print(json.dumps(result, ensure_ascii=False))
+        print(dump_json_or_toon(result, args.format))
         if result["total"] == 0:
             # An empty selection is usually a typo in --key/--group; do not report it as a clean pass.
             print("error: verify selected no cached bodies; check --key/--url/--group/--status/--since/--until",
                   file=sys.stderr)
             return 3
         return 1 if result["corrupted"] > 0 else 0
-    print(json.dumps(export_bundle(cache, rows, args.out, spell=args.spell), ensure_ascii=False))
+    print(dump_json_or_toon(export_bundle(cache, rows, args.out, spell=args.spell), args.format))
     return 0
 
 
@@ -1341,8 +1364,9 @@ def parse_filter(spec: str) -> dict[str, str]:
 
 def _post_main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="queryu.py post", description="🧹 抽出結果の並べ替えとテキスト条件による絞り込み")
-    ap.add_argument("--input", "-i", type=Path, required=True, help="text と tables を持つ JSON")
+    ap.add_argument("--input", "-i", type=Path, required=True, help="text と tables を持つ JSON または 📜 TOON")
     ap.add_argument("--out", "-o", type=Path, help="書き出し先。省略時は標準出力")
+    ap.add_argument("--format", choices=("json", "toon"), default="json", help="📤 json · 📜 toon")
     ap.add_argument("--sort", choices=sorted(_POST_SORT_MODES), help="alphabetical または numeric")
     ap.add_argument("--column", type=int, default=0, help="表を加工する列（0 始まり）")
     ap.add_argument("--header", action=argparse.BooleanOptionalAction, default=True, help="表の先頭行をヘッダとして残す")
@@ -1356,9 +1380,9 @@ def _post_main(argv=None) -> int:
         ap.error(f"ファイルが存在しません: {args.input}")
     raw = args.input.read_text(encoding="utf-8")
     try:
-        payload = json.loads(raw)
-    except json.JSONDecodeError as exc:
-        ap.error(f"JSON として読めません: {exc}")
+        payload = read_json_or_toon(raw)
+    except ValueError as exc:
+        ap.error(f"JSON・TOON として読めません: {exc}")
 
     html = None
     if args.html is not None:
@@ -1377,7 +1401,7 @@ def _post_main(argv=None) -> int:
         print(str(exc), file=sys.stderr)
         return 1
 
-    out_json = json.dumps(result, ensure_ascii=False, indent=2) + "\n"
+    out_json = dump_json_or_toon(result, args.format, indent=2) + "\n"
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(out_json, encoding="utf-8")

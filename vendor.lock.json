@@ -58,16 +58,16 @@
     {
       "repository": "myon-bioinformatics/QueRyu",
       "ref": "main",
-      "commit": "6b0b2b66b743db20903726f2599920c4b083e9d1",
+      "commit": "2b0c1a2cae77ed553d4b03463b1b408b928bd542",
       "source": "queryu.py",
       "destination": "vendor/queryu.py",
-      "blob_sha": "348ac8d6f30fea8f09984089449a8454450c014c",
-      "sha256": "51ddd6e3430cf73a0ccb9a6e144514fbb5a97f6fa3ef4b31b9de25a227f41dad"
+      "blob_sha": "f2d14cf0237e1ee85a762fddef5dec10b705f3ad",
+      "sha256": "71c835bac6e8f5fbc1767c59cdcd9e0b36a384de837d0ddeba4615ae327f1a8a"
     },
     {
       "repository": "myon-bioinformatics/QueRyu",
       "ref": "main",
-      "commit": "6b0b2b66b743db20903726f2599920c4b083e9d1",
+      "commit": "2b0c1a2cae77ed553d4b03463b1b408b928bd542",
       "source": "LICENSE",
       "destination": "vendor/QueRyu-LICENSE",
       "blob_sha": "4ec4989b801bf1a3df6184d21f79e6e7ed5931f6",
@@ -157,7 +157,7 @@
     {
       "repository": "myon-bioinformatics/Ironmate",
       "ref": "main",
-      "commit": "219c9bc26a0e6c56f89f1f6455288bc048ed76cd",
+      "commit": "b4bc5674834f0ea5e7aa0749f6e9e9e4749674b5",
       "source": "ironlib/xml_structure.py",
       "destination": "vendor/xml_structure.py",
       "blob_sha": "8aaf6cf65a4d0cb2fe97f1f2209cde8505c14e1b",
@@ -166,16 +166,16 @@
     {
       "repository": "myon-bioinformatics/Ironmate",
       "ref": "main",
-      "commit": "219c9bc26a0e6c56f89f1f6455288bc048ed76cd",
+      "commit": "b4bc5674834f0ea5e7aa0749f6e9e9e4749674b5",
       "source": "ironlib/json_structure.py",
       "destination": "vendor/json_structure.py",
-      "blob_sha": "5b9c382ea7e7b464c13171cabb8869b7ff3019a0",
-      "sha256": "064dd4d5cc0aaa48a386c799b53aeb555ae05b0e00fb9ea5f32016ce00d621d5"
+      "blob_sha": "d51e060954ec669b344a874d94d4b55c4b48237d",
+      "sha256": "a84f851c3baa9f8af734348262b9961ad0cb957a143c984aeb6a191514c3a3cb"
     },
     {
       "repository": "myon-bioinformatics/Ironmate",
       "ref": "main",
-      "commit": "219c9bc26a0e6c56f89f1f6455288bc048ed76cd",
+      "commit": "b4bc5674834f0ea5e7aa0749f6e9e9e4749674b5",
       "source": "LICENSE",
       "destination": "vendor/ironmate-LICENSE",
       "blob_sha": "4ec4989b801bf1a3df6184d21f79e6e7ed5931f6",
@@ -247,16 +247,16 @@
     {
       "repository": "myon-bioinformatics/DRAgoWing",
       "ref": "main",
-      "commit": "cda7bd8c1167d2045c9d458ba372f721e7304704",
+      "commit": "225e4b1a2fb7029cf5bb4bf3da67254464fed82d",
       "source": "draglib/plotly_min.py",
       "destination": "vendor/plotly_min.py",
-      "blob_sha": "dad65f674893d268b2bd494932c4460e0472e876",
-      "sha256": "424896c954d2f30400cfe30e902066e044eaac7f9003b81fbe94ba99a6d82c9a"
+      "blob_sha": "4bb1947f154d1c5873804f0fc8bb6f2e45c80bc6",
+      "sha256": "531a914276ff00ad4705dbac4d4ca0387ebff4827e0f2e0a9401d1e2e62d87cb"
     },
     {
       "repository": "myon-bioinformatics/DRAgoWing",
       "ref": "main",
-      "commit": "cda7bd8c1167d2045c9d458ba372f721e7304704",
+      "commit": "225e4b1a2fb7029cf5bb4bf3da67254464fed82d",
       "source": "LICENSE",
       "destination": "vendor/DRAgoWing-LICENSE",
       "blob_sha": "4ec4989b801bf1a3df6184d21f79e6e7ed5931f6",

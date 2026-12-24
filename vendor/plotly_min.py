@@ -434,15 +434,19 @@ def _svg(fig: Figure, width=None, height=None, *, id_prefix='') -> str:
     show_legend = lay.get('showlegend', bool(pies) or len(legend) > 1) and bool(legend)
     spec = lay.get('legend', {})
     size = spec.get('font', {}).get('size', svg.size)
-    if show_legend and 'x' not in spec:  # plotly's default legend sits right of the plot and pushes the margin
+    across = show_legend and spec.get('orientation') == 'h'
+    if show_legend and 'x' not in spec and not across:  # plotly's default legend sits right of the plot and pushes the margin
         m['r'] += max(_text_width(t['name'], size) for t in legend) + 40
     if any(t['type'] == 'heatmap' and t.get('showscale', True) for t in fig.data):
         m['r'] += 64  # colour bar
     for t in fig.data:  # automargin: long category labels on the left
         ref = _axis_key(t.get('yaxis', 'y'))
         if lay.get(ref, {}).get('automargin') and t['type'] != 'sankey':
-            labels = [v for v in t.get('y', []) if isinstance(v, str)] + list(lay[ref].get('categoryarray', []))
+            labels = ([v for v in t.get('y', []) if isinstance(v, str)] + list(lay[ref].get('categoryarray', []))
+                      + [str(v) for v in lay[ref].get('ticktext', [])])   # rows named by ticktext over numeric positions
             m['l'] = max(m['l'], max((_text_width(v, svg.size) for v in labels), default=0) + 40)
+    if across and spec.get('y', -0.1) < 0:  # a horizontal legend under the plot: its rows get their own room at the bottom
+        m['b'] += len(_legend_rows(legend, w - m['l'] - m['r'], size)) * max(20.0, size * 1.6) + 8
     box = (m['l'], m['t'], w - m['l'] - m['r'], h - m['t'] - m['b'])
     title = lay.get('title', {}) if isinstance(lay.get('title'), dict) else {'text': lay.get('title', '')}
     if title.get('text'):
@@ -467,17 +471,36 @@ def _svg(fig: Figure, width=None, height=None, *, id_prefix='') -> str:
     return svg.done(lay.get('paper_bgcolor', 'white'))
 
 
+def _legend_rows(items: list, width: float, size: float) -> list:
+    """A horizontal legend's entries as rows of (x offset, trace), wrapped at the plot's width, in the given order."""
+    rows, x = [[]], 0.0
+    for trace in items:
+        step = _text_width(trace['name'], size) + 48
+        if rows[-1] and x + step > width:
+            rows.append([])
+            x = 0.0
+        rows[-1].append((x, trace))
+        x += step
+    return rows
+
+
 def _legend(svg: _Svg, fig: Figure, items: list, box, w: int, m: dict, size: float, theme: dict) -> None:
     spec = fig.layout.get('legend', {})
     x0, y0, pw, ph = box
     row = max(20.0, size * 1.6)
-    width = max(_text_width(t['name'], size) for t in items) + 36
-    lx = x0 + spec.get('x', 1.02) * pw
-    lx -= {'right': width, 'center': width / 2}.get(spec.get('xanchor'), 0)
-    ly = y0 + (1 - spec.get('y', 1.0)) * ph
-    ly -= {'bottom': row * len(items), 'middle': row * len(items) / 2}.get(spec.get('yanchor'), 0)
-    for i, trace in enumerate(items):
-        x, y = lx, ly + row * (i + 0.5)
+    if spec.get('orientation') == 'h':  # entries side by side from the plot's left, as Plotly lays a horizontal legend
+        rows = _legend_rows(items, pw, size)
+        lx = x0 + spec.get('x', 0) * pw
+        ly = svg.h - len(rows) * row - 4 if spec.get('y', -0.1) < 0 else y0 + (1 - spec['y']) * ph - len(rows) * row
+        placed = [(lx + dx, ly + row * (k + 0.5), trace) for k, line in enumerate(rows) for dx, trace in line]
+    else:
+        width = max(_text_width(t['name'], size) for t in items) + 36
+        lx = x0 + spec.get('x', 1.02) * pw
+        lx -= {'right': width, 'center': width / 2}.get(spec.get('xanchor'), 0)
+        ly = y0 + (1 - spec.get('y', 1.0)) * ph
+        ly -= {'bottom': row * len(items), 'middle': row * len(items) / 2}.get(spec.get('yanchor'), 0)
+        placed = [(lx, ly + row * (i + 0.5), trace) for i, trace in enumerate(items)]
+    for i, (x, y, trace) in enumerate(placed):
         color = _trace_color(trace, fig.data.index(trace) if trace in fig.data else i, theme)
         mode = _mode(trace) if trace['type'] == 'scatter' else ''
         if 'lines' in mode:
