@@ -25,7 +25,7 @@ DEFAULT_EXCLUDE_GLOBS = (
     "vendor-catalog.toon",
     "vendor-consumers.jsonl",
     "docs/vendor-*.json",
-    "docs/vendor-target-inventory.json",
+    "docs/vendor-*.toon",
     "**/parent-pr.ref.json",
     "parent-pr.ref.json",
     "templates/parent-pr.ref.json",

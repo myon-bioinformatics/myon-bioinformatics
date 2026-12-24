@@ -162,7 +162,7 @@ reflects ownership rather than a mandatory one-root-file quota. Pending
 TopOntoLogy/TaxOntOy package PRs should follow the same decision process
 without assuming a merge.
 
-The [read-only placement inventory](module-placement-inventory.json) records a
+The [read-only placement inventory](module-placement-inventory.toon) records a
 first wave of 16 current public Python trees with explicitly documented
 decisions; it is **not** an automatic placement or migration instruction.
 To audit checked-out owners without network or dependency installation:

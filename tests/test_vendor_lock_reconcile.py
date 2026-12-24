@@ -201,8 +201,9 @@ def test_public_access_blocked_exits_nonzero(monkeypatch, tmp_path):
 
 
 def test_real_review_snapshot_has_no_approved_registration():
-    evidence = json.loads((Path(__file__).resolve().parents[1] /
-                           "docs/vendor-registration-review.json").read_text(encoding="utf-8"))
+    from repo_cli import load_json_structure
+    evidence = load_json_structure().parse_toon((Path(__file__).resolve().parents[1] /
+                                                 "docs/vendor-registration-review.toon").read_bytes())
     by_key = mod._review_index(evidence)
     assert len(by_key) == 13
     assert len({r["consumer"] for r in evidence["reviews"]}) == 2
@@ -240,7 +241,7 @@ def test_reconcile_workflow_refreshes_on_parent_registry_and_code_changes():
     assert "    branches: [main]" in push_section
     for required in ("vendor-catalog.toon", "vendor-consumers.jsonl", "tools/vendor_catalog.py",
                      "tools/vendor_consumers.py", "tools/vendor_fleet_plan.py", "tools/vendor_sync.py",
-                     "tools/vendor_lock_reconcile.py", "docs/vendor-registration-review.json",
+                     "tools/vendor_lock_reconcile.py", "docs/vendor-registration-review.toon",
                      "tests/test_vendor_lock_reconcile.py",
                      ".github/workflows/vendor-lock-reconciliation.yml"):
         expected = f'      - "{required}"'
@@ -327,7 +328,7 @@ def test_reconciliation_does_not_repeat_canonical_pytest_suite():
     assert "duplicate_files_report.py" in reconciliation
     assert ci.count("uv run pytest -q") == 3 and ci.count("--junitxml=reports/junit.xml") == 1
     for path in ("**.py", "tests/**", "vendor-catalog.toon", "vendor-consumers.jsonl",
-                 "child-heads.json", "docs/vendor-registration-review.json",
+                 "child-heads.json", "docs/vendor-registration-review.toon",
                  ".github/workflows/vendor-lock-reconciliation.yml"):
         assert ci.count(f'      - "{path}"') == 2, path
     assert "runs-on: ubuntu-24.04" in reconciliation

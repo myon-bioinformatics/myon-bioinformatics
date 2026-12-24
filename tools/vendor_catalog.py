@@ -11,8 +11,8 @@ SCHEMA = "vendor-catalog/1"
 
 def _toon():
     """📜 The catalog original is TOON, read and written only by the parent's vendored Ironmate json_structure."""
-    from repo_cli import ROOT, load_cli_args
-    return load_cli_args().load_vendored("vendor_catalog_json_structure", ROOT / "vendor/json_structure.py")
+    from repo_cli import load_json_structure
+    return load_json_structure()
 
 
 def load(source):

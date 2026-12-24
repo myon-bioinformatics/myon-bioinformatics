@@ -1,7 +1,7 @@
 # Organization-wide single-file catalog coverage
 
 Surveyed 36 accessible repositories on 2026-10-08. Public results and selected
-source/commit identities are in `vendor-target-inventory.json`; two private
+source/commit identities are in `vendor-target-inventory.toon`; two private
 repositories were inspected but their details are not published here.
 
 Root-level standalone Python entrypoints are candidates even if the filename

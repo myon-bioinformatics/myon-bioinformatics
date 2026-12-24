@@ -1,0 +1,101 @@
+schema: responsibility-placement/1
+observed_date: 2026-12-02
+policy: docs/small-runtime-principles.md
+caveat: Read-only observations of main; do not rewrite subtree children or treat directory size and call count as relocation triggers.
+repositories[16]:
+  - name: QueRyu
+    layout: core-plus-specialists
+    entries[1]: queryu.py
+    specialists[1]: queryulib
+    avoid_eager[6]: queryulib.ask,queryulib.bank,queryulib.suggest,queryulib.graph_query,probelib,queryulib.emoji
+    reason: "Merged #125 at 52d7f7c6e6b762c126de61596bad72b0869d47bb, with main CI verified: queryu.py is the sole CLI, including lazy ask/suggest/graph-query/emoji. Verified acquisition/cache/tar remain copyable; specialists keep their imported APIs."
+  - name: BlueProbe
+    layout: core-plus-specialists
+    entries[1]: blueprobe.py
+    specialists[1]: probelib
+    avoid_eager[1]: probelib
+    reason: Generic HTML observation is core; NPB source parsers and DOM presets belong to probelib.
+  - name: NagoyAction
+    layout: core-plus-specialists
+    entries[1]: nagoyaction.py
+    specialists[1]: nagoyalib
+    avoid_eager[1]: nagoyalib
+    reason: "Generic pipeline execution is a self-contained core; inbox, research worker, model and NPB digests are opt-in."
+  - name: DRAgoWing
+    layout: core-plus-specialists
+    entries[1]: dragowing.py
+    specialists[1]: dragolib
+    avoid_eager[1]: dragolib
+    reason: stdlib figure/HTML core is standalone; optional native overlap and scientific sibling APIs stay in dragolib.
+  - name: SciSeqInfSuites
+    layout: core-plus-specialists
+    entries[1]: ssis.py
+    specialists[1]: ssislib
+    avoid_eager[1]: ssislib.sequence_service
+    reason: "Merged #155 at d6b6cf251dc3d54b1d2e7013834cba7d7f851c8e, with main CI verified: ssis.py owns all CLI routes including service stdio/http. The service and scientific sequence/protein/vacuum specialists live under ssislib after merged SSIS #167 (9c62c773021081e010cd8fe1c8301431d7dc2667). The obsolete batch launcher and direct service entry are retired; historical data is preserved."
+  - name: FluidFullSpeedSimulation
+    layout: core-plus-specialists
+    entries[1]: ffss.py
+    specialists[1]: fluidlib
+    avoid_eager: []
+    reason: "Large single entry coordinates real experiments; fixed-Q, fluid properties and circuit engines are coherent modules regardless of line counts."
+  - name: Err-o-RoadRunner
+    layout: core-plus-specialists
+    entries[1]: erroroadrunner.py
+    specialists[1]: errlib
+    avoid_eager: []
+    reason: "Error orchestration entry is general; triage, diagnosis, guide and environment-specific components stay in errlib."
+  - name: SakAnalytics
+    layout: core-plus-specialists
+    entries[1]: sakanalytics.py
+    specialists[2]: sakalib,npb
+    avoid_eager: []
+    reason: The public entry delegates generic metrics to sakalib/metrics.py; optional NPB analysis remains in sakalib.
+  - name: PythDRagoras
+    layout: core-plus-specialists
+    entries[1]: pythdragoras.py
+    specialists[2]: core,npb
+    avoid_eager: []
+    reason: Proposition evaluation entry stays distinct from experimental solvers and NPB specialist modules.
+  - name: CaChereCyCle
+    layout: core-plus-specialists
+    entries[1]: cccc.py
+    specialists[1]: ci
+    avoid_eager: []
+    reason: "cacherecycle.py remains the canonical stdlib one-file store/spell; Linux apt preparation and its tests are a separate opt-in CI specialist in ci/nano_apt.py, not loaded by the store."
+  - name: Aoi
+    layout: orchestrator-with-subtrees
+    entries[1]: aoi.py
+    specialists: []
+    avoid_eager: []
+    reason: Aoi resolves child execution and owns cycle configurations; imported child subtrees keep upstream history and owner-specific module layouts.
+  - name: Ironmate
+    layout: core-plus-specialists
+    entries[1]: ironmate.py
+    specialists[1]: ironlib
+    avoid_eager: []
+    reason: "One coherent Office CLI (ironmate.py) delegates to ironlib specialist modules for PPTX/OOXML/CSV. It is not a one-file distribution: this CLI requires ironlib, and its separate OOXML implementations are permanently specialist."
+  - name: OnTautoLogy
+    layout: multiple-public-entries
+    entries[2]: ontautology.py,ontautology_graphs.py
+    specialists[1]: ontautology_shared
+    avoid_eager: []
+    reason: "Ontology transformation and graph views have distinct interfaces; domain modules remain under their owner, graph query languages under QueRyu."
+  - name: PySaiyanWeBoo
+    layout: core-plus-specialists
+    entries[1]: pysaiyanweboo.py
+    specialists[1]: workbench
+    avoid_eager: []
+    reason: "Reusable generic web interfaces remain with PSWB, while domain-specific consumers supply their own tasks."
+  - name: TalkCompress
+    layout: core-plus-specialists
+    entries[1]: talkcompress.py
+    specialists[8]: RulePeerCodec,TokenCostHeuristic,ShorthandSessionEdge,DensityFacadeRoute,MorphoGrammarMinimal,SentenceCalibratedMosaic,talklib,scripts
+    avoid_eager[6]: DensityFacadeRoute,TokenCostHeuristic,RulePeerCodec.json_lexicon,talklib.compare_spell_alphabets,talklib.snapshot_session,talklib.tokenizer
+    reason: "Observed on 2026-12-05 at merged 47feb1e0279a7eb759d74badc8be85559d01b19d (PR #283): talkcompress.py remains the sole public CLI/API facade. Grammar and session evaluation now live in talklib; the former scripts and duplicate snapshot subparser are removed. Snapshot byte mode retains the pinned RulePeerCodec/snapshot_delta.py. Experiment scripts remain specialized callers, not required library imports."
+  - name: OneLaunchNumerousModules
+    layout: canonical-single-file
+    entries[1]: olnm.py
+    specialists: []
+    avoid_eager: []
+    reason: A small stdlib launcher serves a complete generic CLI and has no domain specialist submodules.

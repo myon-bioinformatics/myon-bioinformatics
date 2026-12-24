@@ -359,7 +359,8 @@ def test_public_inventory_has_complete_catalog_coverage(monkeypatch):
     root = Path(__file__).resolve().parents[1]
     monkeypatch.setattr(sync, 'public_commit_exists', lambda repo, commit, **kwargs: commit)
     doc = catalog.validate(catalog.load(root / "vendor-catalog.toon"), verify_pins=True)
-    inventory = json.loads((root / "docs/vendor-target-inventory.json").read_text())
+    from repo_cli import load_json_structure
+    inventory = load_json_structure().parse_toon((root / "docs/vendor-target-inventory.toon").read_bytes())
     tools = {(t["repository"], t["source"]): t for t in doc["tools"]}
     assert len(inventory["repositories"]) + inventory["private_repositories_omitted"] == inventory["inspected_repositories"]
     for source in inventory["sources"]:

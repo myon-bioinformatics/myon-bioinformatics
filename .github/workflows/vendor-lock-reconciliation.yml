@@ -14,7 +14,7 @@ on:
       - "tools/vendor_sync.py"
       - "tools/vendor_lock_reconcile.py"
       - "tools/duplicate_files_report.py"
-      - "docs/vendor-registration-review.json"
+      - "docs/vendor-registration-review.toon"
       - "tests/test_vendor_lock_reconcile.py"
       - "tests/test_duplicate_files_report.py"
       - "tests/test_vendor_registry_sync.py"
@@ -33,7 +33,7 @@ on:
       - "tools/vendor_sync.py"
       - "tools/vendor_lock_reconcile.py"
       - "tools/duplicate_files_report.py"
-      - "docs/vendor-registration-review.json"
+      - "docs/vendor-registration-review.toon"
       - "tests/test_vendor_lock_reconcile.py"
       - "tests/test_duplicate_files_report.py"
       - "tests/test_vendor_registry_sync.py"
@@ -71,7 +71,7 @@ jobs:
         run: >-
           python -S tools/vendor_lock_reconcile.py
           --consumer myon-bioinformatics/MAKIMONO
-          --review docs/vendor-registration-review.json
+          --review docs/vendor-registration-review.toon
           --heads child-heads.json
           --output reports/vendor-lock-reconciliation.json
           --print-summary
@@ -80,7 +80,7 @@ jobs:
         run: >-
           python -S tools/vendor_lock_reconcile.py
           --consumer myon-bioinformatics/MAKIMONO
-          --review docs/vendor-registration-review.json
+          --review docs/vendor-registration-review.toon
           --output reports/vendor-lock-reconciliation.json
           --print-summary
       - name: Upload machine-readable evidence

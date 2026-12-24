@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse, hashlib, json, os, sys
 from pathlib import Path; from urllib.error import HTTPError, URLError
 
+from repo_cli import load_json_structure
 import vendor_catalog
 import vendor_consumers
 import vendor_fleet_plan
@@ -171,7 +172,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--catalog", default="vendor-catalog.toon",help="parent vendor catalog TOON original (default: %(default)s)")
     parser.add_argument("--registry", default=vendor_consumers.REGISTRY_PATH,help="vendor consumer registry (default: %(default)s)")
-    parser.add_argument("--review", help="review evidence JSON; stale/unpinned reviews never approve enrollment")
+    parser.add_argument("--review", help="review evidence (TOON original); stale/unpinned reviews never approve enrollment")
     parser.add_argument("--consumer", action="append", required=True,help="consumer repository to reconcile, OWNER/REPO (repeatable)")
     inputs = parser.add_mutually_exclusive_group()
     inputs.add_argument("--heads", help="parent child-heads.json: fetch selected locks at recorded SHAs")
@@ -186,7 +187,7 @@ def main(argv=None):
     try:
         catalog = vendor_catalog.load(args.catalog)
         registry = vendor_consumers.load_registry(args.registry)
-        evidence = (json.loads(Path(args.review).read_text(encoding="utf-8"))
+        evidence = (load_json_structure().parse_toon(Path(args.review).read_bytes())
                     if args.review else None)
         validated = vendor_consumers.validate(registry)
         recorded = (vendor_sync.validate_child_heads(

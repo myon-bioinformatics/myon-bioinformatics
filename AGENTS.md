@@ -158,7 +158,7 @@ cross-repository transfer or deletion, follow
 Do not use line counts or import frequencies as relocation thresholds. Preserve
 canonical ownership, no new compatibility shims, existing dependency/SHA locks
 and non-squash subtree history; validate real consumers and corrupt inputs.
-The [inventory](docs/module-placement-inventory.json) is advisory, not an
+The [inventory](docs/module-placement-inventory.toon) is advisory, not an
 automatic migration authorization.
 
 ## Python import and module initialization order

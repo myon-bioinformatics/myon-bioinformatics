@@ -19,7 +19,7 @@ import check_module_placement as placement
 
 
 def test_inventory_is_valid_and_has_no_size_based_policy():
-    data = placement.read_inventory(ROOT / "docs/module-placement-inventory.json")
+    data = placement.read_inventory(ROOT / "docs/module-placement-inventory.toon")
     assert data["schema"] == placement.SCHEMA
     repos = {item["name"]: item for item in data["repositories"]}
     assert {"QueRyu", "BlueProbe", "NagoyAction", "DRAgoWing",
@@ -75,10 +75,12 @@ def test_missing_and_escaped_source_fail_closed(tmp_path):
 
 
 def test_invalid_inventory_rejected(tmp_path):
-    data = json.loads((ROOT / "docs/module-placement-inventory.json").read_text())
+    from repo_cli import load_json_structure
+    toon = load_json_structure()
+    data = toon.parse_toon((ROOT / "docs/module-placement-inventory.toon").read_bytes())
     data["repositories"].append(data["repositories"][0])
-    source = tmp_path / "inventory.json"
-    source.write_text(json.dumps(data), encoding="utf-8")
+    source = tmp_path / "inventory.toon"
+    source.write_text(toon.dump_toon(data), encoding="utf-8")
     try:
         placement.read_inventory(source)
     except ValueError as e:
@@ -90,8 +92,10 @@ def test_invalid_inventory_rejected(tmp_path):
 def test_cli_reports_checked_repo_and_missing_repo(tmp_path):
     source = tmp_path / "single.py"
     source.write_text("print('not imported')\n")
-    inventory = tmp_path / "inventory.json"
-    inventory.write_text(json.dumps({
+    sys.path.insert(0, str(ROOT / "tools"))
+    from repo_cli import load_json_structure
+    inventory = tmp_path / "inventory.toon"
+    inventory.write_text(load_json_structure().dump_toon({
         "schema": placement.SCHEMA,
         "repositories": [dict(name="Synthetic", layout="canonical-single-file",
                               entries=["single.py"], specialists=[], avoid_eager=[],
