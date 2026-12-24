@@ -1259,6 +1259,7 @@ _PROVIDER_MAIN_JOBS = {
     "sciseqinfsuites": ("unittest (Python 3.12, stdlib only)", "unittest (Python 3.15, stdlib only)"),
     "talkcompress": ("pytest (Python 3.15, main)", "pytest (Python 3.15, heavy)",
                      "Python result parity", "pytest (Python 3.15, Chromium, SVG L2 pixels)"),
+    "taxontoy": ("test (3.x)", "Python result parity"),
     "xprobe": ("pytest (ubuntu-latest, Python 3.15)", "Python result parity"),
     "yourself": ("pytest (ubuntu-latest, Python 3.15)", "Python result parity"),
 }

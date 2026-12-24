@@ -878,6 +878,7 @@ class ProviderMainVerificationTests(unittest.TestCase):
                          "test (3.15, 26.15.1, browser_modules, real, -k test_real_browser_modules)",
                          "test (3.15, 26.15.1, browser_modules, rest, -k 'not test_real_browser_modules')"),
             "markdown": ("test (3.15)", "Python result parity"),
+            "TaxOntOy": ("test (3.x)", "Python result parity"),
             "BrowserTestKit": ("Stdlib and base package / Python 3.12",
                                "Images and development / Python 3.12", "python",
                                "Python result parity", "Python browser integration (Chromium)",

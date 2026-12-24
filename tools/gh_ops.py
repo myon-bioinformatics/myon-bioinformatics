@@ -1977,12 +1977,25 @@ def commit_files(repo: str, branch: str, files: dict, message: str, *, deletes: 
     except GhOpsError as error:
         return {**out, "reason": f"ref update refused ({error}); the branch probably moved. The new commit is "
                                  "unreferenced and harmless: re-plan and retry"}
-    after = _git_ref_tip_sha(client, repo, branch)
-    check = client.get(f"/repos/{repo}/git/trees/{new_tree}", params={"recursive": "1"})
-    entries = {entry["path"]: entry.get("sha") for entry in check.get("tree") or [] if entry.get("type") == "blob"}
-    verified = (after == commit
-                and all(entries.get(item["path"]) == item["blob_sha"] for item in plan if not item.get("delete"))
-                and all(item["path"] not in entries for item in plan if item.get("delete")))
+    # A successful PATCH can become visible to the read API a little later.
+    # Retry observations only, never the write; a different new tip is a real
+    # concurrent change and must not be called verified or overwritten.
+    verified = False
+    for delay in (0, 0.5, 2, 5):
+        if delay:
+            time.sleep(delay)
+        after = _git_ref_tip_sha(client, repo, branch)
+        if after not in (head, commit):
+            break
+        if after != commit:
+            continue
+        check = client.get(f"/repos/{repo}/git/trees/{new_tree}", params={"recursive": "1"})
+        entries = {entry["path"]: entry.get("sha") for entry in check.get("tree") or [] if entry.get("type") == "blob"}
+        verified = (not check.get("truncated")
+                    and all(entries.get(item["path"]) == item["blob_sha"] for item in plan if not item.get("delete"))
+                    and all(item["path"] not in entries for item in plan if item.get("delete")))
+        if verified:
+            break
     return {**out, "ok": verified, "changed": True, "verified": verified,
             **({} if verified else {"reason": "branch or tree does not match after the write"})}
 
