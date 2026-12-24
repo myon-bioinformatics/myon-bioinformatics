@@ -996,7 +996,7 @@ convention. Preserve actual exit status and distinguish inventory from tests.
 
 ### Enforcing retired implementation ownership
 
-`docs/implementation-ownership.json` records reviewed canonical sources, required
+`docs/implementation-ownership.toon` records reviewed canonical sources, required
 locked vendor symbols and retired paths/symbols. The existing
 `reusable-actionlint.yml` job checks the registered calling repository before
 workflow-file selection, including code-only changes when the job runs.

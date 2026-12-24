@@ -1,0 +1,231 @@
+schema: implementation-ownership/1
+policies[17]:
+  - consumer: myon-bioinformatics/myon-bioinformatics
+    owners[3]:
+      - owner: myon-bioinformatics/QueRyu
+        source: queryu.py
+        vendor: vendor/queryu.py
+        canonical_symbols[1]: _share_query
+        retired_paths[2]: cache_share.py,**/cache_share.py
+        retired_symbols[1]{glob,kind,name}:
+          *.py,function,_share_query
+      - owner: myon-bioinformatics/ONTO
+        source: ontolib/graph_algorithms.py
+        vendor: vendor/onto_graph_algorithms.py
+        canonical_symbols[1]: relation_cycles
+        retired_paths[3]: knowledgegraph.py,**/knowledgegraph.py,vendor/onto_knowledgegraph.py
+        retired_symbols[1]{glob,kind,name}:
+          *.py,function,relation_cycles
+      - owner: myon-bioinformatics/OnTautoLogy
+        source: ontautology.py
+        vendor: vendor/ontautology.py
+        retired_paths[2]: ontautology.py,**/ontautology.py
+  - consumer: myon-bioinformatics/TalkCompress
+    owners[2]:
+      - owner: myon-bioinformatics/ONTO
+        source: onto.py
+        vendor: vendor/onto.py
+        canonical_symbols[2]: Graph,GraphError
+        retired_paths[3]: shared/kgraph.py,vendor/onto_typed_graph.py,vendor/onto_graph.py
+        retired_symbols[2]{glob,kind,name}:
+          shared/*.py,class,Graph
+          shared/*.py,function,dependency_order
+      - owner: myon-bioinformatics/TalkCompress
+        source: scripts/fetch_multilingual_corpus.py
+        canonical_symbols[4]: fetch,build_short,build_flores,main
+        retired_paths[2]: scripts/fetch_corpus_major.py,scripts/fetch_corpus_lowres.py
+        retired_symbols[1]{glob,kind,name}:
+          scripts/build_paragraph_sources.py,function,fetch
+  - consumer: myon-bioinformatics/DRAgoWing
+    owners[4]:
+      - owner: myon-bioinformatics/DRAgoWing
+        source: dragowing.py
+        canonical_symbols[1]: select_items
+        retired_paths[2]: records.py,scripts/benchmark_record_selection.py
+      - owner: myon-bioinformatics/markdown
+        source: markdown.py
+        vendor: vendor/markdown/markdown.py
+        canonical_symbols[2]: table,make_link
+        retired_symbols[1]{glob,kind,name}:
+          dragowing.py,function,md_cell
+      - owner: myon-bioinformatics/SakAnalytics
+        source: sakalib/metrics.py
+        vendor: vendor/sakanalytics/metrics.py
+        canonical_symbols[1]: validate_numeric_matrix
+      - owner: myon-bioinformatics/Ironmate
+        source: ironlib/json_structure.py
+        vendor: vendor/ironmate/ironlib/json_structure.py
+        canonical_symbols[2]: parse_json,iter_jsonl
+  - consumer: myon-bioinformatics/QueRyu
+    owners[2]:
+      - owner: myon-bioinformatics/QueRyu
+        source: queryu.py
+        canonical_symbols[1]: _share_query
+        retired_paths[3]: cache_share.py,scripts/benchmark_query_retention.py,scripts/benchmark_bundle_export.py
+      - owner: myon-bioinformatics/CaChereCyCle
+        source: cccc.py
+        vendor: vendor/cacherecycle.py
+        canonical_symbols[6]: temporary_compressed,temporary_tar,archive_write,archive_pack,archive_list,archive_get
+        retired_symbols[8]{glob,kind,name}:
+          queryu.py,function,_temporary_stream
+          queryu.py,function,temporary_compressed
+          queryu.py,function,temporary_tar
+          queryu.py,function,_add_tar_files
+          queryu.py,function,_regular_tar_members
+          queryu.py,function,_archive_main
+          queryu.py,function,list_entries
+          queryu.py,class,_TemporaryCompressed
+  - consumer: myon-bioinformatics/PythDRagoras
+    owners[1]:
+      - owner: myon-bioinformatics/PythDRagoras
+        source: pythlib/bit_representation.py
+        canonical_symbols[1]: row_offsets
+        retired_symbols[1]{glob,kind,name}:
+          pythlib/*.py,function,row_offsets
+  - consumer: myon-bioinformatics/Ironmate
+    owners[2]:
+      - owner: myon-bioinformatics/Ironmate
+        source: ironlib/pptx_mapping.py
+        canonical_symbols[2]: write_slide_xml,describe_slide
+        retired_paths[1]: ironlib/pptx/**/*.py
+        retired_symbols[1]{glob,kind,name}:
+          ironlib/pptx_mapping.py,function,_write_connector
+      - owner: myon-bioinformatics/Ironmate
+        source: ironlib/json_structure.py
+        canonical_symbols[2]: parse_json,iter_jsonl
+        retired_symbols[2]{glob,kind,name}:
+          ironlib/xml_structure.py,function,_unique
+          ironlib/xml_structure.py,function,_read_json_data
+  - consumer: myon-bioinformatics/markdown
+    owners[1]:
+      - owner: myon-bioinformatics/cli_args
+        source: cli_args.py
+        vendor: vendor/cli_args.py
+        canonical_symbols[1]: load_vendored
+        retired_symbols[1]{glob,kind,name}:
+          scripts/ci_checks.py,function,_load_vendored
+  - consumer: myon-bioinformatics/ascii_artist
+    owners[1]:
+      - owner: myon-bioinformatics/cli_args
+        source: cli_args.py
+        vendor: vendor/cli_args.py
+        canonical_symbols[2]: run_command,load_vendored
+        retired_symbols[1]{glob,kind,name}:
+          scripts/ci_checks.py,function,_run
+  - consumer: myon-bioinformatics/ONTO
+    owners[1]:
+      - owner: myon-bioinformatics/cli_args
+        source: cli_args.py
+        vendor: vendor/cli_args.py
+        canonical_symbols[1]: run_command
+        retired_symbols[2]{glob,kind,name}:
+          scripts/ci_checks.py,function,_run
+          scripts/ci_checks.py,function,cmd_consumer_unittest
+  - consumer: myon-bioinformatics/TaxOntOy
+    owners[1]:
+      - owner: myon-bioinformatics/cli_args
+        source: cli_args.py
+        vendor: vendor/cli_args.py
+        canonical_symbols[2]: run_command,run_command_bytes
+        retired_symbols[1]{glob,kind,name}:
+          scripts/ci_checks.py,function,_run
+  - consumer: myon-bioinformatics/TopOntoLogy
+    owners[1]:
+      - owner: myon-bioinformatics/cli_args
+        source: cli_args.py
+        vendor: vendor/cli_args.py
+        canonical_symbols[2]: run_command,run_command_bytes
+        retired_symbols[1]{glob,kind,name}:
+          scripts/ci_checks.py,function,_run
+  - consumer: myon-bioinformatics/cli_args
+    owners[1]:
+      - owner: myon-bioinformatics/cli_args
+        source: cli_args.py
+        canonical_symbols[3]: run_command,run_command_bytes,load_vendored
+        retired_paths[1]: scripts/parent_vendor_tools_resolve.py
+  - consumer: myon-bioinformatics/NagoyAction
+    owners[2]:
+      - owner: myon-bioinformatics/gh_identity
+        source: gh_identity.py
+        vendor: vendor/gh_identity.py
+        canonical_symbols[4]: verified_repo_ref,latest_release_commit,checkout_sha,overlay_checkout
+        retired_symbols[4]{glob,kind,name}:
+          nagoyaction.py,function,verify_repository
+          nagoyaction.py,function,resolve_ref
+          nagoyaction.py,function,parse_ls_remote
+          nagoyaction.py,function,ls_remote
+      - owner: myon-bioinformatics/yourself
+        source: yourself.py
+        vendor: vendor/yourself.py
+        canonical_symbols[1]: process_rss_snapshot
+        retired_symbols[1]{glob,kind,name}:
+          scripts/localci_budget_probe.py,function,rss_rows
+  - consumer: myon-bioinformatics/PySaiyanWeBoo
+    owners[4]:
+      - owner: myon-bioinformatics/BlueProbe
+        source: blueprobe.py
+        vendor: vendor/blueprobe.py
+        canonical_symbols[1]: HtmlTree
+        retired_symbols[8]{glob,kind,name}:
+          tests/test_pages.py,class,ContractParser
+          tests/test_pages.py,class,Elements
+          tests/test_pages.py,class,Tags
+          tests/test_pages.py,class,BoardElements
+          tests/test_pages.py,class,Links
+          tests/test_workbench_controls.py,class,_Controls
+          tests/test_workbench_controls.py,class,Controls
+          tests/test_study.py,class,AttrNames
+      - owner: myon-bioinformatics/CaChereCyCle
+        source: cccc.py
+        vendor: pswlib/cacherecycle.py
+        canonical_symbols[6]: spell,spell_alphabet,unspell,png_encode,png_decode,resize_pixels
+        retired_symbols[1]{glob,kind,name}:
+          pysaiyanweboo.py,function,_rgba_png
+      - owner: myon-bioinformatics/BrowserTestKit
+        source: btklib/rgba.py
+        vendor: pswlib/rgba.py
+        canonical_symbols[2]: metrics,tile
+        retired_symbols[1]{glob,kind,name}:
+          tests/test_pages.py,function,contract_errors
+      - owner: myon-bioinformatics/Ironmate
+        source: ironlib/json_structure.py
+        vendor: pswlib/json_structure.py
+        canonical_symbols[1]: parse_json
+  - consumer: myon-bioinformatics/SakAnalytics
+    owners[1]:
+      - owner: myon-bioinformatics/PythDRagoras
+        source: pythdragoras.py
+        vendor: vendor/pythdragoras.py
+        canonical_symbols[1]: classification_metrics
+        retired_symbols[1]{glob,kind,name}:
+          sakalib/moshimo_pool.py,function,_mcc
+  - consumer: myon-bioinformatics/BrowserTestKit
+    owners[3]:
+      - owner: myon-bioinformatics/BrowserTestKit
+        source: btklib/rgba.py
+        canonical_symbols[2]: metrics,tile
+        retired_symbols[2]{glob,kind,name}:
+          btklib/browser_matrix.py,function,metrics
+          btklib/browser_matrix.py,function,tile
+      - owner: myon-bioinformatics/cli_args
+        source: cli_args.py
+        vendor: vendor/cli_args.py
+        canonical_symbols[2]: load_vendored,run_command
+        retired_symbols[1]{glob,kind,name}:
+          btklib/image_backend.py,function,_load_path
+      - owner: myon-bioinformatics/Ironmate
+        source: ironlib/xml_structure.py
+        vendor: btklib/xml_structure.py
+        canonical_symbols[1]: ordered_relationship_members
+        retired_symbols[1]{glob,kind,name}:
+          btklib/mirror_check.py,function,_xml_structure
+  - consumer: myon-bioinformatics/CaChereCyCle
+    owners[1]:
+      - owner: myon-bioinformatics/CaChereCyCle
+        source: cccc.py
+        retired_paths[1]: cacherecycle.py
+        canonical_symbols[3]: png_encode,png_decode,resize_pixels
+        retired_symbols[3]{glob,kind,name}:
+          cccc.py,function,_png_encode
+          cccc.py,function,_png_decode
+          cccc.py,function,_resize_pixels

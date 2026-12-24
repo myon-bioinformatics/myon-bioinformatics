@@ -42,7 +42,12 @@ def symbols(text, filename):
 
 
 def read_contract(path):
-    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    """📜 The ownership record's TOON original, read by the parent's pinned Ironmate json_structure."""
+    tools = str(Path(__file__).resolve().parents[1] / "tools")
+    if tools not in sys.path:
+        sys.path.insert(0, tools)
+    from repo_cli import load_json_structure
+    data = load_json_structure().parse_toon(Path(path).read_bytes())
     policies = data.get("policies")
     if data.get("schema") != SCHEMA or not isinstance(policies, list) or not policies:
         raise ValueError("unsupported or empty ownership contract")
@@ -202,7 +207,7 @@ def discover(checkouts, provider_source):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--contract", type=Path,
-                        default=Path(__file__).resolve().parents[1] / "docs/implementation-ownership.json")
+                        default=Path(__file__).resolve().parents[1] / "docs/implementation-ownership.toon")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--checkout", action="append", default=[], metavar="OWNER/REPO=PATH")
     mode.add_argument("--current-checkout", metavar="OWNER/REPO=PATH",
