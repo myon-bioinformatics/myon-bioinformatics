@@ -527,6 +527,23 @@ def test_fleet_check_imports_follows_the_repository_and_names_third_party_import
         fleet_check.check_imports(tmp_path, "*.py")
     found = fleet_check.check_imports(tmp_path, "*.py", allow=("far", "requests"))
     assert "conftest.py" not in found["modules"] and {"app.py", "uses_far.py", "late.py"} <= set(found["modules"])
+    separate = [fleet_check.check_imports(tmp_path, path.name, allow=("far", "requests"))
+                for path in sorted(tmp_path.glob("*.py")) if path.name != "conftest.py"]
+    assert found == {"modules": sorted({module for item in separate for module in item["modules"]}),
+                     "external": {}, "dynamic": sorted({call for item in separate for call in item["dynamic"]})}
+
+
+@pytest.mark.parametrize("names", [(), ("notes.txt",), ("conftest.py",)])
+def test_fleet_check_import_glob_requires_at_least_one_match(tmp_path, names):
+    for name in names:
+        (tmp_path / name).write_text("import external_probe\n", encoding="utf-8")
+    with pytest.raises(AssertionError, match=r"no import entries match '\*\.py'"):
+        fleet_check.check_imports(tmp_path, "*.py")
+    with pytest.raises(FileNotFoundError):
+        fleet_check.check_imports(tmp_path, "missing.py")
+    if names == ("conftest.py",):  # exclusion is for globs, not explicit entry paths
+        with pytest.raises(AssertionError, match="external_probe"):
+            fleet_check.check_imports(tmp_path, "conftest.py")
 
 
 @pytest.mark.parametrize("guard, excluded", [
