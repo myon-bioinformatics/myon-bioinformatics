@@ -163,10 +163,12 @@ def test_heartbeat_sources_have_only_reviewed_consumer_enrollments():
     conditions = {ssis, "myon-bioinformatics/myon-bioinformatics.github.io", "myon-bioinformatics/OnTautoLogy",
                   "myon-bioinformatics/ONTO", "myon-bioinformatics/SakAnalytics"}
     # 2026-12-09: the portfolio's composer orders a song's parts with queryu.arrange_text (its lock, 6d6e586).
+    # 2026-12-25: TalkCompress reads its shorthand concept corpus through ontautology.py (TalkCompress #356, 9ae7dbb).
     explicit = [row for row in selected if (row["consumer"], row["tool_repository"]) in {
         (nagoya, "myon-bioinformatics/QueRyu"), ("myon-bioinformatics/myon-bioinformatics.github.io", "myon-bioinformatics/QueRyu"),
+        ("myon-bioinformatics/TalkCompress", "myon-bioinformatics/OnTautoLogy"),
         *((consumer, "myon-bioinformatics/PythDRagoras") for consumer in conditions)}]
-    assert len(explicit) == 7 and all(row["action"] == "registered" for row in explicit)
+    assert len(explicit) == 8 and all(row["action"] == "registered" for row in explicit)
     assert all(row["action"] == "skipped"
                for row in selected if row["consumer"] != parent and row not in explicit)
     queryu = next(tool for tool in catalog["tools"]
