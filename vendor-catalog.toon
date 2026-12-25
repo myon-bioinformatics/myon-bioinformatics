@@ -357,11 +357,10 @@ tools[58]:
     default_enrollment:
       enrollment: skipped
       reason: explicit_consumer_only
-    reason: "Heartbeat parent: pinned standalone condition, acquisition, or partial-logic API; optional upstream features are not used or enrolled across the fleet."
-    consumers:
-      "myon-bioinformatics/myon-bioinformatics":
-        enrollment: enrolled
-        reason: locked_vendor_copy
+    reason: "Heartbeat parent: pinned standalone condition, acquisition, or partial-logic API; TalkCompress reads its ShorthandSessionEdge concept corpus (ontautology-concepts/1) through concept_edges and ConceptNames; other optional upstream features are not used or enrolled across the fleet."
+    consumers[2:]{enrollment,reason}:
+      "myon-bioinformatics/myon-bioinformatics": enrolled,locked_vendor_copy
+      "myon-bioinformatics/TalkCompress": enrolled,reviewed_consumer_use
   - repository: myon-bioinformatics/PythDRagoras
     commit: 5dda3a96dc4053210504665f596b9a09411553ef
     source: pythlib/conditions.py
@@ -426,14 +425,16 @@ tools[58]:
   - repository: myon-bioinformatics/Ironmate
     commit: 0802279b09fde22ef584895f16b8316d8c886d4c
     source: ironlib/json_structure.py
-    reason: "Ironmate validates JSON values and JSON Lines and reads/writes TOON (parse_json_or_toon, dump_toon) for PSWB document blocks, DRAgoWing records and matrix input, and the JSON-or-TOON CLIs of ONTO, QueRyu, BlueProbe and NagoyAction, and the TOON originals of TaxOntOy, TopOntoLogy and OnTautoLogy."
-    consumers[9:]{enrollment,reason}:
+    reason: "Ironmate validates JSON values and JSON Lines and reads/writes TOON (parse_json_or_toon, dump_toon) for PSWB document blocks, DRAgoWing records and matrix input, and the JSON-or-TOON CLIs of ONTO, QueRyu, BlueProbe and NagoyAction, and the TOON originals of TaxOntOy, TopOntoLogy, OnTautoLogy, FluidFullSpeedSimulation and TalkCompress."
+    consumers[11:]{enrollment,reason}:
       "myon-bioinformatics/BlueProbe": enrolled,reviewed_consumer_use
       "myon-bioinformatics/DRAgoWing": enrolled,reviewed_consumer_use
+      "myon-bioinformatics/FluidFullSpeedSimulation": enrolled,reviewed_consumer_use
       "myon-bioinformatics/NagoyAction": enrolled,reviewed_consumer_use
       "myon-bioinformatics/OnTautoLogy": enrolled,reviewed_consumer_use
       "myon-bioinformatics/ONTO": enrolled,reviewed_consumer_use
       "myon-bioinformatics/PySaiyanWeBoo": enrolled,reviewed_consumer_use
       "myon-bioinformatics/QueRyu": enrolled,reviewed_consumer_use
+      "myon-bioinformatics/TalkCompress": enrolled,reviewed_consumer_use
       "myon-bioinformatics/TaxOntOy": enrolled,reviewed_consumer_use
       "myon-bioinformatics/TopOntoLogy": enrolled,reviewed_consumer_use
