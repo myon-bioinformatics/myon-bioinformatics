@@ -563,7 +563,7 @@ incomplete evidence is not substituted with another attempt or event. Actions
 head SHA describes the run/job metadata, not necessarily the commit checked
 out by every job. The existing `--ci-check` behavior is unchanged.
 
-- ⚖ 規約ずれ lists naming drift against the fleet conventions (`CONVENTIONS` in `ci_status.py`, the table
+- ⚖ 規約ずれ lists naming drift against the fleet conventions (📜 `naming` in `docs/fleet-conventions.toon`, read by `ci_status.fleet_conventions()`; the table
   recorded in `templates/README.md`: `ci.yml` = `CI`, `pages.yml` = `Pages`, job ids `resolve-vendor` /
   `vendor-locked` / `failure-identity`, kebab-case `docs/*.md`). The terminal form, exit 1 while anything drifts:
 

@@ -16,7 +16,7 @@ or --subtree-publication for one scheduled Aoi subtree publication.
 Both output formats include the UTC observation timestamp. Exception text is omitted
 unless ``--explain`` is set; that flag adds detail (token values removed) and hint.
 """
-import argparse, base64, datetime, graphlib, importlib, json, math, os, re, sys, time, urllib.request
+import argparse, base64, datetime, functools, graphlib, importlib, json, math, os, re, sys, time, urllib.request
 from html import escape
 from pathlib import Path; from urllib.parse import quote
 
@@ -35,7 +35,7 @@ except FileNotFoundError:  # a sparse checkout without vendor/gh_identity.py
 OWNER = "myon-bioinformatics"
 __version__ = "0.2.0"
 __all__ = ["repository", "observe", "summarize_checks", "render", "audit", "audit_repository", "link_dependencies",
-           "workflow_facts", "check_conventions", "conventions", "render_conventions",
+           "workflow_facts", "fleet_conventions", "check_conventions", "conventions", "render_conventions",
            "dependency_plan", "observe_vendor_pins", "render_dependency_report",
            "load_records", "diff_snapshots", "render_audit_html", "render_fleet_section", "write_audit_site", "main"]
 
@@ -379,7 +379,9 @@ def audit(repos=None, *, records_path=None, previous=None, ignored_checks=IGNORE
         if error is not None:
             errors.append(error)
     link_dependencies(records)
-    config = json.loads(Path(dependency_path).read_text(encoding="utf-8")) if dependency_path and Path(dependency_path).is_file() else {}
+    # 📜 site/dependencies.toon: hand-written PR edges and planned tasks, read through the pinned json_structure.
+    config = (_load_vendor_module("json_structure").parse_toon(Path(dependency_path).read_bytes())
+              if dependency_path and Path(dependency_path).is_file() else {})
     if not isinstance(config, dict):
         raise ValueError("dependency configuration must be an object")
     edges = config.get("edges", {})
@@ -668,22 +670,28 @@ def load_previous(source):
 
 # ---------------------------------------------------------------- naming conventions (fleet-wide drift check)
 
-# Mirrors the table in templates/README.md ("Workflow file and display names across repositories").
-CONVENTIONS = {
-    "workflow_names": {"ci.yml": "CI", "actionlint.yml": "Validate GitHub Actions", "pages.yml": "Pages",
-                       "platform-matrix.yml": "Platform matrix", "openwebui-docker-smoke.yml": "OpenWebUI Docker smoke"},
-    # A workflow whose display name says it plays one of these roles belongs in the canonical file.
-    "role_by_name": {"ci": "ci.yml", "tests": "ci.yml", "test": "ci.yml", "pages": "pages.yml"},
-    "job_ids": {"test-locked": "vendor-locked", "junit-identity": "failure-identity", "resolve-aoi": "resolve-vendor",
-                "deps": "resolve-vendor", "aoi": "resolve-vendor", "pytest": "test", "unittest": "test"},
-    "job_names": {"vendor-locked": "Vendor locked baseline", "vendor-lock": "Vendor lock", "vendor-dispatch": "Vendor dispatch"},
-    "github_files": {".github/PULL_REQUEST_TEMPLATE.md": ".github/pull_request_template.md"},
-    # Generated document trees that keep their own naming (cycle logs, pattern catalogues).
-    "docs_exempt": {"Aoi": ("docs/",), "flutter_navigation_basic": ("docs/",)},
-    # The hub keeps several test lanes instead of one ci.yml; a child's second lane that the parent locks by digest stays.
-    "ci_exempt": ("myon-bioinformatics",),
-    "ci_exempt_files": {"flutter_navigation_basic": ("non-dart.yml",)},
-}
+@functools.cache
+def fleet_conventions():
+    """📜 docs/fleet-conventions.toon (fleet-conventions/1), read once through the pinned json_structure.
+
+    ``naming`` mirrors the table in templates/README.md ("Workflow file and display names across
+    repositories"): ``role_by_name`` maps a display name that says it plays a role to the canonical file;
+    ``docs_exempt`` lists generated document trees that keep their own naming (cycle logs, pattern
+    catalogues); ``ci_exempt`` / ``ci_exempt_files``: the hub keeps several test lanes instead of one
+    ci.yml, and a child's second lane that the parent locks by digest stays.
+    ``provider_main_jobs`` is the provider CI policy: the actual regression jobs of each provider's
+    main-push ci.yml run, not merely any green check. A new or renamed provider needs an explicit row;
+    the common verifier and follow-main updater never infer success from a job-name pattern. The
+    stdlib runtime lanes of FluidFullSpeedSimulation (3.12, Windows, macOS) run on the daily schedule
+    only, so its policy names the exact main-push jobs, never a schedule at another SHA.
+    """
+    path = Path(__file__).resolve().parents[1] / "docs/fleet-conventions.toon"
+    document = _load_vendor_module("json_structure").parse_toon(path.read_bytes())
+    if not isinstance(document, dict) or document.get("schema") != "fleet-conventions/1":
+        raise ValueError("expected fleet-conventions/1")
+    return document
+
+
 _WORKFLOW_FILE = re.compile(r"[a-z0-9][a-z0-9-]*\.yml\Z")
 _DOC_FILE = re.compile(r"[a-z0-9][a-z0-9.-]*\.md\Z")
 
@@ -780,7 +788,7 @@ def _schedule_crons(inline, lines):
 
 def check_conventions(repo, paths, workflows):
     """Findings for one repository: paths = tracked file paths, workflows = {file name: text}."""
-    rules = CONVENTIONS
+    rules = fleet_conventions()["naming"]
     found = []
     def add(rule, path, current, expected):
         found.append({"repository": repo, "rule": rule, "path": path, "found": current, "expected": expected})
@@ -815,7 +823,7 @@ def check_conventions(repo, paths, workflows):
         for target in workflow_facts(text)["workflow_run"]:
             if target not in names:
                 add("workflow-run", f".github/workflows/{file}", target, "an existing workflow name")
-    exempt = rules["docs_exempt"].get(repo, ())
+    exempt = tuple(rules["docs_exempt"].get(repo, ()))
     odd = [p for p in paths if p.startswith("docs/") and p.endswith(".md") and not p.startswith(exempt)
            and p.rsplit("/", 1)[1] != "README.md" and not _DOC_FILE.fullmatch(p.rsplit("/", 1)[1])]
     if odd:
@@ -1220,51 +1228,6 @@ def verify_workflow(name, workflow, head_sha, event, run_id, attempt, required_j
         return finish("unknown", "observation_error")
 
 
-# Provider CI policy: actual regression jobs, not merely any green check.
-# New/renamed providers require an explicit declaration here. The common
-# verifier and follow-main updater never infer success from a job-name pattern.
-_PROVIDER_MAIN_JOBS = {
-    "aoi": ("pytest (Python 3.15, main)", "pytest (Python 3.15, heavy)"),
-    "ascii_artist": ("test (3.12)", "test (3.15)", "Python result parity"),
-    "blueprobe": ("test (3.12)", "test (3.15)"),
-    "browsertestkit": ("Stdlib and base package / Python 3.12",
-                       "Images and development / Python 3.12", "python", "Python result parity",
-                       "Python browser integration (Chromium)",
-                       "Python browser integration (Firefox and WebKit)"),
-    "cacherecycle": ("unittest (ubuntu-latest, Python 3.x)", "Python result parity"),
-    "cli_args": ("test (3.15)", "Python result parity"),
-    "dragowing": ("pytest (Python 3.12)", "pytest (Python 3.15)"),
-    "err-o-roadrunner": ("pytest (Python 3.15)", "Python result parity"),
-    # 🗓 The stdlib runtime lanes (3.12, Windows, macOS) run on the daily full schedule only;
-    # this policy verifies the exact main-push run, never a schedule at another SHA.
-    "fluidfullspeedsimulation": ("pytest (Python 3.15)", "Compare CLI results against Python 3.15"),
-    "gh_identity": ("test", "Python result parity"),
-    "ironmate": ("test",),
-    "makimono": ("test (3.12.15, 26.15.1, --ignore=tests/test_portable_summary.py)",
-                 "test (3.15, 26.15.1, --ignore=tests/test_portable_summary.py)",
-                 "test (3.12.15, 26.15.1, portable_summary)",
-                 "test (3.15, 26.15.1, portable_summary)",
-                 "test (3.15, 26.15.1, browser_modules, real, -k test_real_browser_modules)",
-                 "test (3.15, 26.15.1, browser_modules, rest, -k 'not test_real_browser_modules')"),
-    "markdown": ("test (3.15)", "Python result parity"),
-    "myon-bioinformatics": ("pytest (3.15)", "Stdlib floor (Python 3.12)"),
-    "myon-bioinformatics.github.io": ("static", "Python result parity"),
-    "nagoyaction": ("pytest (Python 3.12)", "pytest (Python 3.15)"),
-    "ontautology": ("test (3.15)",),
-    "onto": ("consumer (3.12)", "consumer (3.15)"),
-    "pysaiyanweboo": ("tooling", "python-floor-page-contract"),
-    "pythdragoras": ("pytest (Python 3.x)", "Python result parity"),
-    "queryu": ("pytest (Python 3.12)", "pytest (Python 3.15)"),
-    "sakanalytics": ("pytest (Python 3.x)", "Python result parity"),
-    "sciseqinfsuites": ("unittest (Python 3.12, stdlib only)", "unittest (Python 3.15, stdlib only)"),
-    "talkcompress": ("pytest (Python 3.15, main)", "pytest (Python 3.15, heavy)",
-                     "Python result parity", "pytest (Python 3.15, Chromium, SVG L2 pixels)"),
-    "taxontoy": ("test (3.x)", "Python result parity"),
-    "xprobe": ("pytest (ubuntu-latest, Python 3.15)", "Python result parity"),
-    "yourself": ("pytest (ubuntu-latest, Python 3.15)", "Python result parity"),
-}
-
-
 def verify_provider_main(name, head_sha):
     """Discover and verify the provider's required main-push CI at one exact SHA.
 
@@ -1276,7 +1239,7 @@ def verify_provider_main(name, head_sha):
     if not isinstance(head_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", head_sha):
         raise ValueError("expected a full lowercase provider SHA")
     owner, provider = name.casefold().split("/")
-    required = _PROVIDER_MAIN_JOBS.get(provider) if owner == OWNER.casefold() else None
+    required = fleet_conventions()["provider_main_jobs"].get(provider) if owner == OWNER.casefold() else None
     workflow = "ci.yml"
     report = dict(repository=name, head_sha=head_sha, event="push", workflow=workflow,
                   required_jobs=list(required or ()), observed_at=datetime.datetime.now(datetime.timezone.utc).isoformat())

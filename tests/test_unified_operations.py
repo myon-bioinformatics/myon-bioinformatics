@@ -5,7 +5,7 @@ import unittest
 import pysaiyanweboo as pswb
 from scripts.unified_operations import view_data, write_workspace, collect_main_runs, snapshot_comparison, collect_repository_counts
 
-from scripts.unified_operations import refresh_evidence, collect_subtree_publication
+from scripts.unified_operations import refresh_evidence, collect_subtree_publication, _read_toon
 
 
 class CurrentRestObservationTests(unittest.TestCase):
@@ -409,7 +409,7 @@ class UnifiedOperationsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp);ui=root/'site/ui';ui.mkdir(parents=True);stage=root/'out';stage.mkdir()
             (ui/'research-audit.json').write_text(json.dumps({'note': '</script><script>alert(2)</script>', 'sources': {}, 'cases': []}))
-            (ui/'operations-data.json').write_text('[]')
+            (ui/'operations-data.toon').write_text('[0]:\n')
             expected = write_workspace(snap,ev,{'weeks':[]},stage,root,ui=pswb)
             page=(stage/'index.html').read_text()
             self.assertNotIn('<script>alert', page);self.assertIn('&lt;/script&gt;&lt;script&gt;alert(1)', page)
@@ -845,7 +845,7 @@ class DashboardTests(unittest.TestCase):
     def page(self):
         from scripts.unified_operations import dashboard_page, prepare_queue
         snap, ev = self.values()
-        operations = json.loads((Path(__file__).resolve().parents[1] / 'site/ui/operations-data.json').read_text(encoding='utf-8'))
+        operations = _read_toon(Path(__file__).resolve().parents[1] / 'site/ui/operations-data.toon')
         data = view_data(snap, ev, {'weeks': [{'week': '2026-W47', 'at': '2026-11-20T00:00:00Z'}]}, operations)
         data['research'] = json.loads((Path(__file__).resolve().parents[1] / 'site/ui/research-audit.json').read_text(encoding='utf-8'))
         verdicts = prepare_queue(data)
@@ -949,9 +949,9 @@ class DashboardTests(unittest.TestCase):
 
 class OperationsDataTests(unittest.TestCase):
     def test_operations_have_unique_ids_executions_and_pinned_sources(self):
-        """▶️ site/ui/operations-data.json: one card per id, an execution note, and the README at a full commit."""
+        """▶️ 📜 site/ui/operations-data.toon: one card per id, an execution note, and the README at a full commit."""
         import re
-        ops = json.loads((Path(__file__).resolve().parents[1] / 'site/ui/operations-data.json').read_text(encoding='utf-8'))
+        ops = _read_toon(Path(__file__).resolve().parents[1] / 'site/ui/operations-data.toon')
         self.assertEqual(len({x['id'] for x in ops}), len(ops))
         self.assertTrue(all(isinstance(x['execution'], str) and x['execution'] and re.fullmatch(r'[a-f0-9]{40}', x['source_sha']) for x in ops))
 

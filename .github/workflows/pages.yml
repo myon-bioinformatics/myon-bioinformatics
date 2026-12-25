@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - tools/ci_status.py
+      - docs/fleet-conventions.toon
       - scripts/build_audit_pages.py
       - scripts/verify_pages_artifact.py
       - scripts/pages_guide_cache.py
@@ -26,6 +27,7 @@ on:
   pull_request:
     paths:
       - tools/ci_status.py
+      - docs/fleet-conventions.toon
       - scripts/build_audit_pages.py
       - scripts/verify_pages_artifact.py
       - scripts/pages_guide_cache.py

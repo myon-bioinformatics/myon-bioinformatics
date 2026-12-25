@@ -85,7 +85,7 @@ def main(argv=None):
     parser.add_argument("--preview", action="store_true", help="Render the final PPTX to PDF and slide PNGs with LibreOffice and Poppler")
     native = parser.add_mutually_exclusive_group()
     native.add_argument("--table-slide", type=int, help="Place the first Markdown table on this reserved slide as a native PowerPoint table")
-    native.add_argument("--enrich", type=Path, help="Optional Ironmate native OOXML pattern TOML")
+    native.add_argument("--enrich", type=Path, help="Optional Ironmate native OOXML patterns file (📜 TOON, patterns[N]:)")
     args = parser.parse_args(argv)
     source = args.source.resolve()
     script = args.ironmate.resolve() / "ironmate.py"

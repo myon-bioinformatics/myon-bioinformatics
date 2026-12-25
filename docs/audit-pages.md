@@ -242,15 +242,17 @@ python3 -S tools/vendor_fleet_plan.py report --fetch --format markdown
 未知ノードを先に検出する（graphlib の暗黙ノード追加を欠損と混同しない）。
 Markdownの解析・Mermaid生成は持ち込まず、標準ライブラリを直接再利用する。
 
-同一リポジトリの base/head 一致に加え、`site/dependencies.json` で
+同一リポジトリの base/head 一致に加え、📜 `site/dependencies.toon` で
 提供元→利用側→親の固定SHA更新を明示できる。依存はタイトルから推測しない。
 例（説明用ID。実際の観測IDに置き換える）:
 
-```json
-{
-  "edges": {"consumer#12": ["provider#34"]},
-  "tasks": [{"id": "parent-pin-update", "kind": "pin-update", "depends_on": ["consumer#12"]}]
-}
+```toon
+edges:
+  "consumer#12"[1]: provider#34
+tasks[1]:
+  - id: parent-pin-update
+    kind: pin-update
+    depends_on[1]: consumer#12
 ```
 
 `dependency_plan` に決定的な推奨順序、代表的な循環経路、欠損参照、順序計算不能な
@@ -422,7 +424,7 @@ PSWB #141の利用側6件・親 #262・#141は、監査と同じrepo/PR番号で
 ローカル7失敗は既知報告としてActionsから分離する。
 
 表の横スクロールは採用済みPSWBの`scroll.js`を使用する。
-🗜️ 圧縮の継続検証は `compaction.html`。中身は `site/ui/compaction.page.json`（`web-ui-page/1` のデータ）で、Pagesビルドが PSWB の `page_document` で描く（独自の HTML・JS なし）。
+🗜️ 圧縮の継続検証は `compaction.html`。中身は 📜 `site/ui/compaction.page.toon`（`pswb-page/1` のデータの TOON 原本）で、Pagesビルドが PSWB の `page_document` で描く（独自の HTML・JS なし）。
 6 つのタブ（優先候補・測定ケース・モデル別・説明差分・🧾 時系列・採用条件）と、PSWB の 🧾 `journal`：型つきの記録（実行完了のときだけ測定値、正解 ≤ 判定可能、辞退 ≤ 試行）、🎯 精度・🙅 辞退率、🆚 同じ条件の無効／有効の最新どうしの比較、✏️ 🗑️ ↓↑ JSON。記録はブラウザの `ui-journal:compaction`。旧 `compaction-lab-v1/v2` の記録は移さない。
 履歴的なGGUF数値は既存レビューの報告値であり、再計測ではない。クラス別回帰・辞退を含む分母を明示する。
 lab #213で対応済みの安全性仕様と、未解消のGGUF実行手順・未実測の実MCP経路を分けて表示する。
