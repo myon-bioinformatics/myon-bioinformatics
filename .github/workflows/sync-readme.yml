@@ -42,4 +42,4 @@ jobs:
         run: python3 -S scripts/sync_readme.py
 
       - name: Commit generated README when changed
-        run: bash scripts/publish_readme.sh
+        run: bash scripts/publish_changes.sh "Sync README from canonical SSOT" README.md

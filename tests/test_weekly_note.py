@@ -61,4 +61,4 @@ def test_the_committed_note_is_the_generators_and_the_workflow_writes_it_every_m
     workflow = (ROOT / ".github/workflows/weekly-note.yml").read_text(encoding="utf-8")
     assert "- cron: '7 15 * * 0'" in workflow                                                      # Monday 00:07 JST
     assert "run: python3 -S scripts/weekly_note.py --output docs/weekly-view.md" in workflow
-    assert "run: bash scripts/publish_weekly_note.sh" in workflow
+    assert 'run: bash scripts/publish_changes.sh "🗓️ Refresh the weekly note" docs/weekly-view.md' in workflow

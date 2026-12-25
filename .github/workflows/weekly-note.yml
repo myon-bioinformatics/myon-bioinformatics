@@ -9,7 +9,7 @@ on:
       - main
     paths:
       - 'scripts/weekly_note.py'
-      - 'scripts/publish_weekly_note.sh'
+      - 'scripts/publish_changes.sh'
       - '.github/workflows/weekly-note.yml'
 
 permissions:
@@ -35,4 +35,4 @@ jobs:
         run: python3 -S scripts/weekly_note.py --output docs/weekly-view.md
 
       - name: Commit the note when it changed
-        run: bash scripts/publish_weekly_note.sh
+        run: bash scripts/publish_changes.sh "🗓️ Refresh the weekly note" docs/weekly-view.md
