@@ -100,7 +100,8 @@ def _stdlib_names() -> frozenset:
 
 def check_imports(root, entry, allow=(), paths=(".",)) -> dict:
     """🔍 Follow ``entry``'s imports through this repository (best effort, read without running) and fail on any
-    third-party import that is not in ``allow``.
+    third-party import that is not in ``allow``. A glob ``entry`` (``"*.py"``: every root script) follows each match
+    except ``conftest.py``; a glob must match at least one eligible entry.
 
     Same-repository modules are looked up next to the importing file and under ``paths`` (relative to ``root``).
     Not counted: imports in the true body of a syntactically exact ``TYPE_CHECKING``, ``typing.TYPE_CHECKING``,
@@ -110,7 +111,10 @@ def check_imports(root, entry, allow=(), paths=(".",)) -> dict:
     """
     root = Path(root).resolve()
     stdlib, allow = _stdlib_names(), set(allow)
-    modules, external, dynamic, queue = set(), {}, [], [root / entry]
+    entries = sorted(p for p in root.glob(entry) if p.name != "conftest.py") if re.search(r"[*?[]", entry) else [root / entry]
+    if not entries:
+        raise AssertionError(f"🔍 no import entries match {entry!r} (excluding conftest.py)")
+    modules, external, dynamic, queue = set(), {}, [], entries
 
     def find(name, near):
         parts = name.split(".")
