@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse, copy, hashlib, json, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
-from repo_cli import ROOT, load_cli_args
+from repo_cli import ROOT, load_vendor_module
 
 import vendor_catalog
 import vendor_consumers
@@ -17,7 +17,7 @@ def digest(data):
 
 def junit_root(data):
     """One bounded parse through the parent's locked Ironmate provider (no local XML parser)."""
-    provider = load_cli_args().load_vendored("vendor_candidate_ironmate_xml", ROOT / "vendor/xml_structure.py")
+    provider = load_vendor_module("xml_structure")
     return provider.parse_xml_element(data)
 
 

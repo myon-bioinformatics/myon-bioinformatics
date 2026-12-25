@@ -13,6 +13,11 @@ def load_cli_args():
     return load("myon_bioinformatics_cli_args", source)
 
 
+def load_vendor_module(name):
+    """vendor/<name>.py as "myon_bioinformatics_<name>", loaded once through the locked cli_args."""
+    return load_cli_args().load_vendored("myon_bioinformatics_" + name, ROOT / "vendor" / (name + ".py"))
+
+
 def load_json_structure():
     """📜 vendor/json_structure.py: Ironmate's pinned TOON reader/writer for the parent's hand-edited records."""
-    return load_cli_args().load_vendored("myon_bioinformatics_json_structure", ROOT / "vendor/json_structure.py")
+    return load_vendor_module("json_structure")

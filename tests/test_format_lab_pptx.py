@@ -187,8 +187,8 @@ class FormatLabPageTests(unittest.TestCase):
     CLIS = ("inspect_format.py", "pptx_bench.py", "verify.py")
 
     def blocks(self):
-        from ci_status import _load_vendor_module
-        markdown, structure = _load_vendor_module("markdown"), _load_vendor_module("json_structure")
+        from repo_cli import load_vendor_module
+        markdown, structure = load_vendor_module("markdown"), load_vendor_module("json_structure")
         return [block for fence in markdown.extract_code_blocks(self.MANUSCRIPT.read_text(encoding="utf-8")) if fence["info"] == "toon"
                 for block in structure.parse_toon(fence["code"])["blocks"]]
 

@@ -871,8 +871,8 @@ def view_data(snapshot, evidence, history, operations, previous=None):
 
 def _read_toon(path):
     """📜 One hand-edited TOON original in site/ui, read through the parent's pinned json_structure."""
-    from ci_status import _load_vendor_module
-    return _load_vendor_module('json_structure').parse_toon(Path(path).read_bytes())
+    from repo_cli import load_vendor_module
+    return load_vendor_module('json_structure').parse_toon(Path(path).read_bytes())
 
 
 def load_development_tasks(path):
@@ -1396,15 +1396,8 @@ def _focus_figure(item, facts):
 
 def static_svg():
     """🖼️ DRAgoWing's Chrome-free static_svg, locked at vendor/static_svg.py (DRAgoWing owns it since 2026-12-23)."""
-    module = sys.modules.get('parent_static_svg')
-    if module is None:
-        import importlib.util
-        spec = importlib.util.spec_from_file_location(
-            'parent_static_svg', Path(__file__).resolve().parents[1] / 'vendor' / 'static_svg.py')
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        sys.modules['parent_static_svg'] = module
-    return module
+    from repo_cli import load_vendor_module
+    return load_vendor_module('static_svg')
 
 
 def _focus_graph(item, facts):
@@ -1794,14 +1787,14 @@ def dashboard_page(ui, data, *, verdicts, theme='green', head=''):
 
 def audit_markdown(data, markdown_table):
     """Publish the existing audit projection as a readable summary and one lossless TOON block."""
-    from ci_status import _load_vendor_module
+    from repo_cli import load_vendor_module
 
     integrations = data['integrations']
     c004 = data.get('c004_producer_steps')
     # Normalize exactly as the former JSON export (including tuple-to-array).
     # Retain every field rather than publishing a second subset.
     payload = json.loads(json.dumps(data, ensure_ascii=False, allow_nan=False))
-    toon = _load_vendor_module('json_structure').dump_toon(payload)
+    toon = load_vendor_module('json_structure').dump_toon(payload)
     rows = [(row['repository'], row.get('head_sha'), len(row.get('evidence') or []), row.get('next'))
             for row in integrations]
     producer = ''
@@ -1844,13 +1837,13 @@ def audit_markdown(data, markdown_table):
 
 def read_audit_markdown(markdown):
     """Read the sole TOON audit projection with the existing vendor readers."""
-    from ci_status import _load_vendor_module
+    from repo_cli import load_vendor_module
 
-    blocks = _load_vendor_module('markdown').extract_code_blocks(markdown)
+    blocks = load_vendor_module('markdown').extract_code_blocks(markdown)
     originals = [b['code'] for b in blocks if b['info'] == 'toon']
     if len(originals) != 1:
         raise ValueError('expected one audit TOON block')
-    data = _load_vendor_module('json_structure').parse_toon(originals[0])
+    data = load_vendor_module('json_structure').parse_toon(originals[0])
     if not isinstance(data, dict) or data.get('schema') != 'integrated-operations/1':
         raise ValueError('invalid unified audit TOON')
     return data
@@ -1869,9 +1862,9 @@ def write_workspace(snapshot, evidence, history, stage, source_root, previous=No
         data['development_tasks'] = load_development_tasks(task_snapshot)
     ui = ui or importlib.import_module('pysaiyanweboo')
     verdicts = prepare_queue(data)
-    from ci_status import _load_vendor_module
+    from repo_cli import load_vendor_module
     (Path(stage) / 'audit.md').write_text(
-        audit_markdown(data, _load_vendor_module('markdown').table), encoding='utf-8')
+        audit_markdown(data, load_vendor_module('markdown').table), encoding='utf-8')
     (Path(stage) / 'index.html').write_text(dashboard_page(ui, data, verdicts=verdicts, head=head), encoding='utf-8')
     (Path(stage) / 'ontautology-snapshot.json').write_text(
         json.dumps(data['aoi_integration'], ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
