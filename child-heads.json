@@ -5,7 +5,7 @@
         "repository_created_at": "2026-10-03T08:06:15Z"
       },
       "repository_id": 1402862784,
-      "sha": "f8f746bb168af32037b9bda66164eb0c0184146a"
+      "sha": "15a77a7cebe82ff3a844de44f424bfdde725f640"
     },
     "myon-bioinformatics/BlueProbe": {
       "optional": {
@@ -72,7 +72,7 @@
         "repository_created_at": "2026-09-17T13:04:31Z"
       },
       "repository_id": 1374450603,
-      "sha": "577b5ea02a7b97c505b944c58abfea03b7f13d25"
+      "sha": "71d76981a106406aaedf208eda61eec959d7ef8c"
     },
     "myon-bioinformatics/NagoyAction": {
       "optional": {
@@ -180,9 +180,8 @@
       "optional": {
         "repository_created_at": "2026-09-22T14:22:31Z"
       },
-      "pull_number": 301,
       "repository_id": 1381699282,
-      "sha": "f2fc5a6a2491de3031d64c54105c7d7479e09183"
+      "sha": "8d7692b1f421a727666e0a37fb4c81a7fc9e799c"
     },
     "myon-bioinformatics/cli_args": {
       "optional": {
