@@ -265,11 +265,11 @@
     {
       "repository": "myon-bioinformatics/DRAgoWing",
       "ref": "main",
-      "commit": "c6f1b1895239782c1ff8ab6731b964e594d3c41c",
-      "source": "dragolib/pillow_min.py",
-      "destination": "vendor/pillow_min.py",
-      "blob_sha": "cd34c13aaba801ebad7eb73513e3de16c52714ff",
-      "sha256": "0531f861d057b61a7965b3ec01a8bc6479ba7e82a447cb39e1527a4fe34aca1d"
+      "commit": "cfed3deb25656920289549d57045895ae3fe44d7",
+      "source": "dragolib/png.py",
+      "destination": "vendor/png.py",
+      "blob_sha": "f5e76c9811c27d6669b7b81f0efc5dd06ef6e420",
+      "sha256": "61f3426573acfeabbbe04c056fef8bfbb3ad19ccc0ae3a6fad3a1d6c4f047f62"
     }
   ]
 }
