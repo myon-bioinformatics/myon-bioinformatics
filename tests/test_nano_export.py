@@ -2,7 +2,7 @@
 import hashlib, json, os, subprocess, sys, tempfile, unittest
 from concurrent.futures import ThreadPoolExecutor; from pathlib import Path; from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parents[1] / "tools")]
 from tools import nano_export as ne
 
 PROJECT = b"""[project]
@@ -49,7 +49,7 @@ class NanoExportTests(unittest.TestCase):
         self.calls = []
 
     def write_inventory(self):
-        self.inventory.write_text(ne._toon().dump_toon(self.catalog), encoding="utf-8")
+        self.inventory.write_text(ne.load_json_structure().dump_toon(self.catalog), encoding="utf-8")
 
     def run_fake(self, argv, cwd, env, stdin, stdout, stderr, timeout, check):
         self.calls.append((argv, cwd, env))

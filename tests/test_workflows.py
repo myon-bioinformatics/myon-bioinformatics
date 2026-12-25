@@ -2084,7 +2084,8 @@ def test_shared_sentinel_action_fetches_main_providers_and_gates_the_callers_obs
     action = yaml.safe_load((ROOT / ".github/actions/sentinel/action.yml").read_text(encoding="utf-8"))
     assert action["runs"]["using"] == "composite" and action["inputs"]["stage"]["required"] is True
     assert {k: v.get("default") for k, v in action["inputs"].items()} == {
-        "stage": None, "path": "build/sentinel-deps", "observation": "build/sentinel", "scope": "", "artifact": ""}
+        "stage": None, "path": "build/sentinel-deps", "observation": "build/sentinel", "scope": "", "artifact": "",
+        "nagoyaction-ref": "main", "pythdragoras-ref": "main"}
     steps = action["runs"]["steps"]
     sparse = {"Err-o-RoadRunner": ["/erroroadrunner.py", "/errlib/", "/pyproject.toml"],
               "NagoyAction": ["/nagoyaction.py", "/nagoyalib/__init__.py", "/nagoyalib/role_tests.py",
@@ -2092,8 +2093,10 @@ def test_shared_sentinel_action_fetches_main_providers_and_gates_the_callers_obs
               "ONTO": ["/onto.py"], "PythDRagoras": ["/pythlib/conditions.py"], "SakAnalytics": ["/sakalib/metrics.py"]}
     for fetched, (repository, files) in zip(steps[:5], sparse.items(), strict=True):
         assert fetched["if"] == "inputs.stage == 'fetch'" and fetched["uses"].startswith("actions/checkout@")
+        # 📌 The gate and the judge follow main unless the caller pins them (the portfolio pins both).
+        ref = "${{ inputs.%s-ref }}" % repository.lower() if repository in ("NagoyAction", "PythDRagoras") else "main"
         assert fetched["with"] == {
-            "repository": f"myon-bioinformatics/{repository}", "ref": "main",
+            "repository": f"myon-bioinformatics/{repository}", "ref": ref,
             "path": "${{ inputs.path }}/" + repository.lower().replace("-", ""), "persist-credentials": False,
             "sparse-checkout": "".join(f"{f}\n" for f in files), "sparse-checkout-cone-mode": False}
     gate, kept = steps[5:]
@@ -2374,3 +2377,24 @@ def test_reusable_evidence_commit_guards_only_direct_recording():
     for step in (direct, artifact):
         assert step["run"].startswith('python3 -S "$GH_OPS" --format json commit-files ')
         assert "--allow-default-branch --write" in step["run"]
+
+
+def test_scheduled_checkout_action_accepts_only_follow_mains_exact_commit_and_tree(tmp_path):
+    # 🕒 Callers name this step "Verify scheduled checkout tree" (tools/ci_status.py requires that name on schedule runs).
+    action = yaml.safe_load((ROOT / ".github/actions/scheduled-checkout/action.yml").read_text(encoding="utf-8"))
+    assert action["runs"]["using"] == "composite" and set(action["inputs"]) == {"commit-sha", "tree-sha"}
+    (check,) = action["runs"]["steps"]
+    assert check["shell"] == "bash" and check["env"] == {
+        "EXPECTED_COMMIT": "${{ inputs.commit-sha }}", "EXPECTED_TREE": "${{ inputs.tree-sha }}"}
+    git = lambda *a: subprocess.run(["git", "-C", str(tmp_path), *a], check=True, capture_output=True, text=True).stdout.strip()
+    git("init", "-q"); (tmp_path / "a").write_text("a")
+    git("add", "a"); git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "a")
+    commit, tree = git("rev-parse", "HEAD"), git("rev-parse", "HEAD^{tree}")
+    (tmp_path / "b").write_text("b")
+    git("add", "b"); git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "b")
+    newer, newer_tree = git("rev-parse", "HEAD"), git("rev-parse", "HEAD^{tree}")
+    run = lambda c, t: subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", check["run"]], cwd=tmp_path,
+                                      env={**os.environ, "EXPECTED_COMMIT": c, "EXPECTED_TREE": t}, capture_output=True).returncode
+    assert run(newer, newer_tree) == 0
+    for c, t in (("", newer_tree), (newer, ""), (commit, newer_tree), (newer, tree)):
+        assert run(c, t) != 0, (c, t)

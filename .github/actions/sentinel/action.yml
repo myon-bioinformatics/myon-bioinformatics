@@ -1,6 +1,6 @@
 name: Sentinel observation
 description: >-
-  Fetch Err-o-RoadRunner's sentinel and its gate providers from main (stage fetch), then gate the observation the caller's
+  Fetch Err-o-RoadRunner's sentinel and its gate providers from main, or a caller's pinned gate and judge (stage fetch), then gate the observation the caller's
   wrapped command left behind on its declared propositions and keep it as an artifact (stage gate).
 inputs:
   stage:
@@ -18,6 +18,12 @@ inputs:
   artifact:
     description: "Gate stage: artifact name for the observation directory."
     default: ""
+  nagoyaction-ref:
+    description: "Fetch stage: NagoyAction revision, for a caller that pins its gate (main otherwise)."
+    default: main
+  pythdragoras-ref:
+    description: "Fetch stage: PythDRagoras revision, for a caller that pins its condition judge (main otherwise)."
+    default: main
 runs:
   using: composite
   steps:
@@ -39,7 +45,7 @@ runs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         repository: myon-bioinformatics/NagoyAction
-        ref: main
+        ref: ${{ inputs.nagoyaction-ref }}
         path: ${{ inputs.path }}/nagoyaction
         persist-credentials: false
         sparse-checkout: |
@@ -65,7 +71,7 @@ runs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         repository: myon-bioinformatics/PythDRagoras
-        ref: main
+        ref: ${{ inputs.pythdragoras-ref }}
         path: ${{ inputs.path }}/pythdragoras
         persist-credentials: false
         sparse-checkout: |

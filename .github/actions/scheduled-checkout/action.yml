@@ -1,0 +1,23 @@
+name: Scheduled checkout
+description: >-
+  Fail unless the workspace checkout is exactly the commit and tree follow-main published for this scheduled run
+  (both must be present). Callers name the step "Verify scheduled checkout tree" and run it on schedule only.
+inputs:
+  commit-sha:
+    description: follow-main's result-commit-sha.
+    required: true
+  tree-sha:
+    description: follow-main's result-tree-sha.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Reject a missing or mismatched commit, then compare the tree
+      shell: bash
+      env:
+        EXPECTED_COMMIT: ${{ inputs.commit-sha }}
+        EXPECTED_TREE: ${{ inputs.tree-sha }}
+      run: |
+        test -n "$EXPECTED_COMMIT" && test -n "$EXPECTED_TREE"
+        test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT"
+        git diff --exit-code "$EXPECTED_TREE" 'HEAD^{tree}'
