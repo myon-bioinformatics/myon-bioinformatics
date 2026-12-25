@@ -183,15 +183,17 @@ def test_checked_in_registry_and_parent_lock():
     assert set(by_repo) == expected_locked
     assert all("state" not in row for row in by_repo.values())
     assert "myon-bioinformatics/convert_img_fmt_to_webp-CUI-" not in by_repo
-    # xprobe does not self-enroll xprobe.py; Ironmate parses XML and yourself observes RSS.
+    # xprobe does not self-enroll xprobe.py; Ironmate parses XML and TOON (over the pinned
+    # toon-python codec) and yourself observes RSS.
     entries = by_repo["myon-bioinformatics/xprobe"]["entries"]
     assert {entry["repository"] for entry in entries} == {
         "myon-bioinformatics/myon-bioinformatics", "myon-bioinformatics/cli_args",
-        "myon-bioinformatics/Ironmate", "myon-bioinformatics/yourself",
+        "myon-bioinformatics/Ironmate", "myon-bioinformatics/yourself", "toon-format/toon-python",
     }
     assert {(entry["source"], entry["destination"])
             for entry in entries if entry["repository"] == "myon-bioinformatics/Ironmate"} == {
         ("ironlib/xml_structure.py", "vendor/xml_structure.py"),
+        ("ironlib/json_structure.py", "vendor/json_structure.py"),
         ("LICENSE", "vendor/ironmate-LICENSE"),
     }
     adopted = by_repo["myon-bioinformatics/SciSeqInfSuites"]
