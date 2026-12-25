@@ -57,7 +57,7 @@ class PublicationTests(unittest.TestCase):
         for row in rows:
             self.assertEqual(len(row['evidence']), len(original[row['repository']]))
         self.assertFalse((build.ROOT / 'site/integration-evidence.json').exists())
-        codec = ci._load_vendor_module('json_structure')
+        codec = ci.load_vendor_module('json_structure')
         fixture = {'schema': 'integration-evidence/1', 'reports': {
             'Demo': [{'sha': 'a' * 40, 'receipt': {'attempt': None, 'facts': ['真', 'a,b'], 'ok': False}}]}}
         block = '~~~toon integration-evidence\n' + codec.dump_toon(fixture) + '~~~\n'
@@ -621,7 +621,7 @@ class DevelopmentTasksPublicationTests(unittest.TestCase):
                     sample['tasks'][0]['state'] = '未確認'
                 else:
                     sample['pr_tracking'][0]['url'] = 'https://example.com/private'
-                output.write_text(ci._load_vendor_module('json_structure').dump_toon(sample), encoding='utf-8')
+                output.write_text(ci.load_vendor_module('json_structure').dump_toon(sample), encoding='utf-8')
                 with self.assertRaises(ValueError):
                     load_development_tasks(output)
 

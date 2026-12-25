@@ -4,10 +4,10 @@ import argparse, json, re, sys
 from pathlib import Path
 
 
-from repo_cli import load_cli_args
+from repo_cli import load_vendor_module
 
 
-ghi = load_cli_args().load_vendored("myon_bioinformatics_gh_identity", Path(__file__).resolve().parents[1] / "vendor/gh_identity.py")
+ghi = load_vendor_module("gh_identity")
 
 
 def runtime_facts(path):

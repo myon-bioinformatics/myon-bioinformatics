@@ -1083,9 +1083,7 @@ ALLOW = (
     "tools/gh_ops.py",
     "tools/vendor_sync.py",
     "vendor/gh_identity.py",
-    "scripts/publish_readme.sh",  # invoked by sync-readme.yml
-    "scripts/publish_readme_stats.sh",  # invoked by update-readme-stats.yml
-    "scripts/publish_weekly_note.sh",  # invoked by weekly-note.yml
+    "scripts/publish_changes.sh",  # invoked by sync-readme.yml, update-readme-stats.yml and weekly-note.yml
     "scripts/follow_main_guard.py",  # reviewed follow-main push implementation
     "scripts/repo_heartbeat.py",  # issue writes of reusable-repo-heartbeat.yml, capped per run
 )
@@ -1129,7 +1127,7 @@ def test_reviewed_write_files_still_contain_a_write():
 
 def test_readme_stats_workflow_uses_the_reviewed_publish_script():
     workflow = (ROOT / ".github/workflows/update-readme-stats.yml").read_text(encoding="utf-8")
-    assert "run: bash scripts/publish_readme_stats.sh" in workflow
+    assert 'run: bash scripts/publish_changes.sh "Refresh README stats cards" assets/readme/' in workflow
     import yaml
 
     jobs = yaml.safe_load(workflow)["jobs"]
@@ -1144,7 +1142,7 @@ def test_readme_stats_workflow_uses_the_reviewed_publish_script():
 
 def test_sync_readme_workflow_uses_the_reviewed_publish_script():
     workflow = (ROOT / ".github/workflows/sync-readme.yml").read_text(encoding="utf-8")
-    assert "run: bash scripts/publish_readme.sh" in workflow
+    assert 'run: bash scripts/publish_changes.sh "Sync README from canonical SSOT" README.md' in workflow
 
 
 def test_no_unlisted_parent_write_surface():

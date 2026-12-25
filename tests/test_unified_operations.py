@@ -1065,13 +1065,13 @@ class IntegrationReceiptMigrationTests(unittest.TestCase):
         self.assertIn('未測定', html)
         self.assertIn('&lt;unmeasured&gt;', html)
         self.assertNotIn('<unmeasured>', html)
-        from ci_status import _load_vendor_module
+        from repo_cli import load_vendor_module
         payload = {'schema': 'integrated-operations/1', 'built_at': None, 'integrations': projected, 'c004_producer_steps': None}
-        markdown = audit_markdown(payload, _load_vendor_module('markdown').table)
-        blocks = [b['code'] for b in _load_vendor_module('markdown').extract_code_blocks(markdown)
+        markdown = audit_markdown(payload, load_vendor_module('markdown').table)
+        blocks = [b['code'] for b in load_vendor_module('markdown').extract_code_blocks(markdown)
                   if b['language'] == 'toon']
         self.assertEqual(len(blocks), 1)
-        decoded = _load_vendor_module('json_structure').parse_toon(blocks[0])
+        decoded = load_vendor_module('json_structure').parse_toon(blocks[0])
         self.assertEqual(decoded, payload)
         self.assertEqual(decoded['integrations'][0]['evidence'][0]['receipt']['checks']['frames']['status'], 'unknown')
         self.assertIn('旧SHAを含む', markdown)

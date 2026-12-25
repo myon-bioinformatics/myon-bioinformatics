@@ -30,9 +30,6 @@ sys.path[:0] = [str(ROOT / "tools"), str(ROOT)]
 import ci_status as ci
 import vendor_consumers
 
-
-from repo_cli import load_cli_args
-
 MAX_BYTES = 32_000_000
 BASE_URL = 'https://myon-bioinformatics.github.io/myon-bioinformatics'
 
@@ -252,8 +249,8 @@ def rich_markdown(manuscript, *, terminal=False, color=True, width=80, heading_i
     ```toon fences (its page blocks), with the vendored TOON codec. Nothing here draws or parses a block of its own."""
     from pswlib import render_market
 
-    markdown = load_cli_args().load_vendored("myon_bioinformatics_markdown", ROOT / "vendor/markdown.py")
-    toon = ci._load_vendor_module('json_structure')._toon()
+    markdown = ci.load_vendor_module("markdown")
+    toon = ci.load_vendor_module('json_structure')._toon()
     if terminal:
         fences = render_market.terminal_fence_renderers(markdown=markdown, toon=toon, color=color, width=width)
         return markdown.markdown_to_terminal(manuscript, color=color, width=width, fence_renderers=fences)
@@ -265,7 +262,7 @@ def publish_markdown(stage, source, ui, page, *, title, contents='目次', table
     """📝 One Markdown＋TOON manuscript (``source``) as the PSWB document ``stage/page`` beside its 📝 original, with its
     contents and every Markdown table and code block in its own sideways scroll box. ``beside`` (files next to the manuscript, such as the CLIs
     the page describes) are copied next to the page; ``bundle`` also zips them with the manuscript as 📦 an offline ZIP."""
-    markdown = load_cli_args().load_vendored("myon_bioinformatics_markdown", ROOT / "vendor/markdown.py")
+    markdown = ci.load_vendor_module("markdown")
     manuscript = source.read_text(encoding='utf-8')
     content = re.sub(                                        # ↔️ a wide table or code line scrolls in its own box, never the phone's page
         r'<(table|pre)>.*?</\1>',
@@ -534,11 +531,11 @@ def write_github_evidence(snapshot, stage, *, source_root, observe_details=False
 
 def read_integration_evidence(path):
     """Load the sole public producer-receipt original from the existing audit document."""
-    blocks = ci._load_vendor_module('markdown').extract_code_blocks(Path(path).read_text(encoding='utf-8'))
+    blocks = ci.load_vendor_module('markdown').extract_code_blocks(Path(path).read_text(encoding='utf-8'))
     originals = [b['code'] for b in blocks if b['info'] == 'toon integration-evidence']
     if len(originals) != 1:
         raise ValueError('expected one integration evidence TOON block')
-    document = ci._load_vendor_module('json_structure').parse_toon(originals[0])
+    document = ci.load_vendor_module('json_structure').parse_toon(originals[0])
     if (not isinstance(document, dict) or document.get('schema') != 'integration-evidence/1'
             or not isinstance(document.get('reports'), dict) or not document['reports']
             or any(not isinstance(rows, list) or not rows or any(not isinstance(row, dict) for row in rows)
@@ -665,7 +662,7 @@ def _build(out, *, repos, previous, previous_history, source_root, fleet,
                 try:
                     import base64
                     content = ci.ghi.request("GET", f"/repos/{ci.OWNER}/{ci.OWNER}/contents/vendor-catalog.toon?ref={parent['head_sha']}")
-                    catalog = ci._load_vendor_module('json_structure').parse_toon(base64.b64decode(content['content']))
+                    catalog = ci.load_vendor_module('json_structure').parse_toon(base64.b64decode(content['content']))
                     snapshot['catalog_observation'] = {'ref': parent['head_sha'], 'blob': content['sha'],
                                                        'tools': len(catalog['tools']), 'status': '取得済み',
                                                        'adoption': '親main版を取得。利用側の採用変更・再生成は別確認。'}
@@ -720,7 +717,7 @@ def _build(out, *, repos, previous, previous_history, source_root, fleet,
             # 🗜️ compaction.html: the pswb-page/1 data in site/ui (📜 its TOON original), drawn by PSWB (its 🧾 journal keeps the reader's records in the browser).
             compaction = source_root / 'site/ui/compaction.page.toon'
             if compaction.exists():
-                page = ci._load_vendor_module('json_structure').parse_toon(compaction.read_bytes())
+                page = ci.load_vendor_module('json_structure').parse_toon(compaction.read_bytes())
                 (stage / 'compaction.html').write_text(ui.page_document(page), encoding='utf-8')
             from scripts.unified_operations import SITE_PAGES, site_chrome
             for _, name in SITE_PAGES[1:]:                      # 🧰 one header, side and foot for the site (🏠 index.html has its own from dashboard_page)

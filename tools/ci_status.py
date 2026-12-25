@@ -20,15 +20,10 @@ import argparse, base64, datetime, functools, graphlib, importlib, json, math, o
 from html import escape
 from pathlib import Path; from urllib.parse import quote
 
-
-def _load_vendor_module(name):
-    """vendor/<name>.py, loaded once through the locked cli_args."""
-    from repo_cli import load_cli_args
-    return load_cli_args().load_vendored("ci_status_" + name, Path(__file__).resolve().parents[1] / "vendor" / (name + ".py"))
-
+from repo_cli import load_vendor_module
 
 try:
-    ghi = _load_vendor_module("gh_identity")
+    ghi = load_vendor_module("gh_identity")
 except FileNotFoundError:  # a sparse checkout without vendor/gh_identity.py
     ghi = None
 
@@ -380,7 +375,7 @@ def audit(repos=None, *, records_path=None, previous=None, ignored_checks=IGNORE
             errors.append(error)
     link_dependencies(records)
     # 📜 site/dependencies.toon: hand-written PR edges and planned tasks, read through the pinned json_structure.
-    config = (_load_vendor_module("json_structure").parse_toon(Path(dependency_path).read_bytes())
+    config = (load_vendor_module("json_structure").parse_toon(Path(dependency_path).read_bytes())
               if dependency_path and Path(dependency_path).is_file() else {})
     if not isinstance(config, dict):
         raise ValueError("dependency configuration must be an object")
@@ -686,7 +681,7 @@ def fleet_conventions():
     only, so its policy names the exact main-push jobs, never a schedule at another SHA.
     """
     path = Path(__file__).resolve().parents[1] / "docs/fleet-conventions.toon"
-    document = _load_vendor_module("json_structure").parse_toon(path.read_bytes())
+    document = load_vendor_module("json_structure").parse_toon(path.read_bytes())
     if not isinstance(document, dict) or document.get("schema") != "fleet-conventions/1":
         raise ValueError("expected fleet-conventions/1")
     return document
@@ -1533,9 +1528,9 @@ def observe_heartbeat(name, workflow_id, head_sha, *, trigger_facts, elapsed_sec
                       grace_seconds, event="push", occurrence_run_id=None):
     """Read one exact workflow only when its trigger is supported by the supplied facts."""
     from fleet_records import ci_heartbeat
-    evaluate_facts = _load_vendor_module("ontautology").evaluate_facts
-    compare_condition = _load_vendor_module("pythdragoras_conditions").compare_condition
-    acquire_required = _load_vendor_module("queryu").acquire_required
+    evaluate_facts = load_vendor_module("ontautology").evaluate_facts
+    compare_condition = load_vendor_module("pythdragoras_conditions").compare_condition
+    acquire_required = load_vendor_module("queryu").acquire_required
 
     name = repository(name)
     trigger = evaluate_facts(_HEARTBEAT_TRIGGER, trigger_facts)

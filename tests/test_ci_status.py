@@ -19,7 +19,7 @@ class IntegrationPerformanceTests(unittest.TestCase):
         report = {"sha": "a" * 40, "current": False, "receipt": receipt}
         rows = [{"repository": "Aoi", "head_sha": "b" * 40, "evidence": [report]}]
         data = {"schema": "integrated-operations/1", "integrations": rows}
-        md = ci._load_vendor_module("markdown")
+        md = ci.load_vendor_module("markdown")
         doc = audit_markdown(data, md.table)
         self.assertIn("性能比較（提供元報告）", doc)
         self.assertIn("未測定", doc)
@@ -27,7 +27,7 @@ class IntegrationPerformanceTests(unittest.TestCase):
         self.assertIn("nagoyaction", doc)
         blocks = [b["code"] for b in md.extract_code_blocks(doc) if b["language"] == "toon"]
         self.assertEqual(len(blocks), 1)
-        parsed = ci._load_vendor_module("json_structure").parse_toon(blocks[0])
+        parsed = ci.load_vendor_module("json_structure").parse_toon(blocks[0])
         self.assertEqual(parsed["integrations"], rows)
         self.assertIsNone(parsed["integrations"][0]["evidence"][0]["receipt"]["performance"]["lanes"][0]["estimated_energy_j"])
 

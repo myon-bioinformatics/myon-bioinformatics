@@ -1119,11 +1119,10 @@ def _repository_remote(repository, remotes=None):
 
 # --- Generic GitHub identity lookups are delegated to the vendored gh_identity
 # (vendor/gh_identity.py, pinned in vendor.lock.json). Vendor-specific policy stays here.
-GH_IDENTITY_PATH = Path(__file__).resolve().parents[1] / "vendor" / "gh_identity.py"
 def _gh_identity():
     """The vendored gh_identity, loaded once through the locked cli_args (stdlib only; works under python -S)."""
-    from repo_cli import load_cli_args
-    return load_cli_args().load_vendored("myon_bioinformatics_gh_identity", GH_IDENTITY_PATH)
+    from repo_cli import load_vendor_module
+    return load_vendor_module("gh_identity")
 
 
 def _ghi_call(function, *args, fetch, max_pages=100, timeout=300, **kwargs):
