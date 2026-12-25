@@ -1,7 +1,8 @@
 name: Sentinel observation
 description: >-
-  Fetch Err-o-RoadRunner's sentinel and its gate providers from main, or a caller's pinned gate and judge (stage fetch), then gate the observation the caller's
-  wrapped command left behind on its declared propositions and keep it as an artifact (stage gate).
+  Fetch Err-o-RoadRunner's sentinel and its gate providers from main (stage fetch; a caller may pin the gate or bring
+  its own judge), then gate the observation the caller's wrapped command left behind on its declared propositions and
+  keep it as an artifact (stage gate).
 inputs:
   stage:
     description: "'fetch' before the wrapped command, 'gate' after it."
@@ -21,9 +22,11 @@ inputs:
   nagoyaction-ref:
     description: "Fetch stage: NagoyAction revision, for a caller that pins its gate (main otherwise)."
     default: main
-  pythdragoras-ref:
-    description: "Fetch stage: PythDRagoras revision, for a caller that pins its condition judge (main otherwise)."
-    default: main
+  pythdragoras-path:
+    description: >-
+      A PythDRagoras checkout the caller already staged (with pythlib/conditions.py): the fetch stage skips its own
+      and the gate stage judges with that one. Empty: fetched from main into path.
+    default: ""
 runs:
   using: composite
   steps:
@@ -67,11 +70,11 @@ runs:
           /onto.py
         sparse-checkout-cone-mode: false
     - name: Fetch the condition judge (PythDRagoras)
-      if: inputs.stage == 'fetch'
+      if: inputs.stage == 'fetch' && inputs.pythdragoras-path == ''
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         repository: myon-bioinformatics/PythDRagoras
-        ref: ${{ inputs.pythdragoras-ref }}
+        ref: main
         path: ${{ inputs.path }}/pythdragoras
         persist-credentials: false
         sparse-checkout: |
@@ -94,6 +97,7 @@ runs:
       shell: bash
       env:
         SENTINEL_DEPS: ${{ inputs.path }}
+        SENTINEL_PYTH: ${{ inputs.pythdragoras-path || format('{0}/pythdragoras', inputs.path) }}
         SENTINEL_OBSERVATION: ${{ inputs.observation }}
         SENTINEL_SCOPE: ${{ inputs.scope }}
       run: >-
@@ -101,7 +105,7 @@ runs:
         --observation "run=$SENTINEL_OBSERVATION/sentinel-facts.json"
         --scope "$SENTINEL_SCOPE"
         --onto-source "$SENTINEL_DEPS/onto/onto.py"
-        --pyth-source "$SENTINEL_DEPS/pythdragoras/pythlib/conditions.py"
+        --pyth-source "$SENTINEL_PYTH/pythlib/conditions.py"
         --saka-source "$SENTINEL_DEPS/sakanalytics/sakalib/metrics.py"
         --report "$SENTINEL_OBSERVATION/role-report.json"
     # The observation stays even when the gate fails; the caller's collector patterns do not match this name.
