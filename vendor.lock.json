@@ -58,16 +58,16 @@
     {
       "repository": "myon-bioinformatics/QueRyu",
       "ref": "main",
-      "commit": "2b0c1a2cae77ed553d4b03463b1b408b928bd542",
+      "commit": "f18ee08473ddc3e8f02a63467bd39cd0174df270",
       "source": "queryu.py",
       "destination": "vendor/queryu.py",
-      "blob_sha": "f2d14cf0237e1ee85a762fddef5dec10b705f3ad",
-      "sha256": "71c835bac6e8f5fbc1767c59cdcd9e0b36a384de837d0ddeba4615ae327f1a8a"
+      "blob_sha": "d8d7ef1267f1164142a6c97911a4755832b9dadf",
+      "sha256": "e58edab82b97a6adc5b48e1ba3802128d4839693088ab7882a997747c77f6bdf"
     },
     {
       "repository": "myon-bioinformatics/QueRyu",
       "ref": "main",
-      "commit": "2b0c1a2cae77ed553d4b03463b1b408b928bd542",
+      "commit": "f18ee08473ddc3e8f02a63467bd39cd0174df270",
       "source": "LICENSE",
       "destination": "vendor/QueRyu-LICENSE",
       "blob_sha": "4ec4989b801bf1a3df6184d21f79e6e7ed5931f6",
@@ -247,16 +247,16 @@
     {
       "repository": "myon-bioinformatics/DRAgoWing",
       "ref": "main",
-      "commit": "010033fcab38f89cfb25741e2ce0161564eea037",
+      "commit": "f0c0762f8474ad4bd908528dbd72c199e9df367d",
       "source": "dragolib/static_svg.py",
       "destination": "vendor/static_svg.py",
-      "blob_sha": "f266000582253dcb251b82f20039e98ccfe699b0",
-      "sha256": "a54a4356f78dd2ea0bbbcf8ac07e54975e721d958526c7ec9bce622571573e82"
+      "blob_sha": "7b2aebe258ecb1b81779f15d7f885d8f1f474192",
+      "sha256": "5daae39bc695949158b478fd058344e69b6b07355f6e2660534c71269f860a6f"
     },
     {
       "repository": "myon-bioinformatics/DRAgoWing",
       "ref": "main",
-      "commit": "bf94e12d67bb5c53d21285b0cee531e462d0f2f0",
+      "commit": "f0c0762f8474ad4bd908528dbd72c199e9df367d",
       "source": "LICENSE",
       "destination": "vendor/DRAgoWing-LICENSE",
       "blob_sha": "4ec4989b801bf1a3df6184d21f79e6e7ed5931f6",

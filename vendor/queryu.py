@@ -466,7 +466,7 @@ def _years(spec: str) -> list[int]:
 
 # どの key が「年・月」かは取得元ごとに違うので、呼び出し側が正規表現（名前付きの year・month）で渡す。
 # 渡さなければ、どのページも未来の月として分けない。
-DEFAULT_FROZEN = Path(__file__).with_name("frozen_seasons.json")
+DEFAULT_FROZEN = Path(__file__).with_name("frozen_seasons.toon")
 
 
 def parse_today(value: str | None) -> dt.date:
@@ -483,10 +483,10 @@ def load_frozen(path: Path) -> set[int]:
     path = Path(path)
     if not path.exists():
         return set()
-    data = json.loads(path.read_text(encoding="utf-8"))
+    data = read_json_or_toon(path.read_text(encoding="utf-8"))
     seasons = data.get("seasons") if isinstance(data, dict) else None
     if not isinstance(seasons, list):
-        raise ValueError('凍結リストは {"seasons": [年, ...]}（年は 1900〜2100 の整数）')
+        raise ValueError('凍結リストは seasons[N]: 年,...（TOON）か {"seasons": [年, ...]}（JSON）。年は 1900〜2100 の整数')
     validate_frozen(seasons)
     return set(seasons)
 
@@ -502,7 +502,8 @@ def save_frozen(path: Path, seasons: set[int]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = {"seasons": sorted(seasons)}
     temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    fmt = "toon" if path.suffix == ".toon" else "json"  # 📜 the bundled list is TOON; a .json path keeps JSON
+    temporary.write_text(dump_json_or_toon(payload, fmt, indent=2) + "\n", encoding="utf-8")
     temporary.replace(path)
 
 
@@ -1490,7 +1491,7 @@ def main(argv=None) -> int:
     ap.add_argument("--month-key", default=None,
                     help="月のページの key。YYYY_MM のような見本（引用符なしで書ける）か、名前付きの year・month を持つ正規表現。"
                          "省略時は未来の月を分けない")
-    ap.add_argument("--frozen", type=Path, default=None, help="手動の凍結リスト JSON。省略時は queryu.py と同じ場所の frozen_seasons.json")
+    ap.add_argument("--frozen", type=Path, default=None, help="📜 手動の凍結リスト（TOON か JSON）。省略時は queryu.py と同じ場所の frozen_seasons.toon")
     ap.add_argument("--freeze", action="append", default=[], type=int, help="この年を凍結リストに足す。--plan では書き出さない")
     ap.add_argument("--plan", action="store_true", help="取得せず、キャッシュ済み・条件付きGET・新規の件数と待ち時間の見積もりを出す")
     args = ap.parse_args(argv)

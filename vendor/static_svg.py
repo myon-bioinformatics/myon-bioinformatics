@@ -443,7 +443,7 @@ def _svg(fig: Figure, width=None, height=None, *, id_prefix='') -> str:
     size = spec.get('font', {}).get('size', svg.size)
     across = show_legend and spec.get('orientation') == 'h'
     if show_legend and 'x' not in spec and not across:  # plotly's default legend sits right of the plot and pushes the margin
-        m['r'] += max(_text_width(t['name'], size) for t in legend) + 40
+        m['r'] += _legend_right_margin(legend, size)
     if any(t['type'] == 'heatmap' and t.get('showscale', True) for t in fig.data):
         m['r'] += 64  # colour bar
     for t in fig.data:  # automargin: long category labels on the left
@@ -453,7 +453,7 @@ def _svg(fig: Figure, width=None, height=None, *, id_prefix='') -> str:
                       + [str(v) for v in lay[ref].get('ticktext', [])])   # rows named by ticktext over numeric positions
             m['l'] = max(m['l'], max((_text_width(v, svg.size) for v in labels), default=0) + 40)
     if across and spec.get('y', -0.1) < 0:  # a horizontal legend under the plot: its rows get their own room at the bottom
-        m['b'] += len(_legend_rows(legend, w - m['l'] - m['r'], size)) * max(20.0, size * 1.6) + 8
+        m['b'] += _legend_bottom_margin(legend, w - m['l'] - m['r'], size)
     box = (m['l'], m['t'], w - m['l'] - m['r'], h - m['t'] - m['b'])
     title = lay.get('title', {}) if isinstance(lay.get('title'), dict) else {'text': lay.get('title', '')}
     if title.get('text'):
@@ -478,6 +478,18 @@ def _svg(fig: Figure, width=None, height=None, *, id_prefix='') -> str:
     return svg.done(lay.get('paper_bgcolor', 'white'))
 
 
+def _legend_row_height(size: float) -> float:
+    return max(20.0, size * 1.6)
+
+
+def _legend_right_margin(items: list, size: float) -> float:
+    return max(_text_width(t['name'], size) for t in items) + 40
+
+
+def _legend_bottom_margin(items: list, width: float, size: float) -> float:
+    return len(_legend_rows(items, width, size)) * _legend_row_height(size) + 8
+
+
 def _legend_rows(items: list, width: float, size: float) -> list:
     """A horizontal legend's entries as rows of (x offset, trace), wrapped at the plot's width, in the given order."""
     rows, x = [[]], 0.0
@@ -494,7 +506,7 @@ def _legend_rows(items: list, width: float, size: float) -> list:
 def _legend(svg: _Svg, fig: Figure, items: list, box, w: int, m: dict, size: float, theme: dict) -> None:
     spec = fig.layout.get('legend', {})
     x0, y0, pw, ph = box
-    row = max(20.0, size * 1.6)
+    row = _legend_row_height(size)
     if spec.get('orientation') == 'h':  # entries side by side from the plot's left, as Plotly lays a horizontal legend
         rows = _legend_rows(items, pw, size)
         lx = x0 + spec.get('x', 0) * pw
@@ -834,6 +846,11 @@ def _slot(cats: list, axis: _Axis) -> float:
     return abs(axis.pos(nums[0] + step) - axis.pos(nums[0])) if nums else 1.0
 
 
+def _scatter_text_rise(marker_size, font_size: float) -> float:
+    """Distance from marker or text point to the text baseline centre (px)."""
+    return max(12, marker_size / 1.6 + 1 + .6 * font_size) if type(marker_size) in (int, float) else 12
+
+
 def _scatter(svg: _Svg, t: dict, index: int, ax: _Axis, ay: _Axis, theme: dict, *, line_clip=None) -> None:
     ys = list(t.get('y', []))
     xs = list(t.get('x', range(len(ys))))
@@ -896,7 +913,7 @@ def _scatter(svg: _Svg, t: dict, index: int, ax: _Axis, ay: _Axis, theme: dict, 
         # default, the text clears it as plotly's does (its radius / .8 + 1, plus .6 em)
         font = t.get('textfont', {})
         size = t.get('marker', {}).get('size', 6) if 'markers' in mode else 0
-        rise = max(12, size / 1.6 + 1 + .6 * font.get('size', 12)) if type(size) in (int, float) else 12
+        rise = _scatter_text_rise(size, font.get('size', svg.size))
         shadow = font.get('shadow', 'none')
         halo = re.search(r'#[0-9a-fA-F]{3,6}\b|rgba?\([^)]*\)', shadow)
         reach = [max(math.hypot(float(x), float(y)), float(b or 0) / 2)
