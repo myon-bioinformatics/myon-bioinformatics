@@ -522,6 +522,11 @@ def test_fleet_check_imports_follows_the_repository_and_names_third_party_import
     assert "'requests'" in str(caught.value) and "'far'" not in str(caught.value)
     found = fleet_check.check_imports(tmp_path, "uses_far.py", allow=("requests",), paths=("core",))
     assert found["modules"] == ["core/far.py", "uses_far.py"]
+    (tmp_path / "conftest.py").write_text("import pytest\n", encoding="utf-8")
+    with pytest.raises(AssertionError, match="'far'.*'requests'"):          # every root script but conftest.py
+        fleet_check.check_imports(tmp_path, "*.py")
+    found = fleet_check.check_imports(tmp_path, "*.py", allow=("far", "requests"))
+    assert "conftest.py" not in found["modules"] and {"app.py", "uses_far.py", "late.py"} <= set(found["modules"])
 
 
 @pytest.mark.parametrize("guard, excluded", [
