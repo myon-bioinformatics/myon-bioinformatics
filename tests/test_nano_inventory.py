@@ -9,8 +9,8 @@ ROOT = Path(__file__).resolve().parents[1]
 class NanoInventoryTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from tools.nano_export import _toon
-        cls.catalog = _toon().parse_toon((ROOT / "docs/stdlib-shrink-queue.toon").read_bytes())
+        from tools.repo_cli import load_json_structure
+        cls.catalog = load_json_structure().parse_toon((ROOT / "docs/stdlib-shrink-queue.toon").read_bytes())
         cls.snapshot = cls.catalog["current_snapshot"]
 
     def test_nano_acceptance_covers_the_registered_fleet(self):

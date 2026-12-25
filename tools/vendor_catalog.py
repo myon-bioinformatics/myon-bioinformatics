@@ -5,25 +5,20 @@ import argparse, copy, json, keyword, re, sys
 from pathlib import Path
 
 import vendor_sync
+from repo_cli import load_json_structure  # 📜 the catalog original is TOON, read and written only through it
 
 SCHEMA = "vendor-catalog/1"
 
 
-def _toon():
-    """📜 The catalog original is TOON, read and written only by the parent's vendored Ironmate json_structure."""
-    from repo_cli import load_json_structure
-    return load_json_structure()
-
-
 def load(source):
     """The catalog value from its TOON original: a path, or the document's bytes (e.g. read at a Git revision)."""
-    return _toon().parse_toon(source if isinstance(source, bytes) else Path(source).read_bytes())
+    return load_json_structure().parse_toon(source if isinstance(source, bytes) else Path(source).read_bytes())
 
 
 def dumps(catalog) -> str:
     """A valid catalog, as written, in its TOON original; load(dumps(c)) == c and dumps(load(text)) == text."""
     validate(catalog)
-    return _toon().dump_toon(catalog)
+    return load_json_structure().dump_toon(catalog)
 
 
 def normalized_module_name(repo_name: str) -> str:

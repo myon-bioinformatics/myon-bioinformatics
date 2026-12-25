@@ -10,6 +10,8 @@ from __future__ import annotations
 import argparse, hashlib, json, math, os, re, shutil, subprocess, sys, tempfile, tomllib
 from pathlib import Path
 
+from repo_cli import load_json_structure  # 📜 the survey's TOON original, read by the parent's pinned Ironmate json_structure
+
 INVENTORY = Path(__file__).resolve().parents[1] / "docs/stdlib-shrink-queue.toon"
 REPOSITORY = "myon-bioinformatics/Aoi"
 LIMIT = 2 * 1024 * 1024
@@ -24,22 +26,13 @@ def _read(path):
     return data
 
 
-def _toon():
-    """📜 The survey's TOON original is read by the parent's pinned Ironmate json_structure."""
-    tools = str(Path(__file__).resolve().parent)
-    if tools not in sys.path:
-        sys.path.insert(0, tools)
-    from repo_cli import load_json_structure
-    return load_json_structure()
-
-
 def _blob(data):
     return hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()
 
 
 def _inputs(source, inventory):
     catalog = _read(inventory)
-    snapshot = _toon().parse_toon(catalog)["current_snapshot"]
+    snapshot = load_json_structure().parse_toon(catalog)["current_snapshot"]
     if snapshot["schema"] != "nano-screening/1":
         raise ValueError("unsupported inventory snapshot")
     entries = [r for r in snapshot["repositories"] if r["repository"] == REPOSITORY]
