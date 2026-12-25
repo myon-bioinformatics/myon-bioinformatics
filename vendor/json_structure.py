@@ -1,5 +1,5 @@
 """Strict JSON values, streaming JSON Lines and TOON originals for document and data readers."""
-import importlib.util, json, math, re, sys
+import contextlib, importlib.util, json, math, re, sys
 from pathlib import Path
 
 __all__ = ["dump_toon", "fix_toon", "iter_jsonl", "parse_json", "parse_json_or_toon", "parse_toon"]
@@ -30,16 +30,54 @@ def _number_token(token):
     return (token,)
 
 
-def _check_strings(value):
-    if isinstance(value, str):
-        value.encode("utf-8")
-    elif isinstance(value, dict):
+def _numbers(preserve_numbers):
+    """The number hooks both readers share: Python integers and finite floats, or each number as (token,)."""
+    if preserve_numbers:
+        return {"parse_int": _number_token, "parse_float": _number_token}
+    return {"parse_int": int, "parse_float": _finite_float}
+
+
+def _text(source, kind, *mode):
+    """One document as text: str, or UTF-8 bytes; a reader's number mode (passed through, even None) must be a boolean."""
+    if not isinstance(source, (str, bytes)) or any(type(flag) is not bool for flag in mode):
+        raise ValueError(f"expected {kind} text or UTF-8 bytes" + (" and a boolean number mode" if mode else ""))
+    return source.decode("utf-8") if isinstance(source, bytes) else source
+
+
+@contextlib.contextmanager
+def _limits(kind):
+    """Lone surrogates and nesting deeper than the walkers go are ValueError, named for the format."""
+    try:
+        yield
+    except UnicodeEncodeError as exc:
+        raise ValueError(f"unpaired surrogate in {kind} string") from exc
+    except RecursionError as exc:
+        raise ValueError(f"{kind} nesting limit exceeded") from exc
+
+
+def _check_model(value, *, tokens=False, depth=0):
+    """The JSON data model only (numbers as (token,) too when tokens): what is written reads back as the same value.
+
+    Strings and keys must encode as UTF-8 (no lone surrogates); nesting deeper than 1000 is a RecursionError.
+    """
+    if depth > 1000:
+        raise RecursionError
+    if type(value) is dict:
         for key, item in value.items():
+            if type(key) is not str:
+                raise ValueError("TOON object keys must be strings")
             key.encode("utf-8")
-            _check_strings(item)
-    elif isinstance(value, list):
+            _check_model(item, tokens=tokens, depth=depth + 1)
+    elif type(value) is list:
         for item in value:
-            _check_strings(item)
+            _check_model(item, tokens=tokens, depth=depth + 1)
+    elif type(value) is str:
+        value.encode("utf-8")
+    elif type(value) is float:
+        if not math.isfinite(value):
+            raise ValueError("non-finite TOON number")
+    elif value is not None and type(value) not in (bool, int) and not (tokens and type(value) is tuple):
+        raise ValueError(f"not a JSON value: {type(value).__name__}")
 
 
 def parse_json(source, *, preserve_numbers=False):
@@ -48,20 +86,12 @@ def parse_json(source, *, preserve_numbers=False):
     For lossless interchange, preserve_numbers returns each number as (token,).
     Callers own input size limits, accepted root types and domain validation.
     """
-    if not isinstance(source, (str, bytes)) or type(preserve_numbers) is not bool:
-        raise ValueError("expected JSON text or UTF-8 bytes and a boolean number mode")
-    text = source.decode("utf-8") if isinstance(source, bytes) else source
-    try:
-        value = json.loads(text, object_pairs_hook=_unique, parse_constant=_nonfinite,
-                           parse_int=_number_token if preserve_numbers else int,
-                           parse_float=_number_token if preserve_numbers else _finite_float)
+    text = _text(source, "JSON", preserve_numbers)
+    with _limits("JSON"):
+        value = json.loads(text, object_pairs_hook=_unique, parse_constant=_nonfinite, **_numbers(preserve_numbers))
         # The stdlib accepts lone surrogates in both escaped and literal strings.
-        _check_strings(value)
-        return value
-    except UnicodeEncodeError as exc:
-        raise ValueError("unpaired surrogate in JSON string") from exc
-    except RecursionError as exc:
-        raise ValueError("JSON nesting limit exceeded") from exc
+        _check_model(value, tokens=preserve_numbers)
+    return value
 
 
 def iter_jsonl(lines, *, skip_blank=False, preserve_numbers=False):
@@ -144,54 +174,17 @@ def _toon():
     return module
 
 
-def _check_model(value, depth=0):
-    """The JSON data model only: what dump_toon writes is what parse_toon reads back."""
-    if depth > 1000:
-        raise ValueError("TOON nesting limit exceeded")
-    if type(value) is dict:
-        for key, item in value.items():
-            if type(key) is not str:
-                raise ValueError("TOON object keys must be strings")
-            key.encode("utf-8")
-            _check_model(item, depth + 1)
-    elif type(value) is list:
-        for item in value:
-            _check_model(item, depth + 1)
-    elif type(value) is str:
-        value.encode("utf-8")
-    elif type(value) is float:
-        if not math.isfinite(value):
-            raise ValueError("non-finite TOON number")
-    elif value is not None and type(value) not in (bool, int):
-        raise ValueError(f"not a JSON value: {type(value).__name__}")
-
-
 def parse_toon(source, *, preserve_numbers=False):
     """Read one UTF-8 TOON document (strict: declared lengths, unique keys, even indentation).
 
     Numbers follow parse_json: Python integers and finite floats, or each number as (token,) with preserve_numbers.
     Errors are ValueError and name the line. Callers own size limits and schemas, as with parse_json.
     """
-    if not isinstance(source, (str, bytes)) or type(preserve_numbers) is not bool:
-        raise ValueError("expected TOON text or UTF-8 bytes and a boolean number mode")
-    text = source.decode("utf-8") if isinstance(source, bytes) else source
-    try:
-        value = _toon().loads(text, strict=True, parse_int=_number_token if preserve_numbers else int,
-                              parse_float=_number_token if preserve_numbers else _finite_float)
-        if not preserve_numbers:
-            _check_model(value)
-        else:
-            _check_strings(value)
-        return value
-    except UnicodeEncodeError as exc:
-        raise ValueError("unpaired surrogate in TOON string") from exc
-    except RecursionError as exc:
-        raise ValueError("TOON nesting limit exceeded") from exc
-
-
-def _toon_root_array(text):
-    # 📜 A TOON root array opens with its declared length, e.g. "[3]: a,b,c" or "[2]{id,name}:", never a JSON value.
-    return re.match(r"\[\d+[\t|]?\](\{[^}\n]*\})?:", text) is not None
+    text = _text(source, "TOON", preserve_numbers)
+    with _limits("TOON"):
+        value = _toon().loads(text, strict=True, **_numbers(preserve_numbers))
+        _check_model(value, tokens=preserve_numbers)
+    return value
 
 
 def parse_json_or_toon(source, *, preserve_numbers=False):
@@ -200,39 +193,78 @@ def parse_json_or_toon(source, *, preserve_numbers=False):
     A document that opens with { is JSON only, and one that opens with a declared length ([3]: ...) is TOON only;
     anything else is read as JSON first and as TOON when it is not JSON. Errors are ValueError, as in the two readers.
     """
-    if not isinstance(source, (str, bytes)) or type(preserve_numbers) is not bool:
-        raise ValueError("expected JSON or TOON text or UTF-8 bytes and a boolean number mode")
-    text = source.decode("utf-8") if isinstance(source, bytes) else source
-    text = text.removeprefix("\ufeff")
+    text = _text(source, "JSON or TOON", preserve_numbers).removeprefix("\ufeff")
     stripped = text.lstrip(" \t\r\n")
-    if stripped.startswith("{") or (stripped.startswith("[") and not _toon_root_array(stripped)):
-        return parse_json(text, preserve_numbers=preserve_numbers)
-    if _toon_root_array(stripped):
+    # 📜 A TOON root array opens with its declared length, e.g. "[3]: a,b,c" or "[2]{id,name}:", never a JSON value.
+    if re.match(r"\[\d+[\t|]?\](\{[^}\n]*\})?:", stripped):
         return parse_toon(text, preserve_numbers=preserve_numbers)
+    if stripped.startswith(("{", "[")):
+        return parse_json(text, preserve_numbers=preserve_numbers)
     try:
         return parse_json(text, preserve_numbers=preserve_numbers)
     except ValueError:
         return parse_toon(text, preserve_numbers=preserve_numbers)
 
 
-def dump_toon(value, *, delimiter=","):
+def dump_toon(value, *, delimiter=",", list_over=None):
     """Write one JSON value as a TOON document, refusing anything that would not read back as the same value.
 
     delimiter ("," "\\t" or "|") separates array items and table cells; a tab is the most compact for tables of
     numbers and plain words, and the reader takes any of them from the document's own headers.
+    list_over (characters, default None = the codec's own forms, byte for byte) writes an inline array or a table
+    whose header or row line would be longer than that as a list instead: one "- " item per line, so long text
+    stays readable and diffs line by line (0 lists every non-empty array and table).
     """
     if delimiter not in (",", "\t", "|"):
         raise ValueError("TOON delimiter must be a comma, a tab or a pipe")
-    try:
+    if list_over is not None and (type(list_over) is not int or list_over < 0):
+        raise ValueError("list_over must be None or a character count of 0 or more")
+    with _limits("TOON"):
         _check_model(value)
-        text = _toon().dumps(value, delimiter=delimiter)
+        if list_over is None:
+            text = _toon().dumps(value, delimiter=delimiter)
+        else:
+            encoder = _list_form_encoder()(2, delimiter)
+            encoder.limit = list_over
+            encoder.root(value)
+            text = "\n".join(encoder.lines)
         if parse_toon(text) != value:
             raise ValueError("value does not round-trip through TOON")
-    except UnicodeEncodeError as exc:
-        raise ValueError("unpaired surrogate in TOON string") from exc
-    except RecursionError as exc:
-        raise ValueError("TOON nesting limit exceeded") from exc
     return text if text.endswith("\n") or not text else text + "\n"
+
+
+def _list_form_encoder():
+    """The pinned codec's encoder, with inline arrays and tables over ``limit`` characters a line written as lists.
+
+    Both forms are the codec's own (§9.2 list items, plain object fields), so the pinned decoder reads them back.
+    """
+    base = sys.modules[_toon().__name__ + "._encoder"]
+
+    class ListForm(base._Encoder):
+        def _over(self, start):
+            if any(len(line) > self.limit for line in self.lines[start:]):
+                del self.lines[start:]
+                return True
+            return False
+
+        def array(self, prefix, array, depth, *, tabular):
+            start = len(self.lines)
+            super().array(prefix, array, depth, tabular=tabular)
+            compact = all(map(base._is_primitive, array)) or (tabular and base._shape(array) is not None)
+            if compact and self._over(start):
+                self.emit(depth, f"{prefix}[{len(array)}{self.symbol}]:")
+                for element in array:
+                    self.item(element, depth + 1)
+
+        def keyed(self, key, obj, shape, depth):
+            start = len(self.lines)
+            super().keyed(key, obj, shape, depth)
+            if self._over(start):
+                if key:
+                    self.emit(depth, key + ":")
+                self.fields(obj, depth + 1 if key else depth)
+
+    return ListForm
 
 
 def fix_toon(source):
@@ -245,10 +277,7 @@ def fix_toon(source):
     full-width colon on an object line that has no other colon (name：Ada → name: Ada).
     Anything else (cell counts, indentation, duplicate keys) stays an error. The result reads with parse_toon.
     """
-    if not isinstance(source, (str, bytes)):
-        raise ValueError("expected TOON text or UTF-8 bytes")
-    text = source.decode("utf-8") if isinstance(source, bytes) else source
-    lines, notes = text.split("\n"), []
+    lines, notes = _text(source, "TOON").split("\n"), []
     for _ in range(len(lines) + 8):
         try:
             parse_toon("\n".join(lines))
@@ -306,6 +335,8 @@ def main(argv=None):
     parser.add_argument("source", help="input file or - for stdin")
     parser.add_argument("--delimiter", choices=("comma", "tab", "pipe"), default="comma",
                         help="from-json: item and table-cell separator (default: %(default)s)")
+    parser.add_argument("--list-over", type=int, metavar="CHARS",
+                        help="from-json: write an inline array or table with a line longer than CHARS as a list, one item per line")
     parser.add_argument("--fix", action="store_true",
                         help="check: 🔧 write the repaired TOON (one-meaning slips only) and list each change on stderr")
     parser.add_argument("--keep-numbers", action="store_true",
@@ -322,43 +353,38 @@ def main(argv=None):
                 raw = stream.read(MAX_JSON_BYTES + 1)
         if len(raw) > MAX_JSON_BYTES:
             raise ValueError("input size limit exceeded")
+        if args.list_over is not None and args.mode != "from-json":
+            raise ValueError("--list-over applies to from-json only")
+        if args.fix and args.mode != "check":
+            raise ValueError("--fix applies to check only")
+        if args.mode == "from-json":
+            return dump_toon(parse_json(raw), delimiter={"comma": ",", "tab": "\t", "pipe": "|"}[args.delimiter],
+                             list_over=args.list_over)
         if args.fix:
-            if args.mode != "check":
-                raise ValueError("--fix applies to check only")
             fixed, notes = fix_toon(raw)
             # A JSON-looking original must still pass the mixed reader's strict
             # JSON-only boundary; the TOON parser alone can accept it as text.
             parse_json_or_toon(fixed)
-            for note in notes:
-                print("🔧 " + note, file=sys.stderr)
-            result = fixed if fixed.endswith("\n") else fixed + "\n"
-        elif args.mode == "from-json":
-            result = dump_toon(parse_json(raw), delimiter={"comma": ",", "tab": "\t", "pipe": "|"}[args.delimiter])
-        else:
-            try:
-                value = parse_json_or_toon(raw, preserve_numbers=args.keep_numbers and args.mode == "to-json")
-            except ValueError as exc:
-                try:
-                    fixed, _notes = fix_toon(raw)
-                    if fixed == raw.decode("utf-8"):
-                        raise exc
-                    parse_json_or_toon(fixed)
-                except ValueError:
-                    raise exc from None
+            _notes(notes)
+            return fixed if fixed.endswith("\n") else fixed + "\n"
+        try:
+            value = parse_json_or_toon(raw, preserve_numbers=args.keep_numbers and args.mode == "to-json")
+        except ValueError as exc:
+            if _repairs(raw):
                 raise ValueError(f"{exc} (🔧 check --fix can repair it)") from None
-            if args.mode == "check":
-                try:
-                    notes = fix_toon(raw)[1]
-                except ValueError:  # valid JSON that is not TOON has no TOON look-alikes to point at
-                    notes = ()
-                for note in notes:
-                    print("🔧 " + note, file=sys.stderr)
-            if args.mode == "to-json":
-                result = _json_text(value) + "\n"
-            else:
-                kind = type(value).__name__.replace("dict", "object").replace("list", "array")
-                size = len(value) if isinstance(value, (dict, list)) else 1
-                result = json.dumps({"ok": True, "root": kind, "items": size}, ensure_ascii=False) + "\n"
+            raise
+        if args.mode == "to-json":
+            return _json_text(value) + "\n"
+        try:
+            _notes(fix_toon(raw)[1])
+        except ValueError:  # valid JSON that is not TOON has no TOON look-alikes to point at
+            pass
+        kind = type(value).__name__.replace("dict", "object").replace("list", "array")
+        size = len(value) if isinstance(value, (dict, list)) else 1
+        return json.dumps({"ok": True, "root": kind, "items": size}, ensure_ascii=False) + "\n"
+
+    def write():
+        result = work()
         data = result.encode("utf-8")
         if len(data) > MAX_JSON_BYTES:
             raise ValueError("output size limit exceeded")
@@ -369,7 +395,24 @@ def main(argv=None):
                 stream.write(data)
         return 0
 
-    return guard("ironmate.py toon", work, json_mode=args.json)
+    return guard("ironmate.py toon", write, json_mode=args.json)
+
+
+def _notes(notes):
+    for note in notes:
+        print("🔧 " + note, file=sys.stderr)
+
+
+def _repairs(raw):
+    """Whether fix_toon changes a document that does not read into one that does (the CLI's 🔧 hint)."""
+    try:
+        fixed = fix_toon(raw)[0]
+        if fixed == raw.decode("utf-8"):
+            return False
+        parse_json_or_toon(fixed)
+        return True
+    except ValueError:
+        return False
 
 
 def _json_text(value):
