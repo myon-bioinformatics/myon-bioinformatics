@@ -238,7 +238,7 @@ class PublicationTests(unittest.TestCase):
             self.assertNotIn('Repository Observatory', html)
             import zipfile
             with zipfile.ZipFile(out/'pages-source.zip') as archive:
-                self.assertEqual(archive.read('site/ui/compaction.page.json'), (build.ROOT/'site/ui/compaction.page.json').read_bytes())
+                self.assertEqual(archive.read('site/ui/compaction.page.toon'), (build.ROOT/'site/ui/compaction.page.toon').read_bytes())
                 self.assertFalse(any(name.startswith('site/component-ops/') for name in archive.namelist()))
                 self.assertEqual(archive.read('site/' + source.name), source.read_bytes())
             compaction = (out/'compaction.html').read_text()                                   # 🗜️ drawn from the page data by PSWB
@@ -602,7 +602,7 @@ class DevelopmentTasksPublicationTests(unittest.TestCase):
     def test_public_snapshot_included_in_workspace_and_schema_valid(self):
         from scripts.unified_operations import load_development_tasks
         import pathlib
-        path = pathlib.Path(__file__).resolve().parents[1] / 'site/ui/development-tasks.json'
+        path = pathlib.Path(__file__).resolve().parents[1] / 'site/ui/development-tasks.toon'
         value = load_development_tasks(path)
         self.assertEqual(value['schema'], 'development-tasks/1')
         self.assertEqual((value['capacity']['active'], value['capacity']['limit']), (12, 15))
@@ -611,23 +611,23 @@ class DevelopmentTasksPublicationTests(unittest.TestCase):
     def test_public_snapshot_fails_closed_on_invalid_status_and_url(self):
         from scripts.unified_operations import load_development_tasks
         import pathlib
-        path = pathlib.Path(__file__).resolve().parents[1] / 'site/ui/development-tasks.json'
+        path = pathlib.Path(__file__).resolve().parents[1] / 'site/ui/development-tasks.toon'
         data = load_development_tasks(path)
         with tempfile.TemporaryDirectory() as tmp:
-            output = pathlib.Path(tmp) / 'tasks.json'
+            output = pathlib.Path(tmp) / 'tasks.toon'
             for corrupt in ('state', 'url'):
                 sample = copy.deepcopy(data)
                 if corrupt == 'state':
                     sample['tasks'][0]['state'] = '未確認'
                 else:
                     sample['pr_tracking'][0]['url'] = 'https://example.com/private'
-                output.write_text(json.dumps(sample, ensure_ascii=False), encoding='utf-8')
+                output.write_text(ci._load_vendor_module('json_structure').dump_toon(sample), encoding='utf-8')
                 with self.assertRaises(ValueError):
                     load_development_tasks(output)
 
     def test_development_task_tab_and_safe_escaping(self):
         from scripts.unified_operations import load_development_tasks, _tasks_view
-        tasks = load_development_tasks(Path(__file__).resolve().parents[1] / 'site/ui/development-tasks.json')
+        tasks = load_development_tasks(Path(__file__).resolve().parents[1] / 'site/ui/development-tasks.toon')
         tasks['tasks'][0]['title'] = tasks['tasks'][0]['summary'] = '</p><script>alert(1)</script>'
         html = _tasks_view(ci._load_pysaiyanweboo(), {'development_tasks': tasks, 'records': []})
         self.assertNotIn('<script>alert', html)

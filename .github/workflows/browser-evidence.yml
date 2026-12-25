@@ -10,7 +10,7 @@ on:
       - scripts/build_audit_pages.py
       - tools/ci_status.py
       - tools/format-lab/**
-      - site/ui/compaction.page.json
+      - site/ui/compaction.page.toon
       - site/nano-environment-benchmarks.md
       - tests/test_audit_pages.py
       - tests/test_format_lab_pptx.py

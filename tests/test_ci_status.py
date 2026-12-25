@@ -841,7 +841,7 @@ class ProviderMainVerificationTests(unittest.TestCase):
         jobs = {"complete": True, "run_id": 7, "attempt": 2, "jobs": [
             {"job_id": index, "name": name, "head_sha": self.sha, "run_id": 7,
              "attempt": 2, "status": "completed", "conclusion": "success"}
-            for index, name in enumerate(ci._PROVIDER_MAIN_JOBS["pythdragoras"] if names is None else names, 1)]}
+            for index, name in enumerate(ci.fleet_conventions()["provider_main_jobs"]["pythdragoras"] if names is None else names, 1)]}
         jobs["count"] = len(jobs["jobs"])
         return discovery, workflow, row, jobs
 
@@ -859,7 +859,7 @@ class ProviderMainVerificationTests(unittest.TestCase):
         report, latest, jobs = self.observe(*self.evidence())
         self.assertEqual(report["state"], "success")
         self.assertEqual(report["head_sha"], self.sha)
-        self.assertEqual(report["required_jobs"], list(ci._PROVIDER_MAIN_JOBS["pythdragoras"]))
+        self.assertEqual(report["required_jobs"], list(ci.fleet_conventions()["provider_main_jobs"]["pythdragoras"]))
         latest.assert_called_once_with(self.provider, 7)
         jobs.assert_called_once_with(self.provider, 7, attempt=2)
 
@@ -934,8 +934,8 @@ class ProviderMainVerificationTests(unittest.TestCase):
                      for consumer in registry["consumers"] for row in consumer["entries"]
                      if row["repository"].split("/", 1)[0].casefold() == ci.OWNER.casefold()}
         self.assertTrue(providers)
-        self.assertFalse(providers - set(ci._PROVIDER_MAIN_JOBS))
-        for name, jobs in ci._PROVIDER_MAIN_JOBS.items():
+        self.assertFalse(providers - set(ci.fleet_conventions()["provider_main_jobs"]))
+        for name, jobs in ci.fleet_conventions()["provider_main_jobs"].items():
             with self.subTest(provider=name):
                 self.assertTrue(jobs)
                 self.assertEqual(len(jobs), len(set(jobs)))

@@ -603,7 +603,7 @@ def _build(out, *, repos, previous, previous_history, source_root, fleet,
         names = public_repositories(repos)
     with timings.phase('audit'):
         snapshot = ci.audit(names, records_path=source_root / 'site/records.jsonl', previous=before, strict=True,
-                            dependency_path=source_root / 'site/dependencies.json', timings=timings,
+                            dependency_path=source_root / 'site/dependencies.toon', timings=timings,
                             map_repositories=map_repositories)
         ensure_complete(snapshot)
     snapshot['integrations'] = []
@@ -717,10 +717,11 @@ def _build(out, *, repos, previous, previous_history, source_root, fleet,
             ledger = source_root / 'site/nano-environment-benchmarks.md'
             publish_markdown(stage, ledger, ui, 'nano-environment-benchmarks.html', title='依存削減・環境軽量化の週次計測台帳',
                              contents='台帳の目次', table_label='週次計測', css='.ui-elements table{min-width:1216px}')   # 9 columns: scroll sideways, not squeezed
-            # 🗜️ compaction.html: the pswb-page/1 data in site/ui, drawn by PSWB (its 🧾 journal keeps the reader's records in the browser).
-            compaction = source_root / 'site/ui/compaction.page.json'
+            # 🗜️ compaction.html: the pswb-page/1 data in site/ui (📜 its TOON original), drawn by PSWB (its 🧾 journal keeps the reader's records in the browser).
+            compaction = source_root / 'site/ui/compaction.page.toon'
             if compaction.exists():
-                (stage / 'compaction.html').write_text(ui.page_document(json.loads(compaction.read_text(encoding='utf-8'))), encoding='utf-8')
+                page = ci._load_vendor_module('json_structure').parse_toon(compaction.read_bytes())
+                (stage / 'compaction.html').write_text(ui.page_document(page), encoding='utf-8')
             from scripts.unified_operations import SITE_PAGES, site_chrome
             for _, name in SITE_PAGES[1:]:                      # 🧰 one header, side and foot for the site (🏠 index.html has its own from dashboard_page)
                 if (stage / name).exists():

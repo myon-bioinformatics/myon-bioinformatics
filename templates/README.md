@@ -84,6 +84,9 @@ Markdown files under `docs/` are lowercase kebab-case (`docs/vendor-automation.m
 `README.md`, `AGENTS.md`, `CLAUDE.md` and other repository-level files keep
 their conventional upper-case names.
 
+📜 The drift check (`tools/ci_status.py --conventions`) reads these tables from
+`docs/fleet-conventions.toon` (`naming`); edit both together.
+
 Rules of thumb: file names are lowercase with hyphens (no underscores);
 `name:` is a short title-case label; `workflow_run` triggers reference the
 `name:` value, so rename both together. Repository-specific lanes keep their

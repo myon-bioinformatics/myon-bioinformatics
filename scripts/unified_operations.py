@@ -869,9 +869,15 @@ def view_data(snapshot, evidence, history, operations, previous=None):
             'source': {'parent_main': parent.get('head_sha') or '', 'kind': 'Pages audit build'}}
 
 
+def _read_toon(path):
+    """📜 One hand-edited TOON original in site/ui, read through the parent's pinned json_structure."""
+    from ci_status import _load_vendor_module
+    return _load_vendor_module('json_structure').parse_toon(Path(path).read_bytes())
+
+
 def load_development_tasks(path):
     """Validate a public, manually updated task summary; never query private automation state."""
-    document = json.loads(Path(path).read_text(encoding='utf-8'))
+    document = _read_toon(path)
     if not isinstance(document, dict) or document.get('schema') != 'development-tasks/1':
         raise ValueError('invalid public development task schema')
     capacity = document.get('capacity')
@@ -1738,7 +1744,7 @@ def _tasks_view(ui, data):
             + ui.stat_tiles((('🗂️ 登録済み（記録時点）', f'{used} / {limit}'), ('🪑 空き枠（記録時点）', free)))
             + '<h3>🧺 集約済みタスク</h3>' + _grid(ui, ('タスク / 頻度', '状態', '対象', '集約元（停止済み）'), tasks, label='タスク')
             + '<h3>👀 PR監視・公開後検証</h3>' + _grid(ui, ('対象', '作業状態', '承認対象SHA', '残る確認', 'PR取得状況'), prs, label='PR監視')
-            + '<p><small>更新は site/ui/development-tasks.json を編集し、次回のPagesビルドで反映。非公開のタスクID・指示本文・認証情報は収録しない。</small></p>')
+            + '<p><small>更新は 📜 site/ui/development-tasks.toon を編集し、次回のPagesビルドで反映。非公開のタスクID・指示本文・認証情報は収録しない。</small></p>')
 
 
 # 🧰 The site's pages, named once: the shared 🚪 leads to them from every page, so no page keeps a list of links of its own.
@@ -1853,12 +1859,12 @@ def read_audit_markdown(markdown):
 def write_workspace(snapshot, evidence, history, stage, source_root, previous=None, ui=None, head=''):
     """🛰️ index.html, audit.md and ontautology-snapshot.json in ``stage``; ``ui`` is PySaiyanWeBoo."""
     folder = Path(source_root) / 'site/ui'
-    operations = json.loads((folder / 'operations-data.json').read_text(encoding='utf-8')) if (folder / 'operations-data.json').exists() else []
+    operations = _read_toon(folder / 'operations-data.toon') if (folder / 'operations-data.toon').exists() else []
     data = view_data(snapshot, evidence, history, operations, previous)
     research = folder / 'research-audit.json'
     if research.exists():
         data['research'] = json.loads(research.read_text(encoding='utf-8'))
-    task_snapshot = folder / 'development-tasks.json'
+    task_snapshot = folder / 'development-tasks.toon'
     if task_snapshot.exists():
         data['development_tasks'] = load_development_tasks(task_snapshot)
     ui = ui or importlib.import_module('pysaiyanweboo')

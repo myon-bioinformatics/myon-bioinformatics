@@ -1,0 +1,61 @@
+schema: fleet-conventions/1
+naming:
+  workflow_names:
+    ci.yml: CI
+    actionlint.yml: Validate GitHub Actions
+    pages.yml: Pages
+    "platform-matrix.yml": Platform matrix
+    "openwebui-docker-smoke.yml": OpenWebUI Docker smoke
+  role_by_name:
+    ci: ci.yml
+    tests: ci.yml
+    test: ci.yml
+    pages: pages.yml
+  job_ids:
+    "test-locked": vendor-locked
+    "junit-identity": failure-identity
+    "resolve-aoi": resolve-vendor
+    deps: resolve-vendor
+    aoi: resolve-vendor
+    pytest: test
+    unittest: test
+  job_names:
+    "vendor-locked": Vendor locked baseline
+    "vendor-lock": Vendor lock
+    "vendor-dispatch": Vendor dispatch
+  github_files:
+    ".github/PULL_REQUEST_TEMPLATE.md": .github/pull_request_template.md
+  docs_exempt:
+    Aoi[1]: docs/
+    flutter_navigation_basic[1]: docs/
+  ci_exempt[1]: myon-bioinformatics
+  ci_exempt_files:
+    flutter_navigation_basic[1]: non-dart.yml
+provider_main_jobs:
+  aoi[2]: "pytest (Python 3.15, main)","pytest (Python 3.15, heavy)"
+  ascii_artist[3]: test (3.12),test (3.15),Python result parity
+  blueprobe[2]: test (3.12),test (3.15)
+  browsertestkit[6]: Stdlib and base package / Python 3.12,Images and development / Python 3.12,python,Python result parity,Python browser integration (Chromium),Python browser integration (Firefox and WebKit)
+  cacherecycle[2]: "unittest (ubuntu-latest, Python 3.x)",Python result parity
+  cli_args[2]: test (3.15),Python result parity
+  dragowing[2]: pytest (Python 3.12),pytest (Python 3.15)
+  "err-o-roadrunner"[2]: pytest (Python 3.15),Python result parity
+  fluidfullspeedsimulation[2]: pytest (Python 3.15),Compare CLI results against Python 3.15
+  gh_identity[2]: test,Python result parity
+  ironmate[1]: test
+  makimono[6]: "test (3.12.15, 26.15.1, --ignore=tests/test_portable_summary.py)","test (3.15, 26.15.1, --ignore=tests/test_portable_summary.py)","test (3.12.15, 26.15.1, portable_summary)","test (3.15, 26.15.1, portable_summary)","test (3.15, 26.15.1, browser_modules, real, -k test_real_browser_modules)","test (3.15, 26.15.1, browser_modules, rest, -k 'not test_real_browser_modules')"
+  markdown[2]: test (3.15),Python result parity
+  "myon-bioinformatics"[2]: pytest (3.15),Stdlib floor (Python 3.12)
+  "myon-bioinformatics.github.io"[2]: static,Python result parity
+  nagoyaction[2]: pytest (Python 3.12),pytest (Python 3.15)
+  ontautology[1]: test (3.15)
+  onto[2]: consumer (3.12),consumer (3.15)
+  pysaiyanweboo[2]: tooling,python-floor-page-contract
+  pythdragoras[2]: pytest (Python 3.x),Python result parity
+  queryu[2]: pytest (Python 3.12),pytest (Python 3.15)
+  sakanalytics[2]: pytest (Python 3.x),Python result parity
+  sciseqinfsuites[2]: "unittest (Python 3.12, stdlib only)","unittest (Python 3.15, stdlib only)"
+  talkcompress[4]: "pytest (Python 3.15, main)","pytest (Python 3.15, heavy)",Python result parity,"pytest (Python 3.15, Chromium, SVG L2 pixels)"
+  taxontoy[2]: test (3.x),Python result parity
+  xprobe[2]: "pytest (ubuntu-latest, Python 3.15)",Python result parity
+  yourself[2]: "pytest (ubuntu-latest, Python 3.15)",Python result parity
