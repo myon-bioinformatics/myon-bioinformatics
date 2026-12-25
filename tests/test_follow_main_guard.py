@@ -119,15 +119,22 @@ class FollowMainGuardTests(unittest.TestCase):
         tool_dir.mkdir()
         for name in ("follow_main_guard.py", "follow_main_workflow.sh"):
             (tool_dir / name).write_bytes(SCRIPT.with_name(name).read_bytes())
-        self.add("tools/vendor_sync.py",
-                 "from ci_status import result\nprint(result)\n")
-        self.add("tools/ci_status.py", "result = '{\"uv_upgrade\": []}'\n")
-        self.add("tools/repo_cli.py", "# locked loader\n")
-        self.add("vendor/gh_identity.py", "# locked observer\n")
-        self.add("vendor/cli_args.py", "# locked CLI provider\n")
+        sources = ["tools/ci_status.py", "tools/repo_cli.py", "vendor/gh_identity.py",
+                   "vendor/cli_args.py", "vendor/json_structure.py", "docs/fleet-conventions.toon"]
+        sources += sorted(str(p.relative_to(SCRIPT.parents[1]))
+                          for p in (SCRIPT.parents[1] / "vendor/toon_format").iterdir() if p.is_file())
+        for source in sources:
+            self.add(source, (SCRIPT.parents[1] / source).read_text())
+        self.add("tools/vendor_sync.py", "import json\nimport ci_status\n"
+                 "ci_status.ghi = None\n"
+                 "result = ci_status.verify_provider_main('blueprobe', 'a' * 40)\n"
+                 "assert result['required_jobs'] and result['reason'] == 'observer_unavailable'\n"
+                 "print(json.dumps({'uv_upgrade': []}))\n")
         self.add("tools/vendor_stage.py", "# candidate stage\n")
         git(self.repo, "add", ".")
         git(self.repo, "commit", "-qm", "same revision tools")
+        # An uncommitted candidate policy must not replace the admitted snapshot.
+        self.add("docs/fleet-conventions.toon", "schema: untrusted-worktree\n")
         p = subprocess.run(
             ["bash", str(tool_dir / "follow_main_workflow.sh"), "prepare"],
             cwd=self.repo, env=dict(os.environ, RUNNER_TEMP=str(self.root),
@@ -140,10 +147,22 @@ class FollowMainGuardTests(unittest.TestCase):
                          (tool_dir / "follow_main_guard.py").read_bytes())
         self.assertEqual(json.loads((self.root / "follow.json").read_text()),
                          {"uv_upgrade": []})
-        for source in ("tools/vendor_sync.py", "tools/ci_status.py", "tools/repo_cli.py",
-                       "vendor/gh_identity.py", "vendor/cli_args.py"):
-            self.assertEqual((self.root / "follow-main-tools" / source).read_bytes(),
-                             (self.repo / source).read_bytes())
+        for source in ["tools/vendor_sync.py", *sources]:
+            expected = subprocess.check_output(["git", "show", f"HEAD:{source}"], cwd=self.repo)
+            self.assertEqual((self.root / "follow-main-tools" / source).read_bytes(), expected)
+
+        # Missing policy or reader in the trusted commit fails before candidate checks.
+        for source in ("docs/fleet-conventions.toon", "vendor/json_structure.py"):
+            git(self.repo, "checkout", "--", ".")
+            git(self.repo, "rm", "--", source)
+            git(self.repo, "commit", "-qm", "missing trusted input")
+            p = subprocess.run(["bash", str(tool_dir / "follow_main_workflow.sh"), "prepare"],
+                               cwd=self.repo, env=dict(os.environ, RUNNER_TEMP=str(self.root),
+                                                       FOLLOW_MAIN_TOOLS=str(self.repo), AFTER=""),
+                               capture_output=True, text=True)
+            self.assertNotEqual(p.returncode, 0)
+            self.assertIn(source, p.stderr)
+            git(self.repo, "reset", "--hard", "HEAD^")
 
     def test_gate_goes_red_after_the_guard_while_a_source_is_stuck(self):
         (self.root / "follow-main-source.txt").write_text(self.initial + "\n")
