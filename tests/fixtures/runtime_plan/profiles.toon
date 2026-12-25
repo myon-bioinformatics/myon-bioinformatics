@@ -1,0 +1,98 @@
+schema: nano-profiles/1
+profiles:
+  "stdlib-core":
+    description: "Stdlib planning/orchestration baseline; Node bridge is optional, not a second resident runtime."
+    sources[1]{repository,path,scope,ledger,evidence_url}:
+      myon-bioinformatics/myon-bioinformatics,tools/py_launch.cjs,optional,vendor-catalog.toon,null
+    requirements:
+      runtime[2]{id,fact,kind,expected}:
+        python,python.version,minimum_version,"3.9"
+        json,stdlib.json,present,true
+      optional[1]{id,fact,kind,expected}:
+        node-bridge,node.version,minimum_version,"24.0"
+      build: []
+      development[2]{id,fact,kind,expected}:
+        dev-python,python.version,minimum_version,"3.11"
+        pytest,pytest.version,minimum_version,"8.0"
+    evidence:
+      dependency_closure: null
+      package_hashes: null
+      security_review: null
+      measurements: null
+  "native-lapack-example":
+    description: "Invented native-capability example for planner tests (Debian 13 amd64/glibc, LP64 BLAS/LAPACK); not a real source."
+    sources[1]{repository,path,scope,ledger,evidence_url}:
+      example/native-numeric,native_numeric.py,runtime,null,"https://github.com/example/native-numeric/blob/0123456789abcdef0123456789abcdef01234567/native_numeric.py"
+    requirements:
+      runtime[15]:
+        - id: python
+          fact: python.version
+          kind: minimum_version
+          expected: "3.11"
+        - id: ctypes
+          fact: stdlib.ctypes
+          kind: present
+          expected: true
+        - id: os
+          fact: os.id
+          kind: equal
+          expected: debian
+        - id: release
+          fact: os.release
+          kind: equal
+          expected: "13"
+        - id: arch
+          fact: os.arch
+          kind: equal
+          expected: amd64
+        - id: libc
+          fact: os.libc
+          kind: equal
+          expected: glibc
+        - id: integer-abi
+          fact: native.integer_bits
+          kind: equal
+          expected: 32
+        - id: lapack-symbols
+          fact: native.lapack_symbols
+          kind: contains_all
+          expected[2]: sgesdd_,dgesdd_
+        - id: blas-symbols
+          fact: native.blas_symbols
+          kind: contains_all
+          expected[2]: cblas_sgemm,cblas_dgemm
+        - id: libblas3
+          fact: package.libblas3.version
+          kind: equal
+          expected: 3.12.1-6
+        - id: liblapack3
+          fact: package.liblapack3.version
+          kind: equal
+          expected: 3.12.1-6
+        - id: libgfortran5
+          fact: package.libgfortran5.version
+          kind: equal
+          expected: 14.2.0-19
+        - id: libblas3-arch
+          fact: package.libblas3.arch
+          kind: equal
+          expected: amd64
+        - id: liblapack3-arch
+          fact: package.liblapack3.arch
+          kind: equal
+          expected: amd64
+        - id: libgfortran5-arch
+          fact: package.libgfortran5.arch
+          kind: equal
+          expected: amd64
+      optional[1]{id,fact,kind,expected}:
+        node-bridge,node.version,minimum_version,"24.0"
+      build: []
+      development[2]{id,fact,kind,expected}:
+        dev-python,python.version,minimum_version,"3.11"
+        pytest,pytest.version,minimum_version,"8.0"
+    evidence:
+      dependency_closure: null
+      package_hashes: null
+      security_review: null
+      measurements: null

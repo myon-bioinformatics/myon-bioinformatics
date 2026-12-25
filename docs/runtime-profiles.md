@@ -18,7 +18,9 @@ runtime profiles.
 |---|---|---|
 | `stdlib-core` | Python 3.9+ and its `json` module; no third-party package | Parent-owned `py_launch.cjs` (Node→Python) and the locked `cli_args.run_node` (Python→Node), with Node 26+ only when the bridge is needed |
 
-`runtime-profiles.json` is descriptive metadata, **not a second adoption ledger**.
+`runtime-profiles.toon` is descriptive metadata, **not a second adoption ledger**.
+Its TOON original is read only through the parent's pinned Ironmate `vendor/json_structure.py`
+(`tools/repo_cli.py` `load_json_structure`); edit it with `ironmate.py toon check --fix`.
 The core source references point to existing advisory `vendor-catalog.toon`
 entries, not duplicated commits. The planner does not resolve or verify those
 references. Actual consumer adoption still uses `vendor-consumers.json`,
@@ -28,7 +30,7 @@ those records change here. See [vendor automation](vendor-automation.md).
 The former `aoi-numeric-native` profile described Aoi's `numpy_min` LAPACK backend; `numpy_min` was
 retired (2026-12-07) and NumPy is used directly. The planner's native checks (platform, ABI, symbols,
 package versions) are exercised with the invented `native-lapack-example` in
-`tests/fixtures/runtime_plan/profiles.json`.
+`tests/fixtures/runtime_plan/profiles.toon`.
 
 ## Read-only CLI and Python API
 
@@ -36,14 +38,14 @@ All facts are explicitly supplied. The included fixture is **invented test data*
 not an inventory of this machine or proof that packages are installable.
 
 ```sh
-python -S tools/runtime_plan.py --profiles tests/fixtures/runtime_plan/profiles.json \
+python -S tools/runtime_plan.py --profiles tests/fixtures/runtime_plan/profiles.toon \
   --profile native-lapack-example \
   --environment tests/fixtures/runtime_plan/synthetic-debian13-amd64.json
 ```
 
 Use `tests/fixtures/runtime_plan/unknown.json` to see an honest unknown result.
 The API is `tools.runtime_plan.plan(manifest, profile_name, environment)` and has
-no file access. The CLI reads only the two explicitly named JSON inputs and writes
+no file access. The CLI reads only the two explicitly named inputs (TOON manifest, JSON facts) and writes
 JSON to stdout (errors to stderr). It does not scan the host, read environment
 variables, import described sources, load native libraries, spawn commands,
 access the network, resolve packages, install, or modify files. Input metadata
@@ -55,7 +57,7 @@ is never a command or executable path. It is not a sandbox for other programs.
 | `missing`, exit 1 | At least one runtime fact explicitly says the capability is absent |
 | `unsupported`, exit 1 | A supplied runtime fact does not meet the selected version/platform/ABI contract |
 | `unknown`, exit 1 | A required fact is missing or null, with no stronger failure |
-| `nano-plan-error/1`, exit 2 | Invalid JSON/schema/profile or unreadable input; CLI usage errors also exit 2 |
+| `nano-plan-error/1`, exit 2 | Invalid TOON/JSON/schema/profile or unreadable input; CLI usage errors also exit 2 |
 
 Precedence is unsupported, missing, unknown, then requirements_match. Every
 predicate remains in the result, so stronger failures do not hide unknowns.
@@ -64,7 +66,7 @@ Optional/build/development results never masquerade as runtime prerequisites.
 `execution_ready=false` apply to **every v1 plan**, even one with matching facts
 or `kind=provided`. These are comparisons, not authenticated observations.
 `dependency_closure`, `package_hashes`, `security_review` and `measurements` must
-remain JSON null in v1. Sources/licenses are not verified. Future verified
+remain null in v1. Sources/licenses are not verified. Future verified
 execution evidence needs a separate explicit contract, not a caller-supplied
 `ready=true` flag or an implicit reinterpretation of exit 0.
 
@@ -85,8 +87,8 @@ execution evidence needs a separate explicit contract, not a caller-supplied
   `facts`. Fact keys must be declared by the supplied manifest. Omitted/null
   means unknown; false means explicitly absent. Other values have the predicate's
   required type. Boolean true is not an integer ABI width. Presence uses true.
-- Unknown fields, duplicate JSON keys/IDs, invalid paths/types, non-finite JSON,
-  excessive nesting (>32), input bytes (>1 MiB), or lists/objects beyond their
+- Unknown fields, duplicate keys/IDs, invalid paths/types, non-finite JSON,
+  excessive JSON nesting (>32), undeclared TOON lengths, input bytes (>1 MiB), or lists/objects beyond their
   documented validator bounds fail closed. Each list and the profiles/facts
   objects are limited to 128 entries. Input files must be regular, non-symlink
   files; this is not a filesystem containment or concurrent-writer guarantee.
@@ -129,7 +131,7 @@ python -S -m unittest discover -s tests -p 'test_runtime_plan.py' -v
 python -S tests/stdlib_runtime_smoke.py
 ```
 
-Tests use JSON fixtures, fake facts and temporary files only; they do not execute
+Tests use TOON/JSON fixtures, fake facts and temporary files only; they do not execute
 the described workloads. Parent CI checks Python 3.15 and compares planner
 results with 3.12; the existing 3.12 and 3.15 jobs also run the stdlib smoke.
 Manifest changes

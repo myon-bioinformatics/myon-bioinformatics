@@ -229,10 +229,10 @@ Source siblings/data described by each repository remain prerequisites.
 
 Use the existing source entry directly; `-S` excludes site-packages but is not a
 sandbox and does not prevent subprocesses, network or ctypes native loading.
-For example, this parent's planner reads only the two explicit JSON inputs:
+For example, this parent's planner reads only the two explicit inputs (TOON manifest, JSON facts):
 
 ```sh
-python -S tools/runtime_plan.py --profiles runtime-profiles.json \
+python -S tools/runtime_plan.py --profiles runtime-profiles.toon \
   --profile stdlib-core --environment tests/fixtures/runtime_plan/unknown.json
 ```
 

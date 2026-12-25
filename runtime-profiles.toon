@@ -1,0 +1,21 @@
+schema: nano-profiles/1
+profiles:
+  "stdlib-core":
+    description: "Stdlib planning/orchestration baseline; Node bridge is optional, not a second resident runtime."
+    sources[1]{repository,path,scope,ledger,evidence_url}:
+      myon-bioinformatics/myon-bioinformatics,tools/py_launch.cjs,optional,vendor-catalog.toon,null
+    requirements:
+      runtime[2]{id,fact,kind,expected}:
+        python,python.version,minimum_version,"3.9"
+        json,stdlib.json,present,true
+      optional[1]{id,fact,kind,expected}:
+        node-bridge,node.version,minimum_version,"24.0"
+      build: []
+      development[2]{id,fact,kind,expected}:
+        dev-python,python.version,minimum_version,"3.11"
+        pytest,pytest.version,minimum_version,"8.0"
+    evidence:
+      dependency_closure: null
+      package_hashes: null
+      security_review: null
+      measurements: null
