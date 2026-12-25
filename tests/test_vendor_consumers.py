@@ -1,4 +1,3 @@
-import sys
 import copy, json, os
 from pathlib import Path
 

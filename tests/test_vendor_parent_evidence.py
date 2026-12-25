@@ -1,5 +1,5 @@
 """Parent evidence must remain independent of a child's editable claims."""
-import copy, hashlib, json, os, subprocess
+import copy, hashlib, json, subprocess
 
 import pytest
 

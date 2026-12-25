@@ -1,5 +1,4 @@
 """Offline regressions for heartbeat energy: no API writes or network."""
-from copy import deepcopy
 import hashlib
 import json
 from pathlib import Path

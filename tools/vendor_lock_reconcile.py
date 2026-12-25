@@ -6,7 +6,7 @@ separately. Actual remote locks are fetched from immutable consumer commits.
 """
 from __future__ import annotations
 
-import argparse, hashlib, json, os, sys
+import argparse, hashlib, json, sys
 from pathlib import Path; from urllib.error import HTTPError, URLError
 
 from repo_cli import load_json_structure

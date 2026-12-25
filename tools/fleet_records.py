@@ -36,9 +36,6 @@ PARENT = "myon-bioinformatics"
 STATES = ("not_collected", "running", "success", "failure", "not_applicable", "unverifiable", "pending")
 COMPARE = ("match", "different", "unknown")
 BASIS = ("observed", "derived", "hypothesis")
-STATE_JA = {"not_collected": "未取得", "running": "実行中", "success": "成功", "failure": "失敗",
-            "not_applicable": "対象外", "unverifiable": "検証不能", "pending": "未判定"}
-COMPARE_JA = {"match": "一致", "different": "相違", "unknown": "不明", "same": "同じ"}
 GROUP_JA = {"code": "ファイルの利用", "record": "記録", "test": "テスト", "provenance": "生成物の来歴",
             "evidence": "検証証拠", "pr": "PR依存", "structure": "構造"}
 LIMIT = 4000       # relations kept per run, in a fixed order; the rest is counted in "dropped"

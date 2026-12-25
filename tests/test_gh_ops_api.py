@@ -419,7 +419,7 @@ def test_fleet_append_partial_overlap_then_resume_has_one_complete_block():
 # fleet-issues: one Issue per remaining fact of a fleet report, matched by key, numbers kept, dry-run first.
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_gh_ops_push import gh_ops as gh_ops_gh_ops_fleet_issues, REPO  # noqa: E402
+from test_gh_ops_push import Remote, gh_ops as gh_ops_gh_ops_fleet_issues, REPO  # noqa: E402
 
 REPORT = {
     "schema": "vendor-fleet-report/1", "generated_at": "2026-11-09T04:00:00+00:00", "parent_revision": "5d6f424f" + "0" * 32,
@@ -729,8 +729,6 @@ def test_concurrent_change_at_readback_does_not_report_success():
 
 # ═══ · gh ops records import ═════════════════════════════════════════════════════════════════════════════
 # records-import: merge a dashboard export into site/records.jsonl, locally or as one commit (+PR).
-
-from test_gh_ops_push import Remote, gh_ops as gh_ops_gh_ops_fleet_issues, REPO  # noqa: E402
 
 EXPORT = {"schema": "web-ui-drafts/1", "exported": "2026-11-08T04:00:00Z",
           "drafts": {"Demo#4:state": "done", "Demo#4:notes": "", "Demo#5:state": "doing", "Demo#5:notes": "rename only"}}
