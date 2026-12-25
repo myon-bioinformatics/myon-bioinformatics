@@ -315,7 +315,7 @@ def server(body, mode='normal'):
             try:
                 if mode == 'headers':
                     time.sleep(2)
-                self.send_response(503 if mode == 'status' else 200)
+                self.send_response(503 if mode == 'status' else 404 if mode == 'missing' else 200)
                 if mode not in ('unknown', 'slow', 'headers'):
                     self.send_header('Content-Length', str(len(body) + (10 if mode == 'truncated' else 0)))
                 self.end_headers()
@@ -367,6 +367,41 @@ def execute(kind, url, body, tmp_path, monkeypatch, *, cap=10_000_000, seconds=3
     done = subprocess.run(args, cwd=tmp_path, capture_output=True, timeout=8)
     target = tmp_path / 'out.js'
     return done.returncode == 0, target.read_bytes() if target.exists() else None
+
+
+@pytest.mark.parametrize(('mode', 'body', 'reason'), [
+    ('status', b'private response body', 'HTTP 503'),
+    ('missing', b'private response body', 'HTTP 404'),
+    ('normal', b'x' * 1025, 'byte limit exceeded'),
+    ('unknown', b'x' * 1025, 'byte limit exceeded'),
+    ('truncated', b'abc', 'incomplete response'),
+    ('headers', b'abc', 'total deadline exceeded'),
+])
+def test_download_failure_diagnostic_is_bounded_and_safe(mode, body, reason, monkeypatch):
+    monkeypatch.setattr(ja, 'MAX_BYTES', 1024)
+    monkeypatch.setattr(ja, 'TIMEOUT_SECONDS', .4 if mode == 'headers' else 3)
+    with server(body, mode) as url:
+        with pytest.raises(ValueError) as raised:
+            ja.download(url + '?token=secret')
+    assert str(raised.value) == 'download failed: ' + reason
+
+
+def test_download_rejects_unrecognized_child_stderr(monkeypatch):
+    def fail(*args, **kwargs):
+        raise subprocess.CalledProcessError(1, ['private'], stderr=b'HTTP 503\nsecret')
+    monkeypatch.setattr(ja.subprocess, 'run', fail)
+    with pytest.raises(ValueError, match=r'^download failed: reader error$'):
+        ja.download('https://example.invalid/private')
+
+
+def test_add_reports_safe_diagnostic_without_writing(tmp_path, monkeypatch, capsys):
+    with server(b'private response body', 'status') as url:
+        monkeypatch.setattr(ja._cli_args, 'github_file_urls',
+                            lambda *args: {'raw': url + '?token=secret'})
+        assert ja.main(['--root', str(tmp_path), 'add', 'a/b', 'abc', 'foo.js',
+                        '--dest', 'assets', '--license', 'MIT']) == 2
+    assert capsys.readouterr().err == 'error: download failed: HTTP 503\n'
+    assert not list(tmp_path.iterdir())
 
 
 @pytest.mark.parametrize('kind', ['native', 'curl', 'browser', 'urllib'])

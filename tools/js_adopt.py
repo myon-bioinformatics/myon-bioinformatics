@@ -67,17 +67,43 @@ def sri(data: bytes) -> str:
 
 # A separate process makes the deadline cover DNS, headers and a trickling body.
 # No bytes are published until the response is complete and within the cap.
-_URLLIB_READ = """import sys, urllib.request
+_URLLIB_READ = """import http.client, sys, urllib.request
+from urllib.error import HTTPError, URLError
 url, cap, seconds = sys.argv[1], int(sys.argv[2]), float(sys.argv[3])
-with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "js-adopt/1"}), timeout=seconds) as response:
-    length = response.headers.get("Content-Length")
-    if length is not None and int(length) > cap:
-        raise ValueError("download exceeds byte limit")
-    data = response.read(cap + 1)
-    if len(data) > cap:
-        raise ValueError("download exceeds byte limit")
-    if length is not None and len(data) != int(length):
-        raise ValueError("incomplete response")
+def fail(reason):
+    # Fixed diagnostics only: no URL, response body, headers or exception text.
+    print(reason, file=sys.stderr)
+    sys.exit(1)
+try:
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "js-adopt/1"}), timeout=seconds) as response:
+        length = response.headers.get("Content-Length")
+        if length is not None:
+            try:
+                length = int(length)
+            except ValueError:
+                fail("invalid content length")
+            if length < 0:
+                fail("invalid content length")
+            if length > cap:
+                fail("byte limit exceeded")
+        data = response.read(cap + 1)
+        if len(data) > cap:
+            fail("byte limit exceeded")
+        if length is not None and len(data) != length:
+            fail("incomplete response")
+except HTTPError as error:
+    code = error.code
+    error.close()
+    fail("HTTP " + str(code) if type(code) is int and 100 <= code <= 599 else "HTTP error")
+except (TimeoutError, URLError) as error:
+    fail("response timeout" if isinstance(error, TimeoutError) or
+         isinstance(getattr(error, "reason", None), TimeoutError) else "transport error")
+except http.client.IncompleteRead:
+    fail("incomplete response")
+except http.client.HTTPException:
+    fail("HTTP protocol error")
+except OSError:
+    fail("transport error")
 sys.stdout.buffer.write(data)
 """
 
@@ -87,8 +113,15 @@ def download(url: str) -> bytes:
         result = subprocess.run(
             [sys.executable, "-S", "-c", _URLLIB_READ, url, str(MAX_BYTES), str(TIMEOUT_SECONDS)],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=TIMEOUT_SECONDS, check=True)
-    except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as exc:
-        raise ValueError("download failed, exceeded byte limit or total deadline") from exc
+    except subprocess.TimeoutExpired:
+        raise ValueError("download failed: total deadline exceeded") from None
+    except subprocess.CalledProcessError as exc:
+        # Never relay arbitrary child output; accept exactly one known diagnostic.
+        reason = exc.stderr or b""
+        if not re.fullmatch(rb"(?:HTTP [1-5][0-9]{2}|HTTP error|invalid content length|byte limit exceeded|"
+                            rb"incomplete response|response timeout|transport error|HTTP protocol error)\r?\n", reason):
+            reason = b"reader error"
+        raise ValueError("download failed: " + reason.decode("ascii").strip()) from None
     return result.stdout
 
 
