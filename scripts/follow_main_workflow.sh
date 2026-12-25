@@ -10,11 +10,13 @@ prepare() {
   # Stage one trusted parent revision, including its locked observation
   # provider. Candidate vendor updates must not replace the gate executing them.
   local tool_root="$RUNNER_TEMP/follow-main-tools"
-  mkdir -p "$tool_root/tools" "$tool_root/vendor"
-  local path
-  for path in tools/vendor_sync.py tools/ci_status.py tools/repo_cli.py vendor/gh_identity.py vendor/cli_args.py; do
-    git -C "$FOLLOW_MAIN_TOOLS" show "$tool_sha:$path" > "$tool_root/$path"
-  done
+  mkdir -p "$tool_root"
+  # Provider admission reads fleet-conventions.toon via the locked Ironmate
+  # reader and its complete codec; extract those from the same Git revision.
+  git -C "$FOLLOW_MAIN_TOOLS" archive "$tool_sha" -- \
+    tools/vendor_sync.py tools/ci_status.py tools/repo_cli.py \
+    vendor/gh_identity.py vendor/cli_args.py vendor/json_structure.py \
+    vendor/toon_format docs/fleet-conventions.toon | tar -x -C "$tool_root"
   git -C "$FOLLOW_MAIN_TOOLS" show "$tool_sha:tools/vendor_stage.py" > "$RUNNER_TEMP/vendor_stage.py"
   git -C "$FOLLOW_MAIN_TOOLS" show "$tool_sha:scripts/follow_main_guard.py" > "$RUNNER_TEMP/follow_main_guard.py"
   git -C "$FOLLOW_MAIN_TOOLS" show "$tool_sha:scripts/follow_main_workflow.sh" > "$RUNNER_TEMP/follow-main-regenerate.sh"
