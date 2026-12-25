@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Read-only nano profile planning from explicit JSON, using Python 3.12+ stdlib.
+"""Read-only nano profile planning from an explicit TOON manifest and JSON facts, using Python 3.12+ stdlib.
 
+The manifest is read only through the parent's pinned Ironmate json_structure (repo_cli.load_json_structure).
 No host inventory, imports of described sources, native loading, commands,
 network, installs, writes, or vendor adoption. A match is not execution readiness.
 """
@@ -248,15 +249,30 @@ def _bounded_nesting(text):
             depth -= 1  # malformed nesting is rejected by json.loads
 
 
-def load_json(path):
-    """Read one explicitly supplied regular JSON file, at most 1 MiB."""
+def _read(path):
+    """One explicitly supplied regular, non-symlink file, at most 1 MiB."""
     path = Path(path)
     if path.is_symlink() or not path.is_file():
-        raise ValueError("input must be a regular, non-symlink JSON file")
+        raise ValueError("input must be a regular, non-symlink file")
     with path.open("rb") as stream:
         data = stream.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
-        raise ValueError("JSON input exceeds 1 MiB")
+        raise ValueError("input exceeds 1 MiB")
+    return data
+
+
+def load_profiles(path):
+    """📜 Read one explicitly supplied nano-profiles/1 TOON manifest (strict: unique keys, declared lengths)."""
+    tools = str(Path(__file__).resolve().parent)
+    if tools not in sys.path:
+        sys.path.insert(0, tools)
+    from repo_cli import load_json_structure
+    return load_json_structure().parse_toon(_read(path))
+
+
+def load_json(path):
+    """Read one explicitly supplied regular JSON file (the environment facts), at most 1 MiB."""
+    data = _read(path)
     try:
         text = data.decode("utf-8")
         _bounded_nesting(text)
@@ -268,12 +284,12 @@ def load_json(path):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--profiles", required=True, help="explicit nano-profiles/1 JSON file")
+    parser.add_argument("--profiles", required=True, help="explicit nano-profiles/1 TOON file")
     parser.add_argument("--profile", required=True, help="profile ID, never an executable path")
     parser.add_argument("--environment", required=True, help="explicit facts JSON; not collected from the host")
     args = parser.parse_args(argv)
     try:
-        result = plan(load_json(args.profiles), args.profile, load_json(args.environment))
+        result = plan(load_profiles(args.profiles), args.profile, load_json(args.environment))
     except (ValueError, OSError) as exc:
         print(json.dumps({"schema": "nano-plan-error/1", "error": str(exc)}), file=sys.stderr)
         return 2

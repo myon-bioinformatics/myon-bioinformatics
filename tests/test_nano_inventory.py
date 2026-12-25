@@ -137,7 +137,8 @@ class NanoInventoryTests(unittest.TestCase):
         })
 
     def test_existing_runtime_profiles_remain_planning_only(self):
-        profiles = json.loads((ROOT / "runtime-profiles.json").read_text())
+        from tools import runtime_plan
+        profiles = runtime_plan.load_profiles(ROOT / "runtime-profiles.toon")
         self.assertEqual(profiles["schema"], "nano-profiles/1")
         for profile in profiles["profiles"].values():
             self.assertTrue(all(value is None for value in profile["evidence"].values()))

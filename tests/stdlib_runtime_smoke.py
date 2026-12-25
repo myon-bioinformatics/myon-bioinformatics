@@ -62,7 +62,7 @@ class StdlibRuntimeTests(unittest.TestCase):
 
     def test_runtime_plan_only_compares_declared_facts(self):
         from tools import runtime_plan
-        manifest = runtime_plan.load_json(ROOT / "tests/fixtures/runtime_plan/profiles.json")
+        manifest = runtime_plan.load_profiles(ROOT / "tests/fixtures/runtime_plan/profiles.toon")
         fixture = runtime_plan.load_json(ROOT / "tests/fixtures/runtime_plan/synthetic-debian13-amd64.json")
         result = runtime_plan.plan(manifest, "native-lapack-example", fixture)
         self.assertEqual(result["static_requirements_status"], "requirements_match")

@@ -11,7 +11,7 @@ FIXTURES = ROOT / "tests/fixtures/runtime_plan"
 
 class RuntimePlanTests(unittest.TestCase):
     def setUp(self):
-        self.manifest = runtime.load_json(FIXTURES / "profiles.json")
+        self.manifest = runtime.load_profiles(FIXTURES / "profiles.toon")
         self.environment = runtime.load_json(FIXTURES / "synthetic-debian13-amd64.json")
 
     def plan(self, profile="native-lapack-example"):
@@ -82,7 +82,7 @@ class RuntimePlanTests(unittest.TestCase):
         from tools import vendor_catalog
         catalog = vendor_catalog.load(ROOT / "vendor-catalog.toon")
         entries = {(item["repository"], item["source"]) for item in catalog["tools"]}
-        live = runtime.load_json(ROOT / "runtime-profiles.json")
+        live = runtime.load_profiles(ROOT / "runtime-profiles.toon")
         self.assertEqual(set(live["profiles"]), {"stdlib-core"})  # the numpy_min native profile is retired
         self.assertEqual(live["profiles"]["stdlib-core"], self.manifest["profiles"]["stdlib-core"])
         core = live["profiles"]["stdlib-core"]
@@ -179,7 +179,7 @@ class RuntimePlanTests(unittest.TestCase):
                     runtime.validate_manifest(self.manifest)
 
     def test_invalid_profile_selection_is_not_a_path(self):
-        for name in ["unknown", "../runtime-profiles.json", "/tmp/x.py", "x; echo injected", None]:
+        for name in ["unknown", "../runtime-profiles.toon", "/tmp/x.py", "x; echo injected", None]:
             with self.subTest(name=name), self.assertRaises(ValueError):
                 self.plan(name)
 
@@ -227,7 +227,11 @@ class RuntimePlanTests(unittest.TestCase):
         tree = ast.parse((ROOT / "tools/runtime_plan.py").read_text(encoding="utf-8"))
         imports = {node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
         imports |= {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
-        self.assertEqual(imports, {"__future__", "argparse", "json", "pathlib", "re", "sys"})
+        self.assertEqual(imports, {"__future__", "argparse", "json", "pathlib", "re", "sys", "repo_cli"})
+        # 📜 The one non-stdlib import is the parent's pinned TOON reader, for the manifest only.
+        loaders = {(node.module, alias.name) for node in ast.walk(tree)
+                   if isinstance(node, ast.ImportFrom) and node.module == "repo_cli" for alias in node.names}
+        self.assertEqual(loaders, {("repo_cli", "load_json_structure")})
         calls = {node.func.id for node in ast.walk(tree) if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)}
         self.assertFalse(calls & {"eval", "exec", "compile", "__import__"})
 
@@ -240,6 +244,15 @@ class RuntimePlanTests(unittest.TestCase):
                     path.write_bytes(data)
                     with self.assertRaises(ValueError):
                         runtime.load_json(path)
+
+    def test_toon_manifest_duplicate_and_size_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "profiles.toon"
+            for data in [b"schema: a\nschema: b\n", b"a[2]: x\n", b"\xff", b" " * (runtime.MAX_BYTES + 1)]:
+                with self.subTest(prefix=data[:20]):
+                    path.write_bytes(data)
+                    with self.assertRaises(ValueError):
+                        runtime.load_profiles(path)
 
     def test_non_regular_input_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -272,7 +285,7 @@ class RuntimePlanTests(unittest.TestCase):
                                                        ("unknown.json", 1, "unknown")]:
             stdout, stderr = io.StringIO(), io.StringIO()
             with redirect_stdout(stdout), redirect_stderr(stderr):
-                code = runtime.main(["--profiles", str(FIXTURES / "profiles.json"),
+                code = runtime.main(["--profiles", str(FIXTURES / "profiles.toon"),
                                      "--profile", "native-lapack-example", "--environment", str(FIXTURES / fixture)])
             self.assertEqual(code, expected_code)
             result = json.loads(stdout.getvalue())
@@ -281,7 +294,7 @@ class RuntimePlanTests(unittest.TestCase):
             self.assertEqual(stderr.getvalue(), "")
         stdout, stderr = io.StringIO(), io.StringIO()
         with redirect_stdout(stdout), redirect_stderr(stderr):
-            code = runtime.main(["--profiles", str(ROOT / "runtime-profiles.json"),
+            code = runtime.main(["--profiles", str(ROOT / "runtime-profiles.toon"),
                                  "--profile", "../code.py", "--environment", str(FIXTURES / "unknown.json")])
         self.assertEqual(code, 2)
         self.assertEqual(stdout.getvalue(), "")

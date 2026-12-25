@@ -7,7 +7,7 @@ on:
       - "tests/**"
       - "vendor.lock.json"
       - "vendor-catalog.toon"
-      - "runtime-profiles.json"
+      - "runtime-profiles.toon"
       - "vendor-consumers.jsonl"
       - "docs/implementation-ownership.toon"
       - "docs/vendor-registration-review.toon"
@@ -46,7 +46,7 @@ on:
       - "tests/**"
       - "vendor.lock.json"
       - "vendor-catalog.toon"
-      - "runtime-profiles.json"
+      - "runtime-profiles.toon"
       - "vendor-consumers.jsonl"
       - "docs/implementation-ownership.toon"
       - "docs/vendor-registration-review.toon"
@@ -101,7 +101,7 @@ jobs:
         with:
           candidate-versions: "3.12"
           case: >-
-            {"script":"tools/runtime_plan.py","args":["--profiles","tests/fixtures/runtime_plan/profiles.json","--profile","native-lapack-example","--environment","tests/fixtures/runtime_plan/synthetic-debian13-amd64.json"]}
+            {"script":"tools/runtime_plan.py","args":["--profiles","tests/fixtures/runtime_plan/profiles.toon","--profile","native-lapack-example","--environment","tests/fixtures/runtime_plan/synthetic-debian13-amd64.json"]}
 
   pytest:
     runs-on: ubuntu-latest
