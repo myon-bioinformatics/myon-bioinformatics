@@ -261,6 +261,15 @@
       "destination": "vendor/DRAgoWing-LICENSE",
       "blob_sha": "4ec4989b801bf1a3df6184d21f79e6e7ed5931f6",
       "sha256": "15f66204c4a6a1ce0c94f0ed4319ff9400f872e85fd32c95f21695c2f231af59"
+    },
+    {
+      "repository": "myon-bioinformatics/DRAgoWing",
+      "ref": "main",
+      "commit": "c6f1b1895239782c1ff8ab6731b964e594d3c41c",
+      "source": "dragolib/pillow_min.py",
+      "destination": "vendor/pillow_min.py",
+      "blob_sha": "cd34c13aaba801ebad7eb73513e3de16c52714ff",
+      "sha256": "0531f861d057b61a7965b3ec01a8bc6479ba7e82a447cb39e1527a4fe34aca1d"
     }
   ]
 }
