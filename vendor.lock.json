@@ -76,11 +76,11 @@
     {
       "repository": "myon-bioinformatics/OnTautoLogy",
       "ref": "main",
-      "commit": "2eebad4509f0f2c1c1654fc7cd1bb6e3e7005cbc",
+      "commit": "f8339def5a4cbb3ac7ca69b5c5bfcbba24f5e2c1",
       "source": "ontautology.py",
       "destination": "vendor/ontautology.py",
-      "blob_sha": "ddf987042619199579949b0c974cebcb0f0ed19b",
-      "sha256": "be3a06e1312b0ba488bffcd62d88aaf0484ad0c636191670267fb97a312dc19c"
+      "blob_sha": "3e6d090d8022130c5f076544a71d445abe15f259",
+      "sha256": "c93cdac38aab494e8f514e049841ba5f2cdcfd57eaa3340461234af7c345320f"
     },
     {
       "repository": "myon-bioinformatics/OnTautoLogy",

@@ -59,32 +59,12 @@ def require_sha256(value, label="SHA-256"):
 
 
 def parse_evidence_json(text):
-    """Decode a receipt without ambiguous keys or nonfinite numbers.
+    """Decode a receipt with Ironmate's strict ``parse_json``: no repeated keys, non-finite numbers or lone surrogates.
 
     The evidence producer/adapter owns its own size and schema limits.
     """
-    def unique(pairs):
-        result = {}
-        for key, value in pairs:
-            if key in result:
-                raise ValueError(f"duplicate JSON key: {key}")
-            result[key] = value
-        return result
-
-    def reject_constant(value):
-        raise ValueError(f"nonfinite JSON value: {value}")
-
-    def finite_float(value):
-        number = float(value)
-        if not math.isfinite(number):
-            reject_constant(value)
-        return number
-
-    try:
-        return json.loads(text, object_pairs_hook=unique,
-                          parse_constant=reject_constant, parse_float=finite_float)
-    except RecursionError as exc:
-        raise ValueError("receipt nesting limit") from exc
+    from tautolib import load_vendored
+    return load_vendored("ontautology_json_structure", "vendor/json_structure.py").parse_json(text)
 
 
 def _read_json_document(path, role):
@@ -885,11 +865,13 @@ class ConceptNames:
     def __init__(self, corpus):
         self._names = corpus.get("names", {})
         self.claims = {}
-        for name in corpus.get("concepts", {}):
+        raw = corpus.get("concepts", {})  # either corpus shape: {name: spec} or [{"id": name, ...}]
+        known = [entry["id"] for entry in raw] if isinstance(raw, list) else list(raw)
+        for name in known:
             self.claims.setdefault(self.key(name), []).append((name, "", -1))
         own = set(self.claims)
         for concept, names in self._names.items():
-            if concept not in corpus.get("concepts", {}):
+            if concept not in known:
                 continue
             for full, _, alias in (name.partition(":") for name in names):
                 kind, _, basis = full.partition("/")
@@ -954,10 +936,13 @@ def distinguishing_element(corpus, names, asked=()):
 
 
 def _read_json(path):
-    """Read one JSON document, stdin, or an explicit .jsonl#corpus-id selection."""
+    """Read one JSON document, a 📜 .toon original (Ironmate's strict parse_toon), stdin, or a .jsonl#corpus-id selection."""
     text = str(path)
     if text == "-":
         return _read_json_document(path, "input")[0]
+    if Path(path).suffix.lower() == ".toon":
+        from tautolib import load_vendored
+        return load_vendored("ontautology_json_structure", "vendor/json_structure.py").parse_toon(Path(path).read_bytes())
     filename, separator, ident = text.rpartition("#")
     if separator and Path(filename).suffix.lower() == ".jsonl":
         corpora = read_concept_corpora(filename)
@@ -1192,15 +1177,15 @@ def main(argv=None, *, commands=(), load=None):
         elif args.command == "graph":
             answer = ontautology_graphs.execute(args, read_evidence_input)
         elif args.command == "mermaid":
-            from ontautology_shared._onto import knowledgegraph
+            from ontautology_shared import relation_mermaid  # 🕸️ DRAgoWing's, pinned in vendor.lock.json
             if args.file.suffix.lower() == ".json" or ".jsonl#" in str(args.file) or str(args.file) == "-":
                 data = _read_json(args.file)
                 if data.get("schema") == CONCEPT_SCHEMA:
                     data = concept_edges(data)
-                answer = knowledgegraph.graph_mermaid(data, focus=args.focus)
+                answer = relation_mermaid.graph_mermaid(data, focus=args.focus)
             else:
                 from ontautology_shared._onto.ontology import read_graph
-                answer = knowledgegraph.rdf_graph_mermaid(read_graph(args.file), focus=args.focus)
+                answer = relation_mermaid.rdf_graph_mermaid(read_graph(args.file), focus=args.focus)
         elif args.command == "entails":
             data = _read_json(args.input)
             answer = entailment(data["premises"], data["conclusion"])
