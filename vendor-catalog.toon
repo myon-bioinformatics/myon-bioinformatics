@@ -1,5 +1,5 @@
 schema: vendor-catalog/1
-tools[58]:
+tools[59]:
   - repository: myon-bioinformatics/gh_identity
     commit: bc31ba5598c5e7e3ad14be29d2f47bdbd5f72841
     source: gh_identity.py
@@ -287,8 +287,15 @@ tools[58]:
       reason: explicit_consumer_only
   - repository: myon-bioinformatics/myon-bioinformatics
     commit: 63a4e339927d32282b0d5a8378da6c982890b9e9
-    reason: pillow_min.py moved here from Ironmate's root (parent #293); this is now the source of truth. Consumers move their lock from the Ironmate row one at a time.
+    reason: pillow_min.py moved here from Ironmate's root (parent #293). DRAgoWing now owns the module; this row records the earlier parent distribution.
     source: tools/stdlib_min/pillow_min.py
+    default_enrollment:
+      enrollment: skipped
+      reason: explicit_consumer_only
+  - repository: myon-bioinformatics/DRAgoWing
+    commit: c6f1b1895239782c1ff8ab6731b964e594d3c41c
+    reason: pillow_min.py moved to DRAgoWing dragolib/pillow_min.py (DRAgoWing #317). Consumers lock the same bytes from there.
+    source: dragolib/pillow_min.py
     default_enrollment:
       enrollment: skipped
       reason: explicit_consumer_only

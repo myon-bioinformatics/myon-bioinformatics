@@ -1,6 +1,6 @@
 # pillow_min.py
 
-`pillow_min.py` is a Pillow replacement for PNG and APNG. It is a single file using only standard modules and runs on Python 3.9+. The source of truth is this repository's `tools/stdlib_min/pillow_min.py` (moved from Ironmate on 2026-11-15; it started in [Ironmate #153](https://github.com/myon-bioinformatics/Ironmate/issues/153)). Consumers lock the exact bytes from here, like the other `tools/stdlib_min/` stand-ins.
+`pillow_min.py` is a Pillow replacement for PNG and APNG. It is a single file using only standard modules and runs on Python 3.9+. The source of truth is DRAgoWing [`dragolib/pillow_min.py`](https://github.com/myon-bioinformatics/DRAgoWing/blob/main/dragolib/pillow_min.py) (moved there on 2026-12-25; the parent distributed it from 2026-11-15, and it started in [Ironmate #153](https://github.com/myon-bioinformatics/Ironmate/issues/153)). This repository locks those bytes at `vendor/pillow_min.py`. Consumers lock the same bytes from DRAgoWing.
 
 ## Scope
 
