@@ -8,7 +8,7 @@ The ``Image`` / ``ImageChops`` surface follows Pillow 13 for the calls our consu
 ``ImageChops.difference`` / ``lighter``). Decoded pixels, modes and ``info`` keys match Pillow,
 including its quirks (16-bit grayscale clips to 255 when converted to 8-bit; a 2/4-bit grayscale
 tRNS key is compared after scaling; APNG frames are composited with Pillow's dispose/blend model).
-Known, intentional differences from Pillow are listed in ``docs/pillow-min.md``.
+Known, intentional differences from Pillow are listed in ``docs/png.md``.
 """
 from __future__ import annotations
 
@@ -953,7 +953,7 @@ class Image:
         if resample is None:
             resample = Image.NEAREST if self.mode in ('1', 'P', 'I;16') else Image.BOX
         if resample not in (Image.NEAREST, Image.BOX):
-            raise ValueError('pillow_min resizes with NEAREST or BOX only')
+            raise ValueError('png.py resizes with NEAREST or BOX only')
         if resample == Image.BOX and self.mode in ('1', 'P', 'I;16'):
             raise ValueError(f'BOX needs L, LA, RGB or RGBA; convert {self.mode} first')
         sw, sh = self.size

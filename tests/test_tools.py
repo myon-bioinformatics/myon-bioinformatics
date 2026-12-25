@@ -1761,9 +1761,9 @@ def test_stdlib_min_stand_ins_import_only_the_standard_library():
         assert result.returncode == 0, (file.name, result.stderr)
 
 
-def test_pillow_min_resize_box_averages_down_and_repeats_up():
+def test_png_resize_box_averages_down_and_repeats_up():
     """📐 BOX averages each block (alpha-weighted) when shrinking and repeats pixels when growing; NEAREST picks one."""
-    spec = importlib.util.spec_from_file_location("pillow_min", ROOT / "vendor" / "pillow_min.py")
+    spec = importlib.util.spec_from_file_location("png", ROOT / "vendor" / "png.py")
     pm = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(pm)
     Image = pm.Image

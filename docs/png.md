@@ -1,6 +1,6 @@
-# pillow_min.py
+# png.py
 
-`pillow_min.py` is a Pillow replacement for PNG and APNG. It is a single file using only standard modules and runs on Python 3.9+. The source of truth is DRAgoWing [`dragolib/pillow_min.py`](https://github.com/myon-bioinformatics/DRAgoWing/blob/main/dragolib/pillow_min.py) (moved there on 2026-12-25; the parent distributed it from 2026-11-15, and it started in [Ironmate #153](https://github.com/myon-bioinformatics/Ironmate/issues/153)). This repository locks those bytes at `vendor/pillow_min.py`. Consumers lock the same bytes from DRAgoWing.
+`png.py` is a Pillow replacement for PNG and APNG. It is a single file using only standard modules and runs on Python 3.9+. The source of truth is DRAgoWing [`dragolib/png.py`](https://github.com/myon-bioinformatics/DRAgoWing/blob/main/dragolib/png.py). The file was `pillow_min.py` when the parent distributed it from 2026-11-15 and after the move to DRAgoWing on 2026-12-25; it started in [Ironmate #153](https://github.com/myon-bioinformatics/Ironmate/issues/153). This repository locks those bytes at `vendor/png.py`. Consumers lock the same bytes from DRAgoWing.
 
 ## Scope
 
@@ -30,7 +30,7 @@ To match Pillow's results, the following behaviors are reproduced as-is.
 
 ## Intentional differences from Pillow
 
-| Item | Pillow | pillow_min |
+| Item | Pillow | png.py |
 |---|---|---|
 | Formats | Also reads JPEG, WebP, GIF, etc. | PNG and APNG only; others raise `UnsupportedImageError` |
 | `resize` | Six filters; the default is `BICUBIC`; `BOX` weighs partly covered source pixels | `NEAREST` and `BOX` only; the default is `BOX` (L / LA / RGB / RGBA) or `NEAREST` (1 / P / I;16); `BOX` averages whole source pixels (integer block edges, alpha-weighted), so results can differ from Pillow by a step at block edges |
@@ -45,6 +45,6 @@ To match Pillow's results, the following behaviors are reproduced as-is.
 
 ## Verification
 
-- Ironmate `tests/test_grid.py` (consumer side, runs against its locked copy): seeded random comparison with Pillow as the reference (Pillow is a dev-only dependency; `pillow_min` itself does not import it). It compares reading all color types, bit depths, filters, interlacing and out-of-range transparency keys, plus every frame of Pillow-written and hand-made APNGs (partial frames, all dispose / blend modes, with/without default image, split fdAT). Frames are compared both "reading each frame in sequence" and "seeking directly". It also compares each Image / ImageChops operation, `save` round-trips and limit handling.
+- Ironmate `tests/test_grid.py` (consumer side, runs against its locked copy): seeded random comparison with Pillow as the reference (Pillow is a dev-only dependency; `png.py` itself does not import it). It compares reading all color types, bit depths, filters, interlacing and out-of-range transparency keys, plus every frame of Pillow-written and hand-made APNGs (partial frames, all dispose / blend modes, with/without default image, split fdAT). Frames are compared both "reading each frame in sequence" and "seeking directly". It also compares each Image / ImageChops operation, `save` round-trips and limit handling.
 - Ironmate `tests/test_grid.py`: unit tests added in Ironmate #152.
-- browser-test-kit's `scripts/image_diff.py` was switched to pillow_min and compared with the Pillow version. Over 300 random cases (all PNG formats, APNG, zip members, clip / viewport, tolerance, broken inputs), exit codes and stdout all matched. Only error wording on broken inputs differed.
+- browser-test-kit's `scripts/image_diff.py` was switched to this module, then named `pillow_min`, and compared with the Pillow version. Over 300 random cases (all PNG formats, APNG, zip members, clip / viewport, tolerance, broken inputs), exit codes and stdout all matched. Only error wording on broken inputs differed.

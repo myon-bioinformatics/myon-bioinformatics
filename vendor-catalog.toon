@@ -1,5 +1,5 @@
 schema: vendor-catalog/1
-tools[59]:
+tools[60]:
   - repository: myon-bioinformatics/gh_identity
     commit: bc31ba5598c5e7e3ad14be29d2f47bdbd5f72841
     source: gh_identity.py
@@ -296,6 +296,13 @@ tools[59]:
     commit: c6f1b1895239782c1ff8ab6731b964e594d3c41c
     reason: pillow_min.py moved to DRAgoWing dragolib/pillow_min.py (DRAgoWing #317). Consumers lock the same bytes from there.
     source: dragolib/pillow_min.py
+    default_enrollment:
+      enrollment: skipped
+      reason: explicit_consumer_only
+  - repository: myon-bioinformatics/DRAgoWing
+    commit: cfed3deb25656920289549d57045895ae3fe44d7
+    reason: dragolib/pillow_min.py renamed to dragolib/png.py (DRAgoWing #319). Consumers lock the same module from there.
+    source: dragolib/png.py
     default_enrollment:
       enrollment: skipped
       reason: explicit_consumer_only
