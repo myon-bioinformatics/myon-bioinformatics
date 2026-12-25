@@ -1,4 +1,4 @@
-import copy, hashlib, json, subprocess
+import copy, hashlib, json, os, subprocess, sys
 from pathlib import Path
 
 import pytest
@@ -367,3 +367,34 @@ def test_public_inventory_has_complete_catalog_coverage(monkeypatch):
         if source["enrollment"] == "skipped":
             assert tool["default_enrollment"]["reason"] == source["reason"]
         assert len(tool["commit"]) == 40
+
+
+def test_sparse_checkout_compare_without_repo_cli(tmp_path):
+    """Child audits sparse-checkout these three modules and call compare() under python -S."""
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    root = Path(__file__).resolve().parents[1]
+    for name in ("vendor_catalog.py", "vendor_sync.py", "vendor_consumers.py"):
+        (tools / name).write_bytes((root / "tools" / name).read_bytes())
+    assert not (tools / "repo_cli.py").exists()
+    (tmp_path / "catalog.json").write_text(json.dumps(manifest()), encoding="utf-8")
+    (tmp_path / "lock.json").write_text(json.dumps(locked()), encoding="utf-8")
+    script = (
+        "import json, sys\n"
+        "from pathlib import Path\n"
+        "import vendor_catalog\n"
+        "catalog = json.loads(Path('catalog.json').read_text(encoding='utf-8'))\n"
+        "lock = json.loads(Path('lock.json').read_text(encoding='utf-8'))\n"
+        "result = vendor_catalog.compare(catalog, lock, 'owner/consumer')\n"
+        "assert result['schema'] == 'vendor-catalog-comparison/1'\n"
+        "assert result['tools'][0]['comparison'] == 'different'\n"
+        "assert 'repo_cli' not in sys.modules\n"
+        "print('ok')\n"
+    )
+    env = {key: value for key, value in os.environ.items() if key != "PYTHONPATH"}
+    env["PYTHONPATH"] = str(tools)
+    result = subprocess.run(
+        [sys.executable, "-S", "-c", script],
+        cwd=tmp_path, env=env, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "ok"
