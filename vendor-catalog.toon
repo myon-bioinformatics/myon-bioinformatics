@@ -425,16 +425,22 @@ tools[58]:
   - repository: myon-bioinformatics/Ironmate
     commit: 0802279b09fde22ef584895f16b8316d8c886d4c
     source: ironlib/json_structure.py
-    reason: "Ironmate validates JSON values and JSON Lines and reads/writes TOON (parse_json_or_toon, dump_toon) for PSWB document blocks, DRAgoWing records and matrix input, and the JSON-or-TOON CLIs of ONTO, QueRyu, BlueProbe and NagoyAction, and the TOON originals of TaxOntOy, TopOntoLogy, OnTautoLogy, FluidFullSpeedSimulation and TalkCompress."
-    consumers[11:]{enrollment,reason}:
+    reason: "Ironmate validates JSON values and JSON Lines and reads/writes TOON (parse_json_or_toon, dump_toon) for PSWB document blocks, DRAgoWing records and matrix input, and the JSON-or-TOON CLIs of ONTO, QueRyu, BlueProbe and NagoyAction, and the TOON originals of TaxOntOy, TopOntoLogy, OnTautoLogy, FluidFullSpeedSimulation, TalkCompress, MAKIMONO, gh_identity, Err-o-RoadRunner, SakAnalytics and Aoi, and markdown's TOON reports and usage pages."
+    consumers[17:]{enrollment,reason}:
+      "myon-bioinformatics/Aoi": enrolled,reviewed_consumer_use
       "myon-bioinformatics/BlueProbe": enrolled,reviewed_consumer_use
       "myon-bioinformatics/DRAgoWing": enrolled,reviewed_consumer_use
+      "myon-bioinformatics/Err-o-RoadRunner": enrolled,reviewed_consumer_use
       "myon-bioinformatics/FluidFullSpeedSimulation": enrolled,reviewed_consumer_use
+      "myon-bioinformatics/gh_identity": enrolled,reviewed_consumer_use
+      "myon-bioinformatics/MAKIMONO": enrolled,reviewed_consumer_use
+      "myon-bioinformatics/markdown": enrolled,reviewed_consumer_use
       "myon-bioinformatics/NagoyAction": enrolled,reviewed_consumer_use
       "myon-bioinformatics/OnTautoLogy": enrolled,reviewed_consumer_use
       "myon-bioinformatics/ONTO": enrolled,reviewed_consumer_use
       "myon-bioinformatics/PySaiyanWeBoo": enrolled,reviewed_consumer_use
       "myon-bioinformatics/QueRyu": enrolled,reviewed_consumer_use
+      "myon-bioinformatics/SakAnalytics": enrolled,reviewed_consumer_use
       "myon-bioinformatics/TalkCompress": enrolled,reviewed_consumer_use
       "myon-bioinformatics/TaxOntOy": enrolled,reviewed_consumer_use
       "myon-bioinformatics/TopOntoLogy": enrolled,reviewed_consumer_use
