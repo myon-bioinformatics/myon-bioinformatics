@@ -425,8 +425,8 @@ tools[58]:
   - repository: myon-bioinformatics/Ironmate
     commit: 0802279b09fde22ef584895f16b8316d8c886d4c
     source: ironlib/json_structure.py
-    reason: "Ironmate validates JSON values and JSON Lines and reads/writes TOON (parse_json_or_toon, dump_toon) for PSWB document blocks, DRAgoWing records and matrix input, and the JSON-or-TOON CLIs of ONTO, QueRyu, BlueProbe and NagoyAction, and the TOON originals of TaxOntOy, TopOntoLogy, OnTautoLogy, FluidFullSpeedSimulation, TalkCompress, MAKIMONO, gh_identity, Err-o-RoadRunner, SakAnalytics and Aoi, and markdown's TOON reports and usage pages."
-    consumers[17:]{enrollment,reason}:
+    reason: "Ironmate validates JSON values and JSON Lines and reads/writes TOON (parse_json_or_toon, dump_toon) for PSWB document blocks, DRAgoWing records and matrix input, and the JSON-or-TOON CLIs of ONTO, QueRyu, BlueProbe and NagoyAction, and the TOON originals of TaxOntOy, TopOntoLogy, OnTautoLogy, FluidFullSpeedSimulation, TalkCompress, MAKIMONO, gh_identity, Err-o-RoadRunner, SakAnalytics and Aoi, markdown's TOON reports and usage pages, and xprobe's emoji-name reader."
+    consumers[18:]{enrollment,reason}:
       "myon-bioinformatics/Aoi": enrolled,reviewed_consumer_use
       "myon-bioinformatics/BlueProbe": enrolled,reviewed_consumer_use
       "myon-bioinformatics/DRAgoWing": enrolled,reviewed_consumer_use
@@ -444,3 +444,4 @@ tools[58]:
       "myon-bioinformatics/TalkCompress": enrolled,reviewed_consumer_use
       "myon-bioinformatics/TaxOntOy": enrolled,reviewed_consumer_use
       "myon-bioinformatics/TopOntoLogy": enrolled,reviewed_consumer_use
+      "myon-bioinformatics/xprobe": enrolled,reviewed_consumer_use
