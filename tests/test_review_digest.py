@@ -1,5 +1,4 @@
 """Provenance and conservative resolution attribution for saved conversations."""
-import sys
 import json
 from pathlib import Path
 

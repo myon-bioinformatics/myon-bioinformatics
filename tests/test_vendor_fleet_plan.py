@@ -1,6 +1,5 @@
 """Read-only fleet plan tests with no external GitHub or network access."""
-import sys
-import copy, json
+import copy
 from pathlib import Path
 
 import pytest

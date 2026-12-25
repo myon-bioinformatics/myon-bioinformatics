@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse, copy, hashlib, json, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
-from repo_cli import ROOT, load_vendor_module
+from repo_cli import load_vendor_module
 
 import vendor_catalog
 import vendor_consumers

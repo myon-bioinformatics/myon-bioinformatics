@@ -31,7 +31,7 @@ Stdlib only; runs under `python -S`. Exit codes: 0 OK; 1 mismatch or license not
 from __future__ import annotations
 
 import argparse, base64, hashlib, json, re, shlex, subprocess, sys
-from pathlib import Path, PurePosixPath; from urllib.parse import quote; from urllib.request import Request, urlopen
+from pathlib import Path, PurePosixPath; from urllib.parse import quote
 
 # URL coordinates come from the enrolled provider, vendor/cli_args.py (checked out beside this tool).
 from repo_cli import load_cli_args

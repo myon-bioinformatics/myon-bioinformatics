@@ -1,4 +1,3 @@
-import sys
 import copy, hashlib, json, subprocess
 from pathlib import Path
 

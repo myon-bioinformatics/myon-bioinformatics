@@ -1,4 +1,4 @@
-import copy, hashlib, json, subprocess, sys
+import hashlib, json, subprocess
 from pathlib import Path
 
 import pytest
