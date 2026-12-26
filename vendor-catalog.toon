@@ -1,9 +1,9 @@
 schema: vendor-catalog/1
 tools[60]:
   - repository: myon-bioinformatics/gh_identity
-    commit: bc31ba5598c5e7e3ad14be29d2f47bdbd5f72841
+    commit: bb3a521a9cb51b7548ae94e12c60eaf8e95d9cca
     source: gh_identity.py
-    reason: Review the merged gh_identity tree-identity contract (upstream push CI run 47224160514 succeeded); verify gh_ops and duplicate-files in the disposable parent candidate before adoption.
+    reason: Review the bounded public GitHub read retry from gh_identity PR 209 (latest main push CI 51897031071 succeeded); verify gh_ops and duplicate-files in the disposable parent candidate before adoption.
     consumers:
       "myon-bioinformatics/PySaiyanWeBoo":
         enrollment: enrolled
