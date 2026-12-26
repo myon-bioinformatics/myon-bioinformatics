@@ -1,4 +1,4 @@
-import base64, importlib.util, json, os, subprocess, sys, urllib.parse
+import base64, json, os, subprocess, sys, urllib.parse
 from pathlib import Path
 
 import pytest
@@ -14,11 +14,7 @@ run_command = _cli_args.run_command
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT
-spec = importlib.util.spec_from_file_location("gh_ops", SCRIPTS / "tools/gh_ops.py")
-gh_ops = importlib.util.module_from_spec(spec)
-assert spec.loader
-sys.modules["gh_ops"] = gh_ops
-spec.loader.exec_module(gh_ops)
+import gh_ops
 
 gh_identity = gh_ops.gh_identity
 

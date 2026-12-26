@@ -1,5 +1,4 @@
 """Regression tests for the shared explicit directed-link audit."""
-import importlib.util
 import json
 import subprocess
 import sys
@@ -9,9 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "tools/mottainai.py"
-spec = importlib.util.spec_from_file_location("parent_mottainai", SOURCE)
-audit = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(audit)
+import mottainai as audit
 
 
 class LinkAuditTests(unittest.TestCase):

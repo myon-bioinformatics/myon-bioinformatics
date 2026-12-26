@@ -27,10 +27,7 @@ run_command = _cli_args.run_command
 # Real local Git regressions; no network, credentials, or external service.
 
 SCRIPT = Path(__file__).resolve().parents[1] / "tools" / "apply_repo_patches.py"
-spec = importlib.util.spec_from_file_location("apply_repo_patches", SCRIPT)
-runner = importlib.util.module_from_spec(spec)
-assert spec.loader is not None
-spec.loader.exec_module(runner)
+import apply_repo_patches as runner
 
 
 def git(root, *args, check=True):
@@ -1336,9 +1333,7 @@ def test_stdlib_cli_exit_codes_with_real_git(tmp_path):
 # ═══ · publish check ═════════════════════════════════════════════════════════════════════════════════════
 # publish_check: deploy/http/bytes/text/regex checks and exit-code contracts.
 
-spec_publish_check = importlib.util.spec_from_file_location("publish_check", ROOT / "tools/publish_check.py")
-pc = importlib.util.module_from_spec(spec_publish_check)
-spec_publish_check.loader.exec_module(pc)
+import publish_check as pc
 
 
 @pytest.fixture()
@@ -1493,10 +1488,7 @@ def test_usage_errors():
 
 # ═══ · py matrix ═════════════════════════════════════════════════════════════════════════════════════════
 
-spec_py_matrix = importlib.util.spec_from_file_location("py_matrix", ROOT / "tools/py_matrix.py")
-py_matrix = importlib.util.module_from_spec(spec_py_matrix)
-assert spec_py_matrix.loader
-spec_py_matrix.loader.exec_module(py_matrix)
+import py_matrix
 
 
 class FakeRun_py_matrix:
@@ -1557,9 +1549,7 @@ def test_default_version_is_3_13(capsys) -> None:
 # pytest_brief: requirement parsing, missing-only install, and the kept summary lines.
 
 PYTEST_BRIEF_SCRIPT = ROOT / "tools/pytest_brief.py"
-spec_pytest_brief = importlib.util.spec_from_file_location("pytest_brief", PYTEST_BRIEF_SCRIPT)
-pb = importlib.util.module_from_spec(spec_pytest_brief)
-spec_pytest_brief.loader.exec_module(pb)
+import pytest_brief as pb
 
 
 class ResolverRegressionTests(unittest.TestCase):

@@ -2,7 +2,6 @@
 
 import copy
 import hashlib
-import importlib.util
 import json
 import subprocess
 import sys
@@ -75,9 +74,7 @@ def test_skipped_adopted_copy_still_requires_source_and_child_integrity(tmp_path
 # ═══ · vendor dispatch packaging ═════════════════════════════════════════════════════════════════════════
 # Explicit module packaging must not make unrelated source adapters importable.
 
-SPEC = importlib.util.spec_from_file_location("vendor_dispatch", ROOT / "pilot/vendor_dispatch.py")
-dispatch = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(dispatch)
+import pilot.vendor_dispatch as dispatch
 PROJECT = """[build-system]
 requires = ["setuptools>=64"]
 build-backend = "setuptools.build_meta"

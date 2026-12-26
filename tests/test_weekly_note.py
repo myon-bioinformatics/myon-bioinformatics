@@ -1,15 +1,12 @@
 """🗓️ scripts/weekly_note.py: last week's merged pull requests across the fleet, as plain Markdown (docs/weekly-view.md)."""
 from __future__ import annotations
 
-import importlib.util
 import re
 from datetime import date, datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-_spec = importlib.util.spec_from_file_location("weekly_note", ROOT / "scripts/weekly_note.py")
-note = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(note)
+import scripts.weekly_note as note
 
 
 def test_the_week_is_the_last_complete_one_in_japan_time():
