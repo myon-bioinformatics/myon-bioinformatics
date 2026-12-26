@@ -1,6 +1,6 @@
 """Offline regressions for the duplicate-files scan: provenance, completeness and the scheduled job."""
 
-import base64, hashlib, importlib.util, json
+import base64, hashlib, json
 from pathlib import Path
 from unittest.mock import patch
 
@@ -8,13 +8,10 @@ import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / "tools/duplicate_files_report.py"
 WORKFLOW = ROOT / ".github/workflows/vendor-lock-reconciliation.yml"
 IDENTITY = ROOT / "vendor/gh_identity.py"
 
-spec = importlib.util.spec_from_file_location("duplicate_files_report", SCRIPT)
-dup = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(dup)
+import duplicate_files_report as dup
 g = dup.load_identity(IDENTITY)
 
 UP_OLD, UP_NEW, OTHER = b"v1\n", b"v2\n", b"other\n"

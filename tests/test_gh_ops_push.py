@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import base64
-import importlib.util
 import io
 import json
 import os
@@ -27,11 +26,7 @@ run_cli = load_cli_args().run_cli
 # ═══ · gh ops commit files ═══════════════════════════════════════════════════════════════════════════════
 # commit-files: one multi-file commit through the Git Data API, planned first (in-memory API).
 
-spec = importlib.util.spec_from_file_location("gh_ops", ROOT / "tools/gh_ops.py")
-gh_ops_gh_ops_commit_files = sys.modules.get("gh_ops") or importlib.util.module_from_spec(spec)
-if "gh_ops" not in sys.modules:
-    sys.modules["gh_ops"] = gh_ops_gh_ops_commit_files
-    spec.loader.exec_module(gh_ops_gh_ops_commit_files)
+import gh_ops as gh_ops_gh_ops_commit_files
 
 REPO = "octo/demo"
 
@@ -1481,10 +1476,7 @@ def test_fetch_against_an_unreachable_remote_fails_fast(tmp_path):
 # ═══ · gh ops pr retarget ════════════════════════════════════════════════════════════════════════════════
 # pr-retarget in gh_ops: transport stub plus real git for empty commit messages.
 
-gh_ops_gh_ops_pr_retarget = importlib.util.module_from_spec(spec)
-assert spec.loader
-sys.modules["gh_ops"] = gh_ops_gh_ops_pr_retarget
-spec.loader.exec_module(gh_ops_gh_ops_pr_retarget)
+import gh_ops as gh_ops_gh_ops_pr_retarget
 NUMBER = 7
 HEAD_SHA = "b" * 40
 OLD_TIP = "c" * 40

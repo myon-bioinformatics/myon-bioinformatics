@@ -1,7 +1,6 @@
 """nano_node: BrowserTestKit's reviewed Node 26 dependency-only profile (fake npm; stdlib, runs under python -S)."""
 
 import copy
-import importlib.util
 import json
 import subprocess
 import sys
@@ -11,9 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
-SPEC = importlib.util.spec_from_file_location("nano_node", ROOT / "tools/nano_node.py")
-nano = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(nano)
+import nano_node as nano
 SOURCE = ROOT / "tests/fixtures/btk-node26"   # exact package inputs of the registered profile
 
 
