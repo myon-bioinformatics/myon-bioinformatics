@@ -1097,6 +1097,74 @@ def forward_ancestry(monkeypatch):
     monkeypatch.setattr(ci_status.ghi, "compare_refs", compare)
 
 
+@pytest.mark.parametrize("failure", [None, "commit", "blob", "transport"])
+def test_follow_main_recovers_exhausted_raw_at_admitted_commit(tmp_path, monkeypatch, forward_ancestry, failure):
+    path, _ = lock(tmp_path)
+    sync.synchronize(path.name, tmp_path, "materialize", get=lambda url: b"old\n")
+    before = path.read_bytes()
+    target = tmp_path / "vendor/adapter.py"
+    data = b"new\n"
+    blob = sync.git_blob(data)
+    calls = []
+
+    def get(url):
+        if "/commits?" in url:
+            return json.dumps([{"sha": NEW}]).encode()
+        if "/contents/" in url:
+            assert url.endswith("?ref=" + NEW)
+            return json.dumps({"type": "file", "sha": blob}).encode()
+        assert url == f"https://raw.githubusercontent.com/myon-bioinformatics/xprobe/{NEW}/scripts/adapter.py"
+        raise ValueError(sync.PUBLIC_GIT_FETCH_ERROR) from sync._TransientPublicFetchError()
+
+    def snapshot(repository, commit, sources):
+        calls.append((repository, commit, sources))
+        if failure == "transport":
+            raise ValueError(sync.PUBLIC_GIT_FETCH_ERROR)
+        revision = OLD if failure == "commit" else NEW
+        result = ("a" * 40 if failure == "blob" else blob, data)
+        return revision, {"scripts/adapter.py": result}
+
+    monkeypatch.setattr(sync, "_public_git_snapshot", snapshot)
+    if failure:
+        message = {
+            "commit": "commit does not match resolved SHA",
+            "blob": "blob does not match source metadata",
+            "transport": sync.PUBLIC_GIT_FETCH_ERROR,
+        }[failure]
+        with pytest.raises(ValueError, match=message):
+            sync.follow_main(tmp_path, get=get, verify_main=upstream_proof)
+        assert path.read_bytes() == before
+        assert target.read_bytes() == b"old\n"
+    else:
+        result = sync.follow_main(tmp_path, get=get, verify_main=upstream_proof)
+        assert result["lock"] == ["vendor/adapter.py", path.name]
+        assert json.loads(path.read_bytes())["files"] == [dict(entry(data), commit=NEW)]
+        assert target.read_bytes() == data
+    assert calls == [("myon-bioinformatics/xprobe", NEW, ["scripts/adapter.py"])]
+
+
+@pytest.mark.parametrize(
+    ("status", "exception"),
+    [(400, ValueError), (403, sync.PublicGitAccessBlocked), (404, sync.PublicGitNotFound)],
+)
+def test_update_source_does_not_retry_terminal_raw_responses(monkeypatch, status, exception):
+    from urllib.error import HTTPError
+
+    item = dict(entry(b"new\n"), commit=NEW)
+
+    def get(url):
+        if "/contents/" in url:
+            return json.dumps({"type": "file", "sha": item["blob_sha"]}).encode()
+        raise exception("terminal raw response") from HTTPError(url, status, "terminal", {}, None)
+
+    def unexpected_snapshot(*_args):
+        pytest.fail("terminal raw response must not fall back to Git")
+
+    monkeypatch.setattr(sync, "_public_git_snapshot", unexpected_snapshot)
+    with pytest.raises(exception, match="terminal raw response"):
+        sync._update_source_bytes(item, get)
+
+
 def test_follow_main_moves_own_sources_onto_main_and_keeps_other_pins(tmp_path, forward_ancestry):
     rows = [dict(entry(), ref=OLD), dict(entry(source="x.py", destination="vendor/x.py"), repository="someone/else", ref=OLD)]
     path, _ = lock(tmp_path, rows)
