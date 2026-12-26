@@ -499,7 +499,7 @@ Nodeから呼ぶ場合は OnTautoLogy の `vendor/py_launch.cjs`（親の起動�
 ~~~toon integration-evidence
 schema: integration-evidence/1
 reports:
-  Aoi[52]:
+  Aoi[54]:
     - sha: e564b04d0741051bbb886822165ef371a7b42d1c
       command: C004 vacuum real integration (Python 3.12) / verify-c004
       result: "Producer verified 12 required cases; 16 passed, 102 subtests passed. Historical Aoi main SHA; not the currently observed main."
@@ -1895,6 +1895,60 @@ reports:
           source_sha: pass,"Exact queried push SHA, verifier tree, archived identity and checkout pins agree."
           scope: pass,"Dedicated real offline C004 and verifier succeeded; 12 distinct indices match required JUnit cases."
           regression: pass,"41 passed and 102 subtests passed in 23.42 s in CI; archived JUnit has zero failures/errors/skips."
+          artifact_hash: pass,"Original and native JUnit ZIP SHA-256 and CRC verified; 92 indexed payload lengths/digests and four distinct producer hashes match; embedded/native XML equal."
+          analysis: unknown,"Named independent-reference producer test passed; no independent numerical recomputation in this audit."
+          negative: pass,"Named bad PDB/forcefield and tampered-receipt tests passed in archived JUnit; not universal malformed-input coverage."
+          compression: unknown,"Archived restored-verdict equals proposition bytes; packet decoding not independently executed."
+          frames: unknown,"Full DRAW/BTK/ASCII physical-frame replay not independently observed."
+          run_relation: pass,"All 12 archived indices agree on run and attempt and source identity."
+          c004_same: pass,"Archived replay.json equals proposition.json byte-for-byte; verdict true."
+          c004_other: pass,"Archived mixed.json reports null verdict and reason different_run."
+          failure_evidence: unknown,"Actual failed C004 attempt and mixed retry retention not observed."
+    - sha: 709fb73b318be248f5f4e16a23269597f296642a
+      command: C004 vacuum real integration (Python 3.12) / verify-c004
+      result: "41 passed, 102 subtests passed (28.24 s, CI log); 12 required cases verified; original and native JUnit archives independently checked."
+      facts[5]: "Observed 2026-12-26 JST. Exact queried main push run 51930715117 attempt 1; verifier and all 12 archived evidence indices identify Aoi 709fb73b318be248f5f4e16a23269597f296642a, tree 771ca34d029a9f63c9e7bb9e6b5b04e6b0a7786f. No claim for later revisions.","Job: https://github.com/myon-bioinformatics/Aoi/actions/runs/51930715117/job/160558944287; original ZIP: https://github.com/myon-bioinformatics/Aoi/actions/runs/51930715117/artifacts/17904998148; native JUnit: https://github.com/myon-bioinformatics/Aoi/actions/runs/51930715117/artifacts/17905885502. Both expire 2027-03-26T09:51:25Z (GitHub metadata).","Archived external identities: SSIS 11d1bfa151f3b537014eebed0308ca2bf95d41f1; FFSS ca0fd570edd49c1d046db6dc1bacd147580e72c4; OnTautoLogy eebe80c31750f3d08feb7cf4b9fccc55fb595c10; TalkCompress 1c2428305a28609f58d61405929bc64d9412e634. Tested pins, not current provider main claims.","Independent archive read: original 191467 B; both ZIP digests match GitHub metadata and CI upload logs; CRC passes; native JUnit digest fccb483d48385b7ccc91ce8ffb9cf03f30327b752d9b22ae699c0afa5afe6013; embedded/native XML bytes equal. 41 testcase elements, 143 suite tests including subtests, zero failures/errors/skips; 12 unique required cases match after removing the JUnit tests. module prefix; 92 indexed payload lengths and hashes and four distinct producer hashes match; no extra payloads. All 12 indices agree on source identity and run/attempt.","Archived proposition true, replay bytes equal original, mixed verdict null with reason different_run, restored-verdict bytes equal original. Independent numerical recalculation, actual packet decoding, full browser frame replay, failed C004 attempt, matched four-condition performance, aggregate RSS and estimated J not observed."
+      source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/51930715117/attempts/1"
+      receipt:
+        run_id: 51930715117
+        attempt: 1
+        artifact_run_id: 51930715117
+        artifact_attempt: 1
+        scope: C004 vacuum real integration (Python 3.12)
+        artifact_scope: null
+        artifact_source_sha: 709fb73b318be248f5f4e16a23269597f296642a
+        artifact_sha256: 4b1772762e8ce7c56ef78d137407ad32da1f1ccf0b892f2ac4857066e3292cc7
+        checks[12:]{status,detail}:
+          source_sha: pass,"Exact queried push SHA, verifier tree and archived source identity agree."
+          scope: pass,"Dedicated real offline C004 and verifier succeeded; 12 distinct indices match required JUnit cases."
+          regression: pass,"41 passed and 102 subtests passed in 28.24 s in CI; archived JUnit has zero failures/errors/skips."
+          artifact_hash: pass,"Original and native JUnit ZIP SHA-256 and CRC verified; 92 indexed payload lengths/digests and four distinct producer hashes match; embedded/native XML equal."
+          analysis: unknown,"Named independent-reference producer test passed; no independent numerical recomputation in this audit."
+          negative: pass,"Named bad PDB/forcefield and tampered-receipt tests passed in archived JUnit; not universal malformed-input coverage."
+          compression: unknown,"Archived restored-verdict equals proposition bytes; packet decoding not independently executed."
+          frames: unknown,"Full DRAW/BTK/ASCII physical-frame replay not independently observed."
+          run_relation: pass,"All 12 archived indices agree on run and attempt and source identity."
+          c004_same: pass,"Archived replay.json equals proposition.json byte-for-byte; verdict true."
+          c004_other: pass,"Archived mixed.json reports null verdict and reason different_run."
+          failure_evidence: unknown,"Actual failed C004 attempt and mixed retry retention not observed."
+    - sha: 709fb73b318be248f5f4e16a23269597f296642a
+      command: C004 vacuum real integration (Python 3.15) / verify-c004
+      result: "41 passed, 102 subtests passed (20.54 s, CI log); 12 required cases verified; original and native JUnit archives independently checked."
+      facts[5]: "Observed 2026-12-26 JST. Exact queried main push run 51930715117 attempt 1; verifier and all 12 archived evidence indices identify Aoi 709fb73b318be248f5f4e16a23269597f296642a, tree 771ca34d029a9f63c9e7bb9e6b5b04e6b0a7786f. No claim for later revisions.","Job: https://github.com/myon-bioinformatics/Aoi/actions/runs/51930715117/job/160558944146; original ZIP: https://github.com/myon-bioinformatics/Aoi/actions/runs/51930715117/artifacts/17904369524; native JUnit: https://github.com/myon-bioinformatics/Aoi/actions/runs/51930715117/artifacts/17905102104. Both expire 2027-03-26T09:51:25Z (GitHub metadata).","Archived external identities: SSIS 11d1bfa151f3b537014eebed0308ca2bf95d41f1; FFSS ca0fd570edd49c1d046db6dc1bacd147580e72c4; OnTautoLogy eebe80c31750f3d08feb7cf4b9fccc55fb595c10; TalkCompress 1c2428305a28609f58d61405929bc64d9412e634. Tested pins, not current provider main claims.","Independent archive read: original 191410 B; both ZIP digests match GitHub metadata and CI upload logs; CRC passes; native JUnit digest e1fc3e5cbb99e6e95bf04adb593c9d2418d41b0e4c0fddf36196c4488325b57f; embedded/native XML bytes equal. 41 testcase elements, 143 suite tests including subtests, zero failures/errors/skips; 12 unique required cases match after removing the JUnit tests. module prefix; 92 indexed payload lengths and hashes and four distinct producer hashes match; no extra payloads. All 12 indices agree on source identity and run/attempt.","Archived proposition true, replay bytes equal original, mixed verdict null with reason different_run, restored-verdict bytes equal original. Independent numerical recalculation, actual packet decoding, full browser frame replay, failed C004 attempt, matched four-condition performance, aggregate RSS and estimated J not observed."
+      source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/51930715117/attempts/1"
+      receipt:
+        run_id: 51930715117
+        attempt: 1
+        artifact_run_id: 51930715117
+        artifact_attempt: 1
+        scope: C004 vacuum real integration (Python 3.15)
+        artifact_scope: null
+        artifact_source_sha: 709fb73b318be248f5f4e16a23269597f296642a
+        artifact_sha256: 91d174f0353f0f0a76c65c8f53fc024f0bcda2da15117bedb65787d2d8e758d4
+        checks[12:]{status,detail}:
+          source_sha: pass,"Exact queried push SHA, verifier tree and archived source identity agree."
+          scope: pass,"Dedicated real offline C004 and verifier succeeded; 12 distinct indices match required JUnit cases."
+          regression: pass,"41 passed and 102 subtests passed in 20.54 s in CI; archived JUnit has zero failures/errors/skips."
           artifact_hash: pass,"Original and native JUnit ZIP SHA-256 and CRC verified; 92 indexed payload lengths/digests and four distinct producer hashes match; embedded/native XML equal."
           analysis: unknown,"Named independent-reference producer test passed; no independent numerical recomputation in this audit."
           negative: pass,"Named bad PDB/forcefield and tampered-receipt tests passed in archived JUnit; not universal malformed-input coverage."
