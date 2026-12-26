@@ -83,6 +83,8 @@ requested from other consumers.
 
 2026-12-09 move: MAKIMONO moved `src/makimono/` to `makimonolib/`. Both entries now name `makimonolib/github_public_resolver.py` and `makimonolib/adapters/html_snapshot.py` at the commits their consumers lock (ascii_artist, markdown and the portfolio, whose chat lab, wave pin and MAKIMONO checkout moved too); the rows had been stuck on the old path.
 
+2026-12-26 move: MAKIMONO #431 flattened `makimonolib/adapters/`; the portfolio #849 now locks `makimonolib/html_snapshot.py` at `8e929d953126378b6400f991f6281a03b1c4b7d6`. The blob is unchanged; no new consumer is enrolled.
+
 2026-10-17 btk ownership (parent registry): `image_diff.py` and
 `scripts/interaction.mjs` are catalogued under browser-test-kit with explicit
 sources (image_diff: `skipped(requires_external_package)`, flutter only;
