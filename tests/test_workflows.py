@@ -380,7 +380,7 @@ def classifier_script():
 
 def classify(tmp_path, files, *, event='pull_request', forced='', fail=False, missing_base=False,
             push_forced=False, push_before_sha=None, suite_paths='', fail_suite_diff=False,
-            fail_selector=False, product_paths='', action_path=None):
+            broken_interpreter=False, product_paths='', action_path=None):
     paths = tmp_path / 'paths'
     paths.write_bytes(b''.join(p.encode() + b'\0' for p in files))
     git = tmp_path / 'git'
@@ -401,7 +401,7 @@ def classify(tmp_path, files, *, event='pull_request', forced='', fail=False, mi
         'exit 0\n'
     )
     git.chmod(0o755)
-    if fail_selector:
+    if broken_interpreter:
         python = tmp_path / 'python3'
         python.write_text('#!/bin/bash\nexit 1\n')
         python.chmod(0o755)
@@ -529,7 +529,7 @@ def test_suite_selection_uses_relocated_action_provider_and_fails_open(tmp_path,
     downloaded = tmp_path / 'downloaded-parent'
     action_path = downloaded / '.github/actions/classify-changes'
     action_path.mkdir(parents=True)
-    selector = ROOT / '.github/actions/classify-changes/select_suites.py'
+    selector = ROOT / '.github/actions/classify-changes/classify.py'
     (action_path / selector.name).write_bytes(selector.read_bytes())
     provider = downloaded / 'vendor/pythdragoras_conditions.py'
     provider.parent.mkdir()
@@ -588,7 +588,6 @@ def test_suite_selection_uses_relocated_action_provider_and_fails_open(tmp_path,
     ({'missing_base': True}, 'unreliable_diff'),
     ({'fail': True}, 'unreliable_diff'),
     ({'fail_suite_diff': True}, 'unreliable_diff'),
-    ({'fail_selector': True}, 'unreliable_diff'),
     ({'forced': 'lib'}, 'forced_path'),
     ({'forced': 'lib/'}, 'forced_path'),
 ])
@@ -2306,23 +2305,68 @@ def test_push_selection_since_success(repo, tmp_path, monkeypatch, capsys):
         with pytest.raises((ValueError, subprocess.CalledProcessError)):
             adapter["push_base"]({"workflow_path": path, "runs": [runs[-1] | change]},
                                  path, "main", before, head)
-    # Exercise the real composite shell and Git diff with a controlled history lookup.
-    shim = tmp_path / "python3"
-    shim.write_text(f'#!/bin/bash\nif [[ "$3" == */push_base.py ]]; then echo "{baseline}"; '
-                    f'else exec "{sys.executable}" "$@"; fi\n')
-    shim.chmod(0o755)
+    # Exercise the real classifier and Git diff with a controlled history lookup: a downloaded action
+    # whose push_base.py is replaced, since the real one asks GitHub.
+    downloaded = tmp_path / "downloaded-parent"
+    stub = downloaded / ".github/actions/classify-changes"
+    stub.mkdir(parents=True)
+    (stub / "classify.py").write_bytes((action / "classify.py").read_bytes())
+    (downloaded / "vendor").mkdir()
+    (downloaded / "vendor/pythdragoras_conditions.py").write_bytes((ROOT / "vendor/pythdragoras_conditions.py").read_bytes())
+    (stub / "push_base.py").write_text(f"def main():\n    print('{baseline}')\n")
     out = tmp_path / "output"
-    env = dict(os.environ, PATH=str(tmp_path) + ":" + os.environ["PATH"],
-               GITHUB_OUTPUT=str(out), RUNNER_TEMP=str(tmp_path), ACTION_PATH=str(action),
+    env = dict(os.environ, GITHUB_OUTPUT=str(out), RUNNER_TEMP=str(tmp_path), ACTION_PATH=str(stub),
                SUITE_PATHS='{"world":["world/"],"front":["front/"]}', FORCE_HEAVY_PATHS="",
                EVENT_NAME="push", PUSH_FORCED="false", SELECT_PUSH="true")
     subprocess.run(["bash", "-c", classifier_script()], env=env, check=True)
     assert 'selected_suites=["front","world"]' in out.read_text()
     assert "run_all=false" in out.read_text()
-    out.unlink()
-    shim.write_text("#!/bin/bash\nexit 1\n")
-    subprocess.run(["bash", "-c", classifier_script()], env=env, check=True)
-    assert "run_all=true" in out.read_text() and "workflow_changed=true" in out.read_text()
+    for broken in ("def main():\n    raise SystemExit(1)\n", "def main():\n    print('not a sha')\n"):
+        out.unlink()
+        (stub / "push_base.py").write_text(broken)
+        subprocess.run(["bash", "-c", classifier_script()], env=env, check=True)
+        assert "run_all=true" in out.read_text() and "workflow_changed=true" in out.read_text()
+
+
+def test_broken_interpreter_fails_the_step_and_claims_nothing(tmp_path):
+    result, values = classify(tmp_path, ['docs/guide.md'], broken_interpreter=True)
+    assert result.returncode != 0 and values == {}
+
+
+def test_classifier_gates_are_three_valued_and_unknown_stays_open(tmp_path):
+    import random
+    import runpy
+
+    module = runpy.run_path(str(ROOT / '.github/actions/classify-changes/classify.py'))
+    judge, count, declared = module['judge'], module['classify'], module['OUTPUTS']
+    compare = runpy.run_path(str(ROOT / 'vendor/pythdragoras_conditions.py'))['compare_condition']
+    open_values = {name: str(unknown).lower() for name, (_, unknown) in declared.items()}
+    assert open_values == dict(docs_only='false', product_changed='true', workflow_changed='true')
+    # Nothing observed, or a judge that cannot be loaded: every verdict is unknown and every gate stays open.
+    assert judge({}) == judge(dict(outside_docs=None, product=None, workflows=None)) == open_values
+    for name, (condition, _) in declared.items():
+        assert compare({}, condition) is None and compare({condition['col']: None}, condition) is None
+    # The boundary is the count itself: 0 and 1 decide, and each condition is read exactly at its edge.
+    assert judge(dict(outside_docs=0, product=0, workflows=0)) == dict(
+        docs_only='true', product_changed='false', workflow_changed='false')
+    assert judge(dict(outside_docs=1, product=1, workflows=1)) == dict(
+        docs_only='false', product_changed='true', workflow_changed='true')
+    assert judge(dict(outside_docs=0, product=None, workflows=0))['product_changed'] == 'true'
+    # An empty diff shows nothing: its counts are unknown, not zero.
+    assert count([], [], [])[0] == dict(outside_docs=None, product=None, workflows=0)
+    assert count([], ['*.py'], [])[0] == dict(outside_docs=None, product=None, workflows=None)
+    # Random diffs: the three gates always agree with a direct reading of the paths.
+    rng = random.Random(20261226)
+    pool = ['docs/a.md', 'README.md', 'notes.rst', 'tool.py', 'lib/x.py', '.github/workflows/ci.yml',
+            '.github/workflows/vendor-child-ci.yml', 'templates/parent-pr.ref.json', 'docs/x.py', 'a\nb.md']
+    docs = {'docs/a.md', 'README.md', 'notes.rst', 'docs/x.py'}
+    governance = {'.github/workflows/vendor-child-ci.yml', 'templates/parent-pr.ref.json'}
+    for _ in range(200):
+        files = rng.sample(pool, rng.randint(1, len(pool)))
+        verdict = judge(count(files, [], [])[0])
+        assert verdict['docs_only'] == str(all(f in docs for f in files)).lower()
+        assert verdict['product_changed'] == str(any(f not in docs | governance for f in files)).lower()
+        assert verdict['workflow_changed'] == str(any(f.startswith('.github/workflows/') for f in files)).lower()
 
 
 def test_consolidated_document_changes_trigger_existing_checks():
