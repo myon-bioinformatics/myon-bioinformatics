@@ -189,7 +189,7 @@ policies[17]:
           tests/test_pages.py,function,contract_errors
       - owner: myon-bioinformatics/Ironmate
         source: ironlib/json_structure.py
-        vendor: pswlib/json_structure.py
+        vendor: vendor/ironlib/json_structure.py
         canonical_symbols[1]: parse_json
   - consumer: myon-bioinformatics/SakAnalytics
     owners[1]:
