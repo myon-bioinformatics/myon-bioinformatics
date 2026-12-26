@@ -512,7 +512,7 @@ observations[30]{repository,head_sha,run_id,attempt,job_id,job_seconds,state}:
   CaChereCyCle,2949d8c99a2230386f49bed0099da6b781cf3fd4,51808467499,1,160167704488,38,review-only
   cli_args,92e76c7882f021bc30d2e34eacd19b2daf35717d,51810516183,1,160175641247,75,review-only
   DRAgoWing,7ce34f0df3b4eaa6e30950d5ea3c0b50dfda37f1,51911110264,1,160496443773,57,review-only
-  Err-o-RoadRunner,adcc30789a2ba4a98f1d0ff7d4d604d7f733747f,51895830361,1,160448074531,157,pr-open
+  Err-o-RoadRunner,adcc30789a2ba4a98f1d0ff7d4d604d7f733747f,51895830361,1,160448074531,157,merged
   FluidFullSpeedSimulation,9b9a412748a25eb17dd1ac23b22a3d7611067b54,51911134153,1,160496507426,77,review-only
   gh_identity,bb3a521a9cb51b7548ae94e12c60eaf8e95d9cca,51897031071,1,160451685291,64,review-only
   Ironmate,62d962c57501baa71777a6e06cac078ef1475395,51908137277,1,160486990751,89,review-only
@@ -541,7 +541,7 @@ The first implementation wave is [MAKIMONO #438](https://github.com/myon-bioinfo
 (native ESM browser check as a disjoint matrix lane; required JUnit and browser
 receipts preserved) and [Err-o-RoadRunner #287](https://github.com/myon-bioinformatics/Err-o-RoadRunner/pull/287)
 (three bounded, isolated fixed-commit provider checkouts; deterministic
-receipt order and acquisition failure regression). `review-only` means
+receipt order and acquisition failure regression; PR CI [51912008335](https://github.com/myon-bioinformatics/Err-o-RoadRunner/actions/runs/51912008335) succeeded before merge to `1e38de42180ec35ab5c04ef73a28795af80dff7a`). `review-only` means
 observed, not exhausted or proven optimal. Existing Aoi, NagoyAction, BTK,
 OLNM and parent parallel lanes are retained. Necessary artifact transfers,
 scheduled exact-tree gates and serialized publication must not be removed.
