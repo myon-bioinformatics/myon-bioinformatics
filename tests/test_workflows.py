@@ -13,6 +13,8 @@ from unittest.mock import Mock, patch
 
 import pytest
 import yaml
+
+import fleet_check
 from tests.parent_pin_workflow_cli import cli_excludes_from_shell_run
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -2048,7 +2050,7 @@ def test_wrapper_coverage_is_in_primary_ci_without_retired_duplicate_lane():
     # The whole suite still runs once: the long files beside the rest, every test file in exactly one of the two.
     suite = next(s for s in steps if s.get("name") == "Run tests with JUnit")
     # 🐺 Err-o-RoadRunner's sentinel wraps the suite and returns pytest's exit code; the propositions are declared on the command.
-    watch, rest = (part.split() for part in suite["run"].split(" -- "))
+    rest = suite["run"].split(" -- ")[1].split()
     long = next(s for s in steps if s.get("id") == "pytest_long")
     files = [a for a in long["run"].split() if a.startswith("tests/")]
     assert long["background"] is True and "if" not in long and len(set(files)) == len(files) >= 1
@@ -2057,24 +2059,16 @@ def test_wrapper_coverage_is_in_primary_ci_without_retired_duplicate_lane():
     assert rest == ["uv", "run", "pytest", "-q", *(f"--ignore={f}" for f in files), "--junitxml=reports/junit.xml"]
     assert steps[steps.index(long) + 2] == {"wait": "pytest_long"}
     assert steps.index(long) + 2 < next(i for i, s in enumerate(steps) if "upload-artifact" in s.get("uses", ""))
-    assert watch == [
-        "python", "-S", ".rfp-deps/erroroadrunner/erroroadrunner.py", "run", "--timeout", "600", "--summary",
-        "--junit", "reports/junit.xml",
-        "--report-json", "build/sentinel/sentinel.json", "--facts-json", "build/sentinel/sentinel-facts.json",
-        "--require", '"finishes=timed_out', "==", 'false"', "--require", '"not_hung=hung', "==", 'false"',
-        "--expect", '"keeps_talking=longest_silence_seconds', "<", '300"']
     assert set(suite) == {"name", "run"} and steps[steps.index(suite) - 1] is long
     # 🎭 The shared action gates that observation once the long files have joined, and keeps it (PythDRagoras judges).
-    observed = "${{ !cancelled() && hashFiles('build/sentinel/sentinel-facts.json') != '' }}"
-    gate = steps[steps.index(suite) + 2]
     # Not junit-*: the collector's expected reports and the reports/ artifact stay as they are.
-    assert gate == {"name": "Gate and preserve the suite observation", "if": observed, "uses": "./.github/actions/sentinel",
-                    "with": {"stage": "gate", "path": ".rfp-deps",
-                             "scope": "${{ github.run_id }}/attempt-${{ github.run_attempt }}/py${{ matrix.python }}",
-                             "artifact": "sentinel-py${{ matrix.python }}"}}
+    wired = fleet_check.sentinel_gate(fleet_check.workflow_job(ROOT, "pytest"), " ".join(rest), timeout=600, silence=300,
+                                      deps=".rfp-deps", junit="reports/junit.xml", runner="python -S",
+                                      action="./.github/actions/sentinel")
+    gate = steps[steps.index(suite) + 2]
+    assert gate["name"] == wired["gate"].splitlines()[0].removeprefix("name: ") and set(gate) == {"name", "if", "uses", "with"}
     fetch = next(s for s in steps if s.get("name") == "Fetch the sentinel and its gate providers")
-    assert steps.index(fetch) < steps.index(long)
-    assert fetch == {"name": fetch["name"], "uses": "./.github/actions/sentinel", "with": {"stage": "fetch", "path": ".rfp-deps"}}
+    assert fetch["name"] == wired["fetch"].splitlines()[0].removeprefix("name: ") and steps.index(fetch) < steps.index(long)
     for event in ("push", "pull_request"):
         assert ".github/actions/sentinel/**" in primary.get("on", primary.get(True))[event]["paths"]
 

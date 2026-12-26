@@ -13,7 +13,7 @@ import ast, functools, hashlib, json, os, re, shlex, shutil, signal, subprocess,
 from collections import deque
 from pathlib import Path
 
-__all__ = ["check_actions", "check_imports", "check_lock", "check_no_vendor_package_imports", "check_scripts", "launcher_contract", "node", "node_parity", "parent_refs", "python_floor", "repo_root", "run_main", "script_catalog", "script_facts", "vendor_staging", "workflow_job"]
+__all__ = ["check_actions", "check_imports", "check_lock", "check_no_vendor_package_imports", "check_scripts", "launcher_contract", "node", "node_parity", "parent_refs", "python_floor", "repo_root", "run_main", "script_catalog", "script_facts", "sentinel_gate", "vendor_staging", "workflow_job"]
 PARENT = "myon-bioinformatics/myon-bioinformatics"
 
 
@@ -454,6 +454,48 @@ def workflow_job(root, job, workflow="ci.yml", node_floor=None, setup=None, inpu
         assert setups, message
     return match[1]
 
+
+
+def sentinel_gate(job, suite, *, timeout, silence, deps="build/sentinel-deps", observation="build/sentinel", junit=None,
+                  lane="py${{ matrix.python }}", runner="uv run --no-project python -S",
+                  action=PARENT + "/.github/actions/sentinel@main") -> dict:
+    """🐺🎭 ``job`` (``workflow_job`` text) runs ``suite`` once under Err-o-RoadRunner's sentinel, wired by the parent's action.
+
+    One ``stage: fetch`` step of ``action`` comes before the step whose folded ``run: >-`` is exactly the sentinel command
+    (``--timeout``, the two required and one expected propositions, then ``-- suite``; no ``|| true``, no ``--exit-mode``),
+    and the next step of ``action`` gates its observation: ``stage: gate`` under the ``hashFiles(...)`` condition, never
+    ``continue-on-error``, with the run/attempt/``lane`` scope and the ``sentinel-<lane>`` artifact. ``path:`` and
+    ``observation:`` appear only where they differ from the action's defaults. Returns the steps {fetch, run, gate}.
+    """
+    steps = job.split("\n      - ")
+    lines = lambda step: [line.strip() for line in step.splitlines()]
+    folded = lambda step: " ".join(line.strip() for line in step.split("run: >-\n", 1)[1].splitlines()
+                                   if line.startswith("          ")) if "run: >-\n" in step else None
+    command = (f"{runner} {deps}/erroroadrunner/erroroadrunner.py run --timeout {timeout} --summary"
+               + (f" --junit {junit}" if junit else "")
+               + f" --report-json {observation}/sentinel.json --facts-json {observation}/sentinel-facts.json"
+               ' --require "finishes=timed_out == false" --require "not_hung=hung == false"'
+               f' --expect "keeps_talking=longest_silence_seconds < {silence}" -- {suite}')
+    runs = [i for i, step in enumerate(steps) if folded(step) == command]
+    assert len(runs) == 1, f"sentinel: expected one step running exactly: {command}"
+    at = runs[0]
+    uses = [i for i, step in enumerate(steps) if "uses: " + action in lines(step)]
+    fetch = [i for i in uses if i < at and "stage: fetch" in lines(steps[i])]
+    gate = [i for i in uses if i > at][:1]
+    assert len(fetch) == 1, f"sentinel: expected one {action} stage: fetch before the suite"
+    assert gate and "stage: gate" in lines(steps[gate[0]]), f"sentinel: the next {action} step after the suite must be stage: gate"
+    fetch, gate = steps[fetch[0]], steps[gate[0]]
+    for step, stage in ((fetch, "fetch"), (gate, "gate")):
+        given = [line for line in lines(step) if line.startswith("path:")]
+        assert given == ([] if deps == "build/sentinel-deps" else [f"path: {deps}"]), f"sentinel {stage}: path must be {deps}"
+    given = [line for line in lines(gate) if line.startswith("observation:")]
+    assert given == ([] if observation == "build/sentinel" else [f"observation: {observation}"]), \
+        f"sentinel gate: observation must be {observation}"
+    assert "continue-on-error" not in gate, "sentinel gate: its verdict must not be ignored"
+    for wanted in (f"if: ${{{{ !cancelled() && hashFiles('{observation}/sentinel-facts.json') != '' }}}}",
+                   f"scope: ${{{{ github.run_id }}}}/attempt-${{{{ github.run_attempt }}}}/{lane}", f"artifact: sentinel-{lane}"):
+        assert wanted in lines(gate), f"sentinel gate: lacks {wanted}"
+    return {"fetch": fetch, "run": steps[at], "gate": gate}
 
 def vendor_staging(root, tool=".vendor-sync-tools/tools/vendor_stage.py", timeout=60) -> list:
     """Run every ``Stage canonical vendor evidence`` step against the real locked bytes; return the commands.

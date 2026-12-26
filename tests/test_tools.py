@@ -854,6 +854,40 @@ def test_fleet_check_workflow_job_and_run_main(tmp_path):
         assert (bad.returncode, bad.stdout) == (1, "") and "result mismatch" in bad.stderr
 
 
+def test_fleet_check_sentinel_gate_holds_the_declared_wiring():
+    action = "uses: myon-bioinformatics/myon-bioinformatics/.github/actions/sentinel@main"
+    suite = "uv run pytest -q tests --junitxml=reports/junit.xml"
+    gate_if = "        if: ${{ !cancelled() && hashFiles('reports/sentinel/sentinel-facts.json') != '' }}"
+    job = ("    steps:\n      - uses: actions/checkout@v7\n"
+           f"      - name: Fetch the sentinel\n        {action}\n        with:\n          stage: fetch\n"
+           "      - name: Test\n        run: >-\n"
+           "          uv run --no-project python -S build/sentinel-deps/erroroadrunner/erroroadrunner.py run --timeout 300 --summary\n"
+           "          --report-json reports/sentinel/sentinel.json --facts-json reports/sentinel/sentinel-facts.json\n"
+           '          --require "finishes=timed_out == false" --require "not_hung=hung == false"\n'
+           '          --expect "keeps_talking=longest_silence_seconds < 120" --\n'
+           f"          {suite}\n"
+           f"      - name: Gate\n{gate_if}\n        {action}\n        with:\n          stage: gate\n"
+           "          observation: reports/sentinel\n"
+           "          scope: ${{ github.run_id }}/attempt-${{ github.run_attempt }}/py${{ matrix.python }}\n"
+           "          artifact: sentinel-py${{ matrix.python }}\n")
+    check = lambda text: fleet_check.sentinel_gate(text, suite, timeout=300, silence=120, observation="reports/sentinel")
+    assert [step.splitlines()[0] for step in check(job).values()] == ["name: Fetch the sentinel", "name: Test", "name: Gate"]
+    for old, new, message in (
+            (' --require "not_hung=hung == false"', "", "one step running exactly"),
+            ("--timeout 300 --summary", "--timeout 300 --summary --exit-mode signal", "one step running exactly"),
+            (f"{suite}\n", f"{suite} || true\n", "one step running exactly"),
+            ("stage: fetch", "stage: fetch\n          path: .deps", "fetch: path must be"),
+            ("          stage: fetch\n", "", "stage: fetch before the suite"),
+            ("stage: gate", "stage: other", "must be stage: gate"),
+            (gate_if, gate_if + "\n        continue-on-error: true", "must not be ignored"),
+            ("observation: reports/sentinel", "observation: reports/other", "observation must be"),
+            (gate_if, "        if: always()", "lacks if:"),
+            ("artifact: sentinel-py", "artifact: junit-sentinel-py", "lacks artifact:")):
+        mutated = job.replace(old, new)
+        assert mutated != job
+        with pytest.raises(AssertionError, match=message):
+            check(mutated)
+
 def test_fleet_check_workflow_job_setup_precedes_python_and_uv(tmp_path):
     (tmp_path / ".github/workflows").mkdir(parents=True)
     setup, version = "astral-sh/setup-uv@", 'python-version: "${{ matrix.python }}"'
