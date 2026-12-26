@@ -56,5 +56,6 @@ Apply the [portable rich Markdown policy](https://github.com/myon-bioinformatics
 ## 🎯 nvd_nist_known_vulns: own role and boundaries
 
 - 🎯 Role: acquiring and reusing public known issues tied to CVEs (affected products, update times, remediation references) and CVSS calculation (`nvd_nist_known_vulns.py`: `format_cve_data`, `fetch_cves`, `parse_jsonl`, `read_jsonl`; CPE/CVSS APIs).
-- ✅ Required when: known issues or remediations of a product or dependency are judged.
+- 🔎 Also owns the redacted local configuration and environment observation received from xprobe (`inspect_text`, `scan_config`, `inspect_environment`; CLI `--scan-config` / `--env-report`). Report key names, locations and presence, never values. File walking stays with xprobe: take its `search_files` (`--xprobe-source`), add no walker here.
+- ✅ Required when: known issues or remediations of a product or dependency are judged, or local configuration is observed without exposing values.
 - 📏 Keep `references` and `configurations` through the summary, the CLI and the JSONL reader. Keep zero CVEs, fetch failure and not evaluated distinct. Trace remediation to the vendor advisory behind each reference.

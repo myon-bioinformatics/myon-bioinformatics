@@ -57,4 +57,4 @@ Apply the [portable rich Markdown policy](https://github.com/myon-bioinformatics
 
 - 🎯 Role: intended defects and renames as tests, with raw observation (`xprobe.py`: `probe_reference_mutations`, `verify_reference_mutation_receipt`, `pytest_receipt`).
 - ✅ Required when: counterexamples to a contract, deletion or relocation are tried. Keep the original child exit status; an imported failure report is not a passing test.
-- 🚫 Not here: detection-rate statistics (SakAnalytics), proposition evaluation (PythDRagoras), generic XML structure/namespace inventory and OPC relationships/package observation (Ironmate). Keep mutation cases and test evidence; retire former XML APIs/CLI once the receiving revision and consumers are verified.
+- 🚫 Not here: detection-rate statistics (SakAnalytics), proposition evaluation (PythDRagoras), generic XML structure/namespace inventory and OPC relationships/package observation (Ironmate), redacted configuration/environment discovery (nvd_nist_known_vulns; retired here, `search_files` stays as its walker). Keep mutation cases and test evidence; retire former XML APIs/CLI once the receiving revision and consumers are verified.
