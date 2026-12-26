@@ -685,8 +685,13 @@ def _update_source_bytes(item, get):
     try:
         data = _raw(item, get)
     except (HTTPError, ValueError) as error:
-        outage = (isinstance(error, HTTPError) and error.code in _PUBLIC_HTTP_OUTAGE
-                  or _exhausted_public_transport(error))
+        # The public getter also chains terminal 403/404 responses to HTTPError.
+        # Only retryable exhaustion is eligible, never a typed missing/blocked source.
+        if isinstance(error, HTTPError):
+            outage = error.code in _PUBLIC_HTTP_OUTAGE
+        else:
+            outage = (not isinstance(error.__cause__, HTTPError)
+                      and _exhausted_public_transport(error))
         if not outage:
             raise
         repository, commit, source = item["repository"], item["commit"], item["source"]

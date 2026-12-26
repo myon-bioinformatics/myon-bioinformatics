@@ -1143,6 +1143,28 @@ def test_follow_main_recovers_exhausted_raw_at_admitted_commit(tmp_path, monkeyp
     assert calls == [("myon-bioinformatics/xprobe", NEW, ["scripts/adapter.py"])]
 
 
+@pytest.mark.parametrize(
+    ("status", "exception"),
+    [(400, ValueError), (403, sync.PublicGitAccessBlocked), (404, sync.PublicGitNotFound)],
+)
+def test_update_source_does_not_retry_terminal_raw_responses(monkeypatch, status, exception):
+    from urllib.error import HTTPError
+
+    item = dict(entry(b"new\n"), commit=NEW)
+
+    def get(url):
+        if "/contents/" in url:
+            return json.dumps({"type": "file", "sha": item["blob_sha"]}).encode()
+        raise exception("terminal raw response") from HTTPError(url, status, "terminal", {}, None)
+
+    def unexpected_snapshot(*_args):
+        pytest.fail("terminal raw response must not fall back to Git")
+
+    monkeypatch.setattr(sync, "_public_git_snapshot", unexpected_snapshot)
+    with pytest.raises(exception, match="terminal raw response"):
+        sync._update_source_bytes(item, get)
+
+
 def test_follow_main_moves_own_sources_onto_main_and_keeps_other_pins(tmp_path, forward_ancestry):
     rows = [dict(entry(), ref=OLD), dict(entry(source="x.py", destination="vendor/x.py"), repository="someone/else", ref=OLD)]
     path, _ = lock(tmp_path, rows)
