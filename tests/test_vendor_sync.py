@@ -72,9 +72,9 @@ def test_materialize_and_offline_check(tmp_path):
     assert not sync.synchronize(path.name, tmp_path, "materialize", get=no_network)["changed_paths"]
 
 
-@pytest.mark.parametrize("status", [403, 429])
+@pytest.mark.parametrize("status", [403, 429, 502, 503, 504])
 @pytest.mark.parametrize("mixed_commits", [False, True])
-def test_locked_materialize_rate_limit_uses_exact_public_git_commits(tmp_path, monkeypatch, status, mixed_commits):
+def test_locked_materialize_http_fallback_uses_exact_public_git_commits(tmp_path, monkeypatch, status, mixed_commits):
     from urllib.error import HTTPError
     repo = tmp_path / "upstream"
     repo.mkdir()
@@ -131,8 +131,9 @@ def test_locked_materialize_other_http_errors_do_not_fallback(tmp_path, monkeypa
     assert not (tmp_path / "vendor").exists()
 
 
+@pytest.mark.parametrize("status", [429, 503])
 @pytest.mark.parametrize("failure", ["commit", "blob", "sha256", "git"])
-def test_locked_fallback_failure_is_exit_two_without_partial_writes(tmp_path, monkeypatch, capsys, failure):
+def test_locked_fallback_failure_is_exit_two_without_partial_writes(tmp_path, monkeypatch, capsys, failure, status):
     from urllib.error import HTTPError
     entries = [entry(), entry(source="LICENSE", destination="vendor/LICENSE")]
     if failure == "sha256":
@@ -140,18 +141,22 @@ def test_locked_fallback_failure_is_exit_two_without_partial_writes(tmp_path, mo
     path, _ = lock(tmp_path, entries)
     before = path.read_bytes()
     def limited(*args, **kwargs):
-        raise HTTPError("https://raw.githubusercontent.com/", 429, "limited", {}, None)
+        raise HTTPError("https://raw.githubusercontent.com/", status, "unavailable", {}, None)
     def snapshot(repository, commit, sources):
         if failure == "git":
-            raise ValueError("public Git fetch/read failed")
+            raise ValueError(sync.PUBLIC_GIT_FETCH_ERROR) from sync._TransientPublicFetchError()
         files = {source: (sync.git_blob(b"old\n"), b"old\n") for source in sources}
         if failure == "blob":
             files["LICENSE"] = ("0" * 40, b"old\n")
         return (NEW if failure == "commit" else OLD), files
     monkeypatch.setattr(sync, "urlopen", limited)
     monkeypatch.setattr(sync, "_public_git_snapshot", snapshot)
+    monkeypatch.setattr(sync.time, "sleep", lambda _seconds: None)
     assert sync.main(["materialize", "--root", str(tmp_path)]) == 2
-    assert capsys.readouterr().err.startswith("vendor-sync:")
+    stderr = capsys.readouterr().err
+    assert "vendor-sync:" in stderr
+    if failure == "git":
+        assert ("HTTP Error 503" if status == 503 else sync.PUBLIC_GIT_FETCH_ERROR) in stderr
     assert path.read_bytes() == before
     assert not (tmp_path / "vendor").exists()
 
@@ -883,7 +888,7 @@ def test_recreate_failure_keeps_the_checked_in_files(tmp_path, served):
     [
         ([503], b"old\n", True, 2),
         ([503], b"tampered\n", False, 2),
-        ([503, 503, 503], b"old\n", False, 3),
+        ([503, 503, 503], b"old\n", True, 3),
         ([404], b"old\n", False, 1),
     ],
 )
@@ -911,13 +916,15 @@ def test_recreate_retries_transient_locked_source(
 
     monkeypatch.setattr(sync, "urlopen", get)
     monkeypatch.setattr(sync.time, "sleep", sleeps.append)
-    monkeypatch.setattr(sync, "_public_git_snapshot", lambda *args: pytest.fail("unexpected Git fallback"))
+    def snapshot(repository, commit, sources):
+        assert statuses == [503, 503, 503]
+        assert (repository, commit, sources) == ("myon-bioinformatics/xprobe", OLD, ["scripts/adapter.py"])
+        return commit, {sources[0]: (sync.git_blob(b"old\n"), b"old\n")}
+
+    monkeypatch.setattr(sync, "_public_git_snapshot", snapshot)
     monkeypatch.setenv("GITHUB_ACTIONS", "true")
     result = sync.main(["recreate", "--root", str(tmp_path)])
-    stderr = capsys.readouterr().err
-    annotation = [line for line in stderr.splitlines() if line.startswith("::error::")]
-    assert annotation == (["::error::vendor_sync HTTP 503 host=raw.githubusercontent.com"]
-                          if statuses == [503, 503, 503] else [])
+    assert "::error::" not in capsys.readouterr().err
     assert result == (0 if completed else 2)
     assert urls == [
         f"https://raw.githubusercontent.com/myon-bioinformatics/xprobe/{OLD}/scripts/adapter.py"
@@ -944,6 +951,11 @@ def test_terminal_http_annotation_is_actions_only_and_host_only(
     placed.write_bytes(b"old\n")
     before = path.read_bytes()
     monkeypatch.setenv("GITHUB_ACTIONS", actions)
+
+    def unavailable(*args):
+        raise ValueError(sync.PUBLIC_GIT_FETCH_ERROR) from sync._TransientPublicFetchError()
+
+    monkeypatch.setattr(sync, "_public_git_snapshot", unavailable)
 
     def get(_url):
         raise sync.HTTPError(url, 503, "Backend.max_conn reached", {}, None)
