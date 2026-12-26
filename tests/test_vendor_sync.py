@@ -888,7 +888,7 @@ def test_recreate_failure_keeps_the_checked_in_files(tmp_path, served):
     ],
 )
 def test_recreate_retries_transient_locked_source(
-    tmp_path, monkeypatch, statuses, served, completed, attempts,
+    tmp_path, monkeypatch, capsys, statuses, served, completed, attempts,
 ):
     from io import BytesIO
 
@@ -912,7 +912,12 @@ def test_recreate_retries_transient_locked_source(
     monkeypatch.setattr(sync, "urlopen", get)
     monkeypatch.setattr(sync.time, "sleep", sleeps.append)
     monkeypatch.setattr(sync, "_public_git_snapshot", lambda *args: pytest.fail("unexpected Git fallback"))
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
     result = sync.main(["recreate", "--root", str(tmp_path)])
+    stderr = capsys.readouterr().err
+    annotation = [line for line in stderr.splitlines() if line.startswith("::error::")]
+    assert annotation == (["::error::vendor_sync HTTP 503 host=raw.githubusercontent.com"]
+                          if statuses == [503, 503, 503] else [])
     assert result == (0 if completed else 2)
     assert urls == [
         f"https://raw.githubusercontent.com/myon-bioinformatics/xprobe/{OLD}/scripts/adapter.py"
@@ -921,6 +926,35 @@ def test_recreate_retries_transient_locked_source(
     assert path.read_bytes() == before_manifest
     assert placed.read_bytes() == b"old\n"
     assert (placed.stat().st_ino != before_inode) == completed
+    assert _staging_left(tmp_path) == []
+
+
+
+@pytest.mark.parametrize("actions, url, expected_host", [
+    ("true", "https://api.github.com/repos/private?token=opaque-secret", "api.github.com"),
+    ("true", "https://private-user:opaque-secret@unknown.invalid/path", "unknown"),
+    ("false", "https://raw.githubusercontent.com/path", None),
+])
+def test_terminal_http_annotation_is_actions_only_and_host_only(
+    tmp_path, monkeypatch, capsys, actions, url, expected_host,
+):
+    path, _ = lock(tmp_path)
+    placed = tmp_path / "vendor/adapter.py"
+    placed.parent.mkdir()
+    placed.write_bytes(b"old\n")
+    before = path.read_bytes()
+    monkeypatch.setenv("GITHUB_ACTIONS", actions)
+
+    def get(_url):
+        raise sync.HTTPError(url, 503, "Backend.max_conn reached", {}, None)
+
+    assert sync.main(["recreate", "--root", str(tmp_path)], get=get) == 2
+    captured = capsys.readouterr()
+    annotations = [line for line in captured.err.splitlines() if line.startswith("::error::")]
+    assert annotations == ([f"::error::vendor_sync HTTP 503 host={expected_host}"] if expected_host else [])
+    assert "opaque-secret" not in captured.err and "private-user" not in captured.err
+    assert captured.out == ""
+    assert path.read_bytes() == before and placed.read_bytes() == b"old\n"
     assert _staging_left(tmp_path) == []
 
 

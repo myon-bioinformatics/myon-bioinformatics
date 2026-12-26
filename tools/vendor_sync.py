@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import argparse, base64, copy, hashlib, json, os, re, shutil, socket, stat, subprocess, sys, tempfile, time
-from contextvars import ContextVar; from functools import wraps; from pathlib import Path, PurePosixPath; from urllib.error import HTTPError, URLError; from urllib.parse import quote; from urllib.request import Request, urlopen
+from contextvars import ContextVar; from functools import wraps; from pathlib import Path, PurePosixPath; from urllib.error import HTTPError, URLError; from urllib.parse import quote, urlsplit; from urllib.request import Request, urlopen
 
 __version__ = "0.3.0"
 __all__ = [
@@ -3472,6 +3472,15 @@ def main(argv=None, *, get=_get):
                                  only=args.only or None, to_ref=args.to_ref)
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError, HTTPError) as error:
         print("vendor-sync: " + str(error), file=sys.stderr)
+        if os.environ.get("GITHUB_ACTIONS") == "true" and isinstance(error, HTTPError) and error.code in (502, 503, 504):
+            # Annotate the terminal failure once, not every retry. Never include
+            # a URL path, query, credentials, or a remote-controlled response body.
+            try:
+                host = urlsplit(error.url).hostname
+            except (TypeError, ValueError):
+                host = None
+            host = host if host in {"github.com", "api.github.com", "raw.githubusercontent.com"} else "unknown"
+            print(f"::error::vendor_sync HTTP {error.code} host={host}", file=sys.stderr)
         return 2
     print(json.dumps(result, ensure_ascii=False))
     return 0
