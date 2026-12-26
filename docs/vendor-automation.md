@@ -952,6 +952,11 @@ The downloaded `classify-changes` action reuses the parent's locked
 `vendor/pythdragoras_conditions.py` (not the caller's copy). The required
 changed-path set must be nonempty and fully covered by the suite mappings
 (`covers_nonempty`); incomplete or unavailable selection runs the full suite.
+The same action step is one call, `classify.py` (2026-12-26, formerly an embedded shell script plus
+`select_suites.py`): it observes the diff once, counts paths, and judges each gate as a declared condition
+with the same three-valued `compare_condition` (`docs_only`: no path outside docs; `product_changed` and
+`workflow_changed`: at least one such path). A count that could not be observed (no reliable diff base,
+forced push, failed diff, empty diff) is unknown, and an unknown verdict keeps heavy jobs enabled.
 The PythDRagoras source and LICENSE retain `ref: main` in the existing
 vendor lock, with immutable adopted commit/blob/SHA-256 identities. They use the
 parent's existing scheduled `update-readme-stats.yml` / `follow-main` candidate
