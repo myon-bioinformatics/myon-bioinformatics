@@ -257,9 +257,9 @@ tools[60]:
       enrollment: skipped
       reason: explicit_consumer_only
   - repository: myon-bioinformatics/MAKIMONO
-    commit: 01fb1112cee11bdad0d75ebc1a8e29901d0ea1d1
+    commit: 8e929d953126378b6400f991f6281a03b1c4b7d6
     reason: "Catalog gap: already locked by consumers but previously uncatalogued; pinned to the commit locked by the most consumers registered in vendor-consumers.json. Not an automatic promotion."
-    source: makimonolib/adapters/html_snapshot.py
+    source: makimonolib/html_snapshot.py
     consumers:
       "myon-bioinformatics/myon-bioinformatics.github.io":
         enrollment: enrolled
