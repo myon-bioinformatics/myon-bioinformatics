@@ -85,6 +85,18 @@ artifacts whose distributed ID happens to be lower than an earlier attempt's
 same-name artifact (observed in FFSS run 51302282691 attempt 2). Existing
 name-based callers are unchanged.
 
+A mixed-artifact collector can supply `exact-artifact-name` with its known
+`artifact-id` for one expected artifact, such as the vendor setup job's upload
+ID passed via `needs.vendor-locked.outputs`. The usual matrix download runs
+first, then the same verified exact-ID extraction replaces only that named
+local directory. Both downloads must succeed; a stale name match is never
+imported if the exact download fails. Other matrix members retain their
+existing selection and receipt semantics. Earlier artifacts on GitHub are not
+deleted. EoRR run 51948702631 attempt 2 showed why this matters: successful
+`junit-setup-vendor` ID 17911583805 was lower than the attempt 1 failed ID
+17912680972, and name-based collection selected the failed original. The
+selection name and ID are recorded separately from producer-attempt verification.
+
 ### Producer receipt (opt-in) and mixed-attempt evidence
 
 Run-level artifacts and the collector's own `github.run_attempt` never identify

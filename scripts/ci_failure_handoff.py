@@ -26,7 +26,8 @@ def select_layout():
     import json
     import os
     import re
-    require_id = os.environ.get("REQUIRE_ARTIFACT_ID") == "true"
+    exact_name = os.environ.get("RAW_ARTIFACT_NAME", "")
+    require_id = os.environ.get("REQUIRE_ARTIFACT_ID") == "true" or bool(exact_name)
     if os.environ.get("LOG_ONLY") == "true":
         if require_id:
             raise SystemExit("log-only cannot select a raw artifact ID")
@@ -43,17 +44,21 @@ def select_layout():
         name = next(iter(names)) if len(names) == 1 else ""
     except (ValueError, TypeError):
         name = ""
+        names = set()
     artifact_id = os.environ.get("RAW_ARTIFACT_ID", "")
     if require_id:
         # The pinned action converts IDs to JavaScript numbers. Reject lists,
         # partial numeric strings, unsafe integers and ambiguous layouts.
-        if (not name or not re.fullmatch(r"[1-9][0-9]{0,15}", artifact_id)
+        if (not (exact_name in names if exact_name else name)
+                or not re.fullmatch(r"[1-9][0-9]{0,15}", artifact_id)
                 or int(artifact_id) > 2**53 - 1):
-            raise SystemExit("exact selection requires one valid artifact ID and one artifact layout")
+            raise SystemExit("exact selection requires a valid artifact ID and an expected artifact name")
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
         output.write("single_artifact=" + name + "\n")
         if require_id:
             output.write("artifact_id=" + artifact_id + "\n")
+            if exact_name:
+                output.write("exact_artifact=" + exact_name + "\n")
 
 
 def download_artifact():
@@ -336,9 +341,14 @@ def import_reports():
     report_root = Path("reports").absolute()
     require_id = os.environ.get("REQUIRE_ARTIFACT_ID") == "true"
     selected_id = os.environ.get("SELECTED_ARTIFACT_ID") or None
-    exact_failed = require_id and (not selected_id or os.environ.get("RAW_DOWNLOAD_OUTCOME") != "success")
+    exact_name = os.environ.get("SELECTED_ARTIFACT_NAME") or None
+    exact_failed = require_id and (not selected_id or os.environ.get("RAW_DOWNLOAD_OUTCOME") != "success"
+                                    or (os.environ.get("REQUIRE_COMMON_DOWNLOAD") == "true"
+                                        and os.environ.get("COMMON_DOWNLOAD_OUTCOME") != "success"))
     if require_id:
         summary["selected_artifact_id"] = None if exact_failed else selected_id
+        if exact_name:
+            summary["selected_artifact_name"] = exact_name
     # A digest mismatch may leave extracted files behind. Never import them
     # in exact-ID mode, and never replace a missing ID with a name match.
     paths = () if exact_failed else Path("reports").rglob("*.xml")
@@ -450,6 +460,8 @@ def import_reports():
               "errors": timing_errors, "missing_reports": summary["missing_reports"]}
     if require_id:
         timing["selected_artifact_id"] = summary["selected_artifact_id"]
+        if exact_name:
+            timing["selected_artifact_name"] = exact_name
     (output / "timing.json").write_text(json.dumps(timing, sort_keys=True, indent=2, allow_nan=False),
                                         encoding="utf-8")
     if os.environ.get("GITHUB_OUTPUT"):

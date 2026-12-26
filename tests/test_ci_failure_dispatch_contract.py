@@ -149,18 +149,34 @@ class SharedHandoffContract(unittest.TestCase):
                 else:
                     self.assertFalse(output.exists())
 
+    def test_named_exact_artifact_selection_in_mixed_layout(self):
+        for name, artifact_id, valid in (("vendor", "123", True), ("missing", "123", False),
+                                         ("vendor", "", False), ("vendor", "123oops", False)):
+            with self.subTest(name=name, artifact_id=artifact_id), tempfile.TemporaryDirectory() as folder:
+                output = Path(folder) / "outputs"
+                env = {**os.environ, "EXPECTED_REPORTS": '["vendor/setup.xml","matrix/setup.xml"]',
+                       "GITHUB_OUTPUT": str(output), "RAW_ARTIFACT_NAME": name,
+                       "RAW_ARTIFACT_ID": artifact_id, "REQUIRE_ARTIFACT_ID": "true"}
+                result = subprocess.run([sys.executable, "-S", str(DISPATCHER), "select-layout"],
+                                        cwd=folder, env=env, capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode == 0, valid, result.stderr)
+                if valid:
+                    self.assertEqual(output.read_text(), "single_artifact=\nartifact_id=123\nexact_artifact=vendor\n")
+                else:
+                    self.assertFalse(output.exists())
+
     def test_exact_artifact_download_is_exclusive_and_gated(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         download = workflow.split("      - name: Download raw reports\n", 1)[1].split("\n      - name: ", 1)[0]
         exact = workflow.split("      - name: Download exact raw report\n", 1)[1].split("\n      - name: ", 1)[0]
-        self.assertIn("steps.layout.outcome == 'success' && steps.layout.outputs.artifact_id == ''", download)
+        self.assertIn("steps.layout.outcome == 'success' && (steps.layout.outputs.artifact_id == '' || steps.layout.outputs.single_artifact == '')", download)
         self.assertNotIn("artifact-ids:", download)
         self.assertIn("digest-mismatch: error", download)
         self.assertIn("steps.layout.outcome == 'success' && steps.layout.outputs.artifact_id != ''", exact)
         self.assertIn("GH_TOKEN: ${{ github.token }}", exact)
         self.assertIn("PYTHONPATH: shared-collector/vendor", exact)
         self.assertIn("SELECTED_ARTIFACT_ID: ${{ steps.layout.outputs.artifact_id }}", exact)
-        self.assertIn("SINGLE_ARTIFACT: ${{ steps.layout.outputs.single_artifact }}", exact)
+        self.assertIn("SINGLE_ARTIFACT: ${{ steps.layout.outputs.exact_artifact || steps.layout.outputs.single_artifact }}", exact)
         self.assertIn("gh_identity.artifact_archive(", DISPATCHER.read_text(encoding="utf-8"))
         self.assertIn(
             "RAW_DOWNLOAD_OUTCOME: ${{ steps.layout.outputs.artifact_id != '' && steps.exact_download.outcome || steps.raw_download.outcome }}",

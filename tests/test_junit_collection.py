@@ -289,6 +289,22 @@ def test_exact_artifact_success_does_not_attest_producer_attempt(tmp_path, monke
     assert timing['producer_attempts_verified'] is False
 
 
+@pytest.mark.parametrize("raw_outcome,exact_outcome,complete", [("success", "success", True),
+    ("failure", "success", False), ("success", "failure", False)])
+def test_named_exact_mixed_collection_refuses_unverified_downloads(tmp_path, monkeypatch, raw_outcome, exact_outcome, complete):
+    for key, value in {"REQUIRE_ARTIFACT_ID": "true", "SELECTED_ARTIFACT_ID": "17911583805",
+                       "SELECTED_ARTIFACT_NAME": "junit-setup-vendor", "RAW_DOWNLOAD_OUTCOME": exact_outcome,
+                       "COMMON_DOWNLOAD_OUTCOME": raw_outcome, "REQUIRE_COMMON_DOWNLOAD": "true"}.items():
+        monkeypatch.setenv(key, value)
+    reports = {"junit-setup-vendor/setup.xml": b'<testsuite><testcase name="ok"/></testsuite>',
+               "junit-setup-py3.15-rest/setup.xml": b'<testsuite><testcase name="ok"/></testsuite>'}
+    result, summary, cases = run_collection(tmp_path, reports)
+    assert (result.returncode == 0) == complete and summary["complete"] == complete
+    assert summary["selected_artifact_name"] == "junit-setup-vendor"
+    assert summary["selected_artifact_id"] == ("17911583805" if complete else None)
+    assert len(summary["reports"]) == (2 if complete else 0) and not cases
+
+
 def test_successful_reports_do_not_request_investigator(tmp_path):
     result, summary, _ = run_collection(tmp_path, {'job/a.xml': b'<testsuite><testcase name="ok"/></testsuite>'})
     outputs = investigation_outputs(tmp_path)
@@ -1002,7 +1018,15 @@ def test_download_artifact_fetches_exact_id_and_extracts_bounded(tmp_path, monke
         "SELECTED_ARTIFACT_ID": "17648854625", "SINGLE_ARTIFACT": "junit-py3.15",
     }.items():
         monkeypatch.setenv(key, value)
+    # A duplicate old name may have been extracted by the normal matrix download.
+    old = tmp_path / "reports/junit-py3.15/old.xml"
+    old.parent.mkdir(parents=True)
+    old.write_bytes(b"<testsuite><error/></testsuite>")
+    unchanged = tmp_path / "reports/junit-other/pytest.xml"
+    unchanged.parent.mkdir(parents=True)
+    unchanged.write_bytes(b"<testsuite/>")
     dispatcher.download_artifact()
+    assert not old.exists() and unchanged.read_bytes() == b"<testsuite/>"
     assert seen == [(repo, 51302282691, 17648854625, "urllib")]
     assert (tmp_path / "reports/junit-py3.15/pytest-3.15.xml").read_bytes().startswith(b"<testsuite")
     assert (tmp_path / "reports/junit-py3.15/producer-receipt.json").is_file()
