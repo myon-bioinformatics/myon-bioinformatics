@@ -386,6 +386,45 @@ def test_download_failure_diagnostic_is_bounded_and_safe(mode, body, reason, mon
     assert str(raised.value) == 'download failed: ' + reason
 
 
+@pytest.mark.parametrize("responses, budget, waits, expected", [
+    ([b"HTTP 503\n", b"HTTP 502\n", None], 30, [2, 4], None),
+    ([b"HTTP 503\n"] * 3, 30, [2, 4], "HTTP 503"),
+    ([b"HTTP 503\n"], 2, [], "HTTP 503"),
+    ([b"HTTP 404\n"], 30, [], "HTTP 404"),
+])
+def test_download_retries_only_transient_http_inside_total_budget(responses, budget, waits, expected, monkeypatch):
+    now = 100
+    sleeps, timeouts = [], []
+    statuses = iter(responses)
+
+    def sleep(delay):
+        nonlocal now
+        sleeps.append(delay)
+        now += delay
+
+    def run(args, *, timeout, **kwargs):
+        assert args[-3] == "https://example.invalid/pinned"
+        assert float(args[-1]) == timeout
+        timeouts.append(timeout)
+        status = next(statuses)
+        if status is not None:
+            raise subprocess.CalledProcessError(1, args, stderr=status)
+        return subprocess.CompletedProcess(args, 0, stdout=b"verified by caller")
+
+    monkeypatch.setattr(ja, "TIMEOUT_SECONDS", budget)
+    monkeypatch.setattr(ja.time, "monotonic", lambda: now)
+    monkeypatch.setattr(ja.time, "sleep", sleep)
+    monkeypatch.setattr(ja.subprocess, "run", run)
+    if expected is None:
+        assert ja.download("https://example.invalid/pinned") == b"verified by caller"
+    else:
+        with pytest.raises(ValueError) as exc:
+            ja.download("https://example.invalid/pinned")
+        assert str(exc.value) == "download failed: " + expected
+    assert sleeps == waits
+    assert timeouts == [budget - sum(waits[:i]) for i in range(len(waits) + 1)]
+
+
 def test_download_rejects_unrecognized_child_stderr(monkeypatch):
     def fail(*args, **kwargs):
         raise subprocess.CalledProcessError(1, ['private'], stderr=b'HTTP 503\nsecret')
@@ -395,6 +434,7 @@ def test_download_rejects_unrecognized_child_stderr(monkeypatch):
 
 
 def test_add_reports_safe_diagnostic_without_writing(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(ja, '_DOWNLOAD_RETRY_DELAYS_SEC', (0, 0))
     with server(b'private response body', 'status') as url:
         monkeypatch.setattr(ja._cli_args, 'github_file_urls',
                             lambda *args: {'raw': url + '?token=secret'})
