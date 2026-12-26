@@ -1790,8 +1790,8 @@ def test_python_runtime_artifacts_are_ignored():
 
 
 def test_stdlib_min_stand_ins_import_only_the_standard_library():
-    """tools/stdlib_min/ is what consumers lock instead of the third-party package, so it must run with nothing installed."""
-    files = sorted((ROOT / "tools" / "stdlib_min").glob("*_min.py"))
+    """tools/*_min.py is what consumers lock instead of the third-party package, so it must run with nothing installed."""
+    files = sorted((ROOT / "tools").glob("*_min.py"))
     assert files
     for file in files:
         names = set()
