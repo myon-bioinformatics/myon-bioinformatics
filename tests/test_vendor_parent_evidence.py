@@ -59,6 +59,74 @@ def test_independent_source_evidence(monkeypatch, fault):
         assert NAME not in calls  # reject unproven claims before reading child bytes
 
 
+@pytest.mark.parametrize("fault", [None, "missing", "wrong_blob", "unmerged", "bad_lock", "wrong_revision", "incomplete_union"])
+def test_shared_immutable_source_batches_preserve_per_consumer_failure(monkeypatch, fault):
+    registry, first, heads = fixture(monkeypatch)
+    second = "myon-bioinformatics/other"
+    data2 = b"other upstream bytes\n"
+    item = {**first["files"][0], "source": "other.py", "destination": "vendor/other.py",
+            "blob_sha": sync.git_blob(data2), "sha256": hashlib.sha256(data2).hexdigest()}
+    registry["consumers"].append({"repository": second, "lock": "vendor.lock.json",
+        "entries": [{k: item[k] for k in ("repository", "source", "destination")}]})
+    heads["heads"][second] = {"sha": NEW, "repository_id": 43}
+
+    def load(registry, document, name, **kwargs):
+        if name == second and fault == "bad_lock":
+            raise ValueError("consumer topology mismatch against parent registry")
+        return first if name == NAME else {"schema": sync.SCHEMA, "files": [item]}
+
+    monkeypatch.setattr(sync, "_load_recorded_child_lock", load)
+    monkeypatch.setattr(sync, "_ensure_public_source_repository", lambda *a, **k: None)
+    provenance = []
+
+    def merged(repo, sha, **kwargs):
+        provenance.append((repo, sha))
+        if fault == "unmerged":
+            raise ValueError(sync.PIN_NOT_MERGED_ERROR)
+
+    monkeypatch.setattr(sync, "commit_merged_into_default", merged)
+    calls = []
+
+    def snapshot(repo, sha, paths):
+        paths = tuple(sorted(paths))
+        calls.append((repo, sha, paths))
+        if repo == "owner/source":
+            assert provenance and provenance[-1] == (repo, sha)
+            if "other.py" in paths and fault == "missing":
+                raise ValueError("source must be a regular file")
+            if len(paths) > 1 and fault == "wrong_revision":
+                return NEW, {path: (sync.git_blob(DATA), DATA) for path in paths}
+            if len(paths) > 1 and fault == "incomplete_union":
+                return sha, {"tool.py": (sync.git_blob(DATA), DATA)}
+            return sha, {path: (("0" * 40 if path == "other.py" and fault == "wrong_blob"
+                                else sync.git_blob(DATA if path == "tool.py" else data2)),
+                               DATA if path == "tool.py" else data2)
+                         for path in paths}
+        return sha, {path: (sync.git_blob(DATA if repo == NAME else data2),
+                            DATA if repo == NAME else data2) for path in paths}
+
+    monkeypatch.setattr(sync, "_public_git_snapshot", snapshot)
+    report = sync.audit_adopted_child_files(registry, heads, [NAME, second])
+    checked = {row["repository"] for row in report["checked"]}
+    failed = {row["repository"] for row in report["failures"]}
+    success = fault in (None, "wrong_revision", "incomplete_union")
+    assert checked == ({NAME, second} if success else set() if fault == "unmerged" else {NAME})
+    assert failed == ({NAME, second} if fault == "unmerged" else set() if success else {second})
+    source_calls = [paths for repo, _, paths in calls if repo == "owner/source"]
+    expected = {
+        None: [("other.py", "tool.py")],
+        "wrong_blob": [("other.py", "tool.py")],
+        "missing": [("other.py", "tool.py"), ("tool.py",), ("other.py",)],
+        "wrong_revision": [("other.py", "tool.py"), ("tool.py",), ("other.py",)],
+        "incomplete_union": [("other.py", "tool.py"), ("tool.py",), ("other.py",)],
+        "bad_lock": [("tool.py",)],
+        "unmerged": [],
+    }
+    assert source_calls == expected[fault]
+    if not success:
+        assert second not in [repo for repo, _, _ in calls]
+
+
 def test_private_consumer_is_not_fetched(monkeypatch):
     registry, _, heads = fixture(monkeypatch)
     monkeypatch.setattr(sync, '_fetch_repo_text', lambda *a, **k: pytest.fail('private read'))
