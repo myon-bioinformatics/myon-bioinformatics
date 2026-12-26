@@ -21,6 +21,13 @@ on:
     paths:
       - "vendor*.py"
       - "vendor*.json"
+      - "tools/vendor_candidate.py"
+      - "tools/vendor_catalog.py"
+      - "tools/vendor_consumers.py"
+      - "tools/vendor_sync.py"
+      - "vendor-catalog.toon"
+      - "vendor-consumers.jsonl"
+      - "vendor.lock.json"
       - "vendor/**"
       - "tools/gh_ops.py"
       - "tests/**"

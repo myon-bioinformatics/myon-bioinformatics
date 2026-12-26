@@ -516,7 +516,7 @@ observations[30]{repository,head_sha,run_id,attempt,job_id,job_seconds,state}:
   FluidFullSpeedSimulation,9b9a412748a25eb17dd1ac23b22a3d7611067b54,51911134153,1,160496507426,77,review-only
   gh_identity,bb3a521a9cb51b7548ae94e12c60eaf8e95d9cca,51897031071,1,160451685291,64,review-only
   Ironmate,62d962c57501baa71777a6e06cac078ef1475395,51908137277,1,160486990751,89,review-only
-  MAKIMONO,2f276b73e6e3f5bf9f9c2113f46cc055f4837304,51909254613,1,160490559104,212,pr-open
+  MAKIMONO,2f276b73e6e3f5bf9f9c2113f46cc055f4837304,51909254613,1,160490559104,212,merged
   markdown,e214b35c387486a455d3a05da00a1531349a6267,51907355337,1,160484700154,61,review-only
   myon-bioinformatics,a92c1d5fc1d832d0e3524698cc282a98187a84ef,51909212528,1,160490356694,107,review-only
   myon-bioinformatics.github.io,f320d45f399b1db0858a5ac5f660c7c4fbd2e66d,51909269054,1,160490868414,294,review-only
@@ -547,6 +547,11 @@ OLNM and parent parallel lanes are retained. Necessary artifact transfers,
 scheduled exact-tree gates and serialized publication must not be removed.
 Portfolio and ONTO have concurrent work and are next review candidates;
 do not overwrite active branches. No new dependency or CI workflow.
+
+Integration evidence, 2026-12-26 JST:
+
+- MAKIMONO #438 passed [PR CI 51912427207](https://github.com/myon-bioinformatics/MAKIMONO/actions/runs/51912427207) and was merged as `d24fae4ecd9bb4787fdd22d2542c03495b686e65`. The 175 browser JUnit identities and outcomes matched the [prior main run](https://github.com/myon-bioinformatics/MAKIMONO/actions/runs/51909254613), with no overlap across the new 1 real, 8 native and 166 rest cases. The rest test step was 157 s on the prior push and 149 s on the PR. The new native step took 16 s. The real step was 106 s and 195 s respectively. The push/PR timings are reference observations. [Merged main CI](https://github.com/myon-bioinformatics/MAKIMONO/actions/runs/51914591496) and [JSONL archive portability](https://github.com/myon-bioinformatics/MAKIMONO/actions/runs/51914591300) are tracked at the merge SHA.
+- Err-o-RoadRunner #287 passed [merged main CI 51912442618](https://github.com/myon-bioinformatics/Err-o-RoadRunner/actions/runs/51912442618). Against the single [prior push run](https://github.com/myon-bioinformatics/Err-o-RoadRunner/actions/runs/51895830361), failure-identity collector execution was 22 → 15 s, setup-identity collector execution 13 → 13 s and overall elapsed 349 → 238 s. This sample includes runner availability and other job changes.
 
 Owner direction: lack of controlled attribution of the wall-time improvement
 is not a reason to hold a structurally justified independent change.

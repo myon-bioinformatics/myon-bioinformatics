@@ -169,6 +169,8 @@ def test_live_workflow_is_read_only_and_uses_recommendation():
     root = Path(__file__).resolve().parents[1]
     workflow = yaml.safe_load((root / '.github/workflows/vendor-candidate.yml').read_text())
     assert workflow['permissions'] == {'contents': 'read'}
+    triggers = workflow[True]  # PyYAML's YAML 1.1 spelling of on
+    assert set(triggers['pull_request']['paths']) <= set(triggers['push']['paths'])
     steps = workflow['jobs']['gh-identity']['steps']
     command = next(s['run'] for s in steps if 'Verify recommended' in s.get('name', ''))
     assert 'vendor_candidate.py' in command and '--test tests/test_gh_ops.py' in command
