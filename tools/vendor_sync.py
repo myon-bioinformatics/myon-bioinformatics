@@ -682,7 +682,21 @@ def _update_source_bytes(item, get):
         raise ValueError("source must be a regular file")
     blob = metadata["sha"]
     _hex(blob, 40)
-    return blob, _raw(item, get)
+    try:
+        data = _raw(item, get)
+    except (HTTPError, ValueError) as error:
+        outage = (isinstance(error, HTTPError) and error.code in _PUBLIC_HTTP_OUTAGE
+                  or _exhausted_public_transport(error))
+        if not outage:
+            raise
+        repository, commit, source = item["repository"], item["commit"], item["source"]
+        resolved, files = _public_git_snapshot(repository, commit, [source])
+        if resolved != commit:
+            raise ValueError("public Git commit does not match resolved SHA") from error
+        fetched_blob, data = files[source]
+        if fetched_blob != blob:
+            raise ValueError("public Git blob does not match source metadata") from error
+    return blob, data
 
 
 def follow_main_tree_matches(head_sha, tree_sha, receipt):
