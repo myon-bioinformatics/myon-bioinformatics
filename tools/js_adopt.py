@@ -30,7 +30,7 @@ Stdlib only; runs under `python -S`. Exit codes: 0 OK; 1 mismatch or license not
 """
 from __future__ import annotations
 
-import argparse, base64, hashlib, json, re, shlex, subprocess, sys
+import argparse, base64, hashlib, json, re, shlex, subprocess, sys, time
 from pathlib import Path, PurePosixPath; from urllib.parse import quote
 
 # URL coordinates come from the enrolled provider, vendor/cli_args.py (checked out beside this tool).
@@ -40,6 +40,7 @@ _cli_args = load_cli_args()
 SCHEMA = "js-adopt/1"
 LOCK = "js.lock.json"
 TIMEOUT_SECONDS = 30  # fetch-guard: every download ends within a deadline
+_DOWNLOAD_RETRY_DELAYS_SEC = (2, 4)
 MAX_BYTES = 50_000_000  # one file or one tarball; room for a browser engine's .wasm (DuckDB-Wasm: 36 MB)
 MAX_UNPACKED_BYTES = 200_000_000
 # Licenses that may be shipped without review; anything else needs --allow-license.
@@ -109,21 +110,33 @@ sys.stdout.buffer.write(data)
 
 
 def download(url: str) -> bytes:
-    try:
-        result = subprocess.run(
-            [sys.executable, "-S", "-c", _URLLIB_READ, url, str(MAX_BYTES), str(TIMEOUT_SECONDS)],
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=TIMEOUT_SECONDS, check=True)
-    except subprocess.TimeoutExpired:
-        raise ValueError("download failed: total deadline exceeded") from None
-    except subprocess.CalledProcessError as exc:
-        # Never relay arbitrary child output; accept exactly one known diagnostic.
-        reason = exc.stderr or b""
-        if not re.fullmatch(rb"(?:HTTP [1-5][0-9]{2}|HTTP error|invalid content length|byte limit exceeded|"
-                            rb"incomplete response|response timeout|transport error|HTTP protocol error)\r?\n", reason):
-            reason = b"reader error"
-        raise ValueError("download failed: " + reason.decode("ascii").strip()) from None
-    return result.stdout
-
+    """Bound all reader attempts and backoff by the existing total deadline."""
+    deadline = time.monotonic() + TIMEOUT_SECONDS
+    for attempt, delay in enumerate((0, *_DOWNLOAD_RETRY_DELAYS_SEC)):
+        if delay:
+            time.sleep(delay)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise ValueError("download failed: total deadline exceeded")
+        try:
+            result = subprocess.run(
+                [sys.executable, "-S", "-c", _URLLIB_READ, url, str(MAX_BYTES), str(remaining)],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=remaining, check=True)
+        except subprocess.TimeoutExpired:
+            raise ValueError("download failed: total deadline exceeded") from None
+        except subprocess.CalledProcessError as exc:
+            # Never relay arbitrary child output; accept exactly one known diagnostic.
+            reason = exc.stderr or b""
+            if not re.fullmatch(rb"(?:HTTP [1-5][0-9]{2}|HTTP error|invalid content length|byte limit exceeded|"
+                                rb"incomplete response|response timeout|transport error|HTTP protocol error)\r?\n", reason):
+                reason = b"reader error"
+            reason = reason.strip()
+            if (reason in (b"HTTP 502", b"HTTP 503", b"HTTP 504")
+                    and attempt < len(_DOWNLOAD_RETRY_DELAYS_SEC)
+                    and deadline - time.monotonic() > _DOWNLOAD_RETRY_DELAYS_SEC[attempt]):
+                continue
+            raise ValueError("download failed: " + reason.decode("ascii")) from None
+        return result.stdout
 
 def license_ok(expression: str, *, strict: bool = False) -> bool:
     """Parse ID / parentheses / AND / OR, with AND binding tighter than OR.
