@@ -238,7 +238,7 @@ def test_retired_gh_identity_is_not_reenrolled():
 
 def test_json_structure_reader_matches_both_adopted_packages():
     targets = {
-        "myon-bioinformatics/PySaiyanWeBoo": "pswlib/json_structure.py",
+        "myon-bioinformatics/PySaiyanWeBoo": "vendor/ironlib/json_structure.py",
         "myon-bioinformatics/DRAgoWing": "vendor/ironmate/ironlib/json_structure.py",
     }
     plan = vendor_fleet_plan.plan(load("vendor-catalog.toon"), load_registry(),
