@@ -878,6 +878,52 @@ def test_recreate_failure_keeps_the_checked_in_files(tmp_path, served):
     assert _staging_left(tmp_path) == []
 
 
+@pytest.mark.parametrize(
+    "statuses, served, completed, attempts",
+    [
+        ([503], b"old\n", True, 2),
+        ([503], b"tampered\n", False, 2),
+        ([503, 503, 503], b"old\n", False, 3),
+        ([404], b"old\n", False, 1),
+    ],
+)
+def test_recreate_retries_transient_locked_source(
+    tmp_path, monkeypatch, statuses, served, completed, attempts,
+):
+    from io import BytesIO
+
+    path, _ = lock(tmp_path)
+    placed = tmp_path / "vendor/adapter.py"
+    placed.parent.mkdir()
+    placed.write_bytes(b"old\n")
+    before_manifest = path.read_bytes()
+    before_inode = placed.stat().st_ino
+    urls = []
+    sleeps = []
+    responses = iter(statuses)
+
+    def get(request, timeout):
+        urls.append(request.full_url)
+        status = next(responses, None)
+        if status is not None:
+            raise sync.HTTPError(request.full_url, status, "unavailable", {}, None)
+        return BytesIO(served)
+
+    monkeypatch.setattr(sync, "urlopen", get)
+    monkeypatch.setattr(sync.time, "sleep", sleeps.append)
+    monkeypatch.setattr(sync, "_public_git_snapshot", lambda *args: pytest.fail("unexpected Git fallback"))
+    result = sync.main(["recreate", "--root", str(tmp_path)])
+    assert result == (0 if completed else 2)
+    assert urls == [
+        f"https://raw.githubusercontent.com/myon-bioinformatics/xprobe/{OLD}/scripts/adapter.py"
+    ] * attempts
+    assert sleeps == list(sync.PUBLIC_FETCH_RETRY_DELAYS_SEC[:attempts - 1])
+    assert path.read_bytes() == before_manifest
+    assert placed.read_bytes() == b"old\n"
+    assert (placed.stat().st_ino != before_inode) == completed
+    assert _staging_left(tmp_path) == []
+
+
 def test_recreate_refuses_an_edited_checkout_before_the_network(tmp_path):
     path, _ = lock(tmp_path)
     (tmp_path / "vendor").mkdir()

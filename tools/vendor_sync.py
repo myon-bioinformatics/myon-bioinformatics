@@ -167,6 +167,13 @@ def _retry_transient_public_fetch(label, fn):
             raise
         except _TransientPublicFetchError as error:
             last_error = error
+        except HTTPError as error:
+            # Keep 403/429 available to the caller's exact-Git fallback.
+            if error.code not in (502, 503, 504):
+                raise
+            if attempt == max_attempts:
+                raise
+            last_error = error
         except (URLError, TimeoutError, subprocess.TimeoutExpired, socket.timeout) as error:
             last_error = error
         if attempt < max_attempts:
@@ -278,11 +285,14 @@ def _get(url):
     headers = {"User-Agent": "vendor-sync/1"}
     if url.startswith("https://api.github.com/"):
         headers["Accept"] = "application/vnd.github+json"
-    with urlopen(Request(url, headers=headers), timeout=30) as response:
-        data = response.read(MAX_BYTES + 1)
-    if len(data) > MAX_BYTES:
-        raise ValueError("download exceeds byte limit")
-    return data
+    def attempt():
+        with urlopen(Request(url, headers=headers), timeout=30) as response:
+            data = response.read(MAX_BYTES + 1)
+        if len(data) > MAX_BYTES:
+            raise ValueError("download exceeds byte limit")
+        return data
+
+    return _retry_transient_public_fetch("vendor HTTP GET", attempt)
 
 
 class PublicGitNotFound(ValueError):
