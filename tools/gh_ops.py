@@ -911,6 +911,39 @@ def _apply_append_body(old: str, append_body: str) -> str:
     return old if _block_already_appended(old, block) else (old.rstrip() + "\n\n" if old.strip() else "") + block
 
 
+def _patch_verified(client, path, fields, snapshot, current, out, *, noun, write, append,
+                    unchanged=lambda fresh: True) -> dict:
+    """pr_edit / issue_edit after planning: unchanged → plan → re-read before an append → one PATCH → readback.
+
+    Never retried: a failed PATCH or readback is reported for the caller to inspect.
+    """
+    if all(current[key] == value for key, value in fields.items()):
+        return {**out, "status": "already_satisfied", "reason": "unchanged"}
+    if not write:
+        return {**out, "status": "planned"}
+    if append:
+        fresh = client.get(path)
+        if snapshot(fresh) != current or not unchanged(fresh):
+            return {**out, "ok": False, "status": "stale", "reason": f"{noun} changed before append; inspect and re-plan"}
+    try:
+        client.request("PATCH", path, fields)
+    except GhOpsError as error:
+        receipt = _mutation_error_receipt(out, error, f"{noun} PATCH failed; inspect before retrying", flag_key="changed")
+        receipt.pop("verified", None)
+        return receipt
+    out.update(changed=True, mutation_status="succeeded")
+    try:
+        updated = snapshot(client.get(path))
+    except GhOpsError:
+        return {**out, "ok": False, "verified": False, "status": "verification_failed",
+                "verification_status": "failed", "reason": f"{noun} updated but readback failed; inspect before retrying"}
+    verified = all(updated[key] == value for key, value in fields.items())
+    return {**out, "ok": verified, "verified": verified,
+            "status": "verified" if verified else "verification_mismatch",
+            "verification_status": "verified" if verified else "mismatch",
+            "reason": "" if verified else f"{noun} fields do not match the requested values after the update"}
+
+
 def pr_edit(repo: str, number: int, *, title: str | None = None, base: str | None = None,
             state: str | None = None, body: str | None = None, append_body: str | None = None,
             write: bool = False, client: Client | None = None) -> dict:
@@ -948,31 +981,9 @@ def pr_edit(repo: str, number: int, *, title: str | None = None, base: str | Non
     report = {key: {"from": current[key], "to": value} for key, value in fields.items()}
     out = {"ok": True, "dry_run": not write, "changed": False, "fields": report,
            "mutation_status": "not_attempted", "verification_status": "not_attempted"}
-    if all(current[key] == value for key, value in fields.items()):
-        return {**out, "status": "already_satisfied", "reason": "unchanged"}
-    if not write:
-        return {**out, "status": "planned"}
-    if append_body is not None:
-        fresh = client.get(path)
-        if snapshot(fresh) != current or (fresh.get("head") or {}).get("sha") != (pr.get("head") or {}).get("sha"):
-            return {**out, "ok": False, "status": "stale", "reason": "PR changed before append; inspect and re-plan"}
-    try:
-        client.request("PATCH", path, fields)
-    except GhOpsError as error:
-        receipt = _mutation_error_receipt(out, error, "PR PATCH failed; inspect before retrying", flag_key="changed")
-        receipt.pop("verified", None)
-        return receipt
-    out.update(changed=True, mutation_status="succeeded")
-    try:
-        updated = snapshot(client.get(path))
-    except GhOpsError:
-        return {**out, "ok": False, "verified": False, "status": "verification_failed",
-                "verification_status": "failed", "reason": "PR updated but readback failed; inspect before retrying"}
-    verified = all(updated[key] == value for key, value in fields.items())
-    return {**out, "ok": verified, "verified": verified,
-            "status": "verified" if verified else "verification_mismatch",
-            "verification_status": "verified" if verified else "mismatch",
-            "reason": "" if verified else "PR fields do not match the requested values after the update"}
+    head = lambda item: (item.get("head") or {}).get("sha")
+    return _patch_verified(client, path, fields, snapshot, current, out, noun="PR", write=write,
+                           append=append_body is not None, unchanged=lambda fresh: head(fresh) == head(pr))
 
 
 def pr_create(repo: str, *, head: str, base: str = "main", title: str, body: str = "",
@@ -1359,33 +1370,8 @@ def issue_edit(repo: str, number: int, *, title: str | None = None, state: str |
         "mutation_status": "not_attempted",
         "verification_status": "not_attempted",
     }
-    if all(current[key] == value for key, value in fields.items()):
-        return {**out, "status": "already_satisfied", "reason": "unchanged"}
-    if not write:
-        return {**out, "status": "planned"}
-    if append_body is not None:
-        fresh = client.get(path)
-        if snapshot(fresh) != current:
-            return {**out, "ok": False, "status": "stale",
-                    "reason": "Issue changed before append; inspect and re-plan"}
-    try:
-        client.request("PATCH", path, fields)
-    except GhOpsError as error:
-        receipt = _mutation_error_receipt(out, error, "Issue PATCH failed; inspect before retrying", flag_key="changed")
-        receipt.pop("verified", None)
-        return receipt
-    out.update(changed=True, mutation_status="succeeded")
-    try:
-        updated = snapshot(client.get(path))
-    except GhOpsError:
-        return {**out, "ok": False, "verified": False, "status": "verification_failed",
-                "verification_status": "failed",
-                "reason": "Issue updated but readback failed; inspect before retrying"}
-    verified = all(updated[key] == value for key, value in fields.items())
-    return {**out, "ok": verified, "verified": verified,
-            "status": "verified" if verified else "verification_mismatch",
-            "verification_status": "verified" if verified else "mismatch",
-            "reason": "" if verified else "Issue fields do not match the requested values after the update"}
+    return _patch_verified(client, path, fields, snapshot, current, out, noun="Issue", write=write,
+                           append=append_body is not None)
 
 
 def _pr_retarget_snapshot(pr: dict) -> dict:
