@@ -56,6 +56,17 @@ failure of the final check does not roll them back. Staging is removed in either
 checkout and preserve any concurrent edits; after resolving the cause and verifying the intended
 lock state, rerun `recreate`. Do not delete the checkout copies as a recovery step.
 
+A terminal HTTP 502/503/504 during the CLI call emits one GitHub Actions error
+annotation with the HTTP status and allowlisted response host (otherwise `unknown`).
+Retries, exit status, mandatory checks, and lock verification are unchanged. The
+annotation excludes response bodies, URL paths, query strings and credentials.
+[EoRR run 51948702631, attempt 1](https://github.com/myon-bioinformatics/Err-o-RoadRunner/actions/runs/51948702631/attempts/1)
+showed `HTTP Error 503: Backend.max_conn reached` in this `recreate` step: the
+setup JUnit identified the failed step, the test failure-identity had four missing
+reports, and the sentinel did not run. The original host was not recorded; do
+not infer it retrospectively. The annotation is intended to make the next actual
+occurrence distinguishable from a test failure without changing retry behavior.
+
 ## Central consumer topology
 
 `vendor-consumers.jsonl` is the parent-owned machine-readable registry of
