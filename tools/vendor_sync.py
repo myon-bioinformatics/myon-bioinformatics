@@ -49,6 +49,7 @@ CHILD_CI_WORKFLOW_PATH = ".github/workflows/vendor-child-ci.yml"
 PUBLIC_GIT_FETCH_ERROR = "public Git fetch/read failed"
 PUBLIC_ACCESS_BLOCKED = "GitHub public access blocked (authentication or rate limit)"
 PUBLIC_FETCH_RETRY_DELAYS_SEC = (2, 4)
+_PUBLIC_HTTP_OUTAGE = (502, 503, 504)
 _PARENT_FETCH_CACHE = ContextVar("parent_fetch_cache", default=None)
 
 
@@ -169,7 +170,7 @@ def _retry_transient_public_fetch(label, fn):
             last_error = error
         except HTTPError as error:
             # Keep 403/429 available to the caller's exact-Git fallback.
-            if error.code not in (502, 503, 504):
+            if error.code not in _PUBLIC_HTTP_OUTAGE:
                 raise
             if attempt == max_attempts:
                 raise
@@ -509,7 +510,7 @@ def _public_git_snapshot(repository, ref, sources, *, remote=None):
 
 
 def _read_public_git_snapshot(repository, ref, sources, *, remote=None):
-    """Read public Git objects in a temporary bare repo on API rate limits."""
+    """Read public Git objects in a temporary bare repo when HTTP reads cannot complete."""
 
     def attempt():
         with tempfile.TemporaryDirectory(prefix="vendor-public-git-") as directory:
@@ -976,12 +977,19 @@ def synchronize(manifest, root, mode, *, get=_get, only=None, to_ref=None, verif
                     try:
                         data = _raw(item, get)
                     except HTTPError as error:
-                        if not _limited(error):
+                        outage = mode == "materialize" and error.code in _PUBLIC_HTTP_OUTAGE
+                        if not (outage or _limited(error)):
                             raise
                         sources = [i["source"] for i in candidate["files"]
                                    if (i["repository"], i["commit"]) == key
                                    and (mode != "enroll" or i["destination"] in missing)]
-                        resolved, snapshots[key] = _public_git_snapshot(key[0], key[1], sources)
+                        try:
+                            resolved, snapshots[key] = _public_git_snapshot(key[0], key[1], sources)
+                        except ValueError as git_error:
+                            if outage and _exhausted_public_transport(git_error):
+                                # Preserve the original HTTP status for CI diagnostics.
+                                raise error from git_error
+                            raise
                         if resolved != key[1]:
                             raise ValueError("public Git commit does not match locked SHA")
                 if key in snapshots:
@@ -3472,7 +3480,7 @@ def main(argv=None, *, get=_get):
                                  only=args.only or None, to_ref=args.to_ref)
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError, HTTPError) as error:
         print("vendor-sync: " + str(error), file=sys.stderr)
-        if os.environ.get("GITHUB_ACTIONS") == "true" and isinstance(error, HTTPError) and error.code in (502, 503, 504):
+        if os.environ.get("GITHUB_ACTIONS") == "true" and isinstance(error, HTTPError) and error.code in _PUBLIC_HTTP_OUTAGE:
             # Annotate the terminal failure once, not every retry. Never include
             # a URL path, query, credentials, or a remote-controlled response body.
             try:
