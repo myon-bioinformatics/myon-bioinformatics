@@ -292,3 +292,15 @@ def test_dragowing_rss_provider_placements_are_registered():
             if row["tool_repository"] == source and row["source"] == "yourself.py"]
     assert [(row["action"], row["destination"]) for row in rows] == [
         ("registered", "vendor/yourself/yourself.py")]
+
+
+def test_ascii_artist_render_table_placements_are_registered():
+    # MAKIMONO #430 (0688252) and PySaiyanWeBoo #693 (baeeb48) take ascii_artist at d5d716c.
+    targets = {"myon-bioinformatics/MAKIMONO": "vendor/ascii_artist.py",
+               "myon-bioinformatics/PySaiyanWeBoo": "pswlib/ascii_artist.py"}
+    plan = vendor_fleet_plan.plan(load("vendor-catalog.toon"), load_registry(),
+                                  active_consumers=list(targets))
+    rows = [row for row in plan["rows"] if row["tool_repository"] == "myon-bioinformatics/ascii_artist"
+            and row["source"] == "ascii_artist.py"]
+    assert {row["consumer"]: row["destination"] for row in rows} == targets
+    assert all(row["action"] == "registered" for row in rows)
