@@ -4939,24 +4939,75 @@ _PUBLIC_ATOM_COMMIT = re.compile(
 
 def _public_github_get(url, *, timeout=30, max_bytes=8 * 1024 * 1024, accept="*/*"):
     """GET a public github.com or raw.githubusercontent.com URL (no token)."""
-    def status_error(status):
-        return Error("not_found_or_inaccessible" if status == 404 else "rate_limit" if status == 429
-                     else "permission_or_rate_limit" if status in (401, 403)
-                     else "server_error" if status >= 500 else "invalid_response")
+    def status_error(status, attempt):
+        error = Error("not_found_or_inaccessible" if status == 404 else "rate_limit" if status == 429
+                      else "permission_or_rate_limit" if status in (401, 403)
+                      else "server_error" if status >= 500 else "invalid_response")
+        # Keep Error.code stable for callers. Report only the public request URL
+        # without user info, query, fragment, response payload or raw headers.
+        parts = urllib.parse.urlsplit(url)
+        host = parts.hostname
+        location = (f"https://{host}{urllib.parse.quote(parts.path, safe='/%@._~-')}"
+                    if parts.scheme == "https" and host in ("github.com", "raw.githubusercontent.com")
+                    else "unknown-public-url")
+        error.args = (f"{error.code}: GET {location[:512]} HTTP {status} attempts={attempt}",)
+        return error
+
+    def bounded_delay(default, header):
+        if header is None:
+            return default
+        # Respect valid Retry-After values; do not stall a CI lane on long
+        # server-directed waits or retry sooner than a malformed/long hint.
+        from email.utils import parsedate_to_datetime
+        try:
+            value = header.strip()
+            if re.fullmatch(r"[0-9]{1,9}", value):
+                seconds = int(value)
+            else:
+                when = parsedate_to_datetime(value)
+                if when.tzinfo is None:
+                    return None
+                seconds = max(0, when.timestamp() - time.time())
+        except (AttributeError, TypeError, ValueError, OverflowError, OSError):
+            return None
+        return max(default, seconds) if 0 <= seconds <= 2 else None
     req = urllib.request.Request(url, headers={"User-Agent": "gh_identity/0.1", "Accept": accept})
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as response:
-            status = response.getcode()
-            if status != 200:
-                raise status_error(status)
-            data = response.read(max_bytes + 1)
-    except urllib.error.HTTPError as exc:
-        raise status_error(exc.code) from None
-    except OSError as exc:
-        raise _transport_error(exc) from None
+    budget = _BUDGET.get()
+    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not math.isfinite(timeout) or timeout <= 0:
+        raise ValueError("timeout must be positive and finite")
+    deadline = time.monotonic() + timeout
+    if budget is not None:
+        deadline = min(deadline, budget.deadline)
+    for attempt, delay in enumerate((0.25, 0.5, None), 1):
+        if budget is not None:
+            budget.remaining()
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise Error("operation_timeout")
+        try:
+            with urllib.request.urlopen(req, timeout=left) as response:
+                status = response.getcode()
+                if status != 200:
+                    raise status_error(status, attempt)
+                data = response.read(max_bytes + 1)
+            break
+        except urllib.error.HTTPError as exc:
+            status = exc.code
+            retry_after = exc.headers.get("Retry-After") if exc.headers is not None else None
+            exc.close()
+            if status in (500, 502, 503, 504) and delay is not None:
+                delay = bounded_delay(delay, retry_after)
+            else:
+                delay = None
+            if delay is None or deadline - time.monotonic() <= delay:
+                raise status_error(status, attempt) from None
+            time.sleep(delay)
+        except OSError as exc:
+            raise _transport_error(exc) from None
     if len(data) > max_bytes:
         raise Error("file_too_large")
-    budget = _BUDGET.get()
+    if time.monotonic() >= deadline:
+        raise Error("operation_timeout")
     if budget is not None:
         budget.charge("bytes", len(data))
     return data
