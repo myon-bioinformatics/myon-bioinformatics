@@ -1450,26 +1450,17 @@ def audit_adopted_child_files(registry, document, repository_names, *, token=Non
     registry = vendor_consumers.validate(registry)
     selected = set(repository_names)
     failures, checked, snapshots = [], [], {}
+    planned_locks, lock_failures, source_paths = {}, {}, {}
+    entries = [entry for entry in registry["consumers"] if entry["repository"] in selected]
+    read_errors = (ValueError, OSError, subprocess.SubprocessError)
 
-    def snapshot(repository, revision, paths):
-        paths = tuple(sorted(set(paths)))
-        key = (repository, revision, paths)
-        if key not in snapshots:
-            resolved, files = _public_git_snapshot(repository, revision, paths)
-            if resolved != revision:
-                raise ValueError("Git snapshot SHA mismatch")
-            snapshots[key] = files
-        return snapshots[key]
-
-    for entry in registry["consumers"]:
+    # Select paths only from locks that pass the same existing topology check.
+    # This is a request plan, never evidence for a source blob or its digest.
+    for entry in entries:
         name = entry["repository"]
-        if name not in selected:
-            continue
         try:
             local_parent = parent_root is not None and name == parent_repository
             if local_parent:
-                # The parent has an existing candidate-update lock contract:
-                # ref may be a branch, but commit/blob/digest remain immutable.
                 # Check this PR's parent bytes, not the old main snapshot.
                 root = Path(parent_root).resolve()
                 lock = validate(json.loads(_target(root, entry["lock"]).read_text(encoding="utf-8")))
@@ -1477,6 +1468,51 @@ def audit_adopted_child_files(registry, document, repository_names, *, token=Non
                     raise ValueError("parent topology mismatch")
             else:
                 lock = build_expected_child_lock(registry, document, name, token=token)
+            planned_locks[name] = lock
+            for item in lock["files"]:
+                source_paths.setdefault((item["repository"], item["commit"]), set()).add(item["source"])
+        except read_errors as error:
+            lock_failures[name] = _audit_failure_message(error, token=token)
+
+    def snapshot(repository, revision, paths, *, combine=False):
+        key = (repository, revision)
+        known = snapshots.setdefault(key, {})
+        paths = set(paths)
+        missing = paths - known.keys()
+
+        def read(wanted):
+            resolved, files = _public_git_snapshot(repository, revision, sorted(wanted))
+            if resolved != revision:
+                raise ValueError("Git snapshot SHA mismatch")
+            if not wanted <= files.keys():
+                raise ValueError("incomplete Git snapshot")
+            # Publish the fetched subset only after every requested path exists.
+            known.update({path: files[path] for path in wanted})
+
+        # Once the existing owner and merged-pin checks have succeeded, fetch
+        # all planned source paths at this immutable revision together. In a
+        # negative case retry only the current consumer's subset under the same
+        # strict checks; never let a later consumer's missing path fail this one.
+        if missing and combine:
+            combined = source_paths.get(key, set()) - known.keys()
+            if missing < combined:
+                try:
+                    read(combined)
+                except read_errors:
+                    source_paths.pop(key, None)
+        missing = paths - known.keys()
+        if missing:
+            read(missing)
+        return {path: known[path] for path in paths}
+
+    for entry in entries:
+        name = entry["repository"]
+        if name in lock_failures:
+            failures.append({"repository": name, "message": lock_failures[name]})
+            continue
+        try:
+            local_parent = parent_root is not None and name == parent_repository
+            lock = planned_locks[name]
             groups = {}
             for item in lock["files"]:
                 groups.setdefault((item["repository"], item["commit"]), []).append(item)
@@ -1489,13 +1525,14 @@ def audit_adopted_child_files(registry, document, repository_names, *, token=Non
                     local_roots=local_roots,
                     token=_api_token(token),
                 )
-                sources = snapshot(repository, revision, [item["source"] for item in items])
+                sources = snapshot(repository, revision, [item["source"] for item in items], combine=True)
                 for item in items:
                     blob, data = sources[item["source"]]
                     if blob != item["blob_sha"]:
                         raise ValueError("source blob mismatch: " + item["destination"])
                     _verify(item, data)
             if local_parent:
+                root = Path(parent_root).resolve()
                 files = {item["destination"]: (None, _target(root, item["destination"]).read_bytes())
                          for item in lock["files"]}
             else:
