@@ -492,6 +492,68 @@ critical-path contribution or achievable speedup. Review actual prerequisites,
 resource limits, repeated work and serial/parallel equivalence before changes.
 
 
+### Fleet parallel review — 2026-12-26
+
+Public, non-archived fleet only (30/30). The latest successful main-push
+`ci.yml` attempt available at collection was read for each repository;
+all returned job rows agreed on the recorded head SHA and attempt number.
+This is an observation of a successful historical attempt, not proof that
+the current main head is green. The current primary workflow declarations
+were reviewed separately; no timing is inferred from their display names.
+`job_seconds` is the longest observed successful job's execution duration,
+not queue time or a critical-path duration.
+
+```toon
+observations[30]{repository,head_sha,run_id,attempt,job_id,job_seconds,state}:
+  Aoi,8b63671d5424f6baa4da0370ae89833545e562f7,51909350507,2,160493855401,140,review-only
+  ascii_artist,6932dfe2a2365c92021374c323983f1ff43f66e3,51908248532,1,160487793978,70,review-only
+  BlueProbe,0c8f9848d0a8bc034cc230ac390cc6f22b258642,51910362875,1,160494088908,48,review-only
+  BrowserTestKit,7aa4fc5a550621263a35651796701ed4cdcb2f11,51906437124,1,160481549095,227,review-only
+  CaChereCyCle,2949d8c99a2230386f49bed0099da6b781cf3fd4,51808467499,1,160167704488,38,review-only
+  cli_args,92e76c7882f021bc30d2e34eacd19b2daf35717d,51810516183,1,160175641247,75,review-only
+  DRAgoWing,7ce34f0df3b4eaa6e30950d5ea3c0b50dfda37f1,51911110264,1,160496443773,57,review-only
+  Err-o-RoadRunner,adcc30789a2ba4a98f1d0ff7d4d604d7f733747f,51895830361,1,160448074531,157,pr-open
+  FluidFullSpeedSimulation,9b9a412748a25eb17dd1ac23b22a3d7611067b54,51911134153,1,160496507426,77,review-only
+  gh_identity,bb3a521a9cb51b7548ae94e12c60eaf8e95d9cca,51897031071,1,160451685291,64,review-only
+  Ironmate,62d962c57501baa71777a6e06cac078ef1475395,51908137277,1,160486990751,89,review-only
+  MAKIMONO,2f276b73e6e3f5bf9f9c2113f46cc055f4837304,51909254613,1,160490559104,212,pr-open
+  markdown,e214b35c387486a455d3a05da00a1531349a6267,51907355337,1,160484700154,61,review-only
+  myon-bioinformatics,a92c1d5fc1d832d0e3524698cc282a98187a84ef,51909212528,1,160490356694,107,review-only
+  myon-bioinformatics.github.io,f320d45f399b1db0858a5ac5f660c7c4fbd2e66d,51909269054,1,160490868414,294,review-only
+  NagoyAction,e3bec642cd25ecf64e65347369aee357a73a6cdc,51906462857,1,160482015792,81,review-only
+  nvd_nist_known_vulns,c8a3df657375dc5b36b13ee5622b95b9e06ba706,51906442003,1,160482105787,36,review-only
+  OneLaunchNumerousModules,82eec261583e00ca5393051879451c172e3fb9a2,51908265130,1,160487340411,89,review-only
+  OnTautoLogy,b5cda49a52b1ab102a891e1e39b0c24a30a112b1,51908707120,1,160488795189,86,review-only
+  ONTO,04ae56ae68a7645fe029ebc64bb038d3cf3c9e74,51908712630,1,160488751117,149,review-only
+  PySaiyanWeBoo,1eef40dd3caf4f14d72bd2288b737fc82ffee712,51911346222,1,160497219153,59,review-only
+  PythDRagoras,b078327961f266f2f7ca31946d62e7b2d2342749,51908269313,1,160487490963,55,review-only
+  QueRyu,867716962b78f4a7945de604aa1ef9c46f63e503,51908261180,1,160487502958,46,review-only
+  SakAnalytics,b7f9be0f455a0062e394f99dfc4e8f5b08cbec19,51908242569,1,160487388259,71,review-only
+  SciSeqInfSuites,11d1bfa151f3b537014eebed0308ca2bf95d41f1,51899150570,1,160458269581,89,review-only
+  TalkCompress,088846a27fdf7c910226dc2819b1ee415644da03,51911277569,1,160496969136,120,review-only
+  TaxOntOy,361062865d5f2f48499a61d6e4929bc11165c236,51908695918,1,160488700261,48,review-only
+  TopOntoLogy,75cdcda8d02ae53780998ca55e1887d6c4a70ea7,51908701217,1,160488716229,52,review-only
+  xprobe,fb50ed7fc2988f21cf2b247d326ddeda15d3217a,51899447416,1,160459631707,79,review-only
+  yourself,61d16890a617e50f183714a42a41658db2192a92,51812934320,1,160182002041,67,review-only
+```
+
+The first implementation wave is [MAKIMONO #438](https://github.com/myon-bioinformatics/MAKIMONO/pull/438)
+(native ESM browser check as a disjoint matrix lane; required JUnit and browser
+receipts preserved) and [Err-o-RoadRunner #287](https://github.com/myon-bioinformatics/Err-o-RoadRunner/pull/287)
+(three bounded, isolated fixed-commit provider checkouts; deterministic
+receipt order and acquisition failure regression). `review-only` means
+observed, not exhausted or proven optimal. Existing Aoi, NagoyAction, BTK,
+OLNM and parent parallel lanes are retained. Necessary artifact transfers,
+scheduled exact-tree gates and serialized publication must not be removed.
+Portfolio and ONTO have concurrent work and are next review candidates;
+do not overwrite active branches. No new dependency or CI workflow.
+
+Owner direction: lack of controlled attribution of the wall-time improvement
+is not a reason to hold a structurally justified independent change.
+Actual test coverage, output equivalence, source identity, negative cases,
+required CI and evidence gates remain mandatory; unmeasured speedup, memory
+and energy remain unmeasured. Follow the existing review and CI merge route.
+
 ### Reuse timing in the existing operation view
 
 For a positive exact attempt already returned by `gh_identity.workflow_run_discovery()`, pass that actual envelope to `ci_timing` with the existing complete jobs observation. This avoids a duplicate run API read. Partial discovery is explicitly recorded; it proves the matching observed row only, never complete fleet coverage. The existing exact-run input remains valid.
