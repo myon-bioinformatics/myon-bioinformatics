@@ -751,13 +751,18 @@ def _cccc():
 
 # 📜 TOON: Ironmate's json_structure owns the reader and writer (its pinned codec sits in vendor/toon_format).
 # JSON stays stdlib, so a lone queryu.py still reads and writes JSON; TOON loads Ironmate only when asked.
+def json_structure():
+    """📜 Ironmate's json_structure (parse_toon / dump_toon / parse_json_or_toon) with its pinned codec."""
+    return load_vendored("queryu_json_structure", "vendor/json_structure.py")
+
+
 def read_json_or_toon(text):
     """One hand-fed value, JSON or TOON (Ironmate's parse_json_or_toon decides what is not JSON)."""
     try:
         return json.loads(text)
     except json.JSONDecodeError as error:
         try:
-            structure = load_vendored("queryu_json_structure", "vendor/json_structure.py")
+            structure = json_structure()
         except OSError:
             raise error from None  # a lone queryu.py reads JSON only
         return structure.parse_json_or_toon(text)
@@ -766,7 +771,7 @@ def read_json_or_toon(text):
 def dump_json_or_toon(value, fmt="json", *, indent=None):
     """📤 One value as JSON or 📜 TOON text, without the final newline."""
     if fmt == "toon":
-        return load_vendored("queryu_json_structure", "vendor/json_structure.py").dump_toon(value).removesuffix("\n")
+        return json_structure().dump_toon(value).removesuffix("\n")
     return json.dumps(value, ensure_ascii=False, indent=indent)
 
 

@@ -9,7 +9,7 @@ def _unique(pairs):
     result = {}
     for key, value in pairs:
         if key in result:
-            raise ValueError("duplicate JSON key")
+            raise ValueError("duplicate JSON key: " + key)
         result[key] = value
     return result
 

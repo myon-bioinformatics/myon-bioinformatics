@@ -13,7 +13,6 @@ import re
 import stat
 import sys
 import tempfile
-import tomllib
 from collections import Counter
 from contextlib import ExitStack, contextmanager
 from copy import copy
@@ -1584,7 +1583,7 @@ def main(argv=None):
     parser.add_argument("--external-doctype", help="profile only: expected root of an inert external DTD")
     parser.add_argument("--fcpxml", action="store_true", help="TOON/JSON conversion: accept and emit the bare Final Cut Pro XML header")
     parser.add_argument("-o", "--output", type=Path)
-    parser.add_argument("--rules", type=Path, help="edit: TOML file with [[rules]]")
+    parser.add_argument("--rules", type=Path, help="edit: 📜 TOON file with rules[N]:")
     parser.add_argument("--import-source", action="append", default=[], metavar="NAME=FILE",
                         help="edit: named XML document for import rules (repeat up to eight)")
     parser.add_argument("--against", type=Path, help="diff: compare against a second XML/package file")
@@ -1615,9 +1614,11 @@ def main(argv=None):
                 config = stream.read(MAX_XML_BYTES + 1)
             if len(config) > MAX_XML_BYTES:
                 raise ValueError("rules file exceeds size limit")
-            rules = tomllib.loads(config.decode("utf-8"))
-            if set(rules) != {"rules"}:
-                raise ValueError("expected TOML [[rules]]")
+            from ironlib.json_structure import parse_toon
+
+            rules = parse_toon(config)
+            if type(rules) is not dict or set(rules) != {"rules"}:
+                raise ValueError("expected a TOON document with only rules[N]:")
             rules = rules["rules"]
             if len(args.import_source) > MAX_IMPORT_SOURCES:
                 raise ValueError("too many XML import sources")

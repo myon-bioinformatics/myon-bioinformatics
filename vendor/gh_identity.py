@@ -243,8 +243,11 @@ def _gh(method,path,payload=None,timeout=30,mutating=False):
  try:return json.loads(raw.decode("utf-8"))
  except (UnicodeError,json.JSONDecodeError) as e:raise Error("invalid_json",mutating) from e
 
+def _api_headers():
+ return {"Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28","User-Agent":"gh_identity/0.1"}
+
 def _url(method,path,payload=None,timeout=30,mutating=False):
- headers={"Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28","User-Agent":"gh_identity/0.1"}
+ headers=_api_headers()
  if token():headers["Authorization"]="Bearer "+token()
  budget=_BUDGET.get()
  spec={"url":API+"/"+path.lstrip("/"),"method":method,"payload":payload,"headers":headers,
@@ -2171,6 +2174,12 @@ def step_url_from_jobs(observation,job_id,step_number,line=None):
  if len(matches)!=1:raise Error("ambiguous_step_identity")
  return step_url(r,run_id,job_id,step_number,line)
 
+def _transport_error(exc):
+    """operation_timeout for a timeout (direct or wrapped in URLError), else transport_error."""
+    timed_out = isinstance(exc, TimeoutError) or isinstance(getattr(exc, "reason", None), TimeoutError)
+    return Error("operation_timeout" if timed_out else "transport_error")
+
+
 class _NoLogRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
@@ -2302,13 +2311,8 @@ def _read_job_log(spec, opener=None):
             response = opener.open(req, timeout=remaining())
         except urllib.error.HTTPError as exc:
             response = exc
-        except urllib.error.URLError as exc:
-            code = "operation_timeout" if isinstance(exc.reason, TimeoutError) else "transport_error"
-            raise Error(code) from None
-        except TimeoutError:
-            raise Error("operation_timeout") from None
-        except (OSError, http.client.HTTPException):
-            raise Error("transport_error") from None
+        except (OSError, http.client.HTTPException) as exc:
+            raise _transport_error(exc) from None
         with contextlib.closing(response):
             remaining()
             status = response.getcode()
@@ -2444,7 +2448,7 @@ def _download_job_log(path, *, max_bytes, redact, transport, timeout, binary=Fal
     budget = _BUDGET.get()
     deadline = min(budget.deadline, time.monotonic() + timeout)
     credential, source = _job_log_credential(transport, min(timeout, budget.remaining()))
-    headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "gh_identity/0.1"}
+    headers = _api_headers()
     if credential:
         if not re.fullmatch(r"[A-Za-z0-9_.-]{1,8192}", credential):
             raise Error("invalid_authentication_response")
@@ -2480,6 +2484,34 @@ def _download_job_log(path, *, max_bytes, redact, transport, timeout, binary=Fal
     return {**result, "transport": "urllib", "credential_source": source}
 
 
+def _job_log_scope(r, run_id, attempt, redact, transport, timeout):
+    """Shared start of the job-log readers: transport, redactions, one deadline, the run's identity and its jobs.
+
+    attempt=None accepts the run's latest attempt; otherwise the observed attempt must match it.
+    """
+    if transport not in ("auto", "gh", "urllib"):
+        raise ValueError("bad transport")
+    redact = _log_redactions(redact)
+    budget = _BUDGET.get()
+    deadline = min(budget.deadline, time.monotonic() + timeout)
+    def remaining():
+        left = min(budget.remaining(), deadline - time.monotonic())
+        if left <= 0:
+            budget.fail("operation_timeout")
+        return left
+    observed_run = run(r, run_id, attempt=attempt, transport=transport, timeout=remaining())
+    actual_attempt = observed_run.get("attempt")
+    sha = observed_run.get("head_sha")
+    if (type(observed_run.get("run_id")) is not int or observed_run["run_id"] != run_id
+            or type(actual_attempt) is not int or actual_attempt < 1
+            or (attempt is not None and actual_attempt != attempt)
+            or not isinstance(sha, str) or not re.fullmatch(r"[0-9a-fA-F]{40}", sha)):
+        raise Error("invalid_run_identity")
+    observation = jobs(r, run_id, attempt=actual_attempt, transport=transport, timeout=remaining())
+    encoded = "/".join(urllib.parse.quote(part, safe="") for part in r.split("/"))
+    return redact, remaining, observed_run, sha, observation, encoded
+
+
 def job_log(r, run_id, job_id, *, attempt, max_bytes=1_000_000, redact=(), transport="auto", timeout=30):
     """Read a completed job's complete, redacted log under exact attempt identity.
 
@@ -2492,23 +2524,7 @@ def job_log(r, run_id, job_id, *, attempt, max_bytes=1_000_000, redact=(), trans
     attempt = _positive_identifier(attempt, "attempt")
     if type(max_bytes) is not int or max_bytes < 1:
         raise ValueError("max_bytes must be a positive integer")
-    if transport not in ("auto", "gh", "urllib"):
-        raise ValueError("bad transport")
-    redact = _log_redactions(redact)
-    budget = _BUDGET.get()
-    deadline = min(budget.deadline, time.monotonic() + timeout)
-    def remaining():
-        left = min(budget.remaining(), deadline - time.monotonic())
-        if left <= 0:
-            budget.fail("operation_timeout")
-        return left
-    observed_run = run(r, run_id, attempt=attempt, transport=transport, timeout=remaining())
-    sha = observed_run.get("head_sha")
-    if (type(observed_run.get("run_id")) is not int or observed_run["run_id"] != run_id
-            or type(observed_run.get("attempt")) is not int or observed_run["attempt"] != attempt
-            or not isinstance(sha, str) or not re.fullmatch(r"[0-9a-fA-F]{40}", sha)):
-        raise Error("invalid_run_identity")
-    observation = jobs(r, run_id, attempt=attempt, transport=transport, timeout=remaining())
+    redact, remaining, _, sha, observation, encoded = _job_log_scope(r, run_id, attempt, redact, transport, timeout)
     selected = [job for job in observation["jobs"] if job["job_id"] == job_id]
     if not selected:
         raise Error("job_not_found")
@@ -2522,7 +2538,6 @@ def job_log(r, run_id, job_id, *, attempt, max_bytes=1_000_000, redact=(), trans
         if type(step["number"]) is not int or step["number"] < 1:
             raise Error("invalid_step_identity")
         step_urls.append({"number": step["number"], "url": step_url_from_jobs(observation, job_id, step["number"])})
-    encoded = "/".join(urllib.parse.quote(part, safe="") for part in r.split("/"))
     result = _download_job_log(f"repos/{encoded}/actions/jobs/{job_id}/logs", max_bytes=max_bytes,
                                redact=redact, transport=transport, timeout=remaining())
     remaining()
@@ -2544,28 +2559,11 @@ def failed_job_logs(r, run_id, *, attempt=None, max_jobs=5, max_bytes=200_000, t
         raise ValueError("max_bytes must be a positive integer")
     if type(tail_lines) is not int or tail_lines < 1:
         raise ValueError("tail_lines must be a positive integer")
-    if transport not in ("auto", "gh", "urllib"):
-        raise ValueError("bad transport")
-    redact = _log_redactions(redact)
-    budget = _BUDGET.get()
-    deadline = min(budget.deadline, time.monotonic() + timeout)
-    def remaining():
-        left = min(budget.remaining(), deadline - time.monotonic())
-        if left <= 0:
-            budget.fail("operation_timeout")
-        return left
-    observed_run = run(r, run_id, attempt=attempt, transport=transport, timeout=remaining())
-    actual_attempt = observed_run.get("attempt")
-    sha = observed_run.get("head_sha")
-    if (type(observed_run.get("run_id")) is not int or observed_run["run_id"] != run_id
-            or type(actual_attempt) is not int or actual_attempt < 1
-            or (attempt is not None and actual_attempt != attempt)
-            or not isinstance(sha, str) or not re.fullmatch(r"[0-9a-fA-F]{40}", sha)):
-        raise Error("invalid_run_identity")
-    observation = jobs(r, run_id, attempt=actual_attempt, transport=transport, timeout=remaining())
+    redact, remaining, observed_run, sha, observation, encoded = _job_log_scope(
+        r, run_id, attempt, redact, transport, timeout)
+    actual_attempt = observed_run["attempt"]
     bad = {"failure", "timed_out", "cancelled", "startup_failure", "action_required"}
     failed = [j for j in observation["jobs"] if j.get("status") == "completed" and j.get("conclusion") in bad]
-    encoded = "/".join(urllib.parse.quote(part, safe="") for part in r.split("/"))
     out_jobs = []
     for job in failed[:max_jobs]:
         jid = job["job_id"]
@@ -2756,16 +2754,6 @@ def _log_redact_env(names):
             raise ValueError("redaction environment variable must be set and nonempty")
         values.append(os.environ[name])
     return values
-
-
-def gh_help(*parts,timeout=15):
- if not gh_available():raise Error("gh_not_found")
- env=os.environ.copy();env.update(GH_PROMPT_DISABLED="1",GH_PAGER="cat");env.pop("GH_REPO",None)
- try:p=subprocess.run(["gh","help",*parts],capture_output=True,text=True,encoding="utf-8",timeout=timeout,env=env)
- except OSError as e:raise Error("process_error") from e
- if p.returncode:raise Error("gh_failed")
- return p.stdout
-
 
 
 # ---------------------------------------------------------------------------
@@ -4951,34 +4939,21 @@ _PUBLIC_ATOM_COMMIT = re.compile(
 
 def _public_github_get(url, *, timeout=30, max_bytes=8 * 1024 * 1024, accept="*/*"):
     """GET a public github.com or raw.githubusercontent.com URL (no token)."""
+    def status_error(status):
+        return Error("not_found_or_inaccessible" if status == 404 else "rate_limit" if status == 429
+                     else "permission_or_rate_limit" if status in (401, 403)
+                     else "server_error" if status >= 500 else "invalid_response")
     req = urllib.request.Request(url, headers={"User-Agent": "gh_identity/0.1", "Accept": accept})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as response:
             status = response.getcode()
-            if status == 404:
-                raise Error("not_found_or_inaccessible")
-            if status == 429:
-                raise Error("rate_limit")
-            if status in (401, 403):
-                raise Error("permission_or_rate_limit")
             if status != 200:
-                raise Error("server_error" if status >= 500 else "invalid_response")
+                raise status_error(status)
             data = response.read(max_bytes + 1)
     except urllib.error.HTTPError as exc:
-        if exc.code == 404:
-            raise Error("not_found_or_inaccessible") from None
-        if exc.code == 429:
-            raise Error("rate_limit") from None
-        if exc.code in (401, 403):
-            raise Error("permission_or_rate_limit") from None
-        raise Error("server_error" if exc.code >= 500 else "invalid_response") from None
-    except urllib.error.URLError as exc:
-        code = "operation_timeout" if isinstance(exc.reason, TimeoutError) else "transport_error"
-        raise Error(code) from None
-    except TimeoutError:
-        raise Error("operation_timeout") from None
-    except OSError:
-        raise Error("transport_error") from None
+        raise status_error(exc.code) from None
+    except OSError as exc:
+        raise _transport_error(exc) from None
     if len(data) > max_bytes:
         raise Error("file_too_large")
     budget = _BUDGET.get()
@@ -5714,6 +5689,10 @@ def _upstream(root):
     return _git_decode(raw).strip() if code == 0 else None
 
 
+def _error_text(error):
+    return str(getattr(error, "code", "")) or str(error)  # an Error's code, else the message
+
+
 def fleet_status(roots, *, fix_tracking=False, write=False, remote="origin", timeout=120):
     """Branch, upstream ahead/behind and local changes of each clone (local; fetch only to fix tracking).
 
@@ -5832,7 +5811,7 @@ def fleet_checks(roots, *, ignore=FLEET_IGNORE, steps=False, transport="auto", t
             if steps:
                 _enrich_failed_checks(full, row["failed"], transport, timeout)
         except (GitInspectionError, ValueError, Error) as error:
-            row.update(state="error", error=str(getattr(error, "code", "")) or str(error))
+            row.update(state="error", error=_error_text(error))
         rows.append(row)
     states = {r["state"] for r in rows}
     state = "error" if "error" in states else "failed" if "failed" in states else "pending" if states - {"green"} else "green"
@@ -5912,7 +5891,7 @@ def pr_checks(tokens, *, owner=None, ignore=PR_CHECKS_IGNORE, wait=0, interval=3
             shas[(r, n)] = pr(r, n, transport=transport, timeout=timeout)["head_sha"]
             rows.append({"repository": r, "number": n, "head_sha": shas[(r, n)], "state": "pending"})
         except (ValueError, Error) as error:
-            rows.append({"repository": r, "number": n, "state": "error", "error": str(getattr(error, "code", "")) or str(error)})
+            rows.append({"repository": r, "number": n, "state": "error", "error": _error_text(error)})
     polls = 0
     while True:
         polls += 1
@@ -5922,7 +5901,7 @@ def pr_checks(tokens, *, owner=None, ignore=PR_CHECKS_IGNORE, wait=0, interval=3
             try:
                 rows[i] = _pr_checks_row(row["repository"], row["number"], row["head_sha"], pattern, show, transport, timeout, steps=steps)
             except (ValueError, Error) as error:
-                rows[i] = {**row, "state": "error", "error": str(getattr(error, "code", "")) or str(error)}
+                rows[i] = {**row, "state": "error", "error": _error_text(error)}
         elapsed = clock() - start
         if not any(r["state"] == "pending" for r in rows) or elapsed + interval > wait:
             break
@@ -5976,7 +5955,7 @@ def fleet_pr(roots, title, body, *, base="main", draft=False, write=False, trans
                 row.update(status="verified" if made.get("number") else "verification_mismatch",
                            number=made.get("number"), url=made.get("html_url"))
         except (GitInspectionError, ValueError, Error) as error:
-            row.update(status="error", error=str(getattr(error, "code", "")) or str(error))
+            row.update(status="error", error=_error_text(error))
         rows.append(row)
     ok = all(r["status"] in ("planned", "already_exists", "verified") for r in rows)
     return {"schema": "gh-identity-fleet-pr/1", "status": "verified" if write and ok else "planned" if ok else "error",
@@ -6706,22 +6685,6 @@ def _exact_open(repository, commit, *, branch, remote, remote_base, git_runner, 
         raise TypeError("git_runner must be callable")
     with _exact_git(git_runner) as git:
         return _exact_observe(git, remote, commit, branch)
-
-
-def _exact_parent_count(repository, sha, *, remote, remote_base, git_runner, timeout):
-    """Parent count via ``git cat-file -p`` (exact mode). None when the object cannot be read."""
-    remote = _remote_for(repository, remote, remote_base)
-    if git_runner is None:
-        git_runner = lambda args, cwd: _default_git_runner(args, cwd, timeout=timeout)
-    if not callable(git_runner):
-        raise TypeError("git_runner must be callable")
-    with _exact_git(git_runner) as git:
-        if not _exact_has_commit(git, remote, sha):
-            return None
-        code, text = git("cat-file", "-p", sha)
-        if code != 0:
-            return None
-        return _parent_count_text(text)
 
 
 def _api_parent_count(repository, sha, *, transport, timeout):

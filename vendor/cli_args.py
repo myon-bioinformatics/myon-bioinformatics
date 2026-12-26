@@ -1350,31 +1350,9 @@ class _CliRequestError(Exception):
 CLI_STDIN_MAX_BYTES = 4 * 1024 * 1024
 """Maximum UTF-8 bytes read from stdin by ``cli_args.py run`` / ``render``."""
 
-CLI_RUN_DEFAULT_MAX_OUTPUT_BYTES = 4 * 1024 * 1024
-"""Default combined stdout/stderr byte cap for Node ``cli_args.cjs`` (always sent as ``max_output``)."""
-
-CLI_RUN_MAX_OUTPUT_BYTES = 8 * 1024 * 1024
-"""Maximum ``max_output`` the Node bridge accepts; larger child output needs another host path."""
-
-CLI_RUN_RESPONSE_MAX_BYTES = 96 * 1024 * 1024
-"""Declared UTF-8 byte cap for ``cli_args.py run`` JSON stdout (Node ``response_max_bytes``)."""
-
-CLI_RENDER_RESPONSE_MAX_BYTES = 96 * 1024 * 1024
-"""Declared UTF-8 byte cap for ``cli_args.py render`` stdout (Node ``--response-max-bytes``)."""
-
-CLI_HOST_RESPONSE_MARGIN_BYTES = 512
-"""Node ``maxBuffer`` is ``response_max_bytes +`` this margin (never rely on a JSON size formula)."""
-
 _RUN_REQUEST_KEYS = frozenset({
     "argv", "timeout", "cwd", "env", "input", "max_output", "dry_run", "response_max_bytes",
 })
-
-
-def cli_host_max_buffer_bytes(response_max_bytes: int) -> int:
-    """``maxBuffer`` for ``py_launch`` when Python enforces ``response_max_bytes`` before writing."""
-    if type(response_max_bytes) is not int or response_max_bytes < 0:
-        raise ValueError("response_max_bytes must be a nonnegative integer")
-    return response_max_bytes + CLI_HOST_RESPONSE_MARGIN_BYTES
 
 
 class _CliResponseTooLargeError(Exception):
