@@ -50,6 +50,7 @@ __all__ = [
     "dependency_report",
     "depth_first",
     "dijkstra",
+    "dijkstra_trace",
     "directed_cycle",
     "directed_steiner_tree",
     "distance_summary",
@@ -94,6 +95,7 @@ __all__ = [
     "node_similarity",
     "numeric_search",
     "pagerank",
+    "path_centralities",
     "prize_collecting_steiner_tree",
     "proper_coloring_count",
     "random_walk",
@@ -740,7 +742,7 @@ def _dijkstra(adj, start):
     return _multi_source_dijkstra(adj, (start,))
 
 
-def _multi_source_dijkstra(adj, starts):
+def _multi_source_dijkstra(adj, starts, *, events=None):
     for start in starts:
         _require_node(adj, start)
     seq = count()
@@ -749,10 +751,21 @@ def _multi_source_dijkstra(adj, starts):
     while queue:
         cost, _, node = heapq.heappop(queue)
         if cost != dist[node]:
+            if events is not None:
+                events.append({"kind": "stale", "node": node, "cost": cost})
             continue
+        if events is not None:
+            events.append({"kind": "settle", "node": node, "cost": cost})
         for other, weight in adj[node].items():
             candidate = _add(cost, weight)
-            if candidate < dist.get(other, math.inf):
+            previous = dist.get(other, math.inf)
+            improved = candidate < previous
+            if events is not None:
+                events.append({"kind": "relax", "source": node, "target": other,
+                               "weight": weight, "candidate": candidate,
+                               "previous": None if previous == math.inf else previous,
+                               "improved": improved})
+            if improved:
                 dist[other], parent[other] = candidate, node
                 heapq.heappush(queue, (candidate, next(seq), other))
     return _path_result(adj, dist, parent)
@@ -805,6 +818,26 @@ def dijkstra(graph, start, *, predicates=None, direction="out", weights=None):
     to a finite cost. All selected edges are validated, including unreachable ones.
     """
     return _dijkstra(_adjacency(graph, predicates, direction, weights, nonnegative=True), start)
+
+
+def dijkstra_trace(graph, start, *, predicates=None, direction="out", weights=None):
+    """Opt-in replay of the canonical Dijkstra search, with no second solver.
+
+    The projected nodes and directed weighted arcs retain insertion order; parallel
+    relations collapse to their minimum cost. Events capture each real queue pop
+    (settle or stale) and each examined arc (including rejected equal-cost relaxations).
+    Replay starts with distance zero at start and None elsewhere. Only improved
+    relaxations change distance and predecessor; stale pops never settle a node.
+    Result is the ordinary dijkstra result. Trace memory scales with actual search
+    work; ordinary dijkstra does not allocate events.
+    """
+    adj = _adjacency(graph, predicates, direction, weights, nonnegative=True)
+    events = []
+    result = _multi_source_dijkstra(adj, (start,), events=events)
+    return {"start": start, "nodes": list(adj),
+            "edges": [{"source": node, "target": other, "weight": weight}
+                      for node, neighbors in adj.items() for other, weight in neighbors.items()],
+            "events": events, "result": result}
 
 
 def multi_source_dijkstra(graph, sources, *, predicates=None, direction="out", weights=None):
@@ -1088,23 +1121,45 @@ def _unweighted(adj, start):
     return dist, sigma, parents, order
 
 
+def _path_centralities(graph, predicates, direction, measures):
+    adj = _adjacency(graph, predicates, direction)
+    results = {name: dict.fromkeys(adj, 0.0) if name == "betweenness" else {}
+               for name in measures}
+    closeness = results.get("closeness")
+    harmonic = results.get("harmonic")
+    betweenness = results.get("betweenness")
+    for start in adj:
+        distances, sigma, parents, order = _unweighted(adj, start)
+        if closeness is not None:
+            reached, total = len(distances) - 1, sum(distances.values())
+            closeness[start] = reached / total * reached / (len(adj) - 1) if total else 0.0
+        if harmonic is not None:
+            harmonic[start] = math.fsum(1 / d for d in distances.values() if d)
+        if betweenness is not None:
+            delta = dict.fromkeys(order, 0.0)
+            for node in reversed(order):
+                denominator, factor = sigma[node], 1 + delta[node]
+                for parent in parents[node]:
+                    delta[parent] += (sigma[parent] / denominator) * factor
+                if node != start:
+                    betweenness[node] += delta[node]
+    if betweenness is not None and direction == "both":
+        results["betweenness"] = {node: value / 2 for node, value in betweenness.items()}
+    return results
+
+
+def path_centralities(graph, *, predicates=None, direction="out"):
+    """Return closeness, harmonic and betweenness maps from one unweighted traversal per node.
+
+    Uses the same projection, scoring formulas and ordering as the individual
+    APIs. The projection is local to the call; no graph state is cached.
+    """
+    return _path_centralities(graph, predicates, direction, ("closeness", "harmonic", "betweenness"))
+
+
 def betweenness_centrality(graph, *, predicates=None, direction="out"):
     """Brandes, unweighted and unnormalized (unordered pairs for direction=both)."""
-    adj = _adjacency(graph, predicates, direction)
-    scores = dict.fromkeys(adj, 0.0)
-    for start in adj:
-        _, sigma, parents, order = _unweighted(adj, start)
-        delta = dict.fromkeys(order, 0.0)
-        for node in reversed(order):
-            denominator, factor = sigma[node], 1 + delta[node]
-            for parent in parents[node]:
-                delta[parent] += (sigma[parent] / denominator) * factor
-            if node != start:
-                scores[node] += delta[node]
-    if direction == "both":
-        scores = {node: value / 2 for node, value in scores.items()}
-    return scores
-
+    return _path_centralities(graph, predicates, direction, ("betweenness",))["betweenness"]
 
 def centrality_ranking(scores, *, limit=None):
     """Order a centrality map from high score to low, keeping ties.
@@ -1144,21 +1199,12 @@ def centrality_ranking(scores, *, limit=None):
 
 def closeness_centrality(graph, *, predicates=None, direction="out"):
     """Wasserman-Faust adjusted unweighted closeness; isolated nodes score zero."""
-    adj = _adjacency(graph, predicates, direction)
-    result = {}
-    for start in adj:
-        distances, _, _, _ = _unweighted(adj, start)
-        reached, total = len(distances) - 1, sum(distances.values())
-        result[start] = reached / total * reached / (len(adj) - 1) if total else 0.0
-    return result
+    return _path_centralities(graph, predicates, direction, ("closeness",))["closeness"]
 
 
 def harmonic_centrality(graph, *, predicates=None, direction="out"):
     """Unnormalized sum of reciprocal finite nonzero shortest distances."""
-    adj = _adjacency(graph, predicates, direction)
-    return {node: math.fsum(1 / d for d in _unweighted(adj, node)[0].values() if d)
-            for node in adj}
-
+    return _path_centralities(graph, predicates, direction, ("harmonic",))["harmonic"]
 
 def node_similarity(graph, left, right, *, predicates=None, direction="out"):
     """Three binary-neighbourhood similarities; zero denominators yield None."""

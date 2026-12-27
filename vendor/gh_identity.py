@@ -138,7 +138,29 @@ def _process(argv,payload,timeout,env=None,mutating=False):
 
 _HTTP_CODES={401:3,403:4,404:5,422:6}
 _HTTP_ERRORS={3:"authentication_required",4:"permission_or_rate_limit",5:"not_found_or_inaccessible",
-              6:"rejected",7:"http_error",8:"transport_error",9:"bytes_limit",10:"server_error"}
+              6:"rejected",7:"http_error",8:"transport_error",9:"bytes_limit",10:"server_error",
+              11:"invalid_response",12:"incomplete_response"}
+
+def _read_http_body(response, cap):
+    """Read one complete HTTP body without trusting a malformed length."""
+    lengths = list(response.headers.get_all("Content-Length", []))
+    if len(lengths) > 1 or (lengths and not re.fullmatch(r"[0-9]{1,20}", lengths[0])):
+        raise Error("invalid_response")
+    length = int(lengths[0]) if lengths else None
+    if length is not None and length > cap:
+        raise Error("file_too_large")
+    try:
+        raw = response.read(cap + 1)
+    except http.client.IncompleteRead:
+        raise Error("incomplete_response") from None
+    except http.client.HTTPException:
+        raise Error("invalid_response") from None
+    if length is not None and len(raw) != length:
+        raise Error("incomplete_response")
+    if len(raw) > cap:
+        raise Error("file_too_large")
+    return raw
+
 
 def _http_worker():
  """Private isolated urllib worker, killed by the parent on deadline/overflow."""
@@ -147,13 +169,15 @@ def _http_worker():
  req=urllib.request.Request(spec["url"],data=data,headers=spec["headers"],method=spec["method"])
  try:
   with urllib.request.urlopen(req,timeout=spec["timeout"]) as response:
-   # At most cap+1 bytes are ever retained by this worker.
-   raw=response.read(spec["cap"]+1)
-   if len(raw)>spec["cap"]:return 9
+   # HEAD advertises the corresponding GET length but carries no body.
+   raw=b"" if spec["method"].upper()=="HEAD" else _read_http_body(response,spec["cap"])
    sys.stdout.buffer.write(raw)
  except urllib.error.HTTPError as e:
   e.close()
   return _HTTP_CODES.get(e.code,10 if e.code>=500 else 7)
+ except Error as e:return {"file_too_large":9,"invalid_response":11,"incomplete_response":12}[e.code]
+ except http.client.IncompleteRead:return 12
+ except http.client.HTTPException:return 11
  except (urllib.error.URLError,TimeoutError,OSError):return 8
  return 0
 
@@ -4989,15 +5013,7 @@ def _public_github_get(url, *, timeout=30, max_bytes=8 * 1024 * 1024, accept="*/
                 status = response.getcode()
                 if status != 200:
                     raise status_error(status, attempt)
-                lengths = list(response.headers.get_all("Content-Length", []))
-                if len(lengths) > 1 or (lengths and not re.fullmatch(r"[0-9]{1,20}", lengths[0])):
-                    raise Error("invalid_response")
-                length = int(lengths[0]) if lengths else None
-                if length is not None and length > max_bytes:
-                    raise Error("file_too_large")
-                data = response.read(max_bytes + 1)
-                if length is not None and len(data) != length:
-                    raise Error("incomplete_response")
+                data = _read_http_body(response, max_bytes)
             break
         except urllib.error.HTTPError as exc:
             status = exc.code
@@ -5016,8 +5032,6 @@ def _public_github_get(url, *, timeout=30, max_bytes=8 * 1024 * 1024, accept="*/
             raise Error("invalid_response") from None
         except OSError as exc:
             raise _transport_error(exc) from None
-    if len(data) > max_bytes:
-        raise Error("file_too_large")
     if time.monotonic() >= deadline:
         raise Error("operation_timeout")
     if budget is not None:
@@ -7724,11 +7738,11 @@ def _cli_parser():
    x.add_argument("--blob-bytes",type=int,default=128*1024*1024,help="maximum buffered blob batch bytes")
    x.add_argument("--git-timeout",type=float,default=120,help="seconds allowed for the search (default: %(default)s)")
   if command=="git-ignore":x.add_argument("paths",nargs="+",help="paths whose ignore state is explained")
- x=s.add_parser("git-work",help="work branch from a PR head (#N) or remote branch, with branch.<name>.remote/merge set (planned unless --write)");x.add_argument("--root",default=".",help="local clone (default: .)");x.add_argument("source",metavar="#N|pr/N|BRANCH",help="PR head (#N or pr/N) or remote branch to start from");x.add_argument("branch",metavar="WORK_BRANCH",help="local work branch to create");x.add_argument("--upstream",metavar="REMOTE_BRANCH",help="remote branch to track (default: the source branch)");x.add_argument("--remote",default="origin",help="remote to fetch from (default: %(default)s)");x.add_argument("--depth",type=int,help="fetch depth (default: as the clone is)");x.add_argument("--fetch-timeout",type=float,default=120,help="seconds allowed for the fetch (default: %(default)s)");x.add_argument("--write",action="store_true",help="do it; without --write only the plan is printed")
+ x=s.add_parser("git-work",help="work branch from a PR head (#N) or remote branch, with branch.<name>.remote/merge set (planned unless --write)");x.add_argument("--root",default=".",help="local clone (default: .)");x.add_argument("source",metavar="#N|pr/N|BRANCH",help="PR head (#N or pr/N) or remote branch to start from");x.add_argument("branch",metavar="WORK_BRANCH",help="local work branch to create");x.add_argument("--upstream",metavar="REMOTE_BRANCH",help="remote branch to track (default: the source branch)");x.add_argument("--remote",default="origin",help="remote to fetch from (default: %(default)s)");x.add_argument("--depth",type=int,help="fetch depth in commits (default: as the clone is)");x.add_argument("--fetch-timeout",type=float,default=120,help="seconds allowed for the fetch (default: %(default)s)");x.add_argument("--write",action="store_true",help="do it; without --write only the plan is printed")
  x=s.add_parser("git-switch");x.add_argument("--root",default=".",help="local clone (default: .)");x.add_argument("branch",nargs="?",help='existing branch, or "-" for the previous branch');x.add_argument("-c","--create",metavar="NEW_BRANCH",help="create this new branch and switch to it");x.add_argument("--write",action="store_true",help="do it; without --write only the plan is printed")
  x=s.add_parser("fleet-status",help="branch, upstream +ahead/-behind, changes of several clones (local; --fix-tracking plans upstream config, --write applies)");x.add_argument("roots",nargs="+",help="local clones");x.add_argument("--fix-tracking",action="store_true",help="plan the missing branch.<name>.remote/merge config (--write applies)");x.add_argument("--write",action="store_true",help="do it; without --write only the plan is printed");x.add_argument("--text",action="store_true",help="human-readable lines instead of JSON")
  x=s.add_parser("fleet-checks",allow_abbrev=False,help="checks of each clone's HEAD; --steps adds failed steps and failure/warning annotations (read-only)");x.add_argument("roots",nargs="+",help="local clones");x.add_argument("--steps",action="store_true",help="add failed job steps and failure/warning annotations");x.add_argument("--ignore",action="append",metavar="CHECK_NAME",help="drop this check name (repeatable; default: the built-in list)");x.add_argument("--wait",type=float,default=0,help="keep polling up to this many seconds while pending (0: look once)");x.add_argument("--interval",type=float,default=30,help="seconds between polls (default: %(default)s)");x.add_argument("--text",action="store_true",help="human-readable lines instead of JSON");x.add_argument("--poll-timeout",type=float,default=30,help=argparse.SUPPRESS)
- x=s.add_parser("pr-checks",help="check-runs on each PR head (OWNER/REPO#N, or REPO#N with --owner); --wait polls all together until settled; exit 0 green, 1 failed/error, 3 pending (read-only)");x.add_argument("targets",nargs="+",metavar="OWNER/REPO#N|OWNER/REPO|N",help="OWNER/REPO#N, OWNER/REPO (its open PRs) or N");x.add_argument("--owner",help="owner for REPO#N or N targets");x.add_argument("--ignore",default=PR_CHECKS_IGNORE,metavar="REGEX",help="drop check names matching REGEX (default (?i)copilot; empty keeps all)");x.add_argument("--wait",type=float,default=0,help="keep polling up to this many seconds while pending (0: look once)");x.add_argument("--interval",type=float,default=30,help="seconds between polls (default: %(default)s)");x.add_argument("--delay",type=float,default=0,help="sleep before the first poll (CI start-up)");x.add_argument("--show",type=int,default=5,help="attention lines per PR");x.add_argument("--steps",action="store_true",help="add failed job steps and failure/warning annotations");x.add_argument("--text",action="store_true",help="human-readable lines instead of JSON");x.add_argument("--poll-timeout",type=float,default=30,help=argparse.SUPPRESS)
+ x=s.add_parser("pr-checks",help="check-runs on each PR head (OWNER/REPO#N, or REPO#N with --owner); --wait polls all together until settled; exit 0 green, 1 failed/error, 3 pending (read-only)");x.add_argument("targets",nargs="+",metavar="OWNER/REPO#N|OWNER/REPO|N",help="OWNER/REPO#N, OWNER/REPO (its open PRs) or N");x.add_argument("--owner",help="owner for REPO#N or N targets");x.add_argument("--ignore",default=PR_CHECKS_IGNORE,metavar="REGEX",help="drop check names matching REGEX (default (?i)copilot; empty keeps all)");x.add_argument("--wait",type=float,default=0,help="keep polling up to this many seconds while pending (0: look once)");x.add_argument("--interval",type=float,default=30,help="seconds between polls (default: %(default)s)");x.add_argument("--delay",type=float,default=0,help="seconds to sleep before the first poll (CI start-up)");x.add_argument("--show",type=int,default=5,help="attention lines per PR");x.add_argument("--steps",action="store_true",help="add failed job steps and failure/warning annotations");x.add_argument("--text",action="store_true",help="human-readable lines instead of JSON");x.add_argument("--poll-timeout",type=float,default=30,help=argparse.SUPPRESS)
  x=s.add_parser("merge-readiness",help="review findings (Must/Blocking/Should), changes requested, open threads and head moves to confirm before merging; exit 0 clear, 1 blocked, 3 attention");x.add_argument("repository",help="OWNER/REPO");x.add_argument("number",type=int,help="PR number");x.add_argument("--limit",type=int,default=100,help="most items returned (default: %(default)s)");x.add_argument("--page-limit",type=int,default=10,help="most API pages read (default: %(default)s)");x.add_argument("--text",action="store_true",help="human-readable lines instead of JSON")
  x=s.add_parser("fleet-pr",help="open a PR for each clone's current branch, or report the open one (planned unless --write)");x.add_argument("roots",nargs="+",help="local clones");x.add_argument("--title",required=True,help="PR title");x.add_argument("--body-file",required=True,help="file holding the PR body");x.add_argument("--base",default="main",help="base branch (default: %(default)s)");x.add_argument("--draft",action="store_true",help="open as a draft");x.add_argument("--write",action="store_true",help="do it; without --write only the plan is printed");x.add_argument("--text",action="store_true",help="human-readable lines instead of JSON")
  x=s.add_parser("merge-trial",help="would REF merge into BASE in this clone? merge-tree only: no work-tree, index or ref change; exit 0 clean, 1 conflict, 3 object missing");x.add_argument("root",help="local clone");x.add_argument("ref",help="ref to merge");x.add_argument("--base",default="HEAD",help="ref merged into (default: %(default)s)");x.add_argument("--git-timeout",type=float,default=120,help="seconds allowed for git (default: %(default)s)");x.add_argument("--text",action="store_true",help="human-readable lines instead of JSON")

@@ -1,10 +1,12 @@
 """Validate vocabularies and identities, and exchange named RDF statements."""
 import argparse
+import hashlib
 import json
+import re
 import sys
 from pathlib import Path
 
-__all__ = ["classes", "violations", "identity", "read_graph", "statements", "graph_json", "transfer"]
+__all__ = ["classes", "violations", "identity", "read_graph", "statements", "graph_json", "transfer", "turtle", "typed_graph"]
 
 
 def classes(relations):
@@ -83,6 +85,113 @@ def identity(items, candidates):
     report = key_report(items, candidates)
     key = next((fields for fields in candidates if report["+".join(fields)]["verdict"] == "key"), None)
     return {"key": list(key) if key else None, "report": report}
+
+
+_RDF, _RDFS = "http://www.w3.org/1999/02/22-rdf-syntax-ns#", "http://www.w3.org/2000/01/rdf-schema#"
+
+
+def _iri(text):
+    """The characters an IRI may not hold (and ``%``) percent-encoded; every other letter stays readable."""
+    return re.sub(r'[\x00-\x20<>"{}|\\^`%]', lambda c: "".join(f"%{byte:02X}" for byte in c[0].encode("utf-8")), text)
+
+
+def turtle(graph, *, prefix="onto", vocabulary="urn:onto-terms:", resources="urn:onto:", relations=None, references=()):
+    """🐢 A ``nodes``/``edges`` graph as Turtle text, standard library only; ``typed_graph`` reads it back.
+
+    A node's id becomes ``resources`` + id, its ``name`` an rdfs:label, its ``type`` a class and its other cells literals under
+    ``vocabulary``; a value that is none (null) says nothing. An edge is one triple. One that carries more than its two ends and its
+    relation is written as an rdf:Statement instead, so evidence and history never turn into a timeless fact. ``relations`` (the
+    vocabulary ``violations`` checks) adds the classes, domains and ranges; ``references`` names the cells whose value is another id.
+    """
+    def term(name):
+        return f"{prefix}:{name}" if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]*", name) else f"<{vocabulary}{_iri(name)}>"
+
+    def resource(identity):
+        return f"<{resources}{_iri(identity)}>"
+
+    def literal(value):
+        if isinstance(value, float):
+            return f'"{value!r}"^^<http://www.w3.org/2001/XMLSchema#double>'
+        if isinstance(value, (list, dict)):
+            return json.dumps(json.dumps(value, ensure_ascii=False, sort_keys=True), ensure_ascii=False) + "^^rdf:JSON"
+        return json.dumps(value, ensure_ascii=False)
+
+    def cells(row, skip):
+        return [f"{term(key)} {resource(value) if key in references else literal(value)}" for key, value in row.items()
+                if key not in skip and value is not None]
+
+    lines = [f"@prefix {prefix}: <{vocabulary}> .", f"@prefix rdf: <{_RDF}> .", f"@prefix rdfs: <{_RDFS}> .", ""]
+    if relations:
+        lines += [f"{term(kind)} a rdfs:Class ." for kind in classes(relations)]
+        for relation, (domains, range_type) in relations.items():
+            lines.append(f"{term(relation)} a rdf:Property ; rdfs:range {term(range_type)}"
+                         + (f" ; rdfs:domain {term(domains[0])}" if len(domains) == 1 else "") + " .")
+    outgoing = {}
+    for edge in graph["edges"]:
+        outgoing.setdefault(edge["source"], []).append(edge)
+    claims = []
+    for node in graph["nodes"]:
+        said = [f"a {term(node['type'])}"] if node.get("type") else []
+        said += [f"rdfs:label {literal(node['name'])}"] if node.get("name") is not None else []
+        said += cells(node, ("id", "type", "name"))
+        for edge in outgoing.get(node["id"], ()):
+            relation = edge.get("relation", edge.get("kind"))
+            if not relation:
+                raise ValueError(f"an edge from {node['id']} names no relation")
+            extra = cells(edge, ("source", "target", "relation" if "relation" in edge else "kind"))
+            if not extra:
+                said.append(f"{term(relation)} {resource(edge['target'])}")
+                continue
+            digest = hashlib.sha256(json.dumps(edge, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
+            claims.append((resource("claim:" + digest), ["a rdf:Statement", f"rdf:subject {resource(edge['source'])}", f"rdf:predicate {term(relation)}",
+                                                         f"rdf:object {resource(edge['target'])}", *extra]))
+        claims.append((resource(node["id"]), said or ["a rdfs:Resource"]))
+    lines += [f"{subject} " + " ;\n    ".join(said) + " ." for subject, said in claims]
+    return "\n".join(lines) + "\n"
+
+
+def typed_graph(graph, *, vocabulary="urn:onto-terms:", resources="urn:onto:"):
+    """🐢 Read ``turtle``'s statements (an rdflib graph) back as ``nodes`` and ``edges``, sorted; a statement it does not write is refused."""
+    from urllib.parse import unquote
+
+    from rdflib import Literal, URIRef
+    from rdflib.namespace import RDF, RDFS
+
+    def name(term, base):
+        if not isinstance(term, URIRef) or not str(term).startswith(base):
+            raise ValueError(f"{term} is not under {base}")
+        return unquote(str(term)[len(base):])
+
+    def value(term):
+        if term.datatype == RDF.JSON:
+            return json.loads(str(term))
+        found = term.toPython()
+        return found if type(found) in (bool, int, float) else str(term)
+
+    nodes, edges = [], []
+    for subject in set(graph.subjects()):
+        cells = {}
+        for predicate, obj in graph.predicate_objects(subject):
+            cells.setdefault(predicate, []).append(obj)
+        kinds = cells.pop(RDF.type, [])
+        if set(kinds) & {RDFS.Class, RDF.Property}:
+            continue   # the vocabulary itself
+        claim = kinds == [RDF.Statement]
+        row = ({"source": name(cells.pop(RDF.subject)[0], resources), "relation": name(cells.pop(RDF.predicate)[0], vocabulary),
+                "target": name(cells.pop(RDF.object)[0], resources)} if claim else {"id": name(subject, resources)})
+        if not claim and kinds != [RDFS.Resource]:
+            row["type"], = (name(kind, vocabulary) for kind in kinds)
+        for predicate, objects in cells.items():
+            for obj in objects:
+                if len(objects) == 1 and (claim or isinstance(obj, Literal)):   # a claim has no edges of its own: its ids are ``references``
+                    row["name" if predicate == RDFS.label else name(predicate, vocabulary)] = value(obj) if isinstance(obj, Literal) else name(obj, resources)
+                elif not claim:
+                    edges.append({"source": row["id"], "relation": name(predicate, vocabulary), "target": name(obj, resources)})
+                else:
+                    raise ValueError(f"{subject} says {predicate} more than once")
+        (edges if claim else nodes).append(row)
+    order = lambda row: json.dumps(row, sort_keys=True, ensure_ascii=False)
+    return {"nodes": sorted(nodes, key=lambda row: row["id"]), "edges": sorted(edges, key=order)}
 
 
 def read_graph(path):
