@@ -499,7 +499,7 @@ Nodeから呼ぶ場合は OnTautoLogy の `vendor/py_launch.cjs`（親の起動�
 ~~~toon integration-evidence
 schema: integration-evidence/1
 reports:
-  Aoi[67]:
+  Aoi[69]:
     - sha: e564b04d0741051bbb886822165ef371a7b42d1c
       command: C004 vacuum real integration (Python 3.12) / verify-c004
       result: "Producer verified 12 required cases; 16 passed, 102 subtests passed. Historical Aoi main SHA; not the currently observed main."
@@ -2308,5 +2308,59 @@ reports:
           run_relation: pass,"All 12 indices and producer action identities agree on run and attempt."
           c004_same: pass,"Saved replay equals proposition byte-for-byte."
           c004_other: pass,"Mixed verdict null, reason different_run."
+          failure_evidence: unknown,"Actual failed C004 attempt and retry retention not independently observed."
+    - sha: 5004e2a13030d0db6d6c7581b0597bbb3bbf24cb
+      command: C004 vacuum real integration (Python 3.12) / verify-c004
+      result: "42 passed, 102 subtests passed, one optional skip (26.581 s JUnit); 12 required indexed cases passed; independent ZIP verification and 14 angular model energy/gradient sample comparisons passed."
+      facts[4]: "Observed 2026-12-27 JST; tested Aoi main SHA 5004e2a13030d0db6d6c7581b0597bbb3bbf24cb; run 52118681614 attempt 1 from archived indices and producer actions. Job https://github.com/myon-bioinformatics/Aoi/actions/runs/52118681614/job/161160238224; all 12 archived root trees equal 5c9d5a76aece9014904a0521d3b4a104efbc9bb2.","Original ZIP https://github.com/myon-bioinformatics/Aoi/actions/runs/52118681614/artifacts/17979488192 (191587 B); native JUnit ZIP https://github.com/myon-bioinformatics/Aoi/actions/runs/52118681614/artifacts/17979004686 (SHA-256 475d8040e5feeed6799f3e621574dc3201ad7ba0f30ae3115331ee3ffb1ac2f9); expiry 2027-03-27T13:54:14Z. Independently checked both ZIP digests and CRC, embedded/native XML equality, 12 indexed passing cases, 92 payload lengths and hashes, four distinct producer hashes and no extra entries.","Actual checkout pins SSIS 11d1bfa151f3b537014eebed0308ca2bf95d41f1; FFSS ca0fd570edd49c1d046db6dc1bacd147580e72c4; OnTautoLogy eebe80c31750f3d08feb7cf4b9fccc55fb595c10; TalkCompress 1c2428305a28609f58d61405929bc64d9412e634; not latest provider main.","Independent stdlib angle, signed dihedral, periodic torsion and wrapped improper energy on all 14 saved angular-four-points frames (steps 0,5,...,60,61); fixed PDB and canonical parameter hashes independently matched. Central differences h=1e-6 nm; maximum energy error 7.106e-15 kJ/mol, maximum absolute-gradient error 4.648e-9 kJ/mol/nm, final force component error 4.568e-9 kJ/mol/nm, final energy term error 2.221e-16 kJ/mol. Audit-only thresholds 1e-8 energy and 1e-4 gradient/force; not provider tolerance changes. Energy 23.416368871448448 to 1.6890537299194943 kJ/mol, nonincreasing; energy-plateau, converged false, 61 accepted steps. No full trajectory reintegration, exhaustive model analysis, provider decode, browser replay or performance measurement."
+      source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/52118681614/attempts/1"
+      receipt:
+        run_id: 52118681614
+        attempt: 1
+        artifact_run_id: 52118681614
+        artifact_attempt: 1
+        scope: C004 vacuum real integration (Python 3.12)
+        artifact_scope: null
+        artifact_source_sha: 5004e2a13030d0db6d6c7581b0597bbb3bbf24cb
+        artifact_sha256: bca8a6cf6ce523fb204c4bc2fbc0832b799d55295039a454835237c71abca95c
+        checks[12:]{status,detail}:
+          source_sha: pass,"Queried push SHA, verifier tree, archived indices and producer event identities agree; independent Git tree retrieval not performed."
+          scope: pass,"Dedicated C004 and verifier succeeded; all 12 indexed cases match passing JUnit elements."
+          regression: pass,"42 passed, 102 subtests passed, one optional skip; JUnit 26.581 s; no failure/error."
+          artifact_hash: pass,"Both ZIP digests and CRC match; 92 payload sizes/hashes and four producer digests agree; embedded/native XML equal; no extra entries."
+          analysis: unknown,"Independent energy and numerical gradient comparisons of all 14 angular samples passed the stated audit thresholds; full-model independent analysis remains unverified; converged false."
+          negative: pass,"Named bad PDB/forcefield and tampered receipt JUnit cases passed; not exhaustive coverage."
+          compression: unknown,"Saved restored verdict equals proposition; independent packet decode of this run not performed."
+          frames: unknown,"Actual full-frame browser replay not independently observed."
+          run_relation: pass,"All 12 indices and producer action identities agree on run and attempt."
+          c004_same: pass,"Saved replay equals proposition byte-for-byte."
+          c004_other: pass,"Mixed verdict and observation null, reason different_run."
+          failure_evidence: unknown,"Actual failed C004 attempt and retry retention not independently observed."
+    - sha: 5004e2a13030d0db6d6c7581b0597bbb3bbf24cb
+      command: C004 vacuum real integration (Python 3.15) / verify-c004
+      result: "42 passed, 102 subtests passed, one optional skip (23.144 s JUnit); 12 required indexed cases passed; independent ZIP verification and 14 angular model energy/gradient sample comparisons passed."
+      facts[4]: "Observed 2026-12-27 JST; tested Aoi main SHA 5004e2a13030d0db6d6c7581b0597bbb3bbf24cb; run 52118681614 attempt 1 from archived indices and producer actions. Job https://github.com/myon-bioinformatics/Aoi/actions/runs/52118681614/job/161160238536; all 12 archived root trees equal 5c9d5a76aece9014904a0521d3b4a104efbc9bb2.","Original ZIP https://github.com/myon-bioinformatics/Aoi/actions/runs/52118681614/artifacts/17979512430 (191594 B); native JUnit ZIP https://github.com/myon-bioinformatics/Aoi/actions/runs/52118681614/artifacts/17978929177 (SHA-256 7f5b15dee487227539dd8f8655376fc9c4001198bb899abf7940f6ff536ea1e2); expiry 2027-03-27T13:54:14Z. Independently checked both ZIP digests and CRC, embedded/native XML equality, 12 indexed passing cases, 92 payload lengths and hashes, four distinct producer hashes and no extra entries.","Actual checkout pins SSIS 11d1bfa151f3b537014eebed0308ca2bf95d41f1; FFSS ca0fd570edd49c1d046db6dc1bacd147580e72c4; OnTautoLogy eebe80c31750f3d08feb7cf4b9fccc55fb595c10; TalkCompress 1c2428305a28609f58d61405929bc64d9412e634; not latest provider main.","Independent stdlib angle, signed dihedral, periodic torsion and wrapped improper energy on all 14 saved angular-four-points frames (steps 0,5,...,60,61); fixed PDB and canonical parameter hashes independently matched. Central differences h=1e-6 nm; maximum energy error 7.106e-15 kJ/mol, maximum absolute-gradient error 4.648e-9 kJ/mol/nm, final force component error 4.568e-9 kJ/mol/nm, final energy term error 2.221e-16 kJ/mol. Audit-only thresholds 1e-8 energy and 1e-4 gradient/force; not provider tolerance changes. Energy 23.416368871448448 to 1.6890537299194943 kJ/mol, nonincreasing; energy-plateau, converged false, 61 accepted steps. No full trajectory reintegration, exhaustive model analysis, provider decode, browser replay or performance measurement."
+      source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/52118681614/attempts/1"
+      receipt:
+        run_id: 52118681614
+        attempt: 1
+        artifact_run_id: 52118681614
+        artifact_attempt: 1
+        scope: C004 vacuum real integration (Python 3.15)
+        artifact_scope: null
+        artifact_source_sha: 5004e2a13030d0db6d6c7581b0597bbb3bbf24cb
+        artifact_sha256: e1f30f9912db094ea9edb378bf6be9f7a363dcdba6880c4b600048ba561f9c8f
+        checks[12:]{status,detail}:
+          source_sha: pass,"Queried push SHA, verifier tree, archived indices and producer event identities agree; independent Git tree retrieval not performed."
+          scope: pass,"Dedicated C004 and verifier succeeded; all 12 indexed cases match passing JUnit elements."
+          regression: pass,"42 passed, 102 subtests passed, one optional skip; JUnit 23.144 s; no failure/error."
+          artifact_hash: pass,"Both ZIP digests and CRC match; 92 payload sizes/hashes and four producer digests agree; embedded/native XML equal; no extra entries."
+          analysis: unknown,"Independent energy and numerical gradient comparisons of all 14 angular samples passed the stated audit thresholds; full-model independent analysis remains unverified; converged false."
+          negative: pass,"Named bad PDB/forcefield and tampered receipt JUnit cases passed; not exhaustive coverage."
+          compression: unknown,"Saved restored verdict equals proposition; independent packet decode of this run not performed."
+          frames: unknown,"Actual full-frame browser replay not independently observed."
+          run_relation: pass,"All 12 indices and producer action identities agree on run and attempt."
+          c004_same: pass,"Saved replay equals proposition byte-for-byte."
+          c004_other: pass,"Mixed verdict and observation null, reason different_run."
           failure_evidence: unknown,"Actual failed C004 attempt and retry retention not independently observed."
 ~~~
