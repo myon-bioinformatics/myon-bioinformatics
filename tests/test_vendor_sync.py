@@ -1494,3 +1494,60 @@ def test_follow_main_keeps_the_live_pages_renderer_on_main(tmp_path):
     result = sync.follow_main(tmp_path)
     assert project.read_bytes() == original and workflow.read_bytes() == flow and not result["pyproject"]
     assert "pysaiyanweboo" in result["uv_upgrade"]                 # uv.lock moves the commit
+
+
+@pytest.mark.parametrize("kind", ["regular", "missing", "directory", "symlink"])
+def test_fetch_repo_text_recovers_raw_transport_failure_at_exact_commit(tmp_path, monkeypatch, kind):
+    repo = tmp_path / "origin"
+    repo.mkdir()
+
+    def git(*args):
+        return subprocess.check_output(["git", "-C", str(repo), *args], text=True).strip()
+
+    git("init", "-b", "main")
+    git("config", "user.name", "Fixture")
+    git("config", "user.email", "fixture@example.invalid")
+    (repo / "base").write_text("base\n", encoding="utf-8")
+    source = repo / "workflow.yml"
+    if kind == "regular":
+        source.write_text("name: test\n", encoding="utf-8")
+    elif kind == "directory":
+        source.mkdir()
+        (source / "child").write_text("child\n", encoding="utf-8")
+    git("add", ".")
+    if kind == "symlink":
+        blob = git("hash-object", "base")
+        git("update-index", "--add", "--cacheinfo", "120000," + blob + "," + source.name)
+    git("commit", "-m", "fixture")
+    revision = git("rev-parse", "HEAD")
+
+    def unavailable(_url):
+        raise ValueError(sync.PUBLIC_GIT_FETCH_ERROR) from sync._TransientPublicFetchError()
+
+    original = sync._public_git_snapshot
+    monkeypatch.setattr(sync, "_public_http_get", unavailable)
+    monkeypatch.setattr(sync, "_public_git_snapshot",
+                        lambda name, ref, paths: original(name, ref, paths, remote=repo.as_uri()))
+    if kind in ("directory", "symlink"):
+        with pytest.raises(ValueError, match="regular file"):
+            sync._fetch_repo_text("owner/repo", source.name, revision)
+    else:
+        expected = "name: test\n" if kind == "regular" else None
+        assert sync._fetch_repo_text("owner/repo", source.name, revision) == expected
+
+
+@pytest.mark.parametrize("error_type", [sync.PublicGitNotFound, sync.PublicGitAccessBlocked, ValueError])
+def test_fetch_repo_text_preserves_terminal_raw_responses(monkeypatch, error_type):
+    def terminal(_url):
+        raise error_type("terminal raw response")
+
+    def unexpected_git(*_args):
+        pytest.fail("terminal raw response must not use Git")
+
+    monkeypatch.setattr(sync, "_public_http_get", terminal)
+    monkeypatch.setattr(sync, "_public_git_snapshot", unexpected_git)
+    if error_type is sync.PublicGitNotFound:
+        assert sync._fetch_repo_text("owner/repo", "workflow.yml", NEW) is None
+    else:
+        with pytest.raises(error_type, match="terminal raw response"):
+            sync._fetch_repo_text("owner/repo", "workflow.yml", NEW)

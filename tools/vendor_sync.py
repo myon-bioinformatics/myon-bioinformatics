@@ -304,6 +304,10 @@ class PublicGitAccessBlocked(ValueError):
     """Public GitHub URL returned 401/403 (authentication or rate limit)."""
 
 
+class _PublicGitPathAbsent(ValueError):
+    """An exact Git commit has no entry at the requested path."""
+
+
 def _public_http_get(url):
     def attempt():
         headers = {"User-Agent": "vendor-sync/public-github"}
@@ -543,13 +547,15 @@ def _read_public_git_snapshot(repository, ref, sources, *, remote=None):
                 # One literal, NUL-delimited tree read supplies mode/blob/size
                 # for all requested files. No API recursive-tree truncation or
                 # pathname quoting ambiguity is involved in this local Git read.
-                listing = git("--literal-pathspecs", "ls-tree", "-rlz", "--full-tree",
+                listing = git("--literal-pathspecs", "ls-tree", "-rltz", "--full-tree",
                               commit, "--", *paths)
                 for row in listing.split(b"\0"):
                     if row:
                         metadata, path = row.split(b"\t", 1)
                         entries[path.decode("utf-8")] = metadata.split()
             for source in paths:
+                if source not in entries and commit == ref:
+                    raise _PublicGitPathAbsent("source must be a regular file")
                 record = entries.get(source, ())
                 if len(record) != 4 or record[0] not in (b"100644", b"100755") or record[1] != b"blob":
                     raise ValueError("source must be a regular file")
@@ -2883,7 +2889,18 @@ def _fetch_consumer_revision(repository, ref, token=None):
 
 
 def _fetch_repo_text(repository, path, ref, token=None):
-    raw = public_raw_bytes(repository, ref, path)
+    try:
+        raw = public_raw_bytes(repository, ref, path)
+    except ValueError as error:
+        if not _exhausted_public_transport(error):
+            raise
+        try:
+            resolved, files = _public_git_snapshot(repository, ref, [path])
+        except _PublicGitPathAbsent:
+            return None
+        if resolved != ref:
+            raise ValueError("public Git commit does not match resolved SHA") from error
+        raw = files[path][1]
     if raw is None:
         return None
     return raw.decode("utf-8")

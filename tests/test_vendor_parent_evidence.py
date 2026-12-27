@@ -408,7 +408,16 @@ def test_plan_heads_refresh_allows_vendor_child_ci_removal(monkeypatch):
     assert not any(row.get('reason') == 'workflow_removed' for row in plan['skipped'])
 
 
-def test_plan_heads_refresh_drops_unmonitored_stale_entries():
+def test_plan_heads_refresh_drops_unmonitored_stale_entries(monkeypatch):
+    read_revisions = []
+
+    def read_workflow(repository, revision, path):
+        assert repository == NAME
+        assert path == sync.CHILD_CI_WORKFLOW_PATH
+        read_revisions.append(revision)
+        return TEMPLATE
+
+    monkeypatch.setattr(sync, "public_raw_bytes", read_workflow)
     registry = {'schema': 'vendor-consumers/1', 'consumers': []}
     heads = {
         'schema': sync.CHILD_HEADS_SCHEMA,
@@ -423,6 +432,7 @@ def test_plan_heads_refresh_drops_unmonitored_stale_entries():
     )
     assert set(plan['heads']) == {NAME}
     assert plan['heads'][NAME]['sha'] == NEW
+    assert read_revisions == [SHA, NEW]
 
 
 def test_autofix_drops_unmonitored_stale_heads(tmp_path, monkeypatch):
