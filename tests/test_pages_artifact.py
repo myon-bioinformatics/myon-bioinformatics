@@ -411,13 +411,14 @@ def test_final_artifact_overlay_detects_post_build_asset_regressions_in_browser(
     """Each build changes one asset. All paths still resolve in the final tar."""
     import struct
     import pysaiyanweboo as ui
+    from pswlib.studio import studio_png_encode
 
     root, source = tmp_path / 'published site', tmp_path / 'source.json'
     site = root / 'guide with spaces'
     shared = root / 'shared'
     shared.mkdir(parents=True)
     image, css, script = shared / 'probe.png', shared / 'theme.css', shared / 'guide.js'
-    image.write_bytes(ui.studio_png_encode(16, 16, b'\x00\x80\x40\xff' * (16 * 16)))
+    image.write_bytes(studio_png_encode(16, 16, b'\x00\x80\x40\xff' * (16 * 16)))
     css.write_text('/* initial theme */', encoding='utf-8')
     script.write_text('// initial script', encoding='utf-8')
     source.write_text(json.dumps({'schema': 'pswb-page/1', 'title': 'Final artifact guide', 'blocks': [
