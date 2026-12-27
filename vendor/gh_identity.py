@@ -4989,7 +4989,15 @@ def _public_github_get(url, *, timeout=30, max_bytes=8 * 1024 * 1024, accept="*/
                 status = response.getcode()
                 if status != 200:
                     raise status_error(status, attempt)
+                lengths = list(response.headers.get_all("Content-Length", []))
+                if len(lengths) > 1 or (lengths and not re.fullmatch(r"[0-9]{1,20}", lengths[0])):
+                    raise Error("invalid_response")
+                length = int(lengths[0]) if lengths else None
+                if length is not None and length > max_bytes:
+                    raise Error("file_too_large")
                 data = response.read(max_bytes + 1)
+                if length is not None and len(data) != length:
+                    raise Error("incomplete_response")
             break
         except urllib.error.HTTPError as exc:
             status = exc.code
@@ -5002,6 +5010,10 @@ def _public_github_get(url, *, timeout=30, max_bytes=8 * 1024 * 1024, accept="*/
             if delay is None or deadline - time.monotonic() <= delay:
                 raise status_error(status, attempt) from None
             time.sleep(delay)
+        except http.client.IncompleteRead:
+            raise Error("incomplete_response") from None
+        except http.client.HTTPException:
+            raise Error("invalid_response") from None
         except OSError as exc:
             raise _transport_error(exc) from None
     if len(data) > max_bytes:
@@ -5083,8 +5095,13 @@ def public_github_repository_check(repository, commit, *, branch="main", source=
             "commit": commit.lower(), "branch": branch, "atom": atom, "source": file_row, "ok": ok}
 
 
-def _remote_file(repository, path, commit, transport="auto", timeout=30, max_bytes=8 * 1024 * 1024):
-    """Bytes of repository@commit:path via raw.githubusercontent.com, else the contents API (read-only)."""
+def remote_file_bytes(repository, path, commit, transport="auto", timeout=30, max_bytes=8 * 1024 * 1024):
+    """Read exact file bytes via raw.githubusercontent.com, falling back to the Contents API.
+
+    For immutable source staging, supply a full commit SHA and compare
+    git_blob_sha(result) with the caller\'s expected blob SHA before use.
+    Explicit/injected transports and existing acquisition limits are respected.
+    """
     r = repo(repository)
     clean = _vendor_path(path)
     if (transport == "auto" and request is _DEFAULT_REQUEST
@@ -5124,7 +5141,7 @@ def remote_file(repository, path, ref="main", *, max_bytes=1_000_000, transport=
     if type(max_bytes) is not int or not 1 <= max_bytes <= 10_000_000:
         raise ValueError("max_bytes must be 1..10000000")
     commit = ref.lower() if re.fullmatch(r"[0-9a-fA-F]{40}", ref) else resolve_ref(r, ref, transport=transport, timeout=timeout)["sha"]
-    data = _remote_file(r, clean, commit, transport=transport, timeout=timeout, max_bytes=max_bytes)
+    data = remote_file_bytes(r, clean, commit, transport=transport, timeout=timeout, max_bytes=max_bytes)
     binary = b"\x00" in data
     text = None
     if not binary:
