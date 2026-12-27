@@ -499,7 +499,7 @@ Nodeから呼ぶ場合は OnTautoLogy の `vendor/py_launch.cjs`（親の起動�
 ~~~toon integration-evidence
 schema: integration-evidence/1
 reports:
-  Aoi[61]:
+  Aoi[63]:
     - sha: e564b04d0741051bbb886822165ef371a7b42d1c
       command: C004 vacuum real integration (Python 3.12) / verify-c004
       result: "Producer verified 12 required cases; 16 passed, 102 subtests passed. Historical Aoi main SHA; not the currently observed main."
@@ -2147,4 +2147,58 @@ reports:
           c004_same: pass,"Archived replay.json equals proposition.json byte-for-byte."
           c004_other: pass,"Archived mixed.json reports null verdict and reason different_run."
           failure_evidence: unknown,"Actual failed C004 attempt and mixed retry retention not independently observed."
+    - sha: a7c31cd1e9c00da82e3c4ded9443b6ef935f0df9
+      command: C004 vacuum real integration (Python 3.12) / verify-c004
+      result: "42 passed, 102 subtests passed, one optional skip (22.691 s JUnit); 12 required indexed cases passed; original archives independently verified; zlib transport sizes independently reproduced."
+      facts[5]: "Observed 2026-12-27 JST. Queried exact main push SHA a7c31cd1e9c00da82e3c4ded9443b6ef935f0df9; archived scope tree 1dc5c58d31283285cb1a36b419877e4428d4d607; run 52064553314 attempt 1 recorded in archive indices and artifact names; job https://github.com/myon-bioinformatics/Aoi/actions/runs/52064553314/job/160985147464.","Original ZIP https://github.com/myon-bioinformatics/Aoi/actions/runs/52064553314/artifacts/17957793255 (191565 B); native JUnit ZIP https://github.com/myon-bioinformatics/Aoi/actions/runs/52064553314/artifacts/17958325534 (SHA-256 b6ab3a6835a157c86a5ef8f064bff26bf69329849b88df0adf2b7d36dbc688c2); expiry 2027-03-27T05:45:17Z. Both independently hashed against registered digest and upload logs; CRC and embedded/native JUnit bytes agree. 43 testcase elements, 145 suite tests, 42 passed, 102 subtests passed, one optional Matsynth skip, zero failures/errors; 12 unique indexed cases passed; 92 indexed payload lengths/digests and four producer digests match; no extra ZIP entries.","Archived checkout pins: SSIS 11d1bfa151f3b537014eebed0308ca2bf95d41f1; FFSS ca0fd570edd49c1d046db6dc1bacd147580e72c4; OnTautoLogy eebe80c31750f3d08feb7cf4b9fccc55fb595c10; TalkCompress 1c2428305a28609f58d61405929bc64d9412e634. Job checkout logs agree on abbreviated SHA; not latest provider main.","Independently measured archived UTF-8 bytes: evidence 6440 -> 3499 B; relax 3676 -> 3456 B; proposition 735 B retained without packet (no_saving). Python stdlib zlib default reproduces saved measurements: evidence 916 -> 1053 B; relax 1303 -> 1450 B. Both packets enlarge zlib transport; require_zlib_saving=false. Original source SHA-256 matches measurements; independent provider decoding not performed.","Archived replay and restored-verdict match proposition bytes; mixed verdict and observation null, reason different_run. Current run independent physical recalculation, provider decoding, all-frame browser replay, actual failed C004 attempt and four-condition performance not observed."
+      source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/52064553314/attempts/1"
+      receipt:
+        run_id: 52064553314
+        attempt: 1
+        artifact_run_id: 52064553314
+        artifact_attempt: 1
+        scope: C004 vacuum real integration (Python 3.12)
+        artifact_scope: null
+        artifact_source_sha: a7c31cd1e9c00da82e3c4ded9443b6ef935f0df9
+        artifact_sha256: 67c931ce48981eb02a9f623f7f77edfd3a726228cf39bbf14a6becea8b74a2c2
+        checks[12:]{status,detail}:
+          source_sha: pass,"Exact queried push SHA agrees with all 12 archived source identities; checkout logs agree with archived provider pins. Archived root tree recorded; independent Git tree retrieval not performed."
+          scope: pass,"Dedicated real C004 and required-case verifier steps succeeded; 12 distinct indices match unique passing JUnit cases."
+          regression: pass,"42 passed, 102 subtests passed, one optional skip, 22.691 s JUnit, zero failures/errors."
+          artifact_hash: pass,"Both ZIP digests and CRC agree; 92 payload sizes/digests and four producer digests match; embedded and native JUnit equal; no extra entries."
+          analysis: unknown,"Independent physical calculation not repeated for this run; prior fixed-run evidence retained separately."
+          negative: pass,"Named bad PDB/forcefield and tampered receipt cases passed; not exhaustive malformed-input coverage."
+          compression: unknown,"Independently measured archived UTF-8 bytes: evidence 6440 -> 3499 B; relax 3676 -> 3456 B; proposition 735 B retained without packet (no_saving). Python stdlib zlib default reproduces saved measurements: evidence 916 -> 1053 B; relax 1303 -> 1450 B. Both packets enlarge zlib transport; require_zlib_saving=false. Original source SHA-256 matches measurements; independent provider decoding not performed."
+          frames: unknown,"Full DRAW/BTK/ASCII physical-frame replay not independently observed."
+          run_relation: pass,"All 12 archived indices agree on run, attempt and source identity."
+          c004_same: pass,"Archived replay equals proposition byte-for-byte."
+          c004_other: pass,"Archived mixed verdict and observation null with reason different_run."
+          failure_evidence: unknown,"Actual failed C004 attempt and mixed retry retention not observed."
+    - sha: a7c31cd1e9c00da82e3c4ded9443b6ef935f0df9
+      command: C004 vacuum real integration (Python 3.15) / verify-c004
+      result: "42 passed, 102 subtests passed, one optional skip (27.703 s JUnit); 12 required indexed cases passed; original archives independently verified; zlib transport sizes independently reproduced."
+      facts[5]: "Observed 2026-12-27 JST. Queried exact main push SHA a7c31cd1e9c00da82e3c4ded9443b6ef935f0df9; archived scope tree 1dc5c58d31283285cb1a36b419877e4428d4d607; run 52064553314 attempt 1 recorded in archive indices and artifact names; job https://github.com/myon-bioinformatics/Aoi/actions/runs/52064553314/job/160985147416.","Original ZIP https://github.com/myon-bioinformatics/Aoi/actions/runs/52064553314/artifacts/17956864704 (191584 B); native JUnit ZIP https://github.com/myon-bioinformatics/Aoi/actions/runs/52064553314/artifacts/17957173781 (SHA-256 e14a0c5bbaa5238e88fe3e9a67e5774ffb99e63cb7b102ca7a27aa26622d6733); expiry 2027-03-27T05:45:17Z. Both independently hashed against registered digest and upload logs; CRC and embedded/native JUnit bytes agree. 43 testcase elements, 145 suite tests, 42 passed, 102 subtests passed, one optional Matsynth skip, zero failures/errors; 12 unique indexed cases passed; 92 indexed payload lengths/digests and four producer digests match; no extra ZIP entries.","Archived checkout pins: SSIS 11d1bfa151f3b537014eebed0308ca2bf95d41f1; FFSS ca0fd570edd49c1d046db6dc1bacd147580e72c4; OnTautoLogy eebe80c31750f3d08feb7cf4b9fccc55fb595c10; TalkCompress 1c2428305a28609f58d61405929bc64d9412e634. Job checkout logs agree on abbreviated SHA; not latest provider main.","Independently measured archived UTF-8 bytes: evidence 6440 -> 3499 B; relax 3676 -> 3456 B; proposition 735 B retained without packet (no_saving). Python stdlib zlib default reproduces saved measurements: evidence 915 -> 1051 B; relax 1302 -> 1449 B. Both packets enlarge zlib transport; require_zlib_saving=false. Original source SHA-256 matches measurements; independent provider decoding not performed.","Archived replay and restored-verdict match proposition bytes; mixed verdict and observation null, reason different_run. Current run independent physical recalculation, provider decoding, all-frame browser replay, actual failed C004 attempt and four-condition performance not observed."
+      source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/52064553314/attempts/1"
+      receipt:
+        run_id: 52064553314
+        attempt: 1
+        artifact_run_id: 52064553314
+        artifact_attempt: 1
+        scope: C004 vacuum real integration (Python 3.15)
+        artifact_scope: null
+        artifact_source_sha: a7c31cd1e9c00da82e3c4ded9443b6ef935f0df9
+        artifact_sha256: 115191d84ad3fbf0c314e5d9567d40cb334bedd7ee7270586e32c368c1526555
+        checks[12:]{status,detail}:
+          source_sha: pass,"Exact queried push SHA agrees with all 12 archived source identities; checkout logs agree with archived provider pins. Archived root tree recorded; independent Git tree retrieval not performed."
+          scope: pass,"Dedicated real C004 and required-case verifier steps succeeded; 12 distinct indices match unique passing JUnit cases."
+          regression: pass,"42 passed, 102 subtests passed, one optional skip, 27.703 s JUnit, zero failures/errors."
+          artifact_hash: pass,"Both ZIP digests and CRC agree; 92 payload sizes/digests and four producer digests match; embedded and native JUnit equal; no extra entries."
+          analysis: unknown,"Independent physical calculation not repeated for this run; prior fixed-run evidence retained separately."
+          negative: pass,"Named bad PDB/forcefield and tampered receipt cases passed; not exhaustive malformed-input coverage."
+          compression: unknown,"Independently measured archived UTF-8 bytes: evidence 6440 -> 3499 B; relax 3676 -> 3456 B; proposition 735 B retained without packet (no_saving). Python stdlib zlib default reproduces saved measurements: evidence 915 -> 1051 B; relax 1302 -> 1449 B. Both packets enlarge zlib transport; require_zlib_saving=false. Original source SHA-256 matches measurements; independent provider decoding not performed."
+          frames: unknown,"Full DRAW/BTK/ASCII physical-frame replay not independently observed."
+          run_relation: pass,"All 12 archived indices agree on run, attempt and source identity."
+          c004_same: pass,"Archived replay equals proposition byte-for-byte."
+          c004_other: pass,"Archived mixed verdict and observation null with reason different_run."
+          failure_evidence: unknown,"Actual failed C004 attempt and mixed retry retention not observed."
 ~~~
