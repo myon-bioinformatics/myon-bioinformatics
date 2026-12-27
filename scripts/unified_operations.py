@@ -8,6 +8,7 @@ import sys
 import tempfile
 import datetime as dt
 import importlib
+from collections import Counter
 from html import escape
 from pathlib import Path
 from urllib.parse import quote, urlsplit
@@ -1785,6 +1786,85 @@ def dashboard_page(ui, data, *, verdicts, theme='green', head=''):
     return site_chrome(ui, page)                # 🧰 the views' names are ☰'s and 🏠's list; the site's other pages are the header's and 🚪's
 
 
+_HISTORY_INTERN_SCHEMA = 'history-intern/1'
+_HISTORY_INTERN_KEYS = frozenset({'schema', 'strings', 'body'})
+
+
+def _intern_history(history):
+    """Deduplicate repeated long string values within ``history`` into a local string table."""
+    if not isinstance(history, dict) or not isinstance(history.get('weeks'), list) or not history['weeks']:
+        return history
+    freq = Counter()
+
+    def count(value):
+        if isinstance(value, str) and len(value) >= 16:
+            freq[value] += 1
+        elif isinstance(value, list):
+            for item in value:
+                count(item)
+        elif isinstance(value, dict):
+            for item in value.values():
+                count(item)
+
+    count(history)
+    table = [text for text, hits in freq.most_common() if hits >= 2 and hits * (len(text) - 6) > len(text) + 12]
+    if not table:
+        return history
+    index = {text: f'@{i}' for i, text in enumerate(table)}
+
+    def encode(value):
+        if isinstance(value, str):
+            ref = index.get(value)
+            if ref is not None:
+                return ref
+            if value.startswith('@'):
+                return '@@' + value[1:]
+            return value
+        if isinstance(value, list):
+            return [encode(item) for item in value]
+        if isinstance(value, dict):
+            return {key: encode(item) for key, item in value.items()}
+        return value
+
+    return {'schema': _HISTORY_INTERN_SCHEMA, 'strings': table, 'body': encode(history)}
+
+
+def _deintern_history(history):
+    """Restore a ``history-intern/1`` object strictly and losslessly."""
+    if not isinstance(history, dict) or history.get('schema') != _HISTORY_INTERN_SCHEMA:
+        return history
+    if set(history.keys()) != _HISTORY_INTERN_KEYS:
+        raise ValueError('invalid history-intern envelope keys')
+    strings = history.get('strings')
+    body = history.get('body')
+    if not isinstance(strings, list) or not all(isinstance(item, str) for item in strings):
+        raise ValueError('invalid history string table')
+    if not isinstance(body, dict) or body.get('schema') == _HISTORY_INTERN_SCHEMA:
+        raise ValueError('invalid history-intern body')
+    limit = len(strings)
+
+    def decode(value):
+        if isinstance(value, str):
+            if value.startswith('@@'):
+                return '@' + value[2:]
+            if value.startswith('@'):
+                token = value[1:]
+                if not (token and token.isascii() and token.isdigit() and (token == '0' or not token.startswith('0'))):
+                    raise ValueError('invalid history string reference')
+                pos = int(token)
+                if pos >= limit:
+                    raise ValueError('history string reference out of range')
+                return strings[pos]
+            return value
+        if isinstance(value, list):
+            return [decode(item) for item in value]
+        if isinstance(value, dict):
+            return {key: decode(item) for key, item in value.items()}
+        return value
+
+    return decode(body)
+
+
 def audit_markdown(data, markdown_table):
     """Publish the existing audit projection as a readable summary and one lossless TOON block."""
     from repo_cli import load_vendor_module
@@ -1794,6 +1874,8 @@ def audit_markdown(data, markdown_table):
     # Normalize exactly as the former JSON export (including tuple-to-array).
     # Retain every field rather than publishing a second subset.
     payload = json.loads(json.dumps(data, ensure_ascii=False, allow_nan=False))
+    if 'history' in payload:
+        payload['history'] = _intern_history(payload['history'])
     toon = load_vendor_module('json_structure').dump_toon(payload)
     rows = [(row['repository'], row.get('head_sha'), len(row.get('evidence') or []), row.get('next'))
             for row in integrations]
@@ -1846,6 +1928,8 @@ def read_audit_markdown(markdown):
     data = load_vendor_module('json_structure').parse_toon(originals[0])
     if not isinstance(data, dict) or data.get('schema') != 'integrated-operations/1':
         raise ValueError('invalid unified audit TOON')
+    if 'history' in data:
+        data['history'] = _deintern_history(data['history'])
     return data
 
 

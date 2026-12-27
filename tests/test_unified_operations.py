@@ -1110,3 +1110,90 @@ class C004ProducerAuditTests(unittest.TestCase):
         self.assertEqual(collect_c004_producer_steps(snapshot, fetch)['scopes'][1]['state'],
                          'producer_steps_not_successful')
 
+
+class HistoryInternTests(unittest.TestCase):
+    def _sample_payload(self, week_count=9):
+        shared_sha = 'a' * 40
+        shared_url = 'https://github.com/myon-bioinformatics/Aoi/actions/runs/123456789'
+        weeks = []
+        for idx in range(week_count):
+            weeks.append({
+                'week': f'2026-W{45 + idx:02d}',
+                'at': f'2026-11-{(idx % 28) + 1:02d}T00:00:00+00:00',
+                'snapshot': {
+                    'schema': 'fleet-snapshot/1',
+                    'head_sha': shared_sha,
+                    'url': shared_url,
+                    'count': idx,
+                    'ratio': idx / 10.0,
+                    'ok': idx % 2 == 0,
+                    'missing': None,
+                    'notes': ['@0', '@@foo', '@notref'],
+                    'records': [{'id': f'rec#{idx}', 'url': shared_url, 'sha': shared_sha}],
+                },
+            })
+        return {
+            'schema': 'integrated-operations/1',
+            'built_at': '2026-12-27T00:00:00+00:00',
+            'integrations': [],
+            'history': {'schema': 'audit-history/1', 'weeks': weeks},
+        }
+
+    def test_lossless_roundtrip_for_9_and_13_weeks(self):
+        from repo_cli import load_vendor_module
+        from scripts.unified_operations import audit_markdown, read_audit_markdown
+
+        md_mod = load_vendor_module('markdown')
+        toon_mod = load_vendor_module('json_structure')
+        for week_count in (9, 13):
+            with self.subTest(weeks=week_count):
+                payload = self._sample_payload(week_count)
+                raw_toon = toon_mod.dump_toon(payload)
+                doc = audit_markdown(payload, md_mod.table)
+                blocks = [b['code'] for b in md_mod.extract_code_blocks(doc) if b['info'] == 'toon']
+                self.assertEqual(len(blocks), 1)
+                self.assertLess(len(blocks[0].encode('utf-8')), len(raw_toon.encode('utf-8')))
+                encoded = toon_mod.parse_toon(blocks[0])
+                self.assertEqual(encoded['history']['schema'], 'history-intern/1')
+                restored = read_audit_markdown(doc)
+                expected = json.loads(json.dumps(payload, ensure_ascii=False, allow_nan=False))
+                self.assertEqual(restored, expected)
+                for w_rest, w_exp in zip(restored['history']['weeks'], expected['history']['weeks']):
+                    self.assertEqual(list(w_rest.keys()), list(w_exp.keys()))
+                    self.assertEqual(list(w_rest['snapshot'].keys()), list(w_exp['snapshot'].keys()))
+                    self.assertEqual(w_rest['snapshot']['notes'], ['@0', '@@foo', '@notref'])
+
+    def test_empty_or_non_internable_history_passes_through(self):
+        from repo_cli import load_vendor_module
+        from scripts.unified_operations import audit_markdown, read_audit_markdown
+
+        md_mod = load_vendor_module('markdown')
+        for history in ({'weeks': []}, {'weeks': [{'week': '2026-W45', 'snapshot': {'x': 1}}]}):
+            payload = {'schema': 'integrated-operations/1', 'integrations': [], 'history': history}
+            self.assertEqual(read_audit_markdown(audit_markdown(payload, md_mod.table)), payload)
+
+    def test_corrupt_history_intern_rejected(self):
+        from repo_cli import load_vendor_module
+        from scripts.unified_operations import read_audit_markdown
+
+        toon_mod = load_vendor_module('json_structure')
+        bad_histories = [
+            {'schema': 'history-intern/1', 'strings': ['x' * 20], 'body': {'weeks': ['@999']}},
+            {'schema': 'history-intern/1', 'strings': ['x' * 20], 'body': {'weeks': ['@abc']}},
+            {'schema': 'history-intern/1', 'strings': ['x' * 20], 'body': {'weeks': ['@01']}},
+            {'schema': 'history-intern/1', 'strings': ['x' * 20], 'body': {'weeks': ['@']}},
+            {'schema': 'history-intern/1', 'strings': [123], 'body': {'weeks': []}},
+            {'schema': 'history-intern/1', 'strings': ['x' * 20]},
+            {'schema': 'history-intern/1', 'strings': ['x' * 20], 'body': []},
+            {'schema': 'history-intern/1', 'strings': ['x' * 20], 'body': {'weeks': []}, 'extra': 1},
+            {'schema': 'history-intern/1', 'strings': ['x' * 20],
+             'body': {'schema': 'history-intern/1', 'strings': [], 'body': {}}},
+        ]
+        for bad in bad_histories:
+            with self.subTest(bad=bad):
+                payload = {'schema': 'integrated-operations/1', 'integrations': [], 'history': bad}
+                doc = '```toon\n' + toon_mod.dump_toon(payload) + '\n```\n'
+                with self.assertRaises(ValueError):
+                    read_audit_markdown(doc)
+
+
