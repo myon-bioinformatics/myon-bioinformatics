@@ -411,8 +411,8 @@ loaded assets; additional HTML pages receive the existing static checks.
 Overlay reports and pictures remain in `$RUNNER_TEMP/guide-overlay`, outside the
 Pages artifact, including on strict failures. Their artifact name identifies the
 original build artifact and the verification attempt. The existing browser check
-is moved from generation to verification: one call at the existing 360×800 and
-1280×800 viewports, no new jobs or schedules. Builds without a guide keep the
+is moved from generation to verification: one call at the existing 360×800 px and
+1280×800 px viewports, no new jobs or schedules. Builds without a guide keep the
 stdlib-only `python3 -S` path and install no browser dependencies. Browserless
 regressions run in the existing suite; the real corrupt-image regression is
 opt-in, avoiding additional browser work in periodic CI:
