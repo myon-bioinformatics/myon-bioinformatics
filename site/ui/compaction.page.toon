@@ -110,7 +110,7 @@ blocks[3]:
               - type: card
                 title: 🔍 モデル・条件・回帰ID
                 blocks[3]{type,text}:
-                  text,SmolLM2-135M-Instruct Q4_K_M / llama.cpp server-b11669。context 2048、CPU 2 threads、Docker 2 CPUs・3GiB、temperature 0、max output 24。モデルはMeta Llamaではありません。
+                  text,SmolLM2-135M-Instruct Q4_K_M / llama.cpp server-b11669。context 2048 token、CPU 2 threads、Docker 2 CPUs・3GiB、temperature 0、max output 24 token。モデルはMeta Llamaではありません。
                   output,"モデルrevision 09816acd5d99df7be770d85ea30822623dab342c\nGGUF SHA-256 2e8040ceae7815abe0dcb3540b9995eaa1fa0d2ca9e797d0a635ae4433c68c2d\n検証head c1e5ab73642202925289422c2b8e8623082d4bad\nAoi source 7084f4bd8463dc8b4732f020ff96c431c7172bf8"
                   text,"回帰：P2, P13, P19, P23, P56, P61, P92, P93, P98, P113。tokenizer revision・chat templateの独立hashはこの集約記録に未登録。歴史的条件を対象の実運用経路へ一般化しません。"
           - type: section
@@ -226,7 +226,7 @@ blocks[3]:
                 label: 🧩 template hash
                 kind: text
               - name: context
-                label: 📏 context長
+                label: 📏 context長（token）
                 kind: count
               - name: runtime
                 label: 🖥️ runtime / backend

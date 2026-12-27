@@ -24,28 +24,28 @@ PRではPython標準unittestを実行します（Nodeは使いません）。同
 
 ### 🛰️ 継続監査（本番の `index.html`）
 
-![継続監査の優先確認：🕰️・⚠️・📍 で絞り、📍 を変えて ↓ JSON（392×800、Chromium）](audit-dashboard-queue.gif)
+![継続監査の優先確認：🕰️・⚠️・📍 で絞り、📍 を変えて ↓ JSON（392×800 px、Chromium）](audit-dashboard-queue.gif)
 
 `scripts/unified_operations.py` の `dashboard_page()` がビルド時に PySaiyanWeBoo の部品だけで描きます。独自の JS・CSS・テンプレートはありません。`prepare_queue()` は既存の `summarize()` を観測ごとに一度だけ実行し、従来画面と `audit.md` のTOONの `queue`（順序・優先度・状態・次アクション・判定根拠）へ共有します。Portfolio側で判定を再計算する必要はありません。作業状態の手入力はGitHub状態とは別です。
 
 - 🧰 `add_site_chrome`（`site_chrome()`）：サイトの 5 ページ（🛰️ 継続監査・📄 レポート・🗃️ フォーマットラボ・🗜️ 圧縮・📏 ベンチ）に、ほかのサイトと同じ共通ヘッダー（戻り道の 🏠 ポートフォリオ・🐙 GitHub リポジトリ、⭐ ⚙️ 🌐、☰ そのページの見出し）と、フッターの 🚪（5 ページの一覧。いまのページに印。続いて 🏠 🐙）。ページの一覧は `SITE_PAGES` に 1 回だけ書き、どのページも独自のリンク列を持ちません。
-  📱 `PublicationTests.test_btk_walks_every_site_page_in_a_phone_browser`：組み上げた 5 ページを BrowserTestKit（`route_trail.run_plan`、392×800、`page_checks`）が巡り、共通ヘッダーが立ち上がること・ページのエラーがないこと・横はみ出しがないことを確かめる。ブラウザなしで毎回走る側は BlueProbe（`HtmlTree`）が組み上げた DOM を読み、共通ヘッダーと 🚪 が 1 つずつ・🚪 がどこからでもサイトの全ページへ届き今のページに印・どのページの表もそれぞれ横スクロール箱の中、を確かめる。
+  📱 `PublicationTests.test_btk_walks_every_site_page_in_a_phone_browser`：組み上げた 5 ページを BrowserTestKit（`route_trail.run_plan`、392×800 px、`page_checks`）が巡り、共通ヘッダーが立ち上がること・ページのエラーがないこと・横はみ出しがないことを確かめる。ブラウザなしで毎回走る側は BlueProbe（`HtmlTree`）が組み上げた DOM を読み、共通ヘッダーと 🚪 が 1 つずつ・🚪 がどこからでもサイトの全ページへ届き今のページに印・どのページの表もそれぞれ横スクロール箱の中、を確かめる。
 
-  ![サイト共通のヘッダーと 🚪：5 ページを巡り、フォーマットラボから 🚪 でベンチへ、🚪 で継続監査へ（392×800、Chromium）](site-chrome-walk.gif)
+  ![サイト共通のヘッダーと 🚪：5 ページを巡り、フォーマットラボから 🚪 でベンチへ、🚪 で継続監査へ（392×800 px、Chromium）](site-chrome-walk.gif)
   🎞️ 撮り直しも BrowserTestKit：`site/dist` を組んでから `uv run --group pages --group browser --with playwright==1.64.0 python -m btklib.evidence_gif docs/site-chrome-walk.gif --serve site/dist --shot "🛰️|/index.html|392x800" --shot "🗃️|/tools/format-lab/index.html|392x800" --shot "📏|/nano-environment-benchmarks.html|392x800" --force`。
 
 - 🧰 `views_html`：🏠 `#home` と 🔎 `#queue`・▥ `#overview`・🔗 `#audit`・▶️ `#ops`・🧬 `#research`・📝 `#records`・📋 `#plan`・📦 `#artifacts`・🗂️ `#tasks`。開くまで `<template>` のまま。
 - 🗂️ records ボード（`pswb-records.js`）：🔎 文字・📍 状態・🏷️ 分類（📦 リポジトリ・⚠️ リスク・🕰️ 過去も）で同じ一覧を絞る。
 - 📍 状態と ➡️ 次アクションはブラウザ内の下書き。↓ JSON で持ち出し、↑ JSON で戻す（🔎 優先確認・▶️ 実行手順）。
 - 判定（`summarize`・`open_membership`・`repo_overview`）は Python。テストはブラウザなしで読める（`tests/test_unified_operations.py`）。
-- 📱 `DashboardTests.test_dashboard_in_a_phone_browser`：Playwright があれば 392×800 で全ビューの横はみ出しと絞り込み・↓ JSON を確かめる。`PSWB_GIFS=フォルダ` で GIF を残す。
+- 📱 `DashboardTests.test_dashboard_in_a_phone_browser`：Playwright があれば 392×800 px で全ビューの横はみ出しと絞り込み・↓ JSON を確かめる。`PSWB_GIFS=フォルダ` で GIF を残す。
 
 ### 🗃️ フォーマットラボ（`tools/format-lab/`）
 
 - 📝 ページは Markdown＋TOON の原稿 `tools/format-lab/index.md` 1 枚。`scripts/build_audit_pages.py` の `publish_markdown()` が 📏 ベンチ台帳と同じ道で描く：文章は `vendor/markdown.py`、```` ```toon ```` の表・リンク・バッジは PySaiyanWeBoo の `render_market`（ページ部品）。独自の JS・CSS・パーサーはなく、ページは何も実行しない。
 - 🖥️ `rich_markdown(..., terminal=True)` で同じ原稿をリッチ端末にも描く（`render_market.terminal_fence_renderers`）。
 - 🧰 CLI（`inspect_format.py`・`pptx_bench.py`・`verify.py`）はページの横に置き、📦 `format-lab.zip` は原稿と 3 つの CLI。`python verify.py result/benchmark.json --source slides.md --pages result/slide-*.png`（シェルが展開しない場合は各PNGを指定）で原稿・全ページの SHA-256 と順序、計測段階を照合できる。`match` は内容照合であり、PNGのデコード・表示やPPTXの再描画を証明しない。
-- ✅ `tests/test_format_lab_pptx.py`：受領証の段階・`reason` を原稿の TOON と `verify.py` で突き合わせ、ページ・ZIP・端末が同じ原稿から出ることを確かめる。📱 ページはサイト巡回（`test_btk_walks_every_site_page_in_a_phone_browser`）が 392×800 で通る。
+- ✅ `tests/test_format_lab_pptx.py`：受領証の段階・`reason` を原稿の TOON と `verify.py` で突き合わせ、ページ・ZIP・端末が同じ原稿から出ることを確かめる。📱 ページはサイト巡回（`test_btk_walks_every_site_page_in_a_phone_browser`）が 392×800 px で通る。
 
 
 ## 横断試験監査（Sites試作からの移管）

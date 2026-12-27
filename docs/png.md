@@ -41,7 +41,7 @@ To match Pillow's results, the following behaviors are reproduced as-is.
 | Rewinding (`seek` to an earlier frame) | OVER compositing rewrites the palette alpha, so the converted result may differ from a fresh open | Same result as a fresh open seeking to the same frame |
 | `info['transparency']` after conversion | Kept, rewritten e.g. as an RGB key depending on the target | Removed on conversion to another mode |
 | Unsupported APIs | — | APNG writing (`save_all`), conversion to P / 1 / I;16, `resize` / `paste` / `ImageDraw`, `histogram` / `point` on `I;16`, text/dpi/gamma/ICC `info` |
-| Speed | C implementation | Pure Python. Reading 1280×720 takes 0.1–1 s (slower with more Paeth filters). `image_diff`-equivalent diffing is around 0.3 s |
+| Speed | C implementation | Pure Python. Reading 1280×720 px takes 0.1–1 s (slower with more Paeth filters). `image_diff`-equivalent diffing is around 0.3 s |
 
 ## Verification
 

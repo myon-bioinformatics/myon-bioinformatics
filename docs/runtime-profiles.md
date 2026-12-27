@@ -88,7 +88,7 @@ execution evidence needs a separate explicit contract, not a caller-supplied
   means unknown; false means explicitly absent. Other values have the predicate's
   required type. Boolean true is not an integer ABI width. Presence uses true.
 - Unknown fields, duplicate keys/IDs, invalid paths/types, non-finite JSON,
-  excessive JSON nesting (>32), undeclared TOON lengths, input bytes (>1 MiB), or lists/objects beyond their
+  excessive JSON nesting (>32 levels), undeclared TOON lengths, input bytes (>1 MiB), or lists/objects beyond their
   documented validator bounds fail closed. Each list and the profiles/facts
   objects are limited to 128 entries. Input files must be regular, non-symlink
   files; this is not a filesystem containment or concurrent-writer guarantee.
