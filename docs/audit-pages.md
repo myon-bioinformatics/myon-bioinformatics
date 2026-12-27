@@ -499,7 +499,7 @@ Nodeから呼ぶ場合は OnTautoLogy の `vendor/py_launch.cjs`（親の起動�
 ~~~toon integration-evidence
 schema: integration-evidence/1
 reports:
-  Aoi[59]:
+  Aoi[61]:
     - sha: e564b04d0741051bbb886822165ef371a7b42d1c
       command: C004 vacuum real integration (Python 3.12) / verify-c004
       result: "Producer verified 12 required cases; 16 passed, 102 subtests passed. Historical Aoi main SHA; not the currently observed main."
@@ -2093,4 +2093,58 @@ reports:
           c004_same: pass,"Archived replay.json equals proposition.json byte-for-byte."
           c004_other: pass,"Archived mixed.json reports null verdict and reason different_run."
           failure_evidence: unknown,"This run succeeded; actual failed C004 attempt and mixed retry retention not observed."
+    - sha: 0015a8f1eab1df9d4c1f57c973844517ebccc931
+      command: C004 vacuum real integration (Python 3.12) / verify-c004
+      result: "42 passed, 102 subtests passed, 1 optional skip (22.425 s, JUnit); 12 required cases verified; archive and isolated-pair all 81 frames independently checked."
+      facts[5]: "Observed 2026-12-27 JST. Exact merged push SHA 0015a8f1eab1df9d4c1f57c973844517ebccc931, tree a59e7f162b39edcb9164b4bcb903bd7204e0b20d, original archived run 52048030772 attempt 1 (not later main d87f9154). Job https://github.com/myon-bioinformatics/Aoi/actions/runs/52048030772/job/160936869904.","Original ZIP https://github.com/myon-bioinformatics/Aoi/actions/runs/52048030772/artifacts/17950969002 (191552 B); native JUnit ZIP https://github.com/myon-bioinformatics/Aoi/actions/runs/52048030772/artifacts/17950897914 (SHA-256 3e7ec5b14f9873fa03fbc43b9a3b7bf3378fdf2509e9bb463e929dd1e2647b5e); metadata expiry 2027-03-27T03:03:04Z. Both archive SHA-256 values match metadata and upload logs; CRC and embedded/native XML equality verified. 43 testcase elements, 145 suite tests including subtests, one optional Matsynth skip, no errors/failures. All 12 required indices match unique passing JUnit cases, 92 payload lengths/digests and four distinct producer hashes match, no extra payloads.","Archived source identities: SSIS 11d1bfa151f3b537014eebed0308ca2bf95d41f1; FFSS ca0fd570edd49c1d046db6dc1bacd147580e72c4; OnTautoLogy eebe80c31750f3d08feb7cf4b9fccc55fb595c10; TalkCompress 1c2428305a28609f58d61405929bc64d9412e634. Tested pins, not latest provider main claims.","Independent stdlib recomputation limited to the isolated pair fixture: exact Aoi PDB raw SHA-256 16a2c24adee8f029468d0853519f4c1ed67af5fa735566ba0b0d4c0c7533b875 and canonical forcefield SHA-256 4e0aef7d14b6854d9565212e0450ddfbd66616c335536faaf274b0f71bc02b1c match saved report. The raw fixture Git blobs also match. Coulomb constant 138.935458 from pinned SSIS vacuum_model.py; charges +/-0.05 e, sigma 0.3 nm, epsilon 0.2 kJ/mol. Evaluated closed-form Coulomb + 12-6 LJ energy and radial gradient independently for all 81 saved frames with angstrom to nm conversion. Max energy error 4.440892098500626e-16 kJ/mol (tolerance 1e-9); max gradient error 2.6201263381153694e-14 kJ/mol/nm (tolerance 1e-8); energy nonincreasing. Bisection on [0.3,1.0] nm gives minimum 0.32081400906170854 nm, -1.259921283680622 kJ/mol; final distance error 2.8959170117470734e-8 nm, energy error 1.270095140171179e-13 kJ/mol. Other fixtures and models not independently recalculated.","Archived replay and restored-verdict bytes equal proposition; mixed verdict null, reason different_run. Actual independent packet decoding, full browser frame replay, actual failed C004 attempt, four-condition performance, aggregate RSS and estimated J not observed."
+      source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/52048030772/attempts/1"
+      receipt:
+        run_id: 52048030772
+        attempt: 1
+        artifact_run_id: 52048030772
+        artifact_attempt: 1
+        scope: C004 vacuum real integration (Python 3.12)
+        artifact_scope: null
+        artifact_source_sha: 0015a8f1eab1df9d4c1f57c973844517ebccc931
+        artifact_sha256: ee9441bda1ded0e5d6a61d04e77f6120fa9482461a830f308adbc457413bced9
+        checks[12:]{status,detail}:
+          source_sha: pass,"Exact queried push SHA, verifier tree and all 12 archived source identities agree."
+          scope: pass,"Dedicated real C004 and verifier succeeded; 12 distinct indices match unique passing JUnit cases."
+          regression: pass,"42 passed, 102 subtests passed, 1 optional Matsynth skip; JUnit duration 22.425 s, zero failures/errors; all 12 required cases passed."
+          artifact_hash: pass,"Original/native JUnit ZIP digests and CRC verified; 92 indexed payload sizes/digests and four distinct producer hashes match; embedded/native XML equal."
+          analysis: pass,"Scoped isolated pair only: matching PDB and canonical forcefield hashes; independently recalculated all 81 saved frames and minimum; energy and gradient errors within existing tolerances. Other fixtures not independently recalculated."
+          negative: pass,"Named bad PDB/forcefield and tampered-receipt cases passed in archived JUnit; not universal malformed-input coverage."
+          compression: unknown,"Archived restored-verdict equals proposition bytes; independent packet decoding not executed."
+          frames: unknown,"Full DRAW/BTK/ASCII physical-frame replay not independently observed."
+          run_relation: pass,"All 12 indices agree on run/attempt and source identity."
+          c004_same: pass,"Archived replay.json equals proposition.json byte-for-byte."
+          c004_other: pass,"Archived mixed.json reports null verdict and reason different_run."
+          failure_evidence: unknown,"Actual failed C004 attempt and mixed retry retention not independently observed."
+    - sha: 0015a8f1eab1df9d4c1f57c973844517ebccc931
+      command: C004 vacuum real integration (Python 3.15) / verify-c004
+      result: "42 passed, 102 subtests passed, 1 optional skip (27.720 s, JUnit); 12 required cases verified; archive and isolated-pair all 81 frames independently checked."
+      facts[5]: "Observed 2026-12-27 JST. Exact merged push SHA 0015a8f1eab1df9d4c1f57c973844517ebccc931, tree a59e7f162b39edcb9164b4bcb903bd7204e0b20d, original archived run 52048030772 attempt 1 (not later main d87f9154). Job https://github.com/myon-bioinformatics/Aoi/actions/runs/52048030772/job/160936869464.","Original ZIP https://github.com/myon-bioinformatics/Aoi/actions/runs/52048030772/artifacts/17951606123 (191573 B); native JUnit ZIP https://github.com/myon-bioinformatics/Aoi/actions/runs/52048030772/artifacts/17951157996 (SHA-256 1907a7edfb502430df40bee7b2da043d186d662ac98ff7036a049536dd1d681a); metadata expiry 2027-03-27T03:03:04Z. Both archive SHA-256 values match metadata and upload logs; CRC and embedded/native XML equality verified. 43 testcase elements, 145 suite tests including subtests, one optional Matsynth skip, no errors/failures. All 12 required indices match unique passing JUnit cases, 92 payload lengths/digests and four distinct producer hashes match, no extra payloads.","Archived source identities: SSIS 11d1bfa151f3b537014eebed0308ca2bf95d41f1; FFSS ca0fd570edd49c1d046db6dc1bacd147580e72c4; OnTautoLogy eebe80c31750f3d08feb7cf4b9fccc55fb595c10; TalkCompress 1c2428305a28609f58d61405929bc64d9412e634. Tested pins, not latest provider main claims.","Independent stdlib recomputation limited to the isolated pair fixture: exact Aoi PDB raw SHA-256 16a2c24adee8f029468d0853519f4c1ed67af5fa735566ba0b0d4c0c7533b875 and canonical forcefield SHA-256 4e0aef7d14b6854d9565212e0450ddfbd66616c335536faaf274b0f71bc02b1c match saved report. The raw fixture Git blobs also match. Coulomb constant 138.935458 from pinned SSIS vacuum_model.py; charges +/-0.05 e, sigma 0.3 nm, epsilon 0.2 kJ/mol. Evaluated closed-form Coulomb + 12-6 LJ energy and radial gradient independently for all 81 saved frames with angstrom to nm conversion. Max energy error 4.440892098500626e-16 kJ/mol (tolerance 1e-9); max gradient error 2.6201263381153694e-14 kJ/mol/nm (tolerance 1e-8); energy nonincreasing. Bisection on [0.3,1.0] nm gives minimum 0.32081400906170854 nm, -1.259921283680622 kJ/mol; final distance error 2.8959170117470734e-8 nm, energy error 1.270095140171179e-13 kJ/mol. Other fixtures and models not independently recalculated.","Archived replay and restored-verdict bytes equal proposition; mixed verdict null, reason different_run. Actual independent packet decoding, full browser frame replay, actual failed C004 attempt, four-condition performance, aggregate RSS and estimated J not observed."
+      source: "https://github.com/myon-bioinformatics/Aoi/actions/runs/52048030772/attempts/1"
+      receipt:
+        run_id: 52048030772
+        attempt: 1
+        artifact_run_id: 52048030772
+        artifact_attempt: 1
+        scope: C004 vacuum real integration (Python 3.15)
+        artifact_scope: null
+        artifact_source_sha: 0015a8f1eab1df9d4c1f57c973844517ebccc931
+        artifact_sha256: 09edb1e46182295a4e9402cbee254ab3335ef295fdd7de4613897136cc518e79
+        checks[12:]{status,detail}:
+          source_sha: pass,"Exact queried push SHA, verifier tree and all 12 archived source identities agree."
+          scope: pass,"Dedicated real C004 and verifier succeeded; 12 distinct indices match unique passing JUnit cases."
+          regression: pass,"42 passed, 102 subtests passed, 1 optional Matsynth skip; JUnit duration 27.720 s, zero failures/errors; all 12 required cases passed."
+          artifact_hash: pass,"Original/native JUnit ZIP digests and CRC verified; 92 indexed payload sizes/digests and four distinct producer hashes match; embedded/native XML equal."
+          analysis: pass,"Scoped isolated pair only: matching PDB and canonical forcefield hashes; independently recalculated all 81 saved frames and minimum; energy and gradient errors within existing tolerances. Other fixtures not independently recalculated."
+          negative: pass,"Named bad PDB/forcefield and tampered-receipt cases passed in archived JUnit; not universal malformed-input coverage."
+          compression: unknown,"Archived restored-verdict equals proposition bytes; independent packet decoding not executed."
+          frames: unknown,"Full DRAW/BTK/ASCII physical-frame replay not independently observed."
+          run_relation: pass,"All 12 indices agree on run/attempt and source identity."
+          c004_same: pass,"Archived replay.json equals proposition.json byte-for-byte."
+          c004_other: pass,"Archived mixed.json reports null verdict and reason different_run."
+          failure_evidence: unknown,"Actual failed C004 attempt and mixed retry retention not independently observed."
 ~~~
