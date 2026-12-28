@@ -328,7 +328,8 @@ def test_final_overlay_reads_post_build_assets_once_without_rebuilding(tmp_path,
         return ['資産 画像を読み込めない /shared/probe.png']
 
     backend = SimpleNamespace(guide_model=Mock(return_value='model from the effective spec'), page_overlay=Mock(side_effect=overlay))
-    monkeypatch.setitem(sys.modules, 'pysaiyanweboo', backend)
+    monkeypatch.setitem(sys.modules, 'pswlib', SimpleNamespace(guide=backend))
+    monkeypatch.setitem(sys.modules, 'pswlib.guide', backend)
     result_path = tmp_path / 'inspection.json'
     assert validator.main([str(path), '--report', str(result_path), '--repository', 'example/widget',
                            '--overlay', mode, '--guide-dir', guide_dir, '--output-dir', str(output)]) == expected_exit
@@ -363,7 +364,8 @@ def test_static_artifact_failure_blocks_extraction_and_browser_even_in_report_mo
                 bundle.addfile(entry, io.BytesIO(b'text'))
                 bundle.addfile(entry, io.BytesIO(b'text'))
     backend = Mock()
-    monkeypatch.setitem(sys.modules, 'pysaiyanweboo', backend)
+    monkeypatch.setitem(sys.modules, 'pswlib', SimpleNamespace(guide=backend))
+    monkeypatch.setitem(sys.modules, 'pswlib.guide', backend)
     report = {}
     out = tmp_path / 'evidence'
     errors = validator.verify(path, report, overlay=mode, output_dir=out)
@@ -383,7 +385,8 @@ def test_final_overlay_preserves_incomplete_check_as_evidence(tmp_path, monkeypa
         files['guide.page.json'] = b'invalid json' if failure == 'invalid spec' else b'{}'
     path = archive(tmp_path, files)
     backend = SimpleNamespace(guide_model=Mock(return_value='model'), page_overlay=Mock(side_effect=RuntimeError('Chromium unavailable')))
-    monkeypatch.setitem(sys.modules, 'pysaiyanweboo', backend)
+    monkeypatch.setitem(sys.modules, 'pswlib', SimpleNamespace(guide=backend))
+    monkeypatch.setitem(sys.modules, 'pswlib.guide', backend)
     out, report_file = tmp_path / 'evidence', tmp_path / 'inspection.json'
     assert validator.main([str(path), '--overlay', mode, '--output-dir', str(out), '--report', str(report_file),
                            '--guide-dir', '../outside' if failure == 'guide escape' else '']) == expected_exit
@@ -410,7 +413,7 @@ def test_no_guide_remains_stdlib_only_without_browser_dependencies(tmp_path):
 def test_final_artifact_overlay_detects_post_build_asset_regressions_in_browser(tmp_path, monkeypatch, changed, mode):
     """Each build changes one asset. All paths still resolve in the final tar."""
     import struct
-    import pysaiyanweboo as ui
+    from pswlib import guide as ui
     from pswlib.studio import studio_png_encode
 
     root, source = tmp_path / 'published site', tmp_path / 'source.json'

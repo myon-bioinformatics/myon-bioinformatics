@@ -340,7 +340,7 @@ def plan(root, tools):
     dynamic = bool(inputs.get("guide_features_config") or features and features != "-")
     if not features and not inputs.get("guide_features_config"):
         # Let the installed generator choose its implicit module; do not execute that module here.
-        auto = run([executable, "-P", "-c", "import sys; from pysaiyanweboo import feature_modules; "
+        auto = run([executable, "-P", "-c", "import sys; from pswlib.guide import feature_modules; "
                     "print(int(bool(feature_modules(sys.argv[1]))))",
                     os.environ["GITHUB_REPOSITORY"].rsplit("/", 1)[-1]], cwd=root)
         if auto not in ("0", "1"):
