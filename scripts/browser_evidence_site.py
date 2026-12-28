@@ -25,6 +25,7 @@ def run_phone_contract() -> None:
 
 def render_dashboard_site(observations_gz: Path, site_dir: Path, repo_root: Path) -> Path:
     """Render checked-in dashboard observations into site_dir using pinned PySaiyanWeBoo."""
+    from pswlib import sources as _psw_sources
     import pysaiyanweboo as ui
     from scripts.unified_operations import write_workspace
 
@@ -40,7 +41,7 @@ def render_dashboard_site(observations_gz: Path, site_dir: Path, repo_root: Path
         Path(repo_root),
         ui=ui,
     )
-    (site / "pswb-records.js").write_text(ui.js_source("records.js"), encoding="utf-8")
+    (site / "pswb-records.js").write_text(_psw_sources.js_source("records.js"), encoding="utf-8")
     return site
 
 

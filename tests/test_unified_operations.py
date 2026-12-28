@@ -883,6 +883,7 @@ class DashboardTests(unittest.TestCase):
 
     def test_dashboard_in_a_phone_browser(self):
         """📱 392×800: every view fits the width, the queue's facets, state and ↓ JSON work; PSWB_GIFS keeps a GIF of it."""
+        from pswlib import sources as _psw_sources
         try:
             from playwright.sync_api import sync_playwright
         except ImportError:
@@ -891,7 +892,7 @@ class DashboardTests(unittest.TestCase):
         data, page = self.page()
         with tempfile.TemporaryDirectory() as temp:
             (Path(temp) / 'index.html').write_text(page, encoding='utf-8')
-            (Path(temp) / 'pswb-records.js').write_text(pswb.js_source('records.js'), encoding='utf-8')
+            (Path(temp) / 'pswb-records.js').write_text(_psw_sources.js_source('records.js'), encoding='utf-8')
             quiet = type('Quiet', (http.server.SimpleHTTPRequestHandler,), {'log_message': lambda *a: None})
             server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(quiet, directory=temp))
             threading.Thread(target=server.serve_forever, daemon=True).start()
