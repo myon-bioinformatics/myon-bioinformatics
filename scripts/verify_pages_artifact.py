@@ -194,7 +194,7 @@ def inspect_guide_overlay(archive, files, *, guide_dir, repository, output_dir, 
                 site = root / path
                 spec = json.loads((site / 'guide.page.json').read_text(encoding='utf-8'))
                 # Optional dependencies stay out of all existing stdlib-only callers.
-                from pysaiyanweboo import guide_model, page_overlay
+                from pswlib.guide import guide_model, page_overlay
                 result['findings'] = page_overlay(guide_model(spec, repository), site / 'index.html',
                                                   site_root=root, pictures=output)
                 if result['findings']:
