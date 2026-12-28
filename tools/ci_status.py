@@ -924,8 +924,12 @@ def render_dependency_report(snapshot):
 
 def render_audit_html(snapshot, *, asset_base=".", title="Repository audit — myon-bioinformatics"):
     """Read-only dashboard from a snapshot: queue / compare / weekly / done views built with web_ui helpers."""
-    from pswlib.page import render_document
-    from pswlib.views import view_tabs
+    # Rendering is optional; vendor/CI CLI paths remain stdlib-only.
+    try:
+        from pswlib.page import render_document
+        from pswlib.views import view_tabs
+    except ImportError as exc:
+        raise RuntimeError("pysaiyanweboo is not installed: run with `uv run --locked --group pages`") from exc
 
     ui = _load_pysaiyanweboo()
     records = snapshot["records"]

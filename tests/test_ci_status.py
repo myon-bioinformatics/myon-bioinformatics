@@ -331,6 +331,14 @@ class AuditTests(unittest.TestCase):
                                            "conflicts": 1, "stacked": 1, "done": 0, "conventions": 0})
         self.assertEqual(snap["ignored_checks"], ["copilot-pull-request-reviewer"])
 
+    def test_missing_optional_dashboard_provider_reports_pages_group(self):
+        import sys
+
+        for module in ("pswlib.page", "pswlib.views"):
+            with self.subTest(module=module), patch.dict(sys.modules, {module: None}):
+                with self.assertRaisesRegex(RuntimeError, "uv run --locked --group pages"):
+                    ci.render_audit_html({})
+
     def test_audit_tabs_use_current_pswb_view_contract(self):
         from html.parser import HTMLParser
 
