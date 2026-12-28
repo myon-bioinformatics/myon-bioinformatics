@@ -27,6 +27,25 @@ CHROME_MARKS = """() => { const nav = document.querySelector('nav[data-ui-back]'
   return [...marks(nav), '|', ...marks(side)].join(' '); }"""
 
 
+# Follow the BrowserTestKit distinction between pending and completed broken images.
+# A full-guide check must also activate lazy images, without treating an unresolved load as success.
+IMAGE_STATUS = """async (xs, timeoutMs) => {
+  for (const x of xs) if (!x.complete && x.loading === 'lazy') x.loading = 'eager';
+  let timer;
+  try {
+    await Promise.race([
+      Promise.allSettled(xs.filter(x => !x.complete).map(x => x.decode())),
+      new Promise(resolve => { timer = setTimeout(resolve, timeoutMs); })
+    ]);
+  } finally { clearTimeout(timer); }
+  const src = x => x.currentSrc || x.src;
+  return {
+    broken: xs.filter(x => x.complete && x.naturalWidth === 0).map(src),
+    pending: xs.filter(x => !x.complete).map(src)
+  };
+}"""
+
+
 def pages_targets(repositories):
     """Select active public Pages repositories from the complete GitHub inventory."""
     targets = {}
@@ -121,8 +140,9 @@ def main():
                     item["body_length"] = len(page.locator("body").inner_text().strip())
                     item["document_width"] = page.evaluate("document.documentElement.scrollWidth")
                     item["viewport_width"] = page.evaluate("document.documentElement.clientWidth")
-                    item["broken_images"] = page.locator("img").evaluate_all(
-                        "(xs) => xs.filter(x => !x.complete || x.naturalWidth === 0).map(x => x.src)")
+                    images = page.locator("img").evaluate_all(IMAGE_STATUS, 10000)
+                    item["broken_images"] = images["broken"]
+                    item["pending_images"] = images["pending"]
                     item["favicon"] = page.locator("link[rel~='icon']").count() > 0
                     item["links"] = page.locator("a[href]").count()
                     item["code_blocks"] = page.locator("pre, code").count()
@@ -135,6 +155,7 @@ def main():
                         if item["body_length"] < 40: problems.append("missing body text")
                         if item["document_width"] > item["viewport_width"] + 2: problems.append("horizontal overflow")
                         if item["broken_images"]: problems.append("broken images")
+                        if item["pending_images"]: problems.append("images still pending")
                         if item["code_overflow"]: problems.append("uncontained code overflow")
                         if not item["favicon"]: problems.append("favicon declaration missing")
                     if width == 390:
