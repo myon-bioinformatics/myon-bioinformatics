@@ -127,19 +127,18 @@ def _same_toon_source(module, package):
 
     Independent fixed-SHA consumers can ship the exact same codec at different
     checkout paths (for example DRAW and NagoyAction in Aoi). Do not load two
-    copies or accept a mixed package. Keep the path fast path for one consumer.
+    copies or accept a mixed package. Skip byte comparisons for one consumer, not origin checks.
     """
     try:
         loaded = Path(module.__file__).resolve()
         expected = package.resolve()
-        if loaded == expected:
-            return True
         if loaded.name != "__init__.py" or [Path(p).resolve() for p in module.__path__] != [loaded.parent]:
             return False
-        wanted = {p.name: p for p in expected.parent.glob("*.py")}
         actual = {p.name: p for p in loaded.parent.glob("*.py")}
-        if wanted.keys() != actual.keys() or any(actual[name].read_bytes() != path.read_bytes() for name, path in wanted.items()):
-            return False
+        if loaded != expected:
+            wanted = {p.name: p for p in expected.parent.glob("*.py")}
+            if wanted.keys() != actual.keys() or any(actual[name].read_bytes() != path.read_bytes() for name, path in wanted.items()):
+                return False
         # The source comparison alone cannot detect a submodule imported from
         # another checkout. Verify the origin of every loaded child as well.
         for name, child in tuple(sys.modules.items()):
@@ -322,80 +321,6 @@ def _toon_fix_line(row, msg):
         if quote and head.count('"') % 2 == 0 and not any(mark in rest for mark in ",\t|"):
             return row.removesuffix("\r") + '"' + ("\r" if row.endswith("\r") else "")
     return None
-
-
-def main(argv=None):
-    """📜 ironmate.py toon: convert between JSON and TOON, or check that a document reads, from a file or stdin."""
-    from ironlib.ironmate_cli import ToolParser, guard
-    from ironlib.xml_structure import MAX_JSON_BYTES
-
-    parser = ToolParser(prog="ironmate.py toon", tool="ironmate.py toon", description=main.__doc__)
-    parser.add_argument("mode", choices=("from-json", "to-json", "check"),
-                        help="from-json: JSON → TOON; to-json: JSON or TOON → JSON; check: read JSON or TOON and report its shape")
-    parser.add_argument("source", help="input file or - for stdin")
-    parser.add_argument("--delimiter", choices=("comma", "tab", "pipe"), default="comma",
-                        help="from-json: item and table-cell separator (default: %(default)s)")
-    parser.add_argument("--list-over", type=int, metavar="CHARS",
-                        help="from-json: write an inline array or table with a line longer than CHARS as a list, one item per line")
-    parser.add_argument("--fix", action="store_true",
-                        help="check: 🔧 write the repaired TOON (one-meaning slips only) and list each change on stderr")
-    parser.add_argument("--keep-numbers", action="store_true",
-                        help="to-json: write every number exactly as the source spelled it")
-    parser.add_argument("-o", "--output", type=Path)
-    parser.add_json_flag()
-    args = parser.parse_args(argv)
-
-    def work():
-        if args.source == "-":
-            raw = sys.stdin.buffer.read(MAX_JSON_BYTES + 1)
-        else:
-            with open(args.source, "rb") as stream:
-                raw = stream.read(MAX_JSON_BYTES + 1)
-        if len(raw) > MAX_JSON_BYTES:
-            raise ValueError("input size limit exceeded")
-        if args.list_over is not None and args.mode != "from-json":
-            raise ValueError("--list-over applies to from-json only")
-        if args.fix and args.mode != "check":
-            raise ValueError("--fix applies to check only")
-        if args.mode == "from-json":
-            return dump_toon(parse_json(raw), delimiter={"comma": ",", "tab": "\t", "pipe": "|"}[args.delimiter],
-                             list_over=args.list_over)
-        if args.fix:
-            fixed, notes = fix_toon(raw)
-            # A JSON-looking original must still pass the mixed reader's strict
-            # JSON-only boundary; the TOON parser alone can accept it as text.
-            parse_json_or_toon(fixed)
-            _notes(notes)
-            return fixed if fixed.endswith("\n") else fixed + "\n"
-        try:
-            value = parse_json_or_toon(raw, preserve_numbers=args.keep_numbers and args.mode == "to-json")
-        except ValueError as exc:
-            if _repairs(raw):
-                raise ValueError(f"{exc} (🔧 check --fix can repair it)") from None
-            raise
-        if args.mode == "to-json":
-            return _json_text(value) + "\n"
-        try:
-            _notes(fix_toon(raw)[1])
-        except ValueError:  # valid JSON that is not TOON has no TOON look-alikes to point at
-            pass
-        kind = type(value).__name__.replace("dict", "object").replace("list", "array")
-        size = len(value) if isinstance(value, (dict, list)) else 1
-        return json.dumps({"ok": True, "root": kind, "items": size}, ensure_ascii=False) + "\n"
-
-    def write():
-        result = work()
-        data = result.encode("utf-8")
-        if len(data) > MAX_JSON_BYTES:
-            raise ValueError("output size limit exceeded")
-        if args.output is None:
-            sys.stdout.buffer.write(data)
-        else:
-            with args.output.open("xb") as stream:
-                stream.write(data)
-        return 0
-
-    return guard("ironmate.py toon", write, json_mode=args.json)
 
 
 def _notes(notes):

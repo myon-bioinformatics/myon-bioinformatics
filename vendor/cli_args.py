@@ -1551,7 +1551,7 @@ def _main(argv: Sequence[str] | None = None) -> int:
         help="run a command from a JSON request on stdin",
         description=(
             "Read one JSON object from stdin. argv (array of strings) is required.\n"
-            "Optional keys: timeout, cwd, env, input, max_output, dry_run, response_max_bytes.\n"
+            "Optional keys: timeout (seconds), cwd, env, input, max_output (bytes), dry_run, response_max_bytes.\n"
             "Unknown keys and wrong types are exit 2. dry_run must be a JSON boolean.\n"
             "When the request is handled this process exits 0 and the child status is returncode."
         ),

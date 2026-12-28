@@ -116,6 +116,35 @@ def compare_conditions(facts, conditions):
     return {name: compare_condition(facts, condition) for name, condition in conditions.items()}
 
 
+def _verdicts(verdicts):
+    verdicts = list(verdicts)
+    if any(verdict is not True and verdict is not False and verdict is not None for verdict in verdicts):
+        raise ConditionError("verdicts must each be True, False or None")
+    return verdicts
+
+
+def conjunction(verdicts):
+    """Combine existing True/False/None verdicts with the strong Kleene AND.
+
+    One known False decides the result; otherwise one unknown keeps it unknown.
+    An empty conjunction is True. Only exact True, False and None are accepted
+    (0 and 1 are rejected), and nothing is evaluated, acquired or defaulted here:
+    the caller asks for this combination explicitly.
+    """
+    verdicts = _verdicts(verdicts)
+    return False if any(verdict is False for verdict in verdicts) else None if None in verdicts else True
+
+
+def disjunction(verdicts):
+    """Combine existing True/False/None verdicts with the strong Kleene OR.
+
+    One known True decides the result; otherwise one unknown keeps it unknown.
+    An empty disjunction is False. The same input rule as conjunction applies.
+    """
+    verdicts = _verdicts(verdicts)
+    return True if any(verdict is True for verdict in verdicts) else None if None in verdicts else False
+
+
 def _as_sets(universe, candidate_sets):
     if isinstance(universe, str) or not isinstance(universe, (list, tuple)):
         raise ValueError("universe must be a list")

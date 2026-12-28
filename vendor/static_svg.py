@@ -13,6 +13,10 @@ plotly's "magic underscore" keywords (``line_color=...``). One cartesian plot ar
 ``yaxis``), one Sankey or one Pie per figure; no subplots, 3D, geo, polar, templates or animation. Text uses
 ``FONT`` (Meiryo first) unless ``layout.font.family`` says otherwise. Scope and differences:
 ``docs/static-svg.md``.
+
+Small pictures are drawn here too: ``pixel_grid_svg`` (Ironmate's pixel grid, dot art, a ``<rect>`` a cell) and
+``icon_svg`` (an icon as its owner gives it: that pixel grid, or one filled outline, TaxOntOy's
+``taxontoy-icon-path/1``) at a square size. The shapes are their owners'; drawing them is DRAgoWing's.
 """
 from __future__ import annotations
 
@@ -22,7 +26,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 __all__ = ['Figure', 'Scatter', 'Bar', 'Waterfall', 'Sankey', 'Heatmap', 'Pie', 'graph_objects', 'FONT', 'COLORWAY',
-           'PLOTLY_JS']
+           'PLOTLY_JS', 'PIXEL_GRID', 'ICON_PATH', 'pixel_grid_svg', 'icon_svg']
 
 PLOTLY_JS = '4.1.2'  # plotly.js on the CDN for write_html (v2+ needs an exact version)
 FONT = 'Meiryo, メイリオ, sans-serif'  # Meiryo cannot be bundled; other OSes fall back to sans-serif
@@ -39,6 +43,63 @@ _SCALES = {
              '#b2182b', '#67001f'),
 }
 _KEEP = {'paper_bgcolor', 'plot_bgcolor', 'error_x', 'error_y'}  # attribute names that contain "_"
+
+
+PIXEL_GRID = 'ironmate-pixel-grid/1'   # Ironmate's pixel grid: width, height, colors (#RRGGBBAA) and pixels (rows of colour numbers)
+ICON_PATH = 'taxontoy-icon-path/1'     # one filled outline: the size of its square view box, a fill (#RRGGBB) and SVG path data
+_PATH_DATA = re.compile(r'[MmLlHhVvCcSsQqTtAaZz][0-9MmLlHhVvCcSsQqTtAaZz .,\-]*')
+
+
+def _whole(value, low: int, high: int) -> bool:
+    return type(value) is int and low <= value <= high
+
+
+def _cells(grid, width: int, height: int) -> str:
+    """The grid as an SVG ``width`` x ``height`` px: one 1 x 1 ``<rect>`` a cell, fully transparent cells left out."""
+    if not isinstance(grid, dict) or grid.get('schema') != PIXEL_GRID or not _whole(grid.get('width'), 1, 256) \
+            or not _whole(grid.get('height'), 1, 256):
+        raise ValueError(f'a pixel grid is {PIXEL_GRID!r} with 1 to 256 cells a side')
+    colors, pixels = grid.get('colors'), grid.get('pixels')
+    if not isinstance(colors, list) or not colors or any(not isinstance(c, str) or not re.fullmatch(r'#[0-9a-fA-F]{8}', c) for c in colors):
+        raise ValueError('a pixel grid\'s colors are #RRGGBBAA')
+    if not isinstance(pixels, list) or len(pixels) != grid['height'] or any(
+            not isinstance(row, list) or len(row) != grid['width'] or any(not _whole(i, 0, len(colors) - 1) for i in row) for row in pixels):
+        raise ValueError('a pixel grid\'s pixels are height rows of width colour numbers')
+
+    def opacity(color: str) -> str:   # as JavaScript writes the number: 1, 0.5019607843137255
+        text = repr(int(color[7:], 16) / 255)
+        return text[:-2] if text.endswith('.0') else text
+
+    cells = ''.join(f'<rect x="{x}" y="{y}" width="1" height="1" fill="{colors[i][:7]}" fill-opacity="{opacity(colors[i])}"/>'
+                    for y, row in enumerate(pixels) for x, i in enumerate(row) if int(colors[i][7:], 16))
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
+            f'viewBox="0 0 {grid["width"]} {grid["height"]}" shape-rendering="crispEdges">{cells}</svg>')
+
+
+def pixel_grid_svg(grid, scale=1) -> str:
+    """A pixel grid (``PIXEL_GRID``) as SVG: one 1 x 1 ``<rect>`` a cell (fully transparent cells left out), ``viewBox`` in
+    cells, drawn ``scale`` (1 to 16) times as large with crisp edges. What Ironmate's browser tools write for the same grid."""
+    if not _whole(scale, 1, 16):
+        raise ValueError('a pixel grid is drawn 1 to 16 times as large')
+    if not isinstance(grid, dict) or not _whole(grid.get('width'), 1, 256) or not _whole(grid.get('height'), 1, 256):
+        return _cells(grid, 0, 0)   # raises what is wrong with it
+    return _cells(grid, grid['width'] * scale, grid['height'] * scale)
+
+
+def icon_svg(icon, size=24) -> str:
+    """An icon as SVG, ``size`` px square (8 to 512): one filled outline (``ICON_PATH``: ``size`` of its view box, ``fill``
+    and path data ``d``) or a square pixel grid (``PIXEL_GRID``). The markup is only numbers, colours and path letters."""
+    if not _whole(size, 8, 512):
+        raise ValueError('an icon is drawn 8 to 512 px square')
+    if isinstance(icon, dict) and icon.get('schema') == ICON_PATH:
+        if not _whole(icon.get('size'), 8, 512) or not isinstance(icon.get('fill'), str) or not re.fullmatch(r'#[0-9a-fA-F]{6}', icon['fill']) \
+                or not isinstance(icon.get('d'), str) or not _PATH_DATA.fullmatch(icon['d']):
+            raise ValueError(f'an outline icon is {ICON_PATH!r} with the size of its view box, a fill (#RRGGBB) and SVG path data')
+        return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" viewBox="0 0 {icon["size"]} {icon["size"]}">'
+                f'<path d="{icon["d"]}" fill="{icon["fill"]}"/></svg>')
+    if isinstance(icon, dict) and icon.get('schema') == PIXEL_GRID and icon.get('width') != icon.get('height'):
+        raise ValueError('a pixel grid drawn as an icon is square')
+    return _cells(icon, size, size)
 
 
 def _html_json(value) -> str:
@@ -216,10 +277,23 @@ def _n(x: float) -> str:
     return '0' if text in ('-0', '') else text
 
 
+def _runs(part: str) -> list[tuple[str, bool]]:
+    """One line of plotly's markup as (text, bold) runs: ``<b>…</b>`` is bold, an unclosed ``<b>`` to the line's end."""
+    runs, depth = [], 0
+    for piece in re.split(r'(</?b\b[^>]*>)', part, flags=re.I):
+        if re.fullmatch(r'<b\b[^>]*>', piece, re.I):
+            depth += 1
+        elif re.fullmatch(r'</b\b[^>]*>', piece, re.I):
+            depth = max(0, depth - 1)
+        elif (text := unescape(_TAG.sub('', piece))):
+            runs.append((text, depth > 0))
+    return runs
+
+
 def _lines(text) -> list[tuple[str, bool]]:
-    """plotly's text markup: ``<br>`` breaks lines, ``<b>`` makes the line bold, the other markup tags drop
-    (their text stays), entities decode."""
-    return [(unescape(_TAG.sub('', part)), bool(re.search(r'<b>', part, re.I)))
+    """plotly's text markup: ``<br>`` breaks lines, ``<b>`` is bold (the line's flag says all of it is; a part is
+    ``_runs``'s), the other markup tags drop (their text stays), entities decode."""
+    return [(unescape(_TAG.sub('', part)), bool(re.search(r'<b>', part, re.I)) and all(bold for _t, bold in _runs(part)))
             for part in re.split(r'<br\s*/?>', str(text), flags=re.I)]
 
 
@@ -290,6 +364,7 @@ class _Svg:
         (colour, width px) strokes each glyph that wide beneath it, as plotly's ``textfont.shadow`` does around it."""
         size = size or self.size
         lines = _lines(text)
+        parts = re.split(r'<br\s*/?>', str(text), flags=re.I)
         step = size * 1.3
         first = y - (len(lines) - 1) * step * {'top': 0, 'middle': 0.5, 'bottom': 1}[valign] \
             + {'top': size / 2, 'middle': 0, 'bottom': -size / 2}[valign]
@@ -302,9 +377,13 @@ class _Svg:
                                 f'font-family="{escape(family or self.family)}" font-size="{_n(size)}" fill="{escape(halo[0])}" '
                                 f'stroke="{escape(halo[0])}" stroke-width="{_n(halo[1])}" stroke-linejoin="round"{extra}>'
                                 f'{escape(line, quote=False)}</text>')
+            shown = escape(line, quote=False)
+            if not (bold or weight) and any(strong for _t, strong in _runs(parts[k])):   # 🖍️ a part of the line is bold
+                shown = ''.join(f'<tspan font-weight="bold">{escape(run, quote=False)}</tspan>' if strong else escape(run, quote=False)
+                                for run, strong in _runs(parts[k]))
             self.out.append(f'<text x="{_n(x)}" y="{_n(ly)}" text-anchor="{anchor}" dominant-baseline="middle" '
                             f'font-family="{escape(family or self.family)}" font-size="{_n(size)}" '
-                            f'fill="{escape(color or self.ink)}"{extra}>{escape(line, quote=False)}</text>')
+                            f'fill="{escape(color or self.ink)}"{extra}>{shown}</text>')
 
     def raw(self, element: str):
         self.out.append(element)
@@ -635,7 +714,8 @@ def _cartesian(svg: _Svg, fig: Figure, box, theme: dict) -> None:
             cat_vals += cats
             val_vals += ends
             val_flag['bars'] = True
-            val_flag['labels'] = val_flag.get('labels') or t.get('text') is not None
+            val_flag['labels'] = val_flag.get('labels') or (t.get('text') is not None
+                                                            and t.get('textposition') != 'inside')
         elif t['type'] == 'heatmap':
             z = t.get('z', [[]])
             for ref, got, keys in ((xr, xs, list(t.get('x', range(len(z[0]) if z else 0)))),
@@ -834,7 +914,14 @@ def _bars(svg: _Svg, t: dict, index: int, ax: _Axis, ay: _Axis, slot: int, count
         prev = (end, mid + width / 2) if horizontal else (mid + width / 2, end)
         if texts is not None:
             label = texts[k] if isinstance(texts, (list, tuple)) else texts
-            if horizontal:
+            if t.get('textposition') == 'inside':
+                # centred in its own part, black or white, whichever contrasts more with the part's colour (WCAG);
+                # a part too small to hold it has none
+                wide, tall = (b - a, width) if horizontal else (width, b - a)
+                if _text_width(label, svg.size) + 8 <= wide and len(_lines(label)) * svg.size * 1.3 <= tall:
+                    x, y = ((a + b) / 2, mid) if horizontal else (mid, (a + b) / 2)
+                    svg.text(x, y, label, color=max(('#ffffff', '#000000'), key=lambda c: _contrast(c, color)))
+            elif horizontal:
                 svg.text(max(a, b) + 4, mid, label, anchor='start')
             else:
                 svg.text(mid, min(a, b) - 8, label)
@@ -904,7 +991,7 @@ def _scatter(svg: _Svg, t: dict, index: int, ax: _Axis, ay: _Axis, theme: dict, 
         marker = t.get('marker', {})
         mc = marker.get('color', color)
         for k, (x, y) in enumerate(pts):
-            _marker(svg, x, y, marker, mc[k] if isinstance(mc, (list, tuple)) else mc)
+            _marker(svg, x, y, marker, mc[k] if isinstance(mc, (list, tuple)) else mc, k)
     if 'text' in mode and t.get('text') is not None:
         texts = t['text'] if isinstance(t['text'], (list, tuple)) else [t['text']] * len(pts)
         below = t.get('textposition', 'top center').startswith('bottom')
@@ -927,17 +1014,38 @@ def _scatter(svg: _Svg, t: dict, index: int, ax: _Axis, ay: _Axis, theme: dict, 
         svg.raw('</g>')
 
 
-def _marker(svg: _Svg, x: float, y: float, marker: dict, color: str) -> None:
-    """One marker: circle (default), square or diamond, ``marker.size`` px across."""
+def _contrast(a: str, b: str) -> float:
+    """WCAG 2 contrast ratio of two colours (1..21)."""
+    def lum(color):
+        v = [c / 255 for c in _rgb(color)[:3]]
+        v = [x / 12.92 if x <= .04045 else ((x + .055) / 1.055) ** 2.4 for x in v]
+        return .2126 * v[0] + .7152 * v[1] + .0722 * v[2]
+    hi, lo = sorted((lum(a), lum(b)), reverse=True)
+    return (hi + .05) / (lo + .05)
+
+
+def _marker(svg: _Svg, x: float, y: float, marker: dict, color: str, point: int = 0) -> None:
+    """One marker, ``marker.size`` px across: circle (default), square, diamond, cross or x; ``marker.symbol`` is one
+    name or one per point. A name ending in ``-open`` is drawn hollow (an outline in the colour, as plotly's), so an
+    open and a closed end can be told apart; any other symbol name is a circle."""
     r, symbol = marker.get('size', 6) / 2, marker.get('symbol', 'circle')
+    if isinstance(symbol, (list, tuple)):
+        symbol = symbol[point] if point < len(symbol) else 'circle'
+    symbol, is_open = (symbol[:-5], True) if str(symbol).endswith('-open') else (symbol, False)
+    paint = f'fill="none" stroke="{escape(color)}" stroke-width="1.5"' if is_open else f'fill="{escape(color)}"'
     if symbol == 'square':
-        svg.raw(f'<path d="M{_n(x - r)} {_n(y - r)} h{_n(2 * r)} v{_n(2 * r)} h{_n(-2 * r)} Z" fill="{escape(color)}"/>')
+        svg.raw(f'<path d="M{_n(x - r)} {_n(y - r)} h{_n(2 * r)} v{_n(2 * r)} h{_n(-2 * r)} Z" {paint}/>')
     elif symbol == 'diamond':
         d = r * 1.3
         svg.raw(f'<path d="M{_n(x)} {_n(y - d)} L{_n(x + d)} {_n(y)} L{_n(x)} {_n(y + d)} L{_n(x - d)} {_n(y)} Z" '
-                f'fill="{escape(color)}"/>')
+                f'{paint}/>')
+    elif symbol in ('cross', 'x'):   # two bars, upright (cross) or diagonal (x); too thin to be hollow
+        d = r if symbol == 'cross' else r * 0.8
+        ends = ((0, d), (d, 0)) if symbol == 'cross' else ((d, d), (d, -d))
+        svg.raw(f'<path d="{" ".join(f"M{_n(x - a)} {_n(y - b)} L{_n(x + a)} {_n(y + b)}" for a, b in ends)}" '
+                f'fill="none" stroke="{escape(color)}" stroke-width="{_n(1.5 if is_open else max(2, r / 2))}"/>')
     else:
-        svg.raw(f'<circle cx="{_n(x)}" cy="{_n(y)}" r="{_n(r)}" fill="{escape(color)}"/>')
+        svg.raw(f'<circle cx="{_n(x)}" cy="{_n(y)}" r="{_n(r)}" {paint}/>')
 
 
 def _heatmap(svg: _Svg, t: dict, ax: _Axis, ay: _Axis) -> None:

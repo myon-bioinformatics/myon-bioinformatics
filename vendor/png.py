@@ -13,7 +13,7 @@ Known, intentional differences from Pillow are listed in ``docs/png.md``.
 from __future__ import annotations
 
 import base64, binascii, os, re, struct, warnings, zlib
-from operator import add, sub; from typing import Callable, Iterable, Iterator, List, Optional, Sequence, Tuple, Union
+from operator import add, sub; from typing import Iterable, Iterator, List, Optional, Sequence, Tuple, Union
 
 __all__ = [
     'Image',
@@ -474,10 +474,6 @@ class _PngFile:
             w, h = x1 - x0, y1 - y0
         return fc, _decode_samples(chunks, w, h, self.depth, self.color, self.interlace,
                                    self.max_decompressed)
-
-
-def _palette_tuples(palette: bytes) -> List[Tuple[int, int, int]]:
-    return [tuple(palette[i:i + 3]) for i in range(0, len(palette) - len(palette) % 3, 3)]
 
 
 def _l_from_rgb(r: int, g: int, b: int) -> int:

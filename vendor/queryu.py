@@ -23,7 +23,7 @@
 
 from __future__ import annotations
 
-import argparse, asyncio, base64, datetime as dt, email.message, fnmatch, gzip, hashlib, io, json, math, os, re, runpy, subprocess, sys, tarfile, threading, time, unicodedata, urllib.error, urllib.parse, urllib.request, zlib
+import argparse, asyncio, datetime as dt, email.message, fnmatch, gzip, hashlib, io, json, math, os, re, runpy, subprocess, sys, tarfile, threading, time, unicodedata, urllib.error, urllib.parse, urllib.request, zlib
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from types import SimpleNamespace
@@ -1426,8 +1426,8 @@ def _blob_main(argv=None):
     ap.add_argument("--cache", type=Path, required=True, help="QueRyu cache directory")
     ap.add_argument("--out", type=Path, required=True, help="output path; must not exist")
     ap.add_argument("--media-type", help="optional declared MIME; otherwise use response header")
-    ap.add_argument("--max-bytes", type=int, default=8*1024*1024)
-    ap.add_argument("--wait", type=wait_seconds, default=3.0)
+    ap.add_argument("--max-bytes", type=int, default=8*1024*1024, help="response size limit in bytes (default: 8 MiB)")
+    ap.add_argument("--wait", type=wait_seconds, default=3.0, help="interval between requests in seconds (default: 3)")
     ap.add_argument("--offline", action="store_true")
     ap.add_argument("--live", action="store_true", help="conditional HTTP revalidation")
     args = ap.parse_args(argv)
