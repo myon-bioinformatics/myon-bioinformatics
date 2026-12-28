@@ -99,6 +99,8 @@ __all__ = [
     "markdown_inline_to_html",
     "markdown_inline_to_terminal",
     "markdown_to_plain_text",
+    "markdown_readings",
+    "markdown_to_spoken",
     "markdown_to_slack_mrkdwn",
     "slack_mrkdwn_to_markdown",
     "chat_messages_to_markdown",
@@ -1363,7 +1365,7 @@ def table_of_contents(
     inline_marks: bool = False,
     abbreviations: bool = False,
     image_figures: bool = False,
-    ruby: bool = False,
+    ruby: bool | Mapping[str, str] = False,
     captions: bool = False,
     caption_labels: Mapping[str, str] | None = None,
     rendered_labels: bool = False,
@@ -1430,8 +1432,8 @@ def table_of_contents(
     if caption_labels is not None and not captions:
         raise ValueError("caption_labels requires captions=True")
     # The same flags markdown_to_html sets for these options; abbreviations do not change the visible text.
-    tokens = [(var, var.set(True)) for var, on in ((_BRACKETED_SPANS, bracketed_spans), (_INLINE_MARKS, inline_marks),
-                                                  (_RUBY, ruby)) if on]
+    tokens = [(var, var.set(on)) for var, on in ((_BRACKETED_SPANS, bracketed_spans), (_INLINE_MARKS, inline_marks),
+                                                (_RUBY, _ruby_setting(ruby))) if on]
     try:
         rendered = (rendered_labels or bracketed_spans or inline_marks or abbreviations or ruby
                     or definition_lists or table_alignment or image_figures or captions)
@@ -6106,7 +6108,8 @@ def _image_figure_html(para: list[str]) -> str | None:
     if not image.startswith("<img "):
         return None
     return f"<figure>{image}<figcaption>{_escape_html_text(match.group(3))}</figcaption></figure>"
-_RUBY: contextvars.ContextVar[bool] = contextvars.ContextVar("markdown_ruby", default=False)
+# 🈁 ruby: False, or the pattern and the {word: reading} it finds without braces (empty for ruby=True).
+_RUBY: contextvars.ContextVar[Any] = contextvars.ContextVar("markdown_ruby", default=False)
 # ∑ inline_math: the caller's renderer for a formula inside a sentence, or None (the source stays as written).
 _INLINE_MATH: contextvars.ContextVar[Callable[[str], str | None] | None] = contextvars.ContextVar("markdown_inline_math", default=None)
 # $...$ on one line: nothing but the formula between the signs, no space just inside them, and no digit right after the
@@ -6128,6 +6131,26 @@ def _inline_math(match: re.Match[str], renderer: Callable[[str], str | None]) ->
     return drawn
 # {base|reading}: both non-empty, no space at either end; {: …}, {#…} and {.…} are attribute lists, never ruby.
 _RUBY_RE = re.compile(r"\{(?![:#.\s])([^{}|\n\x00]*[^{}|\s\x00])\|(?!\s)([^{}|\n\x00]*[^{}|\s\x00])\}")
+
+
+def _ruby_setting(ruby: Any) -> Any:
+    """What ``ruby`` sets: ``True`` keeps the readings of the document around it (a figure inside a page draws the page's words)."""
+    if not isinstance(ruby, Mapping):
+        return ruby and (_RUBY.get() or (_RUBY_RE, {}))
+    for word, reading in ruby.items():
+        if not isinstance(word, str) or not isinstance(reading, str) or not _RUBY_RE.fullmatch(f"{{{word}|{reading}}}"):
+            raise ValueError(f"ruby requires a word and a reading that {{word|reading}} could hold: {word!r}")
+    # the longest word first; a word that starts or ends with a letter or digit of ASCII is not found inside a longer one
+    words = "|".join(("(?<![A-Za-z0-9])" if re.match("[A-Za-z0-9]", word) else "") + re.escape(word)
+                     + ("(?![A-Za-z0-9])" if re.search("[A-Za-z0-9]$", word) else "") for word in sorted(ruby, key=len, reverse=True))
+    return (re.compile(f"{_RUBY_RE.pattern}|({words})") if words else _RUBY_RE), dict(ruby)
+
+
+def _ruby_pair(match: re.Match[str]) -> tuple[str, str]:
+    """The words and the reading of one ruby: written in braces, or a word whose reading was given with the option."""
+    return (match.group(1), match.group(2)) if match.group(1) else (match.group(3), _RUBY.get()[1][match.group(3)])
+
+
 _DEFINITION_RE = re.compile(r"^:[ \t]+(\S.*)$")
 _TABLE_ALIGNMENT: contextvars.ContextVar[bool] = contextvars.ContextVar("markdown_table_alignment", default=False)
 _TABLE_ALIGN_CELL_RE = re.compile(r"^:?-+:?$")
@@ -6141,11 +6164,11 @@ def _inline_settings(bracketed_spans: bool, inline_marks: bool, ruby: bool, inli
             raise ValueError(f"{name} requires a callable")
     if unit_si is not None and units is None:
         raise ValueError("unit_si requires units")
-    return [(var, value) for var, value in ((_BRACKETED_SPANS, bracketed_spans), (_INLINE_MARKS, inline_marks), (_RUBY, ruby),
+    return [(var, value) for var, value in ((_BRACKETED_SPANS, bracketed_spans), (_INLINE_MARKS, inline_marks), (_RUBY, _ruby_setting(ruby)),
                                             (_INLINE_MATH, inline_math), (_UNITS, units), (_UNIT_SI, unit_si)) if value]
 
 
-def markdown_inline_to_html(text: str, *, links: bool = True, bracketed_spans: bool = False, inline_marks: bool = False, ruby: bool = False,
+def markdown_inline_to_html(text: str, *, links: bool = True, bracketed_spans: bool = False, inline_marks: bool = False, ruby: bool | Mapping[str, str] = False,
                             inline_math: Callable[[str], str | None] | None = None, units: Callable[[str], bool] | None = None,
                      unit_si: Callable[[str, str | None, str | None], str | None] | None = None) -> str:
     """One line of text as inline HTML with no ``<p>`` around it: a table cell, a label, a list row of another owner's block.
@@ -6164,7 +6187,7 @@ def markdown_inline_to_html(text: str, *, links: bool = True, bracketed_spans: b
             var.reset(token)
 
 
-def markdown_inline_to_terminal(text: str, *, color: bool = True, bracketed_spans: bool = False, inline_marks: bool = False, ruby: bool = False,
+def markdown_inline_to_terminal(text: str, *, color: bool = True, bracketed_spans: bool = False, inline_marks: bool = False, ruby: bool | Mapping[str, str] = False,
                                 inline_math: Callable[[str], str | None] | None = None, units: Callable[[str], bool] | None = None,
                      unit_si: Callable[[str, str | None, str | None], str | None] | None = None) -> str:
     """The terminal counterpart of :func:`markdown_inline_to_html`; ``color=False`` is the plain words.
@@ -6183,7 +6206,7 @@ def markdown_inline_to_terminal(text: str, *, color: bool = True, bracketed_span
 def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = False,
                      fence_renderers: Mapping[str, Callable[[str], str]] | None = None,
                      heading_ids: bool = False, reserved_ids: Iterable[str] = (),
-                     definition_lists: bool = False, table_alignment: bool = False, bracketed_spans: bool = False, inline_marks: bool = False, abbreviations: bool = False, image_figures: bool = False, ruby: bool = False,
+                     definition_lists: bool = False, table_alignment: bool = False, bracketed_spans: bool = False, inline_marks: bool = False, abbreviations: bool = False, image_figures: bool = False, ruby: bool | Mapping[str, str] = False,
                      captions: bool = False, caption_labels: Mapping[str, str] | None = None,
                      link_label_escapes: bool = False,
                      inline_math: Callable[[str], str | None] | None = None,
@@ -6296,6 +6319,10 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
       written inside a table cell. Heading ids and ``table_of_contents()``
       still slug the raw heading text, so they agree. The option also applies
       inside alert bodies and to the Markdown runs of ``raw_html=True``.
+      ``ruby={"東雲": "しののめ"}`` gives each word its reading once: it is
+      drawn wherever the word stands (table cells too), and ``ruby=True`` in a
+      fence renderer keeps these words. :func:`markdown_readings` reads them
+      from the document, :func:`markdown_to_spoken` hands them to a voice.
     - ``inline_math=renderer``: a formula written inside a sentence,
       ``$...$`` on one line or ``\\(...\\)``, is handed to the caller's renderer
       and its return value is inserted as trusted HTML (the same contract as
@@ -6558,8 +6585,10 @@ def _inline_html(text: str, footnote_defs: dict[str, str], footnote_order: list[
             return match.group(0) if drawn is None else stash(drawn)
         text = _INLINE_MATH_RE.sub(draw, text)
     if _RUBY.get():
-        text = _RUBY_RE.sub(lambda m: stash(f"<ruby>{_escape_html_text(m.group(1))}<rt>{_escape_html_text(m.group(2))}</rt></ruby>"),
-                            text)
+        def ruby_html(match: re.Match[str]) -> str:
+            base, reading = _ruby_pair(match)
+            return stash(f"<ruby>{_escape_html_text(base)}<rt>{_escape_html_text(reading)}</rt></ruby>")
+        text = "".join(part if index % 2 else _RUBY.get()[0].sub(ruby_html, part) for index, part in enumerate(_PLACEHOLDER_SPLIT_RE.split(text)))
     if _UNITS.get() is not None:   # a power written ^2^ is part of its unit
         def unit_html(unit: str) -> str:
             shown = _escape_html_text(unit)
@@ -7656,7 +7685,7 @@ def _lite_patterns() -> tuple[tuple[str, re.Pattern[str]], ...]:
     so ``[x]{red}`` is read as a span and ``H~2~O`` as a subscript only where the caller asked for them."""
     added: list[tuple[str, re.Pattern[str]]] = [("span", _LITE_SPAN_RE)] if _BRACKETED_SPANS.get() else []
     if _RUBY.get():
-        added.append(("ruby", _RUBY_RE))
+        added.append(("ruby", _RUBY.get()[0]))
     if _INLINE_MARKS.get():
         added.extend((tag, pattern) for pattern, tag in _INLINE_MARK_RES)
     return (*added, *_LITE_INLINE_PATTERNS)
@@ -7760,7 +7789,8 @@ def _lite_inline(text: str, rich: bool = False) -> list[tuple[Any, ...]]:
                 said = _span_unit(match["span_text"], match["span_words"])
                 tokens.append(("span", [("text", match["span_text"])] if said else _lite_inline(match["span_text"], rich), match["span_words"], said))
             elif kind == "ruby":
-                tokens.append(("text", f"{match.group(1)}({match.group(2)})"))
+                base, reading = _ruby_pair(match)
+                tokens.append(("text", f"{base}({reading})", base, reading))   # shown as text; markdown_to_spoken takes the pair
             elif kind in ("sup", "sub") and not _script_content_allowed(match.group(1)):
                 tokens.append(("text", match.group(0)))
             elif kind == "autolink":
@@ -7841,6 +7871,77 @@ def markdown_to_plain_text(content: str) -> str:
             out.append(flat(_lite_inline(block[1])))
     text = "\n".join(out).strip("\n")
     return text + "\n" if text else ""
+
+
+def markdown_readings(content: str, toon: Any) -> dict[str, str]:
+    """🈁 The words a document registers with their readings, as ``ruby=`` takes them: every row of its ``toon`` fences headed
+    ``readings[n]{text,reading}:``. ``toon`` is the codec :func:`toon_fence_renderer` takes. A reading is kana (``しののめ``)
+    or a pronunciation between slashes (``/ˈpaɪθən/``); one word with two readings is refused, since both could not be drawn."""
+    found: dict[str, str] = {}
+    for block in extract_code_blocks(content):
+        if block["language"] != "toon" or not re.match(r"\s*readings\s*[\[:]", block["code"]):
+            continue
+        rows = toon.loads(block["code"], strict=True)["readings"]
+        if not isinstance(rows, list) or not all(isinstance(row, dict) and row.keys() == {"text", "reading"} for row in rows):
+            raise ValueError("readings requires rows of text and reading")
+        for row in rows:
+            if found.setdefault(row["text"], row["reading"]) != row["reading"]:
+                raise ValueError(f"{row['text']!r} has two readings; write the other one in the sentence as {{word|reading}}")
+    _ruby_setting(found)
+    return found
+
+
+def markdown_to_spoken(content: str, *, ruby: bool | Mapping[str, str] = True) -> list[list[tuple[str, str | None]]]:
+    """🔊 What a voice reads of a document: for each paragraph, heading, list item, quote line or table row, its words in order,
+    each run with the reading its ruby gives (or ``None``). Fences, rules and formatting are left out; cells are joined by 、.
+
+    >>> markdown_to_spoken("# {東雲|しののめ}さん\\n**Python** を\\n学ぶ。", ruby={"Python": "パイソン"})
+    [[('東雲', 'しののめ'), ('さん', None)], [('Python', 'パイソン'), (' を学ぶ。', None)]]
+    """
+    if not isinstance(content, str):
+        raise TypeError("markdown_to_spoken expects text")
+
+    def runs(tokens: list[tuple[Any, ...]]) -> Iterable[tuple[str, str | None]]:
+        for token in tokens:
+            if token[0] in {"text", "code", "image"}:
+                yield (token[2], token[3]) if len(token) == 4 else (token[1], None)
+            else:
+                yield from runs(token[1])
+
+    paragraphs: list[list[str]] = [[]]
+    for block in _lite_blocks(content):
+        text = block[-1] if block[0] in {"heading", "list", "quote", "para"} else ""
+        if block[0] == "list":
+            text = re.sub(r"^\[[ xX]\][ \t]+", "", text)
+        while block[0] == "quote" and (inner := _LITE_QUOTE_RE.match(text)):
+            text = inner.group(1)
+        table = block[0] == "para" and text.lstrip().startswith("|")
+        if table:
+            text = "" if _is_table_separator(text) else "、".join(cell for cell in _split_table_row(text) if cell)
+        if block[0] != "para" or table:
+            paragraphs += [[text], []]
+        else:   # the lines of one paragraph are one run of words
+            paragraphs[-1].append(text)
+    # marks are never spoken: [急ぎ]{赤} and ==印== are their words, whatever the page turned on
+    settings = [(var, var.set(value)) for var, value in _inline_settings(True, True, ruby, None, None)]
+    try:
+        spoken = []
+        for lines in paragraphs:
+            text = ""
+            for line in map(str.strip, lines):   # a line break is a space between two Latin words, and nothing in Japanese
+                text += (" " if re.search(r"[!-~]$", text) and re.match(r"[!-~]", line) else "") + line
+            joined: list[tuple[str, str | None]] = []
+            for words, reading in runs(_lite_inline(text, True)):
+                if joined and reading is None and joined[-1][1] is None:
+                    joined[-1] = (joined[-1][0] + words, None)
+                elif words:
+                    joined.append((words, reading))
+            if joined:
+                spoken.append(joined)
+        return spoken
+    finally:
+        for var, token in reversed(settings):
+            var.reset(token)
 
 
 # === SECTION: system formats ===
@@ -8259,7 +8360,7 @@ def _terminal_table(
 def markdown_to_terminal(content: str, *, color: bool = True, width: int = 80,
                          fence_renderers: Mapping[str, Callable[[str], str]] | None = None,
                          inline_math: Callable[[str], str | None] | None = None, bracketed_spans: bool = False,
-                         inline_marks: bool = False, ruby: bool = False, units: Callable[[str], bool] | None = None,
+                         inline_marks: bool = False, ruby: bool | Mapping[str, str] = False, units: Callable[[str], bool] | None = None,
                      unit_si: Callable[[str, str | None, str | None], str | None] | None = None) -> str:
     """Render the Markdown lite subset for a rich terminal (one-way).
 
