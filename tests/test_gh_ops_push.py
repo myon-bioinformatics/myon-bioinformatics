@@ -199,6 +199,57 @@ def test_refusals_and_failures_never_move_the_branch():
     assert allowed["ok"] and allowed["dry_run"]
 
 
+@pytest.mark.parametrize("status,message,after,guard,skipped", [
+    (422, "Update is not a fast forward", "other", True, True),
+    (422, "Update is not a fast forward", "same", True, False),
+    (422, "Update is not a fast forward", "own", True, False),
+    (422, "Update is not a fast forward", "unobserved", True, False),
+    (422, "Validation failed", "other", True, False),
+    (403, "Update is not a fast forward", "other", True, False),
+    (422, "Update is not a fast forward", "other", False, False),
+])
+def test_commit_files_only_skips_proven_superseded_artifact(status, message, after, guard, skipped):
+    remote = Remote({"evidence.gif": b"old"}, default_branch="main")
+    original = remote.head
+    attempted = None
+    reads = []
+    writes = []
+
+    def transport(method, url, body, headers):
+        nonlocal attempted
+        path = urllib.parse.urlsplit(url).path
+        if method == "PATCH":
+            assert body["force"] is False
+            attempted = body["sha"]
+            writes.append(body)
+            if after == "other":
+                remote.head = "f" * 40
+            elif after == "own":
+                remote.head = attempted
+            return g.Response(status, {"message": message}, {})
+        if method == "GET" and "/git/ref/heads/" in path:
+            reads.append(remote.head)
+            if attempted is not None and after == "unobserved":
+                return g.Response(503, {"message": "unavailable"}, {})
+        return remote(method, url, body, headers)
+
+    result = g.commit_files(REPO, "main", {"evidence.gif": b"next"}, "evidence",
+                            expect_head=original, skip_if_head_moved=guard, write=True,
+                            allow_default_branch=True, client=g.Client(token="t0ken", transport=transport))
+    assert result["ok"] is skipped
+    assert bool(result.get("skipped")) is skipped
+    assert result["expected_head"] == original and len(writes) == 1
+    assert not result.get("verified") and not result.get("changed")
+    if skipped:
+        assert result["head"] == original and result["observed_head"] == "f" * 40
+        assert len(reads) == 2 and "during ref update" in result["reason"]
+    else:
+        assert "ref update refused" in result["reason"]
+        if after == "unobserved":
+            assert "head check failed" in result["reason"]
+
+
+
 @pytest.mark.parametrize("kwargs", [
     {"branch": ""}, {"branch": "-x"}, {"branch": "a..b"}, {"message": " "}, {"files": {}},
     {"files": {"../x": b""}}, {"files": {"/x": b""}}, {"files": {".git/config": b""}}, {"files": {"a\\b": b""}},

@@ -1902,9 +1902,11 @@ def commit_files(repo: str, branch: str, files: dict, message: str, *, deletes: 
                                  "without --allow-default-branch"}
     head = _git_ref_tip_sha(client, repo, branch)
     out["head"] = head
+    if expect_head is not None:
+        out["expected_head"] = expect_head
     if expect_head is not None and head != expect_head:
         return {**out, "ok": bool(skip_if_head_moved), "skipped": bool(skip_if_head_moved),
-                "reason": f"branch moved: head is {head[:12]}, expected {expect_head}"}
+                "changed": False, "reason": f"branch moved: head is {head[:12]}, expected {expect_head}"}
     base_tree = _git_commit_tree_sha(client, repo, head)
     tree = client.get(f"/repos/{repo}/git/trees/{base_tree}", params={"recursive": "1"})
     existing = None if tree.get("truncated") else {
@@ -1961,6 +1963,17 @@ def commit_files(repo: str, branch: str, files: dict, message: str, *, deletes: 
         client.request("PATCH", f"/repos/{repo}/git/refs/heads/{urllib.parse.quote(branch, safe='')}",
                        {"sha": commit, "force": False})
     except GhOpsError as error:
+        # Recordings are superseded only on a documented non-fast-forward rejection
+        # with an independently observed new branch tip. Other failures stay red.
+        if (skip_if_head_moved and error.http_status == 422
+                and "not a fast forward" in str(error).lower()):
+            try:
+                after = _git_ref_tip_sha(client, repo, branch)
+            except GhOpsError as observation_error:
+                return {**out, "reason": f"ref update refused ({error}); head check failed ({observation_error})"}
+            if re.fullmatch(r"[0-9a-f]{40}", after) and after not in (head, commit):
+                return {**out, "ok": True, "skipped": True, "changed": False, "observed_head": after,
+                        "reason": f"branch moved during ref update: head is {after[:12]}, expected {expect_head}"}
         return {**out, "reason": f"ref update refused ({error}); the branch probably moved. The new commit is "
                                  "unreferenced and harmless: re-plan and retry"}
     # A successful PATCH can become visible to the read API a little later.
