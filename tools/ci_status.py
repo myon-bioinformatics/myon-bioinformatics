@@ -1301,6 +1301,7 @@ def verify_provider_main(name, head_sha):
 # are eligible. Other providers retain their existing push-only admission.
 _SCHEDULED_PROVIDER_JOBS = {
     "blueprobe": ("test (3.12)", "test (3.15)", "Python result parity"),
+    "pythdragoras": ("pytest (Python 3.x)", "Python result parity"),
     "queryu": ("pytest (Python 3.12)", "pytest (Python 3.15)", "Python result parity"),
     "sakanalytics": ("pytest (Python 3.x)", "Python result parity"),
 }

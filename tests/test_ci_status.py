@@ -1081,10 +1081,16 @@ class ProviderMainVerificationTests(unittest.TestCase):
 
 class ScheduledProviderAdoptionTests(unittest.TestCase):
     def test_exact_publication_and_negative_cases(self):
+        for name, jobs in (
+            ("myon-bioinformatics/BlueProbe", ("test (3.12)", "test (3.15)", "Python result parity")),
+            ("myon-bioinformatics/PythDRagoras", ("pytest (Python 3.x)", "Python result parity")),
+        ):
+            with self.subTest(provider=name):
+                self._check_exact_publication_and_negative_cases(name, jobs)
+
+    def _check_exact_publication_and_negative_cases(self, name, jobs):
         from zipfile import ZipFile
         from vendor_sync import _provider_ci_admits
-
-        name = "myon-bioinformatics/BlueProbe"
         head, source, tree = "a"*40, "b"*40, "c"*40
         push = dict(repository=name, head_sha=head, event="push", state="unknown",
                     reason="provider_run_missing")
@@ -1101,7 +1107,7 @@ class ScheduledProviderAdoptionTests(unittest.TestCase):
                        last_check_commit_sha=head, junit_commit_sha=head,
                        validated_tree_sha=tree, final_tree_sha=tree, last_check_tree_sha=tree,
                        last_check_exit_code=0, check_history=[dict(commit_sha=head, tree_sha=tree, exit_code=0)])
-        required = ("follow-main / follow-main", "test (3.12)", "test (3.15)", "Python result parity")
+        required = ("follow-main / follow-main", *jobs)
         for case in ("exact", "wrong_tree", "wrong_commit", "wrong_scope", "wrong_digest",
                      "failed_check", "skipped_job", "retried", "missing_junit", "ambiguous",
                      "changed_main", "push_failed"):
@@ -1158,8 +1164,11 @@ class ScheduledProviderAdoptionTests(unittest.TestCase):
                     self.assertEqual(result["source_sha"], source)
                     self.assertEqual(result["tree_sha"], tree)
                     self.assertEqual(verify.call_args.args[6], required)
-                    self.assertIn(("test (3.12)", "Verify scheduled checkout tree"),
-                                  verify.call_args.kwargs["required_steps"])
+                    self.assertEqual(verify.call_args.kwargs["required_steps"], (
+                        ("follow-main / follow-main", "✅ Check final candidate and push (if safe)"),
+                        ("follow-main / follow-main", "📦 Upload follow-main evidence"),
+                        *((job, "Verify scheduled checkout tree") for job in jobs),
+                    ))
                     for key in ("source_sha", "tree_sha", "artifact_id", "zip_sha256", "junit_artifact_id"):
                         self.assertFalse(_provider_ci_admits(dict(result, **{key: None}), name, head))
                 if case == "push_failed":
