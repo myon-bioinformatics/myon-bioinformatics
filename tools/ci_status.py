@@ -882,7 +882,10 @@ def _load_pysaiyanweboo():
 def _wide_table(ui, headers, rows, *, caption, **table):
     """↔️ A ``ui.table`` in its own sideways scroll box (PSWB ``scroll_html``), named by its caption, so a wide report
     never widens a phone's page."""
-    from pswlib import parts as _psw_parts
+    try:
+        from pswlib import parts as _psw_parts
+    except ImportError as exc:
+        raise RuntimeError("pysaiyanweboo is not installed: run with `uv run --locked --group pages`") from exc
     return _psw_parts.scroll_html(_psw_parts.table(headers, rows, caption=caption, **table), label=caption, kind="table")
 
 
@@ -891,7 +894,10 @@ def _link(ui, text, url):
 
 
 def _record_row(ui, r, index):
-    from pswlib import parts as _psw_parts
+    try:
+        from pswlib import parts as _psw_parts
+    except ImportError as exc:
+        raise RuntimeError("pysaiyanweboo is not installed: run with `uv run --locked --group pages`") from exc
     ci = _psw_parts.badge(STATE_LABEL.get(r["ci"], r["ci"]))
     flags = []
     if r.get("conflict"):
@@ -927,8 +933,8 @@ def render_dependency_report(snapshot):
 def render_audit_html(snapshot, *, asset_base=".", title="Repository audit — myon-bioinformatics"):
     """Read-only dashboard from a snapshot: queue / compare / weekly / done views built with web_ui helpers."""
     # Rendering is optional; vendor/CI CLI paths remain stdlib-only.
-    from pswlib import bundles as _psw_bundles, forms as _psw_forms, parts as _psw_parts, sources as _psw_sources
     try:
+        from pswlib import bundles as _psw_bundles, forms as _psw_forms, parts as _psw_parts, sources as _psw_sources
         from pswlib.page import render_document
         from pswlib.views import view_tabs
     except ImportError as exc:
@@ -1020,12 +1026,15 @@ def _fleet_evidence_rows(coverage):
 
 def render_fleet_section(ui, fleet):
     """The vendor_fleet_plan report embedded in the snapshot: same rows as its CLI, JSON and Markdown."""
-    from pswlib import forms as _psw_forms
     if not fleet:
         return ""
     if fleet.get("status") == "unavailable":
         return (f'<section id="fleet" data-ui-view="fleet" hidden><p class="ui-muted">依存・更新の解析は今回取得できませんでした'
                 f'（{escape(str(fleet.get("error", "")))}）。前回までの結果を現在の結果として表示しません。</p></section>')
+    try:
+        from pswlib import forms as _psw_forms
+    except ImportError as exc:
+        raise RuntimeError("pysaiyanweboo is not installed: run with `uv run --locked --group pages`") from exc
     counts, targets, graph, plan = fleet["counts"], fleet["targets"]["counts"], fleet["graph"], fleet["plan"]
     code = sum(m["kind"] == "code" for m in graph.get("mutual", []))
     tiles = _psw_forms.stat_tiles((("🎯 対象", targets["target"]), ("🚫 除外", targets["excluded"]), ("❔ 情報不足", targets["insufficient"]),
@@ -1077,7 +1086,10 @@ def render_fleet_section(ui, fleet):
 
 def write_audit_site(snapshot, directory):
     """Write data.json, index.html and the browser modules under directory; returns the written paths."""
-    from pswlib import sources as _psw_sources
+    try:
+        from pswlib import sources as _psw_sources
+    except ImportError as exc:
+        raise RuntimeError("pysaiyanweboo is not installed: run with `uv run --locked --group pages`") from exc
     out = Path(directory)
     out.mkdir(parents=True, exist_ok=True)
     (out / "data.json").write_text(json.dumps(snapshot, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")

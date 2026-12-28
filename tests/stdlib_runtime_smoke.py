@@ -77,6 +77,15 @@ class StdlibRuntimeTests(unittest.TestCase):
         self.assertIn("vendor_sync.py", found["modules"])
         self.assertEqual(found["external"], {})
 
+    def test_optional_audit_renderer_keeps_stdlib_boundary(self):
+        from unittest.mock import patch
+        import ci_status
+        with patch.dict(sys.modules, {"pswlib": None}):
+            self.assertEqual(ci_status.render_fleet_section(None, None), "")
+            self.assertIn("取得できませんでした", ci_status.render_fleet_section(None, {"status": "unavailable"}))
+            with self.assertRaisesRegex(RuntimeError, "uv run --locked --group pages"):
+                ci_status.render_audit_html({})
+
     def test_vendor_materialization_and_rejection(self):
         data = b"VALUE = 42\n"
         entry = dict(repository="example/runtime", ref="main", commit="a" * 40,
