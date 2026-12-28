@@ -1015,12 +1015,20 @@ def transitive_closure(graph, predicate):
     for s in adj:
         for t in adj[s]:
             incoming[t].add(s)
+    rank = {node: i for i, node in enumerate(adj)}
     result = []
     for node in adj:
-        reached = set(graph.traverse(node, (predicate,)))
+        if not adj[node]:
+            continue
+        reached = set(_breadth_first(adj, node)[0])
         if node in incoming[node] or reached & incoming[node]:
             reached.add(node)
-        result.extend((node, other) for other in adj if other in reached)
+        # Sort only reached IDs when the estimated comparison work is below
+        # a full scan. Dense results retain the linear insertion-order scan.
+        if len(reached) * len(reached).bit_length() < len(adj):
+            result.extend((node, other) for other in sorted(reached, key=rank.__getitem__))
+        else:
+            result.extend((node, other) for other in adj if other in reached)
     return result
 
 
