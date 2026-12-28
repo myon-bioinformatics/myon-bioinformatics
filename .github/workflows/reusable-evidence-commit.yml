@@ -20,6 +20,11 @@ on:
         required: false
         type: string
         default: ""
+      artifact_source_sha:
+        description: "Optional exact checkout SHA producing the uploaded artifact; skip its write if the branch has moved"
+        required: false
+        type: string
+        default: ""
       gif:
         description: "Record here instead: the GIF's repository path (for example docs/evidence/browser.gif)"
         required: false
@@ -166,8 +171,9 @@ jobs:
           python3 -S "$GH_OPS" --format json commit-files "$GITHUB_REPOSITORY"
           --branch "$GITHUB_REF_NAME" --files "$FILES" --message "$MESSAGE"
           --expect-head "$GITHUB_SHA" --skip-if-head-moved --allow-default-branch --write
+      # Existing sequential artifact writers retain their original behavior.
       - name: 📦 Commit the renewed artifact evidence
-        if: ${{ inputs.gif == '' }}
+        if: ${{ inputs.gif == '' && inputs.artifact_source_sha == '' }}
         working-directory: ${{ runner.temp }}/evidence
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -178,3 +184,17 @@ jobs:
           python3 -S "$GH_OPS" --format json commit-files "$GITHUB_REPOSITORY"
           --branch "$GITHUB_REF_NAME" --files "$FILES" --message "$MESSAGE"
           --allow-default-branch --write
+      # Keep the uploaded run artifact, but don't write stale evidence onto newer source.
+      - name: 📦 Commit the artifact from its verified source
+        if: ${{ inputs.gif == '' && inputs.artifact_source_sha != '' }}
+        working-directory: ${{ runner.temp }}/evidence
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          FILES: ${{ inputs.files }}
+          MESSAGE: ${{ inputs.message }}
+          ARTIFACT_SOURCE_SHA: ${{ inputs.artifact_source_sha }}
+          GH_OPS: ${{ github.workspace }}/.evidence-tools/tools/gh_ops.py
+        run: >-
+          python3 -S "$GH_OPS" --format json commit-files "$GITHUB_REPOSITORY"
+          --branch "$GITHUB_REF_NAME" --files "$FILES" --message "$MESSAGE"
+          --expect-head "$ARTIFACT_SOURCE_SHA" --skip-if-head-moved --allow-default-branch --write

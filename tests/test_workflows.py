@@ -2384,7 +2384,7 @@ def test_consolidated_document_changes_trigger_existing_checks():
 def test_reusable_evidence_commit_writes_only_through_gh_ops_on_the_default_branch():
     doc = yaml.safe_load((ROOT / ".github/workflows/reusable-evidence-commit.yml").read_text(encoding="utf-8"))
     assert doc["permissions"] == {}
-    assert set(doc[True]["workflow_call"]["inputs"]) == {"artifact", "files", "gif", "receipt", "record", "prepare", "node", "message"}
+    assert set(doc[True]["workflow_call"]["inputs"]) == {"artifact", "files", "artifact_source_sha", "gif", "receipt", "record", "prepare", "node", "message"}
     record, job = doc["jobs"]["record"], doc["jobs"]["commit"]
     # 🎞️ Recording runs the caller's code read-only; only the commit job can write, and never on a pull request.
     assert record["permissions"] == {"contents": "read"} and job["permissions"] == {"contents": "write"}
@@ -2397,26 +2397,47 @@ def test_reusable_evidence_commit_writes_only_through_gh_ops_on_the_default_bran
     tools = job["steps"][0]["with"]
     assert tools["ref"] == "${{ job.workflow_sha }}" and tools["persist-credentials"] is False
     assert set(tools["sparse-checkout"].split()) == {"tools/gh_ops.py", "vendor/cli_args.py", "vendor/gh_identity.py"}
-    direct, artifact = job["steps"][-2:]
+    direct, artifact, guarded = job["steps"][-3:]
     assert "format('{0}={0} {1}={1}', inputs.gif, inputs.receipt)" in direct["env"]["FILES"]
-    for writer in (direct, artifact):
+    for writer in (direct, artifact, guarded):
         run = writer["run"]
         assert "commit-files" in run and "--allow-default-branch --write" in run and "git push" not in run
 
-def test_reusable_evidence_commit_guards_only_direct_recording():
+def test_reusable_evidence_commit_guards_direct_recording_and_opt_in_artifacts():
     workflow = ROOT / ".github/workflows/reusable-evidence-commit.yml"
     steps = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]["commit"]["steps"]
-    direct, artifact = steps[-2:]
+    direct, artifact, guarded = steps[-3:]
     assert direct["if"] == "${{ inputs.gif != '' }}"
     assert direct["env"]["FILES"] == "${{ format('{0}={0} {1}={1}', inputs.gif, inputs.receipt) }}"
     assert "--expect-head \"$GITHUB_SHA\"" in direct["run"]
     assert "--skip-if-head-moved" in direct["run"]
-    assert artifact["if"] == "${{ inputs.gif == '' }}"
-    assert artifact["env"]["FILES"] == "${{ inputs.files }}"
+    assert artifact["if"] == "${{ inputs.gif == '' && inputs.artifact_source_sha == '' }}"
+    assert guarded["if"] == "${{ inputs.gif == '' && inputs.artifact_source_sha != '' }}"
+    assert artifact["env"]["FILES"] == guarded["env"]["FILES"] == "${{ inputs.files }}"
+    assert guarded["env"]["ARTIFACT_SOURCE_SHA"] == "${{ inputs.artifact_source_sha }}"
     assert "--expect-head" not in artifact["run"] and "--skip-if-head-moved" not in artifact["run"]
-    for step in (direct, artifact):
+    assert '--expect-head "$ARTIFACT_SOURCE_SHA" --skip-if-head-moved' in guarded["run"]
+    for step in (direct, artifact, guarded):
         assert step["run"].startswith('python3 -S "$GH_OPS" --format json commit-files ')
         assert "--allow-default-branch --write" in step["run"]
+
+
+@pytest.mark.parametrize("producer", ["", "a" * 40])
+def test_reusable_artifact_writer_passes_only_explicit_producer_guard(tmp_path, producer):
+    workflow = ROOT / ".github/workflows/reusable-evidence-commit.yml"
+    steps = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]["commit"]["steps"]
+    writer = steps[-1] if producer else steps[-2]
+    fake = tmp_path / "gh_ops.py"
+    fake.write_text("import json, sys; print(json.dumps(sys.argv[1:]))")
+    env = {**os.environ, "GH_OPS": str(fake), "GITHUB_REPOSITORY": "octo/demo", "GITHUB_REF_NAME": "main",
+           "FILES": "docs/evidence.gif=sample.gif", "MESSAGE": "evidence", "ARTIFACT_SOURCE_SHA": producer}
+    result = subprocess.run(["bash", "-euo", "pipefail", "-c", writer["run"]], env=env,
+                            check=True, capture_output=True, text=True)
+    expected = ["--format", "json", "commit-files", "octo/demo", "--branch", "main",
+                "--files", "docs/evidence.gif=sample.gif", "--message", "evidence"]
+    if producer:
+        expected += ["--expect-head", producer, "--skip-if-head-moved"]
+    assert json.loads(result.stdout) == expected + ["--allow-default-branch", "--write"]
 
 
 def test_scheduled_checkout_action_accepts_only_follow_mains_exact_commit_and_tree(tmp_path):
