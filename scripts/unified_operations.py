@@ -1065,15 +1065,17 @@ def _link(url, label):
 
 
 def _tag(ui, text):
+    from pswlib import parts as _psw_parts
     text = '—' if text is None else str(text)
-    return ui.badge(text, status='fail' if re.search('失敗|競合|ブロッカー|未解決', text) else 'changed' if re.search('不足|待ち|保留|未確認', text) else None)
+    return _psw_parts.badge(text, status='fail' if re.search('失敗|競合|ブロッカー|未解決', text) else 'changed' if re.search('不足|待ち|保留|未確認', text) else None)
 
 
 def _grid(ui, headers, rows, *, label='一覧', **table):
     """A wide table that scrolls sideways (cells are trusted HTML); ∅ when there is nothing to list."""
+    from pswlib import parts as _psw_parts
     if not rows:
         return '<p><small>∅ 該当なし</small></p>'
-    return ui.scroll_html(ui.table(headers, rows, trusted_html=True, **table), label=label, kind='table')
+    return _psw_parts.scroll_html(_psw_parts.table(headers, rows, trusted_html=True, **table), label=label, kind='table')
 
 
 def _plain(ui, headers, rows):
@@ -1082,13 +1084,15 @@ def _plain(ui, headers, rows):
 
 def _token(ui, state):
     """The records.js state token (todo, doing, pass, hold, block) of a 5-state label (調査中 … ブロッカー)."""
-    return {label: token for token, label in ui.STEP_STATUSES}.get(state, 'todo')
+    from pswlib import parts as _psw_parts
+    return {label: token for token, label in _psw_parts.STEP_STATUSES}.get(state, 'todo')
 
 
 def _editor(ui, key, slug, state, after):
     """📍 state and ➡️ next action, kept as drafts under key (the card's data-status follows the state)."""
-    return ('<div class="ui-shell-controls">' + ui.draft_select(ui.STEP_STATUSES, key=f'{key}:state', id=f'{slug}-state', label='📍', selected=_token(ui, state), status=True)
-            + ui.draft_input(key=f'{key}:next', id=f'{slug}-next', label='➡️', value=after or '') + '</div>')
+    from pswlib import parts as _psw_parts
+    return ('<div class="ui-shell-controls">' + _psw_parts.draft_select(_psw_parts.STEP_STATUSES, key=f'{key}:state', id=f'{slug}-state', label='📍', selected=_token(ui, state), status=True)
+            + _psw_parts.draft_input(key=f'{key}:next', id=f'{slug}-next', label='➡️', value=after or '') + '</div>')
 
 
 def _slug(text):
@@ -1097,23 +1101,25 @@ def _slug(text):
 
 def _toolbar(ui, target, prefix, *, repos=(), risks=(), past=None, states=True, records=None):
     """🔎 text, 📍 state, 🏷️ facets and the shown count for one list; ↓↑ JSON of its drafts when ``records`` names the file."""
-    parts = [ui.filter_input(target, id=f'{prefix}-q', label='🔎', count_id=f'{prefix}-n')]
+    from pswlib import parts as _psw_parts
+    parts = [_psw_parts.filter_input(target, id=f'{prefix}-q', label='🔎', count_id=f'{prefix}-n')]
     if states:
-        parts.append(ui.status_filter(target, id=f'{prefix}-st', label='📍'))
+        parts.append(_psw_parts.status_filter(target, id=f'{prefix}-st', label='📍'))
     if repos:
-        parts.append(ui.facet_filter(target, 'repo', repos, id=f'{prefix}-repo', label='📦', all_label='全リポジトリ'))
+        parts.append(_psw_parts.facet_filter(target, 'repo', repos, id=f'{prefix}-repo', label='📦', all_label='全リポジトリ'))
     if risks:
-        parts.append(ui.facet_filter(target, 'risk', risks, id=f'{prefix}-risk', label='⚠️', all_label='全リスク'))
+        parts.append(_psw_parts.facet_filter(target, 'risk', risks, id=f'{prefix}-risk', label='⚠️', all_label='全リスク'))
     if past:
-        parts.append(ui.facet_toggle(target, past[0], id=f'{prefix}-past', label=past[1], off=past[2]))
+        parts.append(_psw_parts.facet_toggle(target, past[0], id=f'{prefix}-past', label=past[1], off=past[2]))
     parts.append(f'<output id="{prefix}-n"></output>')
     if records:
-        parts.append(ui.records_io(filename=records))
+        parts.append(_psw_parts.records_io(filename=records))
     return '<div class="ui-shell-controls">' + ''.join(parts) + '</div>'
 
 
 def _facets(ui, **facets):
-    return ''.join(f' data-facet-{key}="{ui.facet_value([str(v) for v in values])}"' for key, values in facets.items())
+    from pswlib import parts as _psw_parts
+    return ''.join(f' data-facet-{key}="{_psw_parts.facet_value([str(v) for v in values])}"' for key, values in facets.items())
 
 
 def _state(r, s):
@@ -1135,11 +1141,12 @@ def prepare_queue(data):
 
 
 def _metrics(ui, data, verdicts):
+    from pswlib import forms as _psw_forms
     records = data['records']
     open_ = [r for r in records if verdicts[r['id']]['open']]
     prs = [r for r in open_ if r.get('kind') == 'pr']
     runs = (data.get('main_workflows') or {}).get('runs') or []
-    return ui.stat_tiles((
+    return _psw_forms.stat_tiles((
         ('🔁 今回再取得', f"{sum(1 for c in data['counts'] if c.get('fresh'))} / {len(data['counts'])}"), ('🔀 open PR', len(prs)),
         ('❌ PR CI失敗', sum(1 for r in prs if 'CI失敗' in verdicts[r['id']]['flags'])),
         ('🚨 main / bot失敗', sum(1 for r in runs if r.get('current_main') and r.get('conclusion') in ('failure', 'timed_out', 'action_required'))),
@@ -1235,6 +1242,7 @@ def _record_detail(ui, data, r, s):
 
 
 def _queue_view(ui, data, verdicts):
+    from pswlib import parts as _psw_parts
     by_id = {r['id']: r for r in data['records']}
     records = [by_id[row['id']] for row in data['queue']]
     cards = []
@@ -1264,7 +1272,7 @@ def _queue_view(ui, data, verdicts):
              '<p><a href="#records">📝 差分・週次</a></p></article>' if c.get('available') else '<p><small>🆚 前回公開の比較元なし</small></p>')
     repos = sorted({r['repository'] for r in data['records']}, key=str.lower)
     return (_metrics(ui, data, verdicts) + _main_failures(ui, data) + '<h2>🔀 PR / Issue</h2>' + head
-            + ui.records_board(_toolbar(ui, 'queue-list', 'queue', repos=repos, risks=('CI失敗', '競合', '未解決レビュー', '証跡不足', '承認待ち', '未クローズPR'),
+            + _psw_parts.records_board(_toolbar(ui, 'queue-list', 'queue', repos=repos, risks=('CI失敗', '競合', '未解決レビュー', '証跡不足', '承認待ち', '未クローズPR'),
                                         past=('now', '🕰️ 過去も', 'now'), records='queue-records.json')
                                + '<div id="queue-list" class="ui-grid">' + ''.join(cards) + '</div>', id='queue-board'))
 
@@ -1345,6 +1353,7 @@ def _integrations(ui, rows):
 
 
 def _overview_view(ui, data, verdicts):
+    from pswlib import parts as _psw_parts
     o = repo_overview(data['counts'], (data.get('main_workflows') or {}).get('runs') or [])
     total = o['totals']['repositories']
 
@@ -1359,8 +1368,8 @@ def _overview_view(ui, data, verdicts):
              _e(_when(r['checked']))) for r in o['rows']]
     return (_metrics(ui, data, verdicts)
             + f"<p>📦 {total} · 🔀 open PR {_e(count(o['totals']['pull_requests']))}（{coverage('pull_requests')}） · 📝 純Issue {_e(count(o['totals']['issues']))}（{coverage('issues')}）</p>"
-            + (ui.notice(f'⚠️ main CI失敗 {len(failed)}', tone='warn') + '<p>' + ' / '.join(_link(r['main_ci']['url'], f"{r['repository']} · {r['main_ci']['name']}") for r in failed) + '</p>' if failed else '')
-            + ui.records_board(_toolbar(ui, 'overview-list', 'overview', states=False)
+            + (_psw_parts.notice(f'⚠️ main CI失敗 {len(failed)}', tone='warn') + '<p>' + ' / '.join(_link(r['main_ci']['url'], f"{r['repository']} · {r['main_ci']['name']}") for r in failed) + '</p>' if failed else '')
+            + _psw_parts.records_board(_toolbar(ui, 'overview-list', 'overview', states=False)
                                + _grid(ui, ('リポジトリ', '🔀 PR', '📝 Issue', '🔁 main CI', '🕒'), rows, label='リポジトリ', id='overview-list'), id='overview-board')
             + _integrations(ui, data.get('integrations') or []))
 
@@ -1462,6 +1471,7 @@ def _focus_facts(item):
 
 
 def _convergence(ui, data):
+    from pswlib import parts as _psw_parts
     snap = data.get('aoi_integration')
     registry, items = data.get('transfer_registry') or {'status': '未取得'}, (snap or {}).get('transfers') or []
     html = f"<h2>🧲 Flutter吸収台帳</h2><p>{_tag(ui, 'OTL台帳 ' + str(registry.get('status')))} <code>{_e(registry.get('source_sha') or '観測main SHA未取得')}</code></p>"
@@ -1482,7 +1492,7 @@ def _convergence(ui, data):
                          + ''.join('<div>' + _link(blob + p, p) + '</div>' for p in source.get('paths') or []) + '</details>',
                          f"{_e(target.get('repository') or '未確定')} <code>{_e(target.get('sha') or '検証SHA未確定')}</code><br>{_e(', '.join(target.get('paths') or []) or '移管先ファイル未確定')}"
                          f"<br><small>{_e(target.get('basis') or '移管先の根拠未確定')}</small>",
-                         _tag(ui, r.get('state') if r.get('state') in [label for _, label in ui.STEP_STATUSES] else '調査中') + f"<p>{_e(r.get('notes'))}</p>",
+                         _tag(ui, r.get('state') if r.get('state') in [label for _, label in _psw_parts.STEP_STATUSES] else '調査中') + f"<p>{_e(r.get('notes'))}</p>",
                          ''.join(f"<div>{_e(c.get('id'))}: {_e(c.get('description'))}</div>" for c in r.get('acceptance') or [])
                          + f"<p>{_link(receipt.get('evidence_url'), 'Actions受入証跡' if receipt.get('evidence_url') else '受入証跡未登録')}</p>"))
         html += _grid(ui, ('機能', '移管元', '移管先', '状態', '受入条件'), rows, label='吸収台帳')
@@ -1531,6 +1541,7 @@ def _convergence(ui, data):
 
 
 def _ontology(ui, data):
+    from pswlib import parts as _psw_parts
     snap = data.get('aoi_integration')
     if not snap:
         return '<h2>🧠 オントロジー設計</h2><p>この観測JSONにはOnTautoLogy連携情報がありません。次回Pagesビルドで生成します。</p>'
@@ -1551,12 +1562,13 @@ def _ontology(ui, data):
             + _plain(ui, ('エンティティ', '既存監査との対応'), entities) + _plain(ui, ('関係名', '意味'), relations) + _plain(ui, ('構成', '境界・採用条件'), stack)
             + '<p>OnTautoLogyのintegration-audit/3を使用。取得済みrun自身のSHA/attemptを保持し、未取得SHAをPR headで補完しない。'
               '固定SHA・生成物バイト・required checks・main包含の未確認はgapsへ保持。</p>'
-            + ui.code_block('python -S tautolib/gh_audit.py audit ontautology-snapshot.json -o graph.json\npython -S tautolib/gh_audit.py plan graph.json\n'
+            + _psw_parts.code_block('python -S tautolib/gh_audit.py audit ontautology-snapshot.json -o graph.json\npython -S tautolib/gh_audit.py plan graph.json\n'
                             '# UTF-8 JSONを標準入力へ渡す\npython -S tautolib/gh_audit.py audit - < ontautology-snapshot.json')
             + '<p><small>終了コード：0＝回答、1＝入力エラー、2＝回答あり・要確認。GraphQL／Rustの性能比較は未実測。</small></p></details>')
 
 
 def _audit_view(ui, data):
+    from pswlib import parts as _psw_parts
     counts = data['counts']
     rows = []
     for c in counts:
@@ -1568,14 +1580,14 @@ def _audit_view(ui, data):
     plan = data['plan']
     pins = data['pins']
     html = ('<h2>🧮 Issue / PRの分離</h2><p><small>ℹ️ 合算 = Issue + PR。純IssueはPRを除外。</small></p>'
-            + ui.records_board(_toolbar(ui, 'counts-list', 'counts', states=False)
+            + _psw_parts.records_board(_toolbar(ui, 'counts-list', 'counts', states=False)
                                + _grid(ui, ('リポジトリ', 'open_issues_count', 'GET /issues', '純Issue', 'open PR', '整合', '🕒'), rows, label='件数', id='counts-list'), id='counts-board')
-            + '<h2 id="dependencies">🔗 依存順序</h2>' + ui.notice('⚠️ 順序案。承認・CIは別確認。更新後に再計算。', tone='warn')
+            + '<h2 id="dependencies">🔗 依存順序</h2>' + _psw_parts.notice('⚠️ 順序案。承認・CIは別確認。更新後に再計算。', tone='warn')
             + _plain(ui, ('順序', '対象', '前提'), [(i + 1, n, ', '.join(plan['edges'].get(n) or []) or '登録された前提なし') for i, n in enumerate(plan['order'])])
             + (f"<p>{_tag(ui, '循環')} {_e(' → '.join(plan['cycle']))}</p>" if plan['cycle'] else '')
             + (f"<p>{_tag(ui, 'ブロッカー')} {_e(', '.join(plan['blocked']))}</p>" if plan.get('blocked') else '')
             + '<h2>📌 固定SHA / vendor参照</h2><p><small>ビルド時の固定SHA。mainとの差は互換性の判定とは別。採用前にhash・CIを確認。</small></p>'
-            + ui.records_board(_toolbar(ui, 'pins-list', 'pins', states=False, repos=sorted({p['repository'] for p in pins}, key=str.lower))
+            + _psw_parts.records_board(_toolbar(ui, 'pins-list', 'pins', states=False, repos=sorted({p['repository'] for p in pins}, key=str.lower))
                                + _grid(ui, ('利用側 / 配置先', '供給元', '固定SHA', '比較main', '判定'),
                                        [(f"{_e(p.get('repository'))}<br>{_e(p.get('destination'))}", _e(p.get('source_repository')), f"<code>{_e(p.get('commit'))}</code>",
                                          f"<code>{_e(p.get('main_sha'))}</code>", f"{_e(p.get('freshness'))}<br>{_e(p.get('compatibility'))}") for p in pins],
@@ -1590,28 +1602,30 @@ def _audit_view(ui, data):
 
 
 def _ops_view(ui, data):
+    from pswlib import parts as _psw_parts, shared as _psw_shared, sources as _psw_sources
     operations = data['operations']
     cards = []
     for i, r in enumerate(operations):
         slug = f'op-{i + 1}'
         details = (f"<p>現行：{_e(r.get('current'))}<br>目標：{_e(r.get('target'))}<br>不足：{_e(r.get('gap'))}<br>移管：{_e(r.get('transfer'))}</p>"
-                   + (f"<h4>🧰 導入・更新・削除・確認</h4>{ui.code_block(r['maintenance'])}" if r.get('maintenance') else '')
+                   + (f"<h4>🧰 導入・更新・削除・確認</h4>{_psw_parts.code_block(r['maintenance'])}" if r.get('maintenance') else '')
                    + (f"<p>{_link(r['guide_url'], '📘 詳細ガイド・検証先')}</p>" if r.get('guide_url') else '')
                    + '<p>' + _link(f"https://github.com/myon-bioinformatics/{r.get('repo')}/blob/{r.get('source_sha')}/README.md", '📖 README')
                    + f" <code>{_e(r.get('source_sha'))}</code> 🕒 {_e(_when(r.get('checked_at')))}</p>")
         cards.append(f'<article class="ui-card" id="{slug}" data-ui-item data-status="{_token(ui, r.get("state"))}"' + _facets(ui, repo=[r['repo']]) + '>'
                      f"<p><small>{i + 1}. {_e(r.get('repo'))} / {_e(r.get('execution'))}</small></p><h3>{_e(r.get('title'))}</h3>"
                      '<dl class="ui-facts">' + ''.join(f'<dt>{k}</dt><dd>{_e(r.get(f))}</dd>' for k, f in (('📥', 'input'), ('📤', 'output'), ('🧩', 'dep'), ('🩹', 'failure'))) + '</dl>'
-                     + ui.code_block(r.get('command') or '') + (f"<p><small>{_e(r['note'])}</small></p>" if r.get('note') else '')
+                     + _psw_parts.code_block(r.get('command') or '') + (f"<p><small>{_e(r['note'])}</small></p>" if r.get('note') else '')
                      + f'<details><summary>🧭 責務・検証・移管</summary>{details}</details>' + _editor(ui, r['id'], slug, r.get('state'), r.get('next')) + '</article>')
-    flow = ui.scroll_html(''.join(f'<a class="ui-tag" href="#op-{i + 1}">{i + 1}. {_e(r.get("repo"))}</a> ' for i, r in enumerate(operations)), label='手順', kind='row')
+    flow = _psw_parts.scroll_html(''.join(f'<a class="ui-tag" href="#op-{i + 1}">{i + 1}. {_e(r.get("repo"))}</a> ' for i, r in enumerate(operations)), label='手順', kind='row')
     return (flow + '<p><small>プロジェクト別の実行例。実行範囲は各カードを確認。自動連結は未検証。</small></p>'
-            + ui.records_board(_toolbar(ui, 'ops-list', 'ops', repos=sorted({r['repo'] for r in operations}, key=str.lower), records='ops-records.json')
+            + _psw_parts.records_board(_toolbar(ui, 'ops-list', 'ops', repos=sorted({r['repo'] for r in operations}, key=str.lower), records='ops-records.json')
                                + '<div id="ops-list" class="ui-grid">' + ''.join(cards) + '</div>', id='ops-board')
-            + ui.module_script(ui.EMBEDDED_UI_JS + '\nbindCopy(document.getElementById("ops-board"));'))
+            + _psw_shared.module_script(_psw_sources.EMBEDDED_UI_JS + '\nbindCopy(document.getElementById("ops-board"));'))
 
 
 def _research_view(ui, data):
+    from pswlib import parts as _psw_parts
     a = data.get('research')
     if not a:
         return '<p>研究監査データ未取得。保存済みJSONの時刻を確認してください。</p>'
@@ -1620,10 +1634,10 @@ def _research_view(ui, data):
     current = next((r.get('main_sha') for r in data['records'] if r['repository'] == 'Aoi'), None)
     issue30 = ('<a href="#rec-Aoi-i30">共通台帳 Issue #30</a>' if any(r['id'] == 'Aoi#i30' for r in data['records'])
                else _link(source_url('issue30'), '共通台帳 Issue #30'))
-    html = (ui.notice(f"⚠ 研究監査後にAoi mainが変わっています。研究監査main {a.get('main_sha')} / ビルドmain {current}。ケース専用再検証が必要です。", tone='warn')
+    html = (_psw_parts.notice(f"⚠ 研究監査後にAoi mainが変わっています。研究監査main {a.get('main_sha')} / ビルドmain {current}。ケース専用再検証が必要です。", tone='warn')
             if current and current != a.get('main_sha') else '')
     html += (f"<article class=\"ui-card\"><h2>🧬 研究登録・未解釈入力</h2><p>ケースごとに判定・根拠・導入・検証を分けて追跡。共通のPR・Issue・CI証跡は1件に集約。</p>"
-             f"<p>{ui.badge('登録監査 6件・未完了', status='changed')} {ui.badge('Q5 現main再検証待ち', status='changed')} {ui.badge('外部変更 0件')}</p>"
+             f"<p>{_psw_parts.badge('登録監査 6件・未完了', status='changed')} {_psw_parts.badge('Q5 現main再検証待ち', status='changed')} {_psw_parts.badge('外部変更 0件')}</p>"
              f"<p><small>研究監査 🕒 {_e(_when(a.get('observed_at')))} · 親子監査 🕒 {_e(_when(data.get('built_at')))}。研究ケースの再実行は含まない。</small></p></article>"
              '<article class="ui-card"><h2>⚠ #42：当時と現在を区別</h2><p><b>2026-10-16の検証記録：</b>実装・同一head検証済み。Draft・未マージ・main未導入。</p>'
              '<p><b>保存済み監査時点のGitHub確認：</b>#42はclosed / Draft / 未マージ。後継#46は10月17日にマージ済み。#42のheadは現在のmainの祖先で、原文/span保持コードも存在します。「main未導入」を現在の状態としては扱いません。</p>'
@@ -1653,7 +1667,7 @@ def _research_view(ui, data):
                      + f"<p>🔗 {' / '.join(_link(s.get('url'), s.get('title')) for s in related)}</p><h4>🕰️ 時系列（前回から変わった欄に印）</h4>"
                      + _grid(ui, ('状態', '日時・要約', '範囲', 'head / main'), timeline, label='時系列') + '</details></article>')
     html += ('<h2>🔎 未完了・証跡不足から確認</h2>'
-             + ui.records_board(_toolbar(ui, 'research-list', 'research', past=('open', '✅ 完了も', 'open'))
+             + _psw_parts.records_board(_toolbar(ui, 'research-list', 'research', past=('open', '✅ 完了も', 'open'))
                                 + '<p><a href="research-audit.json" download>⬇️ 研究監査JSON</a></p><div id="research-list" class="ui-grid">' + ''.join(cards) + '</div>', id='research-board'))
     html += ('<h2>🧾 共通証跡 / 同一head・main</h2><p><small>各ケースから参照する共通記録。CI成功だけで登録監査や研究の独立確認を完了にしない。</small></p>'
              + _grid(ui, ('証跡', '対象SHA / 範囲', '結果・限界'), [(_link(s.get('url'), s.get('title')), f"<code>{_e(s.get('sha') or '番号で関連付け / SHAなし')}</code>", _e(s.get('result')))
@@ -1721,6 +1735,7 @@ def _artifacts_view(ui, data):
 
 
 def _tasks_view(ui, data):
+    from pswlib import forms as _psw_forms
     d = data.get('development_tasks')
     if not d or d.get('schema') != 'development-tasks/1':
         return '<p>公開用スナップショット未取得。ChatGPTタスクのライブ状態ではありません。</p>'
@@ -1735,7 +1750,7 @@ def _tasks_view(ui, data):
         progress = ('GitHub観測：マージ済み' if live.get('merged') else 'GitHub観測：open' if live.get('github_state') == 'open' else 'GitHub観測：' + str(live.get('github_state') or '不明')) if live else '今回のPR観測なし'
         prs.append((_link(p.get('url'), f"{p.get('repository')} #{p.get('number')}"), _tag(ui, p.get('state')), f"<code>{_e(p.get('expected_sha') or '—')}</code>", _e(p.get('next')), _e(progress)))
     return (f"<p><small>公開GitHub開発関連のみ。{_e(d.get('captured_at'))} 時点の手動記録（ChatGPTの自動化API・GitHubの現在状態と同期しない）。作業状態とPRのCI結論は別。</small></p>"
-            + ui.stat_tiles((('🗂️ 登録済み（記録時点）', f'{used} / {limit}'), ('🪑 空き枠（記録時点）', free)))
+            + _psw_forms.stat_tiles((('🗂️ 登録済み（記録時点）', f'{used} / {limit}'), ('🪑 空き枠（記録時点）', free)))
             + '<h3>🧺 集約済みタスク</h3>' + _grid(ui, ('タスク / 頻度', '状態', '対象', '集約元（停止済み）'), tasks, label='タスク')
             + '<h3>👀 PR監視・公開後検証</h3>' + _grid(ui, ('対象', '作業状態', '承認対象SHA', '残る確認', 'PR取得状況'), prs, label='PR監視')
             + '<p><small>更新は 📜 site/ui/development-tasks.toon を編集し、次回のPagesビルドで反映。非公開のタスクID・指示本文・認証情報は収録しない。</small></p>')
@@ -1764,6 +1779,7 @@ def site_chrome(ui, page, path='index.html'):
 def dashboard_page(ui, data, *, verdicts, theme='green', head=''):
     """🛰️ index.html: the views (queue first) around one 🏠 list, drawn from ``data`` (view_data's dictionary); ``head`` joins the
     document's head (the site's favicon links)."""
+    from pswlib import components as _psw_components, parts as _psw_parts, shared as _psw_shared, sources as _psw_sources
     from pswlib.page import render_document
 
     if data.get('schema') != 'integrated-operations/1':
@@ -1778,15 +1794,15 @@ def dashboard_page(ui, data, *, verdicts, theme='green', head=''):
              ('artifacts', '📦 公開Artifact', '検査報告・リンク検証', lambda: _artifacts_view(ui, data)),
              ('tasks', '🗂️ 開発タスク', '集約・監視（手動記録）', lambda: _tasks_view(ui, data)))
     documents = [{'source': f'index.html#{name}', 'title': title, 'about': about,
-                  'document': render_document(trusted_html='<main class="ui-page">' + ui.page_heading(title, lead=about, level=2) + draw() + '</main>', title=title)}
+                  'document': render_document(trusted_html='<main class="ui-page">' + _psw_parts.page_heading(title, lead=about, level=2) + draw() + '</main>', title=title)}
                  for name, title, about, draw in views]
     title = '🛰️ 継続監査'                       # 🏷️ the tab reads the same as the h1 (🏠 sets document.title from it)
-    parts = ui.component_parts('views', documents, at='index.html', home={'title': title, 'about': data.get('coverage') or ''})
-    heading = ui.page_heading(title, eyebrow='myon-bioinformatics', stamp={'label': '🕒', 'value': _when(data.get('built_at'))})
+    parts = _psw_components.component_parts('views', documents, at='index.html', home={'title': title, 'about': data.get('coverage') or ''})
+    heading = _psw_parts.page_heading(title, eyebrow='myon-bioinformatics', stamp={'label': '🕒', 'value': _when(data.get('built_at'))})
     body = ('<div class="ui-page">' + heading + '</div>' + parts['html'] + '<div class="ui-page"><p><a href="audit.md" download>💾 Markdown＋TOON</a></p>'
             + f"<small>🔒 外部変更なし · {_e(data.get('coverage'))}</small></div>"   # 🦶 one <footer>: PSWB's 🚪 foot (#687)
-            '<script type="module" src="pswb-records.js"></script>' + ui.module_script(parts['js']) + '<script type="module" src="pswb-scroll.js"></script>')
-    page = render_document(trusted_html=body, title=title, theme=theme, css=ui.bundled_css() + parts['css']).replace('</title>', '</title>' + head, 1)
+            '<script type="module" src="pswb-records.js"></script>' + _psw_shared.module_script(parts['js']) + '<script type="module" src="pswb-scroll.js"></script>')
+    page = render_document(trusted_html=body, title=title, theme=theme, css=_psw_sources.bundled_css() + parts['css']).replace('</title>', '</title>' + head, 1)
     return site_chrome(ui, page)                # 🧰 the views' names are ☰'s and 🏠's list; the site's other pages are the header's and 🚪's
 
 

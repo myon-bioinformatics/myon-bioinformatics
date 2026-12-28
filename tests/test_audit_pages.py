@@ -147,6 +147,7 @@ class PublicationTests(unittest.TestCase):
             self.assertEqual((out/'index.html').read_text(),'old')
 
     def test_success_builds_relocatable_ui_report_data_and_history(self):
+        from pswlib import sources as _psw_sources
         with tempfile.TemporaryDirectory() as tmp:
             out=Path(tmp)/'dist'
             manifest=Path(tmp)/'pages-links.json'
@@ -231,7 +232,7 @@ class PublicationTests(unittest.TestCase):
             self.assertNotIn('src="/',html)
             ui = ci._load_pysaiyanweboo()
             for name in ('scroll.js', 'records.js'):
-                self.assertEqual((out/('pswb-' + name)).read_text(), ui.js_source(name))
+                self.assertEqual((out/('pswb-' + name)).read_text(), _psw_sources.js_source(name))
             self.assertEqual(data['schema'], 'integrated-operations/1')
             for retired in ('integration-audit.md', 'unified-data.json'):
                 self.assertFalse((out/retired).exists(), retired)

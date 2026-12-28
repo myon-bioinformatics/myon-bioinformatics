@@ -262,13 +262,14 @@ def publish_markdown(stage, source, ui, page, *, title, contents='目次', table
     """📝 One Markdown＋TOON manuscript (``source``) as the PSWB document ``stage/page`` beside its 📝 original, with its
     contents and every Markdown table and code block in its own sideways scroll box. ``beside`` (files next to the manuscript, such as the CLIs
     the page describes) are copied next to the page; ``bundle`` also zips them with the manuscript as 📦 an offline ZIP."""
+    from pswlib import parts as _psw_parts, sources as _psw_sources, theme as _psw_theme
     from pswlib.page import render_document
 
     markdown = ci.load_vendor_module("markdown")
     manuscript = source.read_text(encoding='utf-8')
     content = re.sub(                                        # ↔️ a wide table or code line scrolls in its own box, never the phone's page
         r'<(table|pre)>.*?</\1>',
-        lambda match: ui.scroll_html(match[0], label=table_label if match[1] == 'table' else 'コード',
+        lambda match: _psw_parts.scroll_html(match[0], label=table_label if match[1] == 'table' else 'コード',
                                      kind='table' if match[1] == 'table' else 'row'),
         rich_markdown(manuscript, heading_ids=True), flags=re.DOTALL,
     )
@@ -279,7 +280,7 @@ def publish_markdown(stage, source, ui, page, *, title, contents='目次', table
         nav += f'<nav aria-label="{contents}">{markdown.markdown_to_html(toc)}</nav>'
     root = '../' * page.count('/')
     document = render_document(trusted_html=f'<main class="ui-page ui-elements">{nav}{content}</main><script type="module" src="{root}pswb-scroll.js"></script>',
-                                  title=title, theme=THEME, css=ui.core_css(THEME) + ui.css_source('scroll.css') + css)
+                                  title=title, theme=THEME, css=_psw_theme.core_css(THEME) + _psw_sources.css_source('scroll.css') + css)
     target = Path(stage) / page
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(document.replace('</title>', '</title>' + favicon_link_tags(root), 1), encoding='utf-8')
@@ -592,6 +593,7 @@ def build(out, *, repos=None, previous=None, previous_history=None, source_root=
 
 def _build(out, *, repos, previous, previous_history, source_root, fleet,
            observe_details, pages_links_manifest, timings, map_repositories):
+    from pswlib import sources as _psw_sources
     out = Path(out)
     with timings.phase('previous'):
         before = previous_json(previous)
@@ -732,7 +734,7 @@ def _build(out, *, repos, previous, previous_history, source_root, fleet,
                 if (stage / name).exists():
                     (stage / name).write_text(site_chrome(ui, (stage / name).read_text(encoding='utf-8'), name), encoding='utf-8')
             for name in ('scroll.js', 'records.js'):
-                (stage / ('pswb-' + name)).write_text(ui.js_source(name), encoding='utf-8')
+                (stage / ('pswb-' + name)).write_text(_psw_sources.js_source(name), encoding='utf-8')
             (stage / 'history.json').write_text(json.dumps(history, ensure_ascii=False) + '\n', encoding='utf-8')
             if fleet_graph is not None:  # the whole graph as JSON-LD for agents and other tools
                 (stage / 'fleet.jsonld').write_text(json.dumps(fleet_graph, ensure_ascii=False) + '\n', encoding='utf-8')

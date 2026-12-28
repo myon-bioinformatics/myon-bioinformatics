@@ -882,7 +882,8 @@ def _load_pysaiyanweboo():
 def _wide_table(ui, headers, rows, *, caption, **table):
     """↔️ A ``ui.table`` in its own sideways scroll box (PSWB ``scroll_html``), named by its caption, so a wide report
     never widens a phone's page."""
-    return ui.scroll_html(ui.table(headers, rows, caption=caption, **table), label=caption, kind="table")
+    from pswlib import parts as _psw_parts
+    return _psw_parts.scroll_html(_psw_parts.table(headers, rows, caption=caption, **table), label=caption, kind="table")
 
 
 def _link(ui, text, url):
@@ -890,18 +891,19 @@ def _link(ui, text, url):
 
 
 def _record_row(ui, r, index):
-    ci = ui.badge(STATE_LABEL.get(r["ci"], r["ci"]))
+    from pswlib import parts as _psw_parts
+    ci = _psw_parts.badge(STATE_LABEL.get(r["ci"], r["ci"]))
     flags = []
     if r.get("conflict"):
-        flags.append(ui.badge("競合"))
+        flags.append(_psw_parts.badge("競合"))
     for dep in r.get("depends_on", []):
-        flags.append(ui.badge("先行 " + dep))
+        flags.append(_psw_parts.badge("先行 " + dep))
     if r.get("draft"):
-        flags.append(ui.badge("draft"))
+        flags.append(_psw_parts.badge("draft"))
     branch = f'{r.get("head_ref", "")} → {r.get("base_ref", "")}' if r["kind"] == "pr" else ", ".join(r.get("labels", []))
     return (_link(ui, f'{r["repository"]} #{r["number"]}', r["url"]), escape(r["title"]), escape(branch), ci, " ".join(flags),
-            ui.draft_select(RECORD_STATES, key=r["id"] + ":state", id=f"state-{index}", label="状態", selected=r["state"] if r["state"] in dict(RECORD_STATES) else ""),
-            ui.draft_textarea(key=r["id"] + ":notes", id=f"notes-{index}", label="メモ", value=r["notes"], rows=2))
+            _psw_parts.draft_select(RECORD_STATES, key=r["id"] + ":state", id=f"state-{index}", label="状態", selected=r["state"] if r["state"] in dict(RECORD_STATES) else ""),
+            _psw_parts.draft_textarea(key=r["id"] + ":notes", id=f"notes-{index}", label="メモ", value=r["notes"], rows=2))
 
 
 def render_dependency_report(snapshot):
@@ -925,6 +927,7 @@ def render_dependency_report(snapshot):
 def render_audit_html(snapshot, *, asset_base=".", title="Repository audit — myon-bioinformatics"):
     """Read-only dashboard from a snapshot: queue / compare / weekly / done views built with web_ui helpers."""
     # Rendering is optional; vendor/CI CLI paths remain stdlib-only.
+    from pswlib import bundles as _psw_bundles, forms as _psw_forms, parts as _psw_parts, sources as _psw_sources
     try:
         from pswlib.page import render_document
         from pswlib.views import view_tabs
@@ -945,7 +948,7 @@ def render_audit_html(snapshot, *, asset_base=".", title="Repository audit — m
     fleet = snapshot.get("fleet")
     views = (("queue", "◫ 作業キュー"), ("compare", "⇄ 依存・競合"), ("weekly", "▦ 週次差分"), ("rules", "⚖ 規約ずれ"),
              *((("fleet", "🔗 依存・更新"),) if fleet else ()), ("done", "✓ 完了"))
-    tiles = ui.stat_tiles((("リポジトリ", summary["repositories"]), ("オープンPR", summary["pull_requests"]), ("Issue", summary["issues"]),
+    tiles = _psw_forms.stat_tiles((("リポジトリ", summary["repositories"]), ("オープンPR", summary["pull_requests"]), ("Issue", summary["issues"]),
                            ("CI失敗", summary["ci_failed"], "最新 head の check-runs"), ("競合", summary["conflicts"], "mergeable=false"),
                            ("積み上げPR", summary["stacked"], "base が他 PR の head"), ("規約ずれ", summary.get("conventions", 0), "名前の規約との差"),
                            ("完了記録", summary["done"])))
@@ -955,8 +958,8 @@ def render_audit_html(snapshot, *, asset_base=".", title="Repository audit — m
             f'{escape(snapshot["owner"])}</p>{view_tabs(views)}</header>'
             f'<p class="ui-muted">{escape(notice)}</p>{tiles}'
             + (f'<details class="ui-panel"><summary>取得できなかったリポジトリ</summary><ul>{errors}</ul></details>' if errors else ""))
-    bar = (f'<div class="ui-records-bar">{ui.filter_input("table-queue", id="filter-queue", label="絞り込み", count_id="count-queue")}'
-           f'<span id="count-queue" class="ui-muted"></span>{ui.records_io(filename="records.json")}</div>')
+    bar = (f'<div class="ui-records-bar">{_psw_parts.filter_input("table-queue", id="filter-queue", label="絞り込み", count_id="count-queue")}'
+           f'<span id="count-queue" class="ui-muted"></span>{_psw_parts.records_io(filename="records.json")}</div>')
     queue = f'<section id="queue" data-ui-view="queue">{bar}{table("queue", lambda r: r["state"] != "done", "未完了の PR / Issue")}</section>'
     compare = (f'<section id="compare" data-ui-view="compare" hidden><p class="ui-muted">base が他のオープン PR の head と一致するものを依存候補、GitHub の mergeable=false を競合として表示します。</p>'
                f'{render_dependency_report(snapshot)}{table("compare", lambda r: r["kind"] == "pr" and (r.get("depends_on") or r.get("conflict")), "依存・競合のある PR")}</section>')
@@ -968,9 +971,9 @@ def render_audit_html(snapshot, *, asset_base=".", title="Repository audit — m
              + _wide_table(ui, ("リポジトリ", "規約", "対象", "現状", "期待"), [(f["repository"], f["rule"], f["path"], str(f["found"]), f["expected"]) for f in findings],
                              id="table-rules", caption=f"規約ずれ（{len(findings)}件）") + "</section>")
     done = f'<section id="done" data-ui-view="done" hidden>{table("done", lambda r: r["state"] == "done", "完了記録")}</section>'
-    body = ui.records_board(head + queue + compare + weekly + rules + render_fleet_section(ui, fleet) + done, id="audit")
-    return render_document(trusted_html=f'<main class="ui-page">{body}</main>', title=title, css=ui.bundled_css(),
-                              scripts=ui.shared_scripts(asset_base, names=("views.js", "records.js")))
+    body = _psw_parts.records_board(head + queue + compare + weekly + rules + render_fleet_section(ui, fleet) + done, id="audit")
+    return render_document(trusted_html=f'<main class="ui-page">{body}</main>', title=title, css=_psw_sources.bundled_css(),
+                              scripts=_psw_bundles.shared_scripts(asset_base, names=("views.js", "records.js")))
 
 
 FLEET_LABEL = {"success": "✅ 成功", "failure": "❌ 失敗", "updated": "🔄 内容相違（更新候補）", "skipped": "⏭️ スキップ",
@@ -1017,6 +1020,7 @@ def _fleet_evidence_rows(coverage):
 
 def render_fleet_section(ui, fleet):
     """The vendor_fleet_plan report embedded in the snapshot: same rows as its CLI, JSON and Markdown."""
+    from pswlib import forms as _psw_forms
     if not fleet:
         return ""
     if fleet.get("status") == "unavailable":
@@ -1024,7 +1028,7 @@ def render_fleet_section(ui, fleet):
                 f'（{escape(str(fleet.get("error", "")))}）。前回までの結果を現在の結果として表示しません。</p></section>')
     counts, targets, graph, plan = fleet["counts"], fleet["targets"]["counts"], fleet["graph"], fleet["plan"]
     code = sum(m["kind"] == "code" for m in graph.get("mutual", []))
-    tiles = ui.stat_tiles((("🎯 対象", targets["target"]), ("🚫 除外", targets["excluded"]), ("❔ 情報不足", targets["insufficient"]),
+    tiles = _psw_forms.stat_tiles((("🎯 対象", targets["target"]), ("🚫 除外", targets["excluded"]), ("❔ 情報不足", targets["insufficient"]),
                            ("🔗 依存", sum(graph["kinds"].values()), "ファイル単位の辺"), ("🔁 相互参照", code, "コード同士（情報）"),
                            ("⭕ 循環", len(graph["cycles"]), "実行順で解けない"), ("🌊 手順", len(plan["steps"]), f"{len(plan['waves'])} 段"),
                            *((FLEET_LABEL[k], counts[k]) for k in ("failure", "updated", "blocked", "unavailable"))))
@@ -1073,6 +1077,7 @@ def render_fleet_section(ui, fleet):
 
 def write_audit_site(snapshot, directory):
     """Write data.json, index.html and the browser modules under directory; returns the written paths."""
+    from pswlib import sources as _psw_sources
     out = Path(directory)
     out.mkdir(parents=True, exist_ok=True)
     (out / "data.json").write_text(json.dumps(snapshot, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
@@ -1080,7 +1085,7 @@ def write_audit_site(snapshot, directory):
     ui = _load_pysaiyanweboo()
     (out / "js").mkdir(exist_ok=True)
     for name in ("views.js", "records.js"):
-        (out / "js" / name).write_text(ui.js_source(name), encoding="utf-8", newline="\n")
+        (out / "js" / name).write_text(_psw_sources.js_source(name), encoding="utf-8", newline="\n")
     return ["data.json", "index.html", "js/views.js", "js/records.js"]
 
 def _detail(exc):
