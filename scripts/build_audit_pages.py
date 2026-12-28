@@ -601,6 +601,10 @@ def _build(out, *, repos, previous, previous_history, source_root, fleet,
     with timings.phase('inventory'):
         names = public_repositories(repos)
     with timings.phase('audit'):
+        # The cached, fixed convention document is shared by all observation
+        # workers. Resolve its first read once on the caller before the pool
+        # can see an initializing TOON codec.
+        ci.fleet_conventions()
         snapshot = ci.audit(names, records_path=source_root / 'site/records.jsonl', previous=before, strict=True,
                             dependency_path=source_root / 'site/dependencies.toon', timings=timings,
                             map_repositories=map_repositories)

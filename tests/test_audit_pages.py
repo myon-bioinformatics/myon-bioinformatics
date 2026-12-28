@@ -836,13 +836,20 @@ class BuildTimingsTests(unittest.TestCase):
         try:
             with tempfile.TemporaryDirectory() as tmp, \
                     patch.object(build, 'public_repositories', return_value=names), \
-                    patch.object(ci, 'audit', return_value=audited) as audit, \
+                    patch.object(ci, 'fleet_conventions', wraps=ci.fleet_conventions) as conventions, \
+                    patch.object(ci, 'audit') as audit, \
                     patch.object(ci.ghi, 'request', side_effect=OSError('offline')), \
                     patch.object(ci, 'integration_status', side_effect=status), \
                     patch.object(operations, 'collect_repository_counts', wraps=operations.collect_repository_counts) as counts, \
                     patch.object(operations, 'collect_main_runs', wraps=operations.collect_main_runs) as runs, \
                     patch.object(build, 'pswb_migration', wraps=build.pswb_migration) as migration, \
                     patch.object(build, 'write_github_evidence', wraps=build.write_github_evidence) as evidence:
+                def audited_after_conventions(*args, **kwargs):
+                    # The fixed TOON definition is read before worker submission,
+                    # not by competing first callers of functools.cache.
+                    conventions.assert_called_once_with()
+                    return audited
+                audit.side_effect = audited_after_conventions
                 made = build.build(Path(tmp) / 'dist', timings=timings)
             mapper = audit.call_args.kwargs['map_repositories']
             self.assertIs(counts.call_args.kwargs['map_repositories'], mapper)
