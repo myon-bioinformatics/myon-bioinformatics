@@ -1334,9 +1334,23 @@ def link_scores(graph, left, right, *, predicates=None):
 
 
 def _triangle_counts(adj):
-    return {node: sum(len(neighbors.keys() & adj[other].keys())
-                      for other in neighbors) // 2
-            for node, neighbors in adj.items()}
+    # The simple projection is symmetric: each undirected edge needs only
+    # one intersection, whose count contributes to both endpoints.
+    counts = dict.fromkeys(adj, 0)
+    seen = set()
+    for node, neighbors in adj.items():
+        seen.add(node)
+        if len(neighbors) < 2:
+            continue
+        keys = neighbors.keys()
+        count = 0
+        for other in neighbors:
+            if other not in seen and len(adj[other]) > 1:
+                common = len(keys & adj[other].keys())
+                count += common
+                counts[other] += common
+        counts[node] += count
+    return {node: count // 2 for node, count in counts.items()}
 
 
 def triangle_count(graph, *, predicates=None):
@@ -1847,10 +1861,18 @@ def clique_count(graph, k, *, predicates=None):
     """Exact count of size-k cliques in the simple undirected projection.
 
     Includes per-node participation; exponential worst case, for small inputs.
-    Uses ordered candidate intersections and no recursion.
+    Sizes 1–3 use direct counts and the shared triangle calculation.
+    Larger sizes use ordered candidate intersections and no recursion.
     """
     _integer(k, "k", 1)
+    if k == 3:
+        return triangle_count(graph, predicates=predicates)
     adj = _simple(graph, predicates)
+    if k == 1:
+        return {"total": len(adj), "per_node": dict.fromkeys(adj, 1)}
+    if k == 2:
+        per_node = {node: len(neighbors) for node, neighbors in adj.items()}
+        return {"total": sum(per_node.values()) // 2, "per_node": per_node}
     per_node = dict.fromkeys(adj, 0)
     if k > len(adj):
         return {"total": 0, "per_node": per_node}
@@ -3684,9 +3706,12 @@ def fast_random_projection(graph, dimensions, *, predicates=None, direction="bot
                              for a, b in zip(result[n], row)]
 
     accumulate(previous, self_influence)
+    if coefficients:
+        # Preserve the summation order, but prepare it once for all dimensions/steps.
+        adj = {n: tuple(sorted(neighbors)) if neighbors else () for n, neighbors in adj.items()}
     for coefficient in coefficients:
         previous = {
-            n: [math.fsum(previous[v][i] for v in sorted(neighbors)) / len(neighbors)
+            n: [math.fsum(previous[v][i] for v in neighbors) / len(neighbors)
                 for i in range(dimensions)] if neighbors else [0.0] * dimensions
             for n, neighbors in adj.items()
         }
@@ -3716,48 +3741,69 @@ def neighbors(vectors, *, k=5, floor=0.0):
     return table
 
 
-def weighted_rms(a, b, *, weights, scales, active=None):
-    """Distance in original units; unlike cosine, proportional quantities differ."""
+def _numeric_distance_parameters(length, weights, scales, active):
     from .knowledgegraph import _numeric_values
-    a = _numeric_values(a)
-    b = _numeric_values(b, length=len(a))
-    if len(weights) != len(a) or len(scales) != len(a):
+    if len(weights) != length or len(scales) != length:
         raise ValueError("weights and scales must match numeric dimensions")
-    w = _numeric_values(weights, length=len(a))
-    s = _numeric_values(scales, length=len(a))
+    w = _numeric_values(weights, length=length)
+    s = _numeric_values(scales, length=length)
     if any(v < 0 for v in w) or any(v <= 0 for v in s):
         raise ValueError("weights must be nonnegative and scales positive")
     if active is None:
-        active = tuple(range(len(a)))
+        active = tuple(range(length))
     active = tuple(active)
-    if not active or len(set(active)) != len(active) or any(
-        isinstance(i, bool) or not isinstance(i, int) or i not in range(len(a)) for i in active
-    ):
+    if not active or any(
+        isinstance(i, bool) or not isinstance(i, int) or i not in range(length) for i in active
+    ) or len(set(active)) != len(active):
         raise ValueError("active dimensions must be unique valid integer indices")
     total = math.fsum(w[i] for i in active)
     if total <= 0:
         raise ValueError("at least one active weight must be positive")
-    score = math.sqrt(math.fsum(w[i] * ((a[i] - b[i]) / s[i]) ** 2 for i in active) / total)
+    return w, s, tuple(i for i in active if w[i] > 0), total
+
+
+def _weighted_rms_values(a, b, w, s, active, total):
+    # Only positive-weight coordinates contribute; retain their original order.
+    score = math.sqrt(math.fsum(w[i] * ((a[i] - b[i]) / s[i]) ** 2
+                                for i in active) / total)
     if not math.isfinite(score):
         raise ValueError("nonfinite numeric distance")
     return score
 
 
+def weighted_rms(a, b, *, weights, scales, active=None):
+    """Distance in original units; unlike cosine, proportional quantities differ."""
+    from .knowledgegraph import _numeric_values
+    a = _numeric_values(a)
+    b = _numeric_values(b, length=len(a))
+    return _weighted_rms_values(a, b, *_numeric_distance_parameters(len(a), weights, scales, active))
+
+
 def numeric_search(index, query, *, k=5, weights=None, scales=None, active=None,
                    exclude=(), expected_source_sha256=None):
-    """Exact nearest numeric vectors; increasing RMS distance, stable id ties."""
-    from .knowledgegraph import _numeric_values
+    """Exact nearest numeric vectors; increasing RMS distance, stable id ties.
+
+    Distance parameters are validated once per search, including empty results.
+    """
+    from .knowledgegraph import (_numeric_values, _validate_numeric_dimensions,
+                                 _validate_numeric_ids, _validate_numeric_source)
     if not isinstance(index, dict) or index.get("schema") != "kg-numeric-vectors/1":
         raise ValueError("unsupported numeric vector index schema")
     if expected_source_sha256 is not None and index.get("source_sha256") != expected_source_sha256:
         raise ValueError("numeric vector index source SHA256 mismatch")
     if not isinstance(k, int) or isinstance(k, bool) or k < 1:
         raise ValueError("k must be a positive integer")
+    _validate_numeric_source(index.get("source_sha256"))
+    _validate_numeric_dimensions(index.get("dimensions"))
+    docs = index.get("docs")
+    _validate_numeric_ids(docs)
     dimensions = len(index["dimensions"])
     query = _numeric_values(query, length=dimensions)
     weights = [1.0] * dimensions if weights is None else weights
     scales = [1.0] * dimensions if scales is None else scales
     excluded = set(exclude)
-    scored = ((weighted_rms(query, vector, weights=weights, scales=scales, active=active), key)
-              for key, vector in index["docs"].items() if key not in excluded)
+    # Validate once, even when every candidate is excluded.
+    params = _numeric_distance_parameters(dimensions, weights, scales, active)
+    scored = ((_weighted_rms_values(query, _numeric_values(vector, length=dimensions), *params), key)
+              for key, vector in docs.items() if key not in excluded)
     return [(key, score) for score, key in heapq.nsmallest(k, scored)]
