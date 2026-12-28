@@ -27,6 +27,8 @@ __all__ = [
     "articulation_points",
     "bellman_ford",
     "betweenness_centrality",
+    "breadth_first",
+    "breadth_first_trace",
     "biconnected_components",
     "bipartite_partition",
     "bridges",
@@ -49,6 +51,7 @@ __all__ = [
     "density",
     "dependency_report",
     "depth_first",
+    "depth_first_trace",
     "dijkstra",
     "dijkstra_trace",
     "directed_cycle",
@@ -723,19 +726,94 @@ def _path_result(adj, dist, predecessor):
     }
 
 
+def _depth_first(adj, start, events=None):
+    seen, result, stack = {start}, [], [(node, start) for node in reversed(adj[start])]
+    if events is not None:
+        events.append({"kind": "visit", "node": start, "parent": None, "depth": 0})
+    depth = {start: 0}
+    while stack:
+        node, parent = stack.pop()
+        if node in seen:
+            if events is not None:
+                events.append({"kind": "seen", "node": node, "parent": parent})
+            continue
+        seen.add(node)
+        result.append(node)
+        depth[node] = depth[parent] + 1
+        if events is not None:
+            events.append({"kind": "visit", "node": node, "parent": parent, "depth": depth[node]})
+        stack.extend((other, node) for other in reversed(adj[node]))
+    return result
+
+
 def depth_first(graph, start, *, predicates=None, direction="out"):
     """DFS visit order, excluding start, with insertion-ordered tie breaking."""
     adj = _adjacency(graph, predicates, direction)
     _require_node(adj, start)
-    seen, result, stack = {start}, [], list(reversed(adj[start]))
-    while stack:
-        node = stack.pop()
-        if node in seen:
-            continue
-        seen.add(node)
-        result.append(node)
-        stack.extend(reversed(adj[node]))
-    return result
+    return _depth_first(adj, start)
+
+
+def _breadth_first(adj, start, events=None):
+    seen, result, queue = {start}, [], deque([(start, None)])
+    depth = {start: 0}
+    while queue:
+        node, parent = queue.popleft()
+        if events is not None:
+            events.append({"kind": "visit", "node": node, "parent": parent, "depth": depth[node]})
+        for other in adj[node]:
+            if other in seen:
+                if events is not None:
+                    events.append({"kind": "seen", "node": other, "parent": node})
+                continue
+            seen.add(other)
+            result.append(other)
+            depth[other] = depth[node] + 1
+            if events is not None:
+                events.append({"kind": "discover", "node": other, "parent": node, "depth": depth[other]})
+            queue.append((other, node))
+    return result, depth
+
+
+def breadth_first(graph, start, *, predicates=None, direction="out"):
+    """BFS visit order, excluding start, with insertion-ordered tie breaking."""
+    adj = _adjacency(graph, predicates, direction)
+    _require_node(adj, start)
+    return _breadth_first(adj, start)[0]
+
+
+def _search_trace(graph, start, predicates, direction, search):
+    adj = _adjacency(graph, predicates, direction)
+    _require_node(adj, start)
+    events = []
+    outcome = search(adj, start, events)
+    order = outcome[0] if isinstance(outcome, tuple) else outcome
+    return {"start": start, "nodes": list(adj),
+            "edges": [{"source": node, "target": other}
+                       for node, neighbors in adj.items() for other in neighbors],
+            "events": events, "result": {"order": [start, *order]}}
+
+
+def breadth_first_trace(graph, start, *, predicates=None, direction="out"):
+    """Opt-in replay of breadth_first, with no second traversal.
+
+    Events follow the real queue: visit (a node leaves the queue; parent is the
+    neighbour that discovered it, None for start), discover (an unseen neighbour
+    enters the queue) and seen (a neighbour already discovered, not queued again).
+    depth counts projected arcs from start. result order is start followed by
+    breadth_first. Parallel relations collapse to one neighbour.
+    """
+    return _search_trace(graph, start, predicates, direction, _breadth_first)
+
+
+def depth_first_trace(graph, start, *, predicates=None, direction="out"):
+    """Opt-in replay of depth_first, with no second traversal.
+
+    Events follow the real stack: visit (a node is first reached and its
+    neighbours are pushed; parent is the node whose neighbour list held it) and
+    seen (a popped entry already visited, skipped exactly as depth_first skips it).
+    depth counts parent links. result order is start followed by depth_first.
+    """
+    return _search_trace(graph, start, predicates, direction, _depth_first)
 
 
 def _dijkstra(adj, start):

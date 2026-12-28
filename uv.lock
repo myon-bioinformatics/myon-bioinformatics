@@ -1,11 +1,11 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.12"
 
 [[package]]
 name = "blueprobe"
 version = "0.1.0"
-source = { git = "https://github.com/myon-bioinformatics/BlueProbe?rev=main#9dcb036a8149fe9adc83df82a7752893a683fa5c" }
+source = { git = "https://github.com/myon-bioinformatics/BlueProbe?rev=main#d6d12d519f1cd2538e616e515acf199a9411b2bf" }
 
 [[package]]
 name = "browsertestkit"
@@ -225,7 +225,7 @@ wheels = [
 [[package]]
 name = "pysaiyanweboo"
 version = "0.1.0"
-source = { git = "https://github.com/myon-bioinformatics/PySaiyanWeBoo?rev=main#c5b84758d194b2d39fd43033ed32a51da7db2ec1" }
+source = { git = "https://github.com/myon-bioinformatics/PySaiyanWeBoo?rev=main#d86065ad55b8427dfaaf1ed9dd4114072dd0c797" }
 
 [[package]]
 name = "pytest"
