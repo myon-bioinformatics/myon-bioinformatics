@@ -262,6 +262,8 @@ def publish_markdown(stage, source, ui, page, *, title, contents='目次', table
     """📝 One Markdown＋TOON manuscript (``source``) as the PSWB document ``stage/page`` beside its 📝 original, with its
     contents and every Markdown table and code block in its own sideways scroll box. ``beside`` (files next to the manuscript, such as the CLIs
     the page describes) are copied next to the page; ``bundle`` also zips them with the manuscript as 📦 an offline ZIP."""
+    from pswlib.page import render_document
+
     markdown = ci.load_vendor_module("markdown")
     manuscript = source.read_text(encoding='utf-8')
     content = re.sub(                                        # ↔️ a wide table or code line scrolls in its own box, never the phone's page
@@ -276,7 +278,7 @@ def publish_markdown(stage, source, ui, page, *, title, contents='目次', table
     if toc:
         nav += f'<nav aria-label="{contents}">{markdown.markdown_to_html(toc)}</nav>'
     root = '../' * page.count('/')
-    document = ui.render_document(trusted_html=f'<main class="ui-page ui-elements">{nav}{content}</main><script type="module" src="{root}pswb-scroll.js"></script>',
+    document = render_document(trusted_html=f'<main class="ui-page ui-elements">{nav}{content}</main><script type="module" src="{root}pswb-scroll.js"></script>',
                                   title=title, theme=THEME, css=ui.core_css(THEME) + ui.css_source('scroll.css') + css)
     target = Path(stage) / page
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -706,6 +708,8 @@ def _build(out, *, repos, previous, previous_history, source_root, fleet,
             write_workspace(workspace_snapshot, evidence, history, stage, source_root, previous=before,
                                         ui=ci._load_pysaiyanweboo(), head=favicon_link_tags())
         with timings.phase('generate_pages'):
+            from pswlib.page import page_document
+
             ui = ci._load_pysaiyanweboo()
             # 🗃️ The format lab: its Markdown＋TOON manuscript as a page, beside its CLIs and 📦 their offline ZIP.
             publish_markdown(stage, source_root / 'tools/format-lab/index.md', ui, 'tools/format-lab/index.html',
@@ -718,7 +722,7 @@ def _build(out, *, repos, previous, previous_history, source_root, fleet,
             compaction = source_root / 'site/ui/compaction.page.toon'
             if compaction.exists():
                 page = ci.load_vendor_module('json_structure').parse_toon(compaction.read_bytes())
-                (stage / 'compaction.html').write_text(ui.page_document(page), encoding='utf-8')
+                (stage / 'compaction.html').write_text(page_document(page), encoding='utf-8')
             from scripts.unified_operations import SITE_PAGES, site_chrome
             for _, name in SITE_PAGES[1:]:                      # 🧰 one header, side and foot for the site (🏠 index.html has its own from dashboard_page)
                 if (stage / name).exists():

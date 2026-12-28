@@ -1750,11 +1750,13 @@ def site_chrome(ui, page, path='index.html'):
     """🧰 The header, side and foot every page of this site carries, on a built page at ``path`` (PySaiyanWeBoo's add_site_chrome), as
     on every other site of the owner's: the header has the way back (🏠 the portfolio, 🐙 this repository on GitHub), ⭐ ⚙️ 🌐 and ☰ the
     page's own sections (the view that shows); 🚪 at the foot is the pull-down of the site's pages (this one marked), then the way out."""
+    from pswlib.chrome import add_site_chrome
+
     at = lambda target: ('' if (way := posixpath.relpath(target, posixpath.dirname(path) or '.')).startswith('.') else './') + way
     back = [(('🏠', ' ', 'ポートフォリオ'), 'https://myon-bioinformatics.github.io/'),
             (('🐙', ' ', 'GitHub リポジトリ'), 'https://github.com/myon-bioinformatics/myon-bioinformatics')]
     pages = [(label.partition(' '), at(href)) for label, href in SITE_PAGES]
-    return ui.add_site_chrome(page, [{'label': ' '.join(label[::2]), 'href': href} for label, href in back], title='AUDIT',
+    return add_site_chrome(page, [{'label': ' '.join(label[::2]), 'href': href} for label, href in back], title='AUDIT',
                               site={'door': [{'emoji': label[0], 'label': label[2], 'href': href} for label, href in pages + back],   # 🚪 this site's pages first (its own home leads), then the way out
                                     'here': at(path)})
 
@@ -1762,6 +1764,8 @@ def site_chrome(ui, page, path='index.html'):
 def dashboard_page(ui, data, *, verdicts, theme='green', head=''):
     """🛰️ index.html: the views (queue first) around one 🏠 list, drawn from ``data`` (view_data's dictionary); ``head`` joins the
     document's head (the site's favicon links)."""
+    from pswlib.page import render_document
+
     if data.get('schema') != 'integrated-operations/1':
         raise ValueError('integrated-operations/1 のデータが必要です')
     views = (('queue', '🔎 優先確認', 'CI・競合・レビュー・SHA', lambda: _queue_view(ui, data, verdicts)),
@@ -1774,7 +1778,7 @@ def dashboard_page(ui, data, *, verdicts, theme='green', head=''):
              ('artifacts', '📦 公開Artifact', '検査報告・リンク検証', lambda: _artifacts_view(ui, data)),
              ('tasks', '🗂️ 開発タスク', '集約・監視（手動記録）', lambda: _tasks_view(ui, data)))
     documents = [{'source': f'index.html#{name}', 'title': title, 'about': about,
-                  'document': ui.render_document(trusted_html='<main class="ui-page">' + ui.page_heading(title, lead=about, level=2) + draw() + '</main>', title=title)}
+                  'document': render_document(trusted_html='<main class="ui-page">' + ui.page_heading(title, lead=about, level=2) + draw() + '</main>', title=title)}
                  for name, title, about, draw in views]
     title = '🛰️ 継続監査'                       # 🏷️ the tab reads the same as the h1 (🏠 sets document.title from it)
     parts = ui.component_parts('views', documents, at='index.html', home={'title': title, 'about': data.get('coverage') or ''})
@@ -1782,7 +1786,7 @@ def dashboard_page(ui, data, *, verdicts, theme='green', head=''):
     body = ('<div class="ui-page">' + heading + '</div>' + parts['html'] + '<div class="ui-page"><p><a href="audit.md" download>💾 Markdown＋TOON</a></p>'
             + f"<small>🔒 外部変更なし · {_e(data.get('coverage'))}</small></div>"   # 🦶 one <footer>: PSWB's 🚪 foot (#687)
             '<script type="module" src="pswb-records.js"></script>' + ui.module_script(parts['js']) + '<script type="module" src="pswb-scroll.js"></script>')
-    page = ui.render_document(trusted_html=body, title=title, theme=theme, css=ui.bundled_css() + parts['css']).replace('</title>', '</title>' + head, 1)
+    page = render_document(trusted_html=body, title=title, theme=theme, css=ui.bundled_css() + parts['css']).replace('</title>', '</title>' + head, 1)
     return site_chrome(ui, page)                # 🧰 the views' names are ☰'s and 🏠's list; the site's other pages are the header's and 🚪's
 
 
