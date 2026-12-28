@@ -1,5 +1,5 @@
 """Strict JSON values, streaming JSON Lines and TOON originals for document and data readers."""
-import contextlib, importlib.util, json, math, re, sys
+import _imp, contextlib, importlib.util, json, math, re, sys
 from pathlib import Path
 
 __all__ = ["dump_toon", "fix_toon", "iter_jsonl", "parse_json", "parse_json_or_toon", "parse_toon"]
@@ -157,20 +157,27 @@ def _toon():
                     if path.is_file()), None)
     if package is None:
         raise FileNotFoundError("pinned TOON codec is missing")
-    module = sys.modules.get("toon_format")
-    if module is not None:
-        if not _same_toon_source(module, package):
-            raise RuntimeError("unexpected TOON codec")
-        return module
-    spec = importlib.util.spec_from_file_location("toon_format", package, submodule_search_locations=[str(package.parent)])
-    module = importlib.util.module_from_spec(spec)
-    sys.modules["toon_format"] = module
+    # Independent fixed-source consumers may load this module under distinct
+    # names. Use the interpreter's reentrant import lock, not a per-copy lock,
+    # so none can return the package while a sibling is initializing it.
+    _imp.acquire_lock()
     try:
-        spec.loader.exec_module(module)
-    except BaseException:
-        sys.modules.pop("toon_format", None)
-        raise
-    return module
+        module = sys.modules.get("toon_format")
+        if module is not None:
+            if not _same_toon_source(module, package):
+                raise RuntimeError("unexpected TOON codec")
+            return module
+        spec = importlib.util.spec_from_file_location("toon_format", package, submodule_search_locations=[str(package.parent)])
+        module = importlib.util.module_from_spec(spec)
+        sys.modules["toon_format"] = module
+        try:
+            spec.loader.exec_module(module)
+        except BaseException:
+            sys.modules.pop("toon_format", None)
+            raise
+        return module
+    finally:
+        _imp.release_lock()
 
 
 def parse_toon(source, *, preserve_numbers=False):
