@@ -924,6 +924,13 @@ def render_dependency_report(snapshot):
 
 def render_audit_html(snapshot, *, asset_base=".", title="Repository audit — myon-bioinformatics"):
     """Read-only dashboard from a snapshot: queue / compare / weekly / done views built with web_ui helpers."""
+    # Rendering is optional; vendor/CI CLI paths remain stdlib-only.
+    try:
+        from pswlib.page import render_document
+        from pswlib.views import view_tabs
+    except ImportError as exc:
+        raise RuntimeError("pysaiyanweboo is not installed: run with `uv run --locked --group pages`") from exc
+
     ui = _load_pysaiyanweboo()
     records = snapshot["records"]
     summary = snapshot["summary"]
@@ -945,7 +952,7 @@ def render_audit_html(snapshot, *, asset_base=".", title="Repository audit — m
     notice = "読み取り専用の公開 API 観測（gh_identity 経由、親の ci_status.py --audit が生成）。状態・メモはこのブラウザの下書きで、JSON 書き出しを site/records.jsonl に取り込むと次回の生成に反映されます。"
     errors = "".join(f"<li>{escape(e['repository'])}: {escape(e['error'])}</li>" for e in snapshot.get("errors", []))
     head = (f'<header class="ui-panel"><h1>{escape(title)}</h1><p class="ui-muted">生成 {escape(snapshot["generated_at"])} · '
-            f'{escape(snapshot["owner"])}</p>{ui.view_tabs(views)}</header>'
+            f'{escape(snapshot["owner"])}</p>{view_tabs(views)}</header>'
             f'<p class="ui-muted">{escape(notice)}</p>{tiles}'
             + (f'<details class="ui-panel"><summary>取得できなかったリポジトリ</summary><ul>{errors}</ul></details>' if errors else ""))
     bar = (f'<div class="ui-records-bar">{ui.filter_input("table-queue", id="filter-queue", label="絞り込み", count_id="count-queue")}'
@@ -962,7 +969,7 @@ def render_audit_html(snapshot, *, asset_base=".", title="Repository audit — m
                              id="table-rules", caption=f"規約ずれ（{len(findings)}件）") + "</section>")
     done = f'<section id="done" data-ui-view="done" hidden>{table("done", lambda r: r["state"] == "done", "完了記録")}</section>'
     body = ui.records_board(head + queue + compare + weekly + rules + render_fleet_section(ui, fleet) + done, id="audit")
-    return ui.render_document(trusted_html=f'<main class="ui-page">{body}</main>', title=title, css=ui.bundled_css(),
+    return render_document(trusted_html=f'<main class="ui-page">{body}</main>', title=title, css=ui.bundled_css(),
                               scripts=ui.shared_scripts(asset_base, names=("views.js", "records.js")))
 
 

@@ -406,6 +406,35 @@ def test_no_guide_remains_stdlib_only_without_browser_dependencies(tmp_path):
     assert report['browser_status'] == '未検証' and 'guide_overlay' not in report
 
 
+def test_final_overlay_resolves_real_guide_provider(tmp_path, monkeypatch):
+    # PSWB's entry no longer re-exports guide operations. Use the installed
+    # real guide builder and model; only the browser boundary is substituted.
+    from pswlib import guide
+
+    source, site = tmp_path / 'guide.json', tmp_path / 'site'
+    source.write_text(json.dumps({'schema': 'pswb-page/1', 'title': 'Relocated guide',
+                                  'blocks': [{'type': 'text', 'text': 'Final text'}]}), encoding='utf-8')
+    guide.guide_site(source, site, repository='example/widget', features=['-'], root=tmp_path)
+    path = tmp_path / 'artifact.tar'
+    with tarfile.open(path, 'w') as bundle:
+        bundle.add(site, arcname='.')
+    original = path.read_bytes()
+    observed = []
+
+    def overlay(model, actual, *, site_root, pictures):
+        assert 'Relocated guide' in model and 'Relocated guide' in actual.read_text(encoding='utf-8')
+        assert actual == site_root / 'index.html'
+        observed.append(actual)
+        return []
+
+    monkeypatch.setattr(guide, 'page_overlay', overlay)
+    report = {}
+    assert validator.verify(path, report, repository='example/widget', overlay='strict',
+                            output_dir=tmp_path / 'evidence') == []
+    assert report['guide_overlay']['status'] == 'success' and len(observed) == 1
+    assert path.read_bytes() == original
+
+
 @pytest.mark.skipif(os.environ.get('PAGES_OVERLAY_BROWSER') != '1', reason='opt-in final-artifact browser regression; no added scheduled browser work')
 @pytest.mark.parametrize('changed, mode', [
     ('control', 'strict'), ('css', 'strict'), ('js', 'strict'), ('image', 'strict'), ('image', 'report'),
@@ -413,7 +442,7 @@ def test_no_guide_remains_stdlib_only_without_browser_dependencies(tmp_path):
 def test_final_artifact_overlay_detects_post_build_asset_regressions_in_browser(tmp_path, monkeypatch, changed, mode):
     """Each build changes one asset. All paths still resolve in the final tar."""
     import struct
-    from pswlib import guide as ui
+    from pswlib import guide, runbook
     from pswlib.studio import studio_png_encode
 
     root, source = tmp_path / 'published site', tmp_path / 'source.json'
@@ -427,7 +456,7 @@ def test_final_artifact_overlay_detects_post_build_asset_regressions_in_browser(
     source.write_text(json.dumps({'schema': 'pswb-page/1', 'title': 'Final artifact guide', 'blocks': [
         {'type': 'image', 'src': '../shared/probe.png', 'alt': 'Published image'},
     ]}), encoding='utf-8')
-    ui.guide_site(source, site, repository='example/widget', features=['-'], root=tmp_path)
+    guide.guide_site(source, site, repository='example/widget', features=['-'], root=tmp_path)
 
     # A caller's layout loads two more assets alongside the guide image. The
     # published HTML is identical in all cases, including the passing control.
@@ -451,8 +480,8 @@ def test_final_artifact_overlay_detects_post_build_asset_regressions_in_browser(
     def no_rebuild(*args, **kwargs):
         pytest.fail('final verification must not rebuild the guide or rerun commands')
 
-    monkeypatch.setattr(ui, 'guide_site', no_rebuild)
-    monkeypatch.setattr(ui, 'run_steps', no_rebuild)
+    monkeypatch.setattr(guide, 'guide_site', no_rebuild)
+    monkeypatch.setattr(runbook, 'run_steps', no_rebuild)
     path = tmp_path / 'artifact.tar'
     with tarfile.open(path, 'w') as bundle:
         bundle.add(root, arcname='.')
