@@ -215,9 +215,9 @@
       "optional": {
         "repository_created_at": "2023-05-10T05:58:52Z"
       },
-      "pull_number": 970,
+      "pull_number": 997,
       "repository_id": 638795008,
-      "sha": "aca331fa17face67fab5c243a8f9948f310d429b"
+      "sha": "1ce24c83056a72958d56f674efd530f3441580c0"
     },
     "myon-bioinformatics/nvd_nist_known_vulns": {
       "optional": {
