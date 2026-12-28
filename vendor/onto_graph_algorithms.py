@@ -21,6 +21,7 @@ from itertools import combinations, count
 
 __all__ = [
     "a_star",
+    "a_star_trace",
     "all_pairs_shortest_paths",
     "all_simple_paths",
     "article_rank",
@@ -92,6 +93,7 @@ __all__ = [
     "maximum_k_cut",
     "minimum_cost_maximum_flow",
     "minimum_spanning_forest",
+    "minimum_spanning_forest_trace",
     "multi_source_dijkstra",
     "modularity",
     "neighbors",
@@ -1132,12 +1134,13 @@ def common_ancestors(graph, nodes, *, predicate, parent_direction="out"):
     # The common set is upward closed: a non-lowest common ancestor must
     # have at least one immediate common child.
     above = {p for node in common for p in parents[node]}
+    lowest = common - above
     return {
         "nodes": requested,
         "predicate": predicate,
         "parent_direction": parent_direction,
         "common_ancestors": [node for node in parents if node in common],
-        "lowest_common_ancestors": [node for node in parents if node in common - above],
+        "lowest_common_ancestors": [node for node in parents if node in lowest],
         "ancestor_distances": {node: {a: row[a] for a in parents if a in row}
                                for node, row in distances.items()},
         "depth": {node: depths[node] for node in parents},
@@ -1302,7 +1305,8 @@ def node_similarity(graph, left, right, *, predicates=None, direction="out"):
 
 def _node_similarity(adj, left, right):
     a, b = adj[left].keys(), adj[right].keys()
-    common, union = len(a & b), len(a | b)
+    common = len(a & b)
+    union = len(a) + len(b) - common
     return {
         "jaccard": common / union if union else None,
         "overlap": common / min(len(a), len(b)) if a and b else None,
@@ -1505,7 +1509,26 @@ def minimum_spanning_forest(graph, *, predicates=None, weights=None):
     return forest
 
 
-def _minimum_spanning_forest(adj):
+def minimum_spanning_forest_trace(graph, *, predicates=None, weights=None):
+    """Replay Kruskal's actual edge decisions, with no second search.
+
+    Each projected undirected non-loop edge is examined once, in ascending
+    weight with stable insertion-order ties. Parallel and reciprocal relations
+    collapse to their minimum cost. An accept event joins two components; a
+    skip event leaves them unchanged because that edge would close a cycle.
+    Components count all vertices, including isolated ones. Each event carries
+    the post-decision component count; result is the ordinary forest result.
+    """
+    adj = _adjacency(graph, predicates, "both", weights)
+    events = []
+    result, _ = _minimum_spanning_forest(adj, events=events)
+    return {"nodes": list(adj),
+            "edges": [{key: event[key] for key in ("source", "target", "weight")}
+                      for event in events],
+            "events": events, "result": result}
+
+
+def _minimum_spanning_forest(adj, *, events=None):
     """Reuse one validated projection; retain the final component lookup."""
     index = {node: i for i, node in enumerate(adj)}
     parent = {node: node for node in adj}
@@ -1522,12 +1545,18 @@ def _minimum_spanning_forest(adj):
     for w, s, t in sorted(edges, key=lambda edge: edge[0]):
         a, b = root(s), root(t)
         if a == b:
+            if events is not None:
+                events.append({"kind": "skip", "source": s, "target": t,
+                               "weight": w, "components": len(adj) - len(result)})
             continue
         if size[a] < size[b]:
             a, b = b, a
         parent[b] = a
         size[a] += size[b]
         result.append((s, t, w))
+        if events is not None:
+            events.append({"kind": "accept", "source": s, "target": t,
+                           "weight": w, "components": len(adj) - len(result)})
     return {"edges": result, "weight": math.fsum(w for _, _, w in result),
             "components": len(adj) - len(result)}, root
 
@@ -1639,6 +1668,30 @@ def a_star(graph, start, goal, *, heuristic, predicates=None, direction="out", w
     Consistency is checked on all projected edges, including unreachable ones.
     A missing path yields {"path": None, "distance": None}.
     """
+    adj, h = _a_star_projection(graph, start, goal, heuristic, predicates, direction, weights)
+    return _a_star(adj, start, goal, h)
+
+
+def a_star_trace(graph, start, goal, *, heuristic, predicates=None, direction="out", weights=None):
+    """Replay exact A* with the same checked projection, heuristic and solver.
+
+    The weighted arcs retain insertion order. Each real queue pop is settle
+    (current best cost) or stale (superseded entry); priority is the popped
+    g + h. The search stops immediately when goal settles. Relax events use
+    the Dijkstra trace contract: only improved=True changes the replayed
+    distance/predecessor. Unreached vertices have no tentative distance.
+    Result is exactly a_star's ordinary path and distance, or two Nones.
+    """
+    adj, h = _a_star_projection(graph, start, goal, heuristic, predicates, direction, weights)
+    events = []
+    result = _a_star(adj, start, goal, h, events=events)
+    return {"start": start, "goal": goal, "nodes": list(adj),
+            "edges": [{"source": node, "target": other, "weight": weight}
+                      for node, neighbors in adj.items() for other, weight in neighbors.items()],
+            "heuristic": h, "events": events, "result": result}
+
+
+def _a_star_projection(graph, start, goal, heuristic, predicates, direction, weights):
     adj = _adjacency(graph, predicates, direction, weights, nonnegative=True)
     _require_node(adj, start)
     _require_node(adj, goal)
@@ -1649,18 +1702,33 @@ def a_star(graph, start, goal, *, heuristic, predicates=None, direction="out", w
         raise ValueError("heuristic must be nonnegative and zero at goal")
     if any(h[s] > _add(w, h[t]) for s in adj for t, w in adj[s].items()):
         raise ValueError("inconsistent heuristic")
+    return adj, h
+
+
+def _a_star(adj, start, goal, h, *, events=None):
     seq = count()
     dist, parent = {start: 0.0}, {}
     queue = [(h[start], next(seq), 0.0, start)]
     while queue:
-        _, _, cost, node = heapq.heappop(queue)
+        priority, _, cost, node = heapq.heappop(queue)
         if cost != dist[node]:
+            if events is not None:
+                events.append({"kind": "stale", "node": node, "cost": cost, "priority": priority})
             continue
+        if events is not None:
+            events.append({"kind": "settle", "node": node, "cost": cost, "priority": priority})
         if node == goal:
             return {"path": _restore_path(parent, start, goal), "distance": cost}
         for other, weight in adj[node].items():
             candidate = _add(cost, weight)
-            if candidate < dist.get(other, math.inf):
+            previous = dist.get(other, math.inf)
+            improved = candidate < previous
+            if events is not None:
+                events.append({"kind": "relax", "source": node, "target": other,
+                               "weight": weight, "candidate": candidate,
+                               "previous": None if previous == math.inf else previous,
+                               "improved": improved})
+            if improved:
                 dist[other], parent[other] = candidate, node
                 heapq.heappush(queue, (_add(candidate, h[other]), next(seq), candidate, other))
     return {"path": None, "distance": None}
@@ -2003,14 +2071,15 @@ def filtered_node_similarity(graph, sources, targets, *, predicates=None,
         _require_node(adj, node)
     result = {}
     for s in sources:
-        matches = []
-        for t in targets:
-            if s == t:
-                continue
-            score = _node_similarity(adj, s, t)[metric]
-            if score is not None and score >= floor:
-                matches.append({"node": t, "score": score})
-        result[s] = sorted(matches, key=lambda row: -row["score"])[:k]
+        scores = ((t, _node_similarity(adj, s, t)[metric]) for t in targets if s != t)
+        matches = ({"node": t, "score": score} for t, score in scores
+                   if score is not None and score >= floor)
+        # For small k, retain only the best k matches; nlargest is stable on ties.
+        # Keep the full sort for broad requests where heap maintenance costs more.
+        if k * 8 <= len(targets):
+            result[s] = heapq.nlargest(k, matches, key=lambda row: row["score"])
+        else:
+            result[s] = sorted(matches, key=lambda row: -row["score"])[:k]
     return result
 
 
