@@ -920,7 +920,7 @@ def _bars(svg: _Svg, t: dict, index: int, ax: _Axis, ay: _Axis, slot: int, count
                 wide, tall = (b - a, width) if horizontal else (width, b - a)
                 if _text_width(label, svg.size) + 8 <= wide and len(_lines(label)) * svg.size * 1.3 <= tall:
                     x, y = ((a + b) / 2, mid) if horizontal else (mid, (a + b) / 2)
-                    svg.text(x, y, label, color=max(('#ffffff', '#000000'), key=lambda c: _contrast(c, color)))
+                    svg.text(x, y, label, color=_ink_on(color))
             elif horizontal:
                 svg.text(max(a, b) + 4, mid, label, anchor='start')
             else:
@@ -1024,6 +1024,11 @@ def _contrast(a: str, b: str) -> float:
     return (hi + .05) / (lo + .05)
 
 
+def _ink_on(color: str) -> str:
+    """White or black, whichever reads better on ``color``; one of the two always reaches 4.5:1."""
+    return max(('#ffffff', '#000000'), key=lambda c: _contrast(c, color))
+
+
 def _marker(svg: _Svg, x: float, y: float, marker: dict, color: str, point: int = 0) -> None:
     """One marker, ``marker.size`` px across: circle (default), square, diamond, cross or x; ``marker.symbol`` is one
     name or one per point. A name ending in ``-open`` is drawn hollow (an outline in the colour, as plotly's), so an
@@ -1080,9 +1085,8 @@ def _heatmap(svg: _Svg, t: dict, ax: _Axis, ay: _Axis) -> None:
                 cell = texts[i][j] if isinstance(texts, (list, tuple)) and i < len(texts) and j < len(texts[i]) else ''
                 value = int(v) if float(v).is_integer() else round(v, 2)
                 label = template.replace('%{z}', str(value)).replace('%{text}', str(cell))
-                lum = sum(c * k for c, k in zip(_rgb(color), (0.299, 0.587, 0.114))) / 255
                 svg.text(left + wide / 2, top + tall / 2, label, size=font.get('size'), family=font.get('family'),
-                         color=font.get('color', 'white' if lum < 0.5 else _INK))
+                         color=font.get('color') or _ink_on(color))
 
 
 def _z_range(t: dict) -> tuple[float, float]:
