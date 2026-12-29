@@ -7216,9 +7216,11 @@ _CARDS_STYLESHEET = """\
 .markdown-cards::scroll-button(*):disabled { opacity: .32; cursor: default; }
 .markdown-cards::scroll-button(*):focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .markdown-cards:has(> .markdown-card:only-child)::scroll-button(*) { display: none; }
-.markdown-cards::scroll-marker-group { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 0 0 8px; }
+/* one row that follows the shown card: a second row is outside the height the browser keeps for the group */
+.markdown-cards::scroll-marker-group { display: flex; box-sizing: border-box; block-size: 24px; align-items: center; justify-content: safe center; gap: 8px; overflow-x: auto; scrollbar-width: none; }
 .markdown-card::scroll-marker {
   content: "";
+  flex: none;
   inline-size: 8px;
   block-size: 8px;
   border: 1px solid currentColor;
