@@ -16,7 +16,8 @@ plotly's "magic underscore" keywords (``line_color=...``). One cartesian plot ar
 
 Small pictures are drawn here too: ``pixel_grid_svg`` (Ironmate's pixel grid, dot art, a ``<rect>`` a cell) and
 ``icon_svg`` (an icon as its owner gives it: that pixel grid, or one filled outline, TaxOntOy's
-``taxontoy-icon-path/1``) at a square size. The shapes are their owners'; drawing them is DRAgoWing's.
+``taxontoy-icon-path/1``) at a square size; ``qr_svg`` draws a QR code's modules, and ``QR_SVG_JS`` is the same drawing for a page
+that makes its code in the browser. The shapes are their owners' (a code's modules are its encoder's); drawing them is DRAgoWing's.
 """
 from __future__ import annotations
 
@@ -26,7 +27,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 __all__ = ['Figure', 'Scatter', 'Bar', 'Waterfall', 'Sankey', 'Heatmap', 'Pie', 'graph_objects', 'FONT', 'COLORWAY',
-           'PLOTLY_JS', 'PIXEL_GRID', 'ICON_PATH', 'pixel_grid_svg', 'icon_svg']
+           'PLOTLY_JS', 'PIXEL_GRID', 'ICON_PATH', 'pixel_grid_svg', 'icon_svg', 'qr_svg', 'QR_SVG_JS']
 
 PLOTLY_JS = '4.1.2'  # plotly.js on the CDN for write_html (v2+ needs an exact version)
 FONT = 'Meiryo, メイリオ, sans-serif'  # Meiryo cannot be bundled; other OSes fall back to sans-serif
@@ -100,6 +101,29 @@ def icon_svg(icon, size=24) -> str:
     if isinstance(icon, dict) and icon.get('schema') == PIXEL_GRID and icon.get('width') != icon.get('height'):
         raise ValueError('a pixel grid drawn as an icon is square')
     return _cells(icon, size, size)
+
+
+def qr_svg(rows) -> str:
+    """A QR code as SVG from its modules (``rows``: a string of 0 and 1 a row, 1 dark, as an encoder gives them): 21 to 177 a side, with
+    the 4 light modules around it that a reader needs. Black on white whatever the page's theme, since a light-on-dark code is not
+    read everywhere; ``viewBox`` in modules and no size of its own, so the page gives it one. The dark modules of a row that touch are one shape."""
+    count = len(rows) if isinstance(rows, (list, tuple)) else 0
+    if not 21 <= count <= 177 or count % 4 != 1 or any(not isinstance(row, str) or len(row) != count or set(row) - {'0', '1'} for row in rows):
+        raise ValueError('a QR code is 21 to 177 rows (4 apart) of as many 0 and 1')
+    side = count + 8
+    path = ''.join(f'M{run.start() + 4} {y + 4}h{len(run[0])}v1h-{len(run[0])}z' for y, row in enumerate(rows) for run in re.finditer('1+', row))
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {side} {side}" shape-rendering="crispEdges">'
+            f'<path fill="#fff" d="M0 0h{side}v{side}H0z"/><path fill="#000" d="{path}"/></svg>')
+
+
+# 🔳 qr_svg for a page: the same modules give the same SVG, character for character (tests/test_icon_svg.py compares the two).
+QR_SVG_JS = r"""function qrSvg(rows) {
+  const count = rows.length, side = count + 8;
+  if (count < 21 || count > 177 || count % 4 !== 1 || rows.some(row => row.length !== count || /[^01]/.test(row))) throw new Error('a QR code is 21 to 177 rows (4 apart) of as many 0 and 1');
+  const path = rows.map((row, y) => [...row.matchAll(/1+/g)].map(run => `M${run.index + 4} ${y + 4}h${run[0].length}v1h-${run[0].length}z`).join('')).join('');
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${side} ${side}" shape-rendering="crispEdges"><path fill="#fff" d="M0 0h${side}v${side}H0z"/><path fill="#000" d="${path}"/></svg>`;
+}
+"""
 
 
 def _html_json(value) -> str:
