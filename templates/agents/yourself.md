@@ -30,6 +30,9 @@
 - Run the smallest relevant checks already supported by the repository.
 - Push to `main`, or merge your pull request, once its checks pass; no separate approval is needed.
 - Keep one open pull request toward `main` per repository: merge the others into its branch, then merge it once.
+- 監査などのイシューは、PR1本で終わる大きさに分けて立て、閉じる条件をチェックリストで書く。
+- 方針の判断が要る項目はイシューに残さず、myon への質問にする。
+- 閉じる条件が全部済んだら、根拠（PR番号など）を添えて閉じる。
 - In each PR, summarize the change, verification performed, and any known limitations.
 
 ## Fleet rules
