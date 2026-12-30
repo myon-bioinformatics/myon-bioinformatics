@@ -49,12 +49,54 @@ def _finite_sequence(value):
     return tuple(_value_key(item) for item in value)
 
 
+def _numeric_range(value):
+    if type(value) is not dict or set(value) != {"min", "max"}:
+        raise ConditionError("range observations must be {min, max} objects")
+    lo, hi = value["min"], value["max"]
+    if lo is None and hi is None:
+        raise ConditionError("range observations must specify at least one finite numeric bound")
+    for bound in (lo, hi):
+        if bound is not None and _kind(bound) != "number":
+            raise ConditionError("range bounds must be finite real numbers or null")
+    if lo is not None and hi is not None and lo > hi:
+        raise ConditionError("range observation min must not exceed max")
+    return lo, hi
+
+
+def _compare_range(lo, hi, op, target):
+    if op == "<":
+        return True if hi is not None and hi < target else False if lo is not None and lo >= target else None
+    if op == "<=":
+        return True if hi is not None and hi <= target else False if lo is not None and lo > target else None
+    if op == ">":
+        return True if lo is not None and lo > target else False if hi is not None and hi <= target else None
+    if op == ">=":
+        return True if lo is not None and lo >= target else False if hi is not None and hi < target else None
+    if op == "==":
+        if lo is not None and hi is not None and lo == hi == target:
+            return True
+        if (lo is not None and lo > target) or (hi is not None and hi < target):
+            return False
+        return None
+    if op == "!=":
+        if (lo is not None and lo > target) or (hi is not None and hi < target):
+            return True
+        if lo is not None and hi is not None and lo == hi == target:
+            return False
+        return None
+    raise ConditionError(f"unsupported range comparison operator: {op}")
+
+
 def compare_condition(facts, condition):
     """Evaluate one declared {col, op, value} condition against facts.
 
     Return True or False for a known, comparable observation, None for an
     absent or null observation. Invalid conditions or values raise.
     Scalar comparisons retain exact numeric, string and Boolean semantics.
+    Numeric conditions also accept closed or half-bounded range observations
+    ``{"min": lo, "max": hi}`` (at least one finite numeric bound, ``min <= max``):
+    return True iff every value in the interval satisfies the condition, False
+    iff none does, and None when the interval straddles the threshold.
     Set comparisons ignore order and duplicates; members are scalar values or
     ordered composite IDs (nested lists/tuples). Booleans and numbers are
     distinct. 'intersects' requires a common member; 'contains_all' requires
@@ -98,6 +140,11 @@ def compare_condition(facts, condition):
     actual = facts.get(col)
     if actual is None:
         return None
+    if type(actual) is dict:
+        if expected != "number":
+            raise ConditionError("range observations require a numeric condition")
+        lo, hi = _numeric_range(actual)
+        return _compare_range(lo, hi, op, target)
     if _kind(actual) != expected:
         raise ConditionError("observed value and condition value have incompatible types")
     return COMPARISON_OPS[op](actual, target)

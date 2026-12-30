@@ -40,11 +40,11 @@
     {
       "repository": "myon-bioinformatics/markdown",
       "ref": "main",
-      "commit": "931b42ae92842a53372e17b562b1457aafb85d3d",
+      "commit": "ca60f522a8e5d3bb79029d30e3a010f264dc2551",
       "source": "markdown.py",
       "destination": "vendor/markdown.py",
-      "blob_sha": "1e0d823245ed718958e39be15e27f7cc1792bd1d",
-      "sha256": "1d7cf427c6de07bbaf487e2f9680dd1ea40defaa01466eb4b9c511a8d0dc31bc"
+      "blob_sha": "c2bd43a4f17185fc865720400183397adf3e505a",
+      "sha256": "a907dd551ddf946ffee82bf740866f54dcaee354407a1624551ca5320c5a1635"
     },
     {
       "repository": "myon-bioinformatics/markdown",
@@ -94,16 +94,16 @@
     {
       "repository": "myon-bioinformatics/PythDRagoras",
       "ref": "main",
-      "commit": "7ee7d7d1e2eef3a116a69190a060125d9998731d",
+      "commit": "9c91ef5ec9f6e16f026854b6dd43a78c49c0c69d",
       "source": "pythlib/conditions.py",
       "destination": "vendor/pythdragoras_conditions.py",
-      "blob_sha": "da5c59d3d5cfc85a4f23f866f25512907622a899",
-      "sha256": "afe82063c303343af5c8baf063631bd6def6cae28120dc8f822922270fff4c88"
+      "blob_sha": "5fdb7e192a1aaf333360d2413b9175bbec6dbac8",
+      "sha256": "b4cce9c839efc709d96f819eb3ccada842fdefb0eb862da9f406c4eb663da7f5"
     },
     {
       "repository": "myon-bioinformatics/PythDRagoras",
       "ref": "main",
-      "commit": "7ee7d7d1e2eef3a116a69190a060125d9998731d",
+      "commit": "9c91ef5ec9f6e16f026854b6dd43a78c49c0c69d",
       "source": "LICENSE",
       "destination": "vendor/PythDRagoras-LICENSE",
       "blob_sha": "4ec4989b801bf1a3df6184d21f79e6e7ed5931f6",
@@ -247,11 +247,11 @@
     {
       "repository": "myon-bioinformatics/DRAgoWing",
       "ref": "main",
-      "commit": "47739902206d0196352fdf99dbd53191d143ebfc",
+      "commit": "5207861d47f8edb7b395fc5a380015666d11e932",
       "source": "dragolib/static_svg.py",
       "destination": "vendor/static_svg.py",
-      "blob_sha": "83fca230da85164265276c6c347435e758ad65f8",
-      "sha256": "1697de81694abb9509b2bad0997ec32ef50664a8aa326f1d8a50706210bba782"
+      "blob_sha": "f2a3a9c1b83b5a66d576bc54d1f58b0813673e4c",
+      "sha256": "a962507f03c859a7d4c710e1b3e0fd0a46ec2d56719be35efea27927eabcbcd0"
     },
     {
       "repository": "myon-bioinformatics/DRAgoWing",
