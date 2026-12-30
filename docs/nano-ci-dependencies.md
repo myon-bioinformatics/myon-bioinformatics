@@ -39,8 +39,8 @@ This is package preparation, not process/container isolation.
 ## BTK Node 26 profile
 
 `BTK_NODE26_PROFILES` holds one entry per reviewed input pair; today only
-`browser-test-kit-document-mirrors-node26` (BrowserTestKit `ff004d5`: css-what 8.1.0, marked 18.3.0,
-linkedom 0.18.15, @playwright/test 1.66.0, overrides uuid/minimatch/glob; minimatch 11.0.31 and its two updated transitive records are outside the unchanged 30-record browser closure; 30 complete
+`browser-test-kit-document-mirrors-node26` (BrowserTestKit `3216fee`: css-what 8.1.0, marked 18.3.0,
+linkedom 0.18.15, @playwright/test 1.66.0, overrides uuid/minimatch/glob; glob 14.0.9 (with minimatch 11.0.31) is outside the unchanged 30-record browser closure; 30 complete
 records). Superseded profiles are dropped; a consumer's pinned `NANO_PARENT_REV` keeps the
 helper bytes it reviewed.
 
