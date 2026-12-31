@@ -708,6 +708,7 @@ def test_list_account_repositories_keeps_forks_and_rejects_truncation(monkeypatc
 
 
 def test_bare_fetch_first_parent_delegates_to_gh_identity(tmp_path, monkeypatch):
+    monkeypatch.setattr(sync.time, "sleep", lambda _seconds: None)   # the unknown commit is retried; no real wait
     up = tmp_path / "up"
     up.mkdir()
     def run(*a):

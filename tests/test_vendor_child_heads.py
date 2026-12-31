@@ -174,7 +174,8 @@ def test_web_ui_pr39_intermediate_pin_rejected_on_github():
     sync.commit_merged_into_default("myon-bioinformatics/PySaiyanWeBoo", merge_commit, token=token)
 
 
-def test_commit_merged_git_auth_never_embeds_token_in_command_or_errors(monkeypatch):
+def test_commit_merged_git_auth_never_embeds_token_in_command_or_errors(monkeypatch, capsys):
+    monkeypatch.setattr(sync.time, "sleep", lambda _seconds: None)   # the failed ls-remote is retried; no real wait
     token = "DUMMY_SECRET_TOKEN_abcdef"
     recorded = []
 
@@ -190,6 +191,7 @@ def test_commit_merged_git_auth_never_embeds_token_in_command_or_errors(monkeypa
     assert token not in str(error.value)
     recorded_json = json.dumps(recorded)
     assert token not in recorded_json
+    assert token not in capsys.readouterr().err   # the retry lines quote git's stderr, never the token
     assert "x-access-token" not in recorded_json
     assert "AUTHORIZATION: bearer" not in recorded_json
     assert "https://github.com/owner/tool.git" in recorded_json

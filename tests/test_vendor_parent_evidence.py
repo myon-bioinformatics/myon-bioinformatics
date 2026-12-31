@@ -465,6 +465,7 @@ def test_autofix_drops_unmonitored_stale_heads(tmp_path, monkeypatch):
 
 def test_parent_ci_counts_source_failure_and_does_not_write(tmp_path, monkeypatch):
     registry, _, heads = fixture(monkeypatch)
+    monkeypatch.setattr(sync.time, "sleep", lambda _seconds: None)   # failed fetches are retried; no real wait
     (tmp_path / 'templates').mkdir()
     (tmp_path / sync.CHILD_CI_TEMPLATE).write_text('template')
     monkeypatch.setattr(sync, 'monitored_repositories', lambda *a, **k: [NAME])
