@@ -1,0 +1,4 @@
+# vendor.lock.json pins vendored files by sha256; keep their exact bytes
+# on Windows checkouts (core.autocrlf would rewrite LF to CRLF and break
+# the digest check).
+vendor/** -text
