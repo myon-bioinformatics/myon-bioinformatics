@@ -16,7 +16,7 @@ or change other open PRs; it requires coordinated review rather than silently
 running an old lock. Do not disable the guard to make a dependency PR green.
 
 The only consumer is BrowserTestKit's Node job (`scripts/ci_checks.py prepare-nano-node`):
-its document mirrors keep 30 of 221 locked records; ExcelJS stays in the full lock and its
+its document mirrors keep 30 of 118 locked records; ExcelJS stays in the full lock and its
 separate smoke lane. Counts are locked package records, not an installation-size measurement.
 
 The CLI returns a private directory with `receipt.json`, original `inputs/`,
@@ -38,11 +38,15 @@ This is package preparation, not process/container isolation.
 
 ## BTK Node 26 profile
 
-`BTK_NODE26_PROFILES` holds one entry per reviewed input pair; today only
-`browser-test-kit-document-mirrors-node26` (BrowserTestKit `3216fee`: css-what 8.1.0, marked 18.3.0,
-linkedom 0.18.15, @playwright/test 1.66.0, overrides uuid/minimatch/glob; glob 14.0.9 (with minimatch 11.0.31) is outside the unchanged 30-record browser closure; 30 complete
-records). Superseded profiles are dropped; a consumer's pinned `NANO_PARENT_REV` keeps the
-helper bytes it reviewed.
+`BTK_NODE26_PROFILES` holds one entry per reviewed input pair. The original
+`browser-test-kit-document-mirrors-node26` profile (BrowserTestKit `3216fee`)
+is retained during the coordinated migration because the live consumer still uses
+its exact inputs. The new `browser-test-kit-document-mirrors-node26-20270101`
+profile combines the reviewed versions from BrowserTestKit #529–531: markdown-it
+15.2.2, marked 18.4.4, Playwright 1.66.1, linkify-it 6.1.3 and argparse 3.0.5.
+The full 118-record lock has the same paths, overrides and other records; both
+profiles retain exactly the same 30 browser records. Remove the superseded profile
+after the live consumer migration is verified, not before.
 
 ExcelJS stays in the full lock and its separate smoke lane, not in this browser subset.
 After pinning a reviewed parent revision and checking the helper SHA-256, consumers
@@ -73,9 +77,10 @@ compatibility evidence, not a benchmark.
    records, including transitive dependencies, integrity/resolved values and optional
    peers. Compute each Git blob with `git hash-object`; a version number alone is not
    approval.
-2. Replace the entry in `BTK_NODE26_PROFILES` with the new source commit, both blobs,
-   selected direct dependencies and reviewed package paths, and copy the exact package
-   inputs into `tests/fixtures/btk-node26/`.
+2. Register the new immutable source commit and both blobs, selected direct
+   dependencies and reviewed package paths in `BTK_NODE26_PROFILES`. Add exact
+   fixture inputs and reject mixed pairs; retain any existing live profile until
+   its consumer is migrated.
 3. Run the offline regression tests and the real npm lock-only projection. Confirm
    complete retained-record equality and the exact installed paths/versions with
    `npm ci --ignore-scripts`. A closure count change requires explicit consumer review;
