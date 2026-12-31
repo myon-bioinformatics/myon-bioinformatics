@@ -1902,7 +1902,6 @@ def main(argv=None):
     target = p.add_mutually_exclusive_group()
     target.add_argument("--pr", type=int,help="PR number in REPOSITORY")
     target.add_argument("--ref", help="observe checks at the resolved branch, tag or commit")
-    p.add_argument("--refresh", action="store_true", help="Accepted for compatibility; observation is always fresh")
     p.add_argument("--format", choices=("text", "brief", "json"), default="text",
                    help="output format (default: text). brief prints one line per target: counts by icon and the failed checks by name")
     p.add_argument("--json", action="store_const", const="json", dest="format",help="print JSON instead of text")
