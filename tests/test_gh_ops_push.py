@@ -169,6 +169,58 @@ def test_file_spec_reads_the_newest_glob_match(tmp_path):
     assert args.files.split() == [f"a.gif={tmp_path}/demo-*.gif", f"b.txt={tmp_path}/plain.txt"] and args.file == []
 
 
+@pytest.mark.parametrize("reverse", [False, True])
+def test_same_run_artifacts_make_one_exact_commit(tmp_path, monkeypatch, capsys, reverse):
+    primary, secondary = tmp_path / "evidence", tmp_path / "evidence-secondary"
+    primary.mkdir()
+    secondary.mkdir()
+    for root, data in ((primary, b"front"), (secondary, b"world")):
+        (root / "same-20261231T0100Z.gif").write_bytes(b"old")
+        (root / "same-20261231T0200Z.gif").write_bytes(data)
+    (primary / "receipt.json").write_bytes(b'{"source":"same"}')
+    monkeypatch.chdir(primary)
+    specs = ["docs/front.gif=same-*.gif", "docs/receipt.json=receipt.json",
+             "docs/world.gif=../evidence-secondary/same-*.gif"]
+    if reverse:
+        specs.reverse()
+    remote = Remote({"keep": b"unchanged"})
+    argv = ["--json", "commit-files", REPO, "--branch", "main", "--files", " ".join(specs),
+            "--message", "batch", "--allow-default-branch", "--write"]
+    assert g.main(argv, client=remote.client()) == 0
+    assert json.loads(capsys.readouterr().out)["verified"]
+    assert remote.calls.count(("PATCH", f"/repos/{REPO}/git/refs/heads/main")) == 1
+    assert remote.calls.count(("POST", f"/repos/{REPO}/git/commits")) == 1
+    assert remote.trees[remote.commits[remote.head]] == {path: g.gh_identity.git_blob_sha(data) for path, data in
+        {"keep": b"unchanged", "docs/front.gif": b"front", "docs/world.gif": b"world",
+         "docs/receipt.json": b'{"source":"same"}'}.items()}
+    # The exact same inputs are skipped without another commit.
+    assert g.main(argv, client=remote.client()) == 0
+    assert remote.calls.count(("POST", f"/repos/{REPO}/git/commits")) == 1
+
+
+@pytest.mark.parametrize("kind", ["duplicate", "missing", "stale"])
+def test_same_run_batch_refuses_duplicate_missing_and_moved_source(tmp_path, monkeypatch, capsys, kind):
+    primary, secondary = tmp_path / "evidence", tmp_path / "evidence-secondary"
+    primary.mkdir()
+    secondary.mkdir()
+    (primary / "shot.gif").write_bytes(b"front")
+    (secondary / "shot.gif").write_bytes(b"world")
+    monkeypatch.chdir(primary)
+    destination = "docs/front.gif" if kind == "duplicate" else "docs/world.gif"
+    source = "missing-*.gif" if kind == "missing" else "shot.gif"
+    files = f"docs/front.gif=shot.gif {destination}=../evidence-secondary/{source}"
+    remote = Remote({})
+    start = remote.head
+    flags = ["--expect-head", "f" * 40, "--skip-if-head-moved"] if kind == "stale" else []
+    result = g.main(["--json", "commit-files", REPO, "--branch", "main", "--files", files,
+                     "--message", "batch", "--allow-default-branch", "--write", *flags], client=remote.client())
+    if kind == "stale":
+        assert result == 0 and json.loads(capsys.readouterr().out)["skipped"]
+    else:
+        assert result == 2 and remote.calls == []
+    assert remote.head == start and not any(m in ("POST", "PATCH") for m, _ in remote.calls)
+
+
 def test_refusals_and_failures_never_move_the_branch():
     remote = Remote({"a.txt": b"x"})
     start = remote.head
