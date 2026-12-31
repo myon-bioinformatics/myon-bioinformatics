@@ -48,7 +48,9 @@ CHILD_CI_TEMPLATE = "templates/vendor-child-ci.workflow.yml"
 CHILD_CI_WORKFLOW_PATH = ".github/workflows/vendor-child-ci.yml"
 PUBLIC_GIT_FETCH_ERROR = "public Git fetch/read failed"
 PUBLIC_ACCESS_BLOCKED = "GitHub public access blocked (authentication or rate limit)"
-PUBLIC_FETCH_RETRY_DELAYS_SEC = (2, 4)
+# A blip of GitHub's Git or API endpoints can outlast seconds: the retries span a minute (12/31 the daily follow-main
+# failed after three tries within six seconds).
+PUBLIC_FETCH_RETRY_DELAYS_SEC = (15, 45)
 _PUBLIC_HTTP_OUTAGE = (502, 503, 504)
 _PARENT_FETCH_CACHE = ContextVar("parent_fetch_cache", default=None)
 
@@ -86,7 +88,7 @@ def _github_read_bytes(url, token=None):
             delay = PUBLIC_FETCH_RETRY_DELAYS_SEC[min(attempt, len(PUBLIC_FETCH_RETRY_DELAYS_SEC) - 1)]
             try:
                 if response_headers.get("Retry-After") is not None:
-                    delay = max(delay, float(response_headers["Retry-After"]))
+                    delay = float(response_headers["Retry-After"])   # the server's own wait, as it says
                 elif rate_limited and response_headers.get("X-RateLimit-Reset"):
                     delay = max(delay, float(response_headers["X-RateLimit-Reset"]) - time.time())
             except (ValueError, TypeError):
@@ -142,7 +144,20 @@ def _report_github_error(error, method, token, *, rate_limited=None):
 
 
 class _TransientPublicFetchError(Exception):
-    """Retryable public GitHub fetch failure (network, rate limit, or git exit)."""
+    """Retryable public GitHub fetch failure (network, rate limit, or git exit); its text, if any, says which."""
+
+
+def _transient_detail(error):
+    """One short line on why a public fetch failed: the error's own text, else its cause's type and text."""
+    shown = error.__cause__ if isinstance(error, _TransientPublicFetchError) and not str(error) and error.__cause__ else error
+    text = " ".join(str(shown).split())[:200]
+    return _redact_secrets(type(shown).__name__ + (": " + text if text else ""))
+
+
+def _git_failure(result):
+    """A git exit as a retryable error that names the exit code and git's last stderr line."""
+    lines = (result.stderr or b"").decode("utf-8", "replace").strip().splitlines()
+    return _TransientPublicFetchError("git exit {}{}".format(result.returncode, ": " + lines[-1] if lines else ""))
 
 
 def _public_fetch_max_attempts():
@@ -177,11 +192,11 @@ def _retry_transient_public_fetch(label, fn):
             last_error = error
         except (URLError, TimeoutError, subprocess.TimeoutExpired, socket.timeout) as error:
             last_error = error
+        detail = PUBLIC_GIT_FETCH_ERROR
+        if last_error is not None and not isinstance(last_error, ValueError):
+            detail = _transient_detail(last_error)
+        _log_public_fetch_retry(label, attempt, max_attempts, detail)   # the last try too: a run that gives up says why
         if attempt < max_attempts:
-            detail = PUBLIC_GIT_FETCH_ERROR
-            if last_error is not None and not isinstance(last_error, ValueError):
-                detail = type(last_error).__name__
-            _log_public_fetch_retry(label, attempt, max_attempts, detail)
             time.sleep(PUBLIC_FETCH_RETRY_DELAYS_SEC[attempt - 1])
     raise ValueError(PUBLIC_GIT_FETCH_ERROR) from last_error
 PIN_NOT_MERGED_ERROR = "pin commit is not merged into source default branch"
@@ -532,7 +547,7 @@ def _read_public_git_snapshot(repository, ref, sources, *, remote=None):
                 except (subprocess.TimeoutExpired, OSError) as error:
                     raise _TransientPublicFetchError() from error
                 if result.returncode:
-                    raise _TransientPublicFetchError()
+                    raise _git_failure(result)
                 return result.stdout
 
             git("init", "--bare")
@@ -1232,7 +1247,7 @@ def _default_branch_name(remote):
         except (subprocess.TimeoutExpired, OSError) as error:
             raise _TransientPublicFetchError() from error
         if result.returncode:
-            raise _TransientPublicFetchError()
+            raise _git_failure(result)
         return result.stdout.decode("utf-8", "replace")
 
     label = _redact_secrets("git ls-remote symref " + remote)
@@ -2718,7 +2733,7 @@ def _commit_merged_via_git_bare_fetch(repository, commit, *, remotes=None):
         except (ghi.Error, subprocess.SubprocessError, OSError) as error:
             raise _TransientPublicFetchError() from error
         if result["reason"] == "commit_not_found":
-            raise _TransientPublicFetchError()
+            raise _TransientPublicFetchError("commit_not_found")
         if result["contains"] is not True:
             raise ValueError(PIN_NOT_MERGED_ERROR)
         return True

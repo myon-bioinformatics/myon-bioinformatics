@@ -108,6 +108,23 @@ def test_default_branch_name_retries_git_ls_remote(monkeypatch):
     assert len(calls) == 2
 
 
+def test_a_run_that_gives_up_says_why_on_every_try(monkeypatch, capsys):
+    """The retry lines name git's exit and its last stderr line, the last try included, so a failed daily run reads."""
+    def run(argv, env, capture_output, timeout):
+        return subprocess.CompletedProcess(argv, 128, b"", b"remote: Internal Server Error\nfatal: unable to access 'https://github.com/owner/repo.git/'\n")
+
+    sleeps = []
+    monkeypatch.setattr(sync.subprocess, "run", run)
+    monkeypatch.setattr(sync.time, "sleep", lambda seconds: sleeps.append(seconds))
+
+    with pytest.raises(ValueError, match=sync.PUBLIC_GIT_FETCH_ERROR):
+        sync._default_branch_name("https://github.com/owner/repo.git")
+    lines = [line for line in capsys.readouterr().err.splitlines() if "public fetch retry" in line]
+    assert [line.split(" for ")[0] for line in lines] == [f"vendor_sync: public fetch retry {n}/3" for n in (1, 2, 3)]
+    assert all("git exit 128: fatal: unable to access" in line for line in lines), lines
+    assert sleeps == list(sync.PUBLIC_FETCH_RETRY_DELAYS_SEC) and sum(sleeps) >= 60   # a blip of a minute is waited out
+
+
 def test_default_branch_name_does_not_retry_missing_symref(monkeypatch):
     calls = []
 
