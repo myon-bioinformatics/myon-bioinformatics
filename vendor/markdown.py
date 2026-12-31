@@ -1103,35 +1103,6 @@ def _render_alert_body_with_heading_ids(
     return _markdown_to_html_run(body, {}, (heading_context[0], body_positions[dropped:]))
 
 
-def _legacy_heading_anchors(content: str) -> list[tuple[int, str]]:
-    """The headings ``table_of_contents`` listed before the alignment with the renderer: ``(line number, base slug)``.
-
-    Only used to number duplicate slugs the way ``markdown_to_html(heading_ids=True)`` already did. Fenced code and HTML
-    comments are ignored; ATX headings indented by 0-3 spaces, ``:::details`` bodies and a bare ``#`` are included."""
-    lines = content.splitlines()
-    live_lines = _mask_html_comments(content).splitlines()
-    scanned = _scan_lines(live_lines)
-    heading_re = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]+(.*)|[ \t]*)$")
-    found: list[tuple[int, str]] = []
-    for index, (line, live, scan) in enumerate(zip(lines, live_lines, scanned)):
-        if scan.in_fenced_code:
-            continue
-        # Match original inline code, not whitespace masking: greedy whitespace
-        # after the ATX marker otherwise swallows a code-only heading's title.
-        match = heading_re.match(live)
-        if not match:
-            continue
-        title = line[match.start(2):match.end(2)].strip() if match.group(2) is not None else ""
-        # Remove live inline comments without interpreting literal code samples.
-        comment_spans = list(re.finditer(r"<!--.*?(?:-->|$)", _mask_inline_code(title)))
-        for comment in reversed(comment_spans):
-            title = title[:comment.start()] + title[comment.end():]
-        title = re.sub(r"(?:^|[ \t]+)#+[ \t]*$", "", title).strip()
-        found.append((index, slugify(title)))
-    return found
-
-
-
 def _heading_title(text: str) -> str:
     """The title of an ATX heading line as ``table_of_contents`` labels and slugs it: inline comments and closing hashes removed."""
     match = _HEADING_RE.match(text)
@@ -1292,9 +1263,8 @@ def _heading_anchors(content: str, *, raw_html: bool = False,
     blockquotes, indented by spaces, or written as a bare ``#`` are not rendered and not listed; headings inside HTML
     comments are rendered and listed. The title has inline comments and closing hashes removed and is slugged by
     ``slugify``. A repeated slug gets ``-1``, ``-2`` … appended (``a``, ``a``, ``a-1`` → ``a``, ``a-1``, ``a-1-1``).
-    Known limit: the suffixes are numbered in the order of the earlier table of contents (``_legacy_heading_anchors``),
-    not in document order. A rendered heading that the earlier table of contents did not list takes the next free suffix,
-    so ``<!--\n## a\n-->\n# a`` gives ``a-1``, ``a``.
+    Suffixes are numbered in actual document order, excluding headings with no slug. Only rendered headings
+    reserve ids (in addition to explicitly reserved ids and literal raw HTML ids in raw HTML mode).
     The position is the line number in the outermost document (``str.splitlines()``, from 0)."""
     slug_counts = dict.fromkeys(reserved_ids, 0)
     if raw_html:
@@ -1304,20 +1274,11 @@ def _heading_anchors(content: str, *, raw_html: bool = False,
         raw_ids: set[str] = set()
         _markdown_to_html_blocks(content, raw_html=True, attr_list=False, scan=(rendered, raw_ids))
         slug_counts.update(dict.fromkeys(raw_ids, 0))
-        return [(position, level, title, _unique_slug(base, slug_counts))
-                for position, level, title in rendered if (base := slugify(title))]
-    lines = content.splitlines()
-    positions = list(range(len(lines)))
-    rendered = _rendered_headings(lines, positions)
-    # Number first the headings that were listed before the alignment (this keeps every id that was already assigned),
-    # then, in document order, the rendered headings that were not listed then (HTML comments, alert bodies).
-    slugs: dict[int, str] = {}
-    for index, base_slug in _legacy_heading_anchors(content):
-        slugs[index] = _unique_slug(base_slug, slug_counts)
-    for position, _level, title in rendered:
-        if position not in slugs:
-            slugs[position] = _unique_slug(slugify(title), slug_counts)
-    return [(position, level, title, slugs[position]) for position, level, title in rendered]
+    else:
+        lines = content.splitlines()
+        rendered = _rendered_headings(lines, list(range(len(lines))))
+    return [(position, level, title, _unique_slug(base, slug_counts))
+            for position, level, title in rendered if (base := slugify(title))]
 
 
 class _TocHeadingText(HTMLParser):
@@ -6459,20 +6420,15 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
       those attributes to its first tag, and an ATX heading may end with
       ``{#id .class}`` or ``{: #id}`` (Python-Markdown's ``attr_list`` for
       blocks and headings). Lines that do not parse stay text.
-    - ``heading_ids=True``: every ATX heading that ``markdown_to_html`` renders gets
+    - ``heading_ids=True``: each ATX heading with a non-empty slug that ``markdown_to_html`` renders gets
       ``id="<slug>"``, and ``table_of_contents()`` lists exactly those headings with the same
       slugs in the same order (same slugging, same duplicate suffixes: ``a``, ``a``, ``a-1`` →
       ``a``, ``a-1``, ``a-1-1``), so a table of contents links to each rendered heading. Both read
       the headings through one scan, ``_heading_anchors``, which follows this renderer: headings in
       fenced code, in ``:::details`` containers, in plain blockquotes, indented by spaces, or
       written as a bare ``#`` are not headings; headings inside HTML comments and in alert bodies
-      (``> [!NOTE]``, ``:::note``, ``:::message``) are. Known limit of duplicate numbering: suffixes
-      are numbered in the order of the earlier table of contents, not in document order. The headings
-      that earlier table of contents listed are numbered first; a rendered heading it did not list
-      (inside an HTML comment, or in a ``> [!NOTE]`` alert body) then takes the next free suffix,
-      even when it comes earlier in the document. So a later heading can have the smaller suffix,
-      for example ``<!--\n## a\n-->\n# a`` gives ``a-1`` for the heading in the comment and ``a`` for
-      ``# a``. Ids that were already assigned before the alignment never change.
+      (``> [!NOTE]``, ``:::note``, ``:::message``) are. Duplicate suffixes follow actual document order;
+      headings not rendered and headings with an empty slug reserve no id.
       Setext headings are not rendered by either.
       With ``raw_html=True``, use the same HTML block boundaries as rendering,
       including nested ``markdown="1"`` containers. Raw HTML is left intact;
