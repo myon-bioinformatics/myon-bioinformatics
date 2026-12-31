@@ -22,17 +22,35 @@ that makes its code in the browser. The shapes are their owners' (a code's modul
 from __future__ import annotations
 
 import json, math, re
+from copy import deepcopy
 from html import escape, unescape
 from pathlib import Path
 from types import SimpleNamespace
 
 __all__ = ['Figure', 'Scatter', 'Bar', 'Waterfall', 'Sankey', 'Heatmap', 'Pie', 'graph_objects', 'FONT', 'COLORWAY',
-           'PLOTLY_JS', 'PIXEL_GRID', 'ICON_PATH', 'pixel_grid_svg', 'icon_svg', 'qr_svg', 'QR_SVG_JS']
+           'PLOTLY_JS', 'PIXEL_GRID', 'ICON_PATH', 'pixel_grid_svg', 'icon_svg', 'qr_svg', 'QR_SVG_JS',
+           'FIGURE_SPACINGS', 'spacing_margin', 'apply_spacing']
 
 PLOTLY_JS = '4.1.2'  # plotly.js on the CDN for write_html (v2+ needs an exact version)
 FONT = 'Meiryo, メイリオ, sans-serif'  # Meiryo cannot be bundled; other OSes fall back to sans-serif
 COLORWAY = ('#636efa', '#EF553B', '#00cc96', '#ab63fa', '#FFA15A', '#19d3f3', '#FF6692', '#B6E880', '#FF97FF',
             '#FECB52')
+# Native plot-area padding, independent of the host's outer figure/table padding.
+# The normal values are the existing static defaults (also Plotly's defaults).
+_SPACING_MARGIN = {
+    'narrow': (40, 32, 48, 40),
+    'normal': (80, 80, 100, 80),
+    'wide': (112, 112, 128, 112),
+}
+FIGURE_SPACINGS = tuple(_SPACING_MARGIN)
+
+
+def spacing_margin(spacing: str) -> dict:
+    if not isinstance(spacing, str) or spacing not in FIGURE_SPACINGS:
+        raise ValueError('spacing must be narrow, normal or wide')
+    return dict(zip(('l', 'r', 't', 'b'), _SPACING_MARGIN[spacing]))
+
+
 _INK, _PLOT_BG, _GRID = '#2a3f5f', '#E5ECF6', 'white'
 _WATERFALL = {'increasing': '#3D9970', 'decreasing': '#FF4136', 'totals': '#4499FF'}
 _SCALES = {
@@ -526,12 +544,9 @@ def _pie(svg: _Svg, trace: dict, box, parts: list) -> None:
         start = end
 
 
-def _svg(fig: Figure, width=None, height=None, *, id_prefix='') -> str:
+def _reserve_plot_space(fig: Figure, theme: dict, w: int, m: dict, font_size: float):
+    """Actual legend/colorbar/margin expansion shared by the renderer and native preset measurement."""
     lay = fig.layout
-    theme = _theme(lay)
-    w, h = int(width or lay.get('width', 700)), int(height or lay.get('height', 500))
-    svg = _Svg(w, h, {**{'family': FONT}, **lay.get('font', {})}, theme['ink'], id_prefix=id_prefix)
-    m = {'l': 80, 'r': 80, 't': 100, 'b': 80, **lay.get('margin', {})}
     pies = [t for t in fig.data if t['type'] == 'pie']
     if pies and len(fig.data) != 1:
         raise ValueError('static_svg supports one pie per figure, without other traces')
@@ -543,7 +558,7 @@ def _svg(fig: Figure, width=None, height=None, *, id_prefix='') -> str:
         legend = _legend_items(fig)
     show_legend = lay.get('showlegend', bool(pies) or len(legend) > 1) and bool(legend)
     spec = lay.get('legend', {})
-    size = spec.get('font', {}).get('size', svg.size)
+    size = spec.get('font', {}).get('size', font_size)
     across = show_legend and spec.get('orientation') == 'h'
     if show_legend and 'x' not in spec and not across:  # plotly's default legend sits right of the plot and pushes the margin
         m['r'] += _legend_right_margin(legend, size)
@@ -554,9 +569,19 @@ def _svg(fig: Figure, width=None, height=None, *, id_prefix='') -> str:
         if lay.get(ref, {}).get('automargin') and t['type'] != 'sankey':
             labels = ([v for v in t.get('y', []) if isinstance(v, str)] + list(lay[ref].get('categoryarray', []))
                       + [str(v) for v in lay[ref].get('ticktext', [])])   # rows named by ticktext over numeric positions
-            m['l'] = max(m['l'], max((_text_width(v, svg.size) for v in labels), default=0) + 40)
+            m['l'] = max(m['l'], max((_text_width(v, font_size) for v in labels), default=0) + 40)
     if across and spec.get('y', -0.1) < 0:  # a horizontal legend under the plot: its rows get their own room at the bottom
         m['b'] += _legend_bottom_margin(legend, w - m['l'] - m['r'], size)
+    return pies, parts, legend, show_legend, size
+
+
+def _svg(fig: Figure, width=None, height=None, *, id_prefix='') -> str:
+    lay = fig.layout
+    theme = _theme(lay)
+    w, h = int(width or lay.get('width', 700)), int(height or lay.get('height', 500))
+    svg = _Svg(w, h, {**{'family': FONT}, **lay.get('font', {})}, theme['ink'], id_prefix=id_prefix)
+    m = {**spacing_margin('normal'), **lay.get('margin', {})}
+    pies, parts, legend, show_legend, size = _reserve_plot_space(fig, theme, w, m, svg.size)
     box = (m['l'], m['t'], w - m['l'] - m['r'], h - m['t'] - m['b'])
     title = lay.get('title', {}) if isinstance(lay.get('title'), dict) else {'text': lay.get('title', '')}
     if title.get('text'):
@@ -713,8 +738,8 @@ class _Axis:
         return [(self.pos(t), _label(t, step)) for t in ticks if lo - 1e-9 <= t <= hi + 1e-9]
 
 
-def _cartesian(svg: _Svg, fig: Figure, box, theme: dict) -> None:
-    """Every (xaxis, yaxis) pair the traces use is its own plot area, placed by the axes' ``domain``."""
+def _cartesian_axes(fig: Figure, box):
+    """The exact axis coordinates, ranges and labels used both for measurement and drawing."""
     lay = fig.layout
     x0, y0, pw, ph = box
     traces = [t for t in fig.data if t['type'] != 'sankey']
@@ -771,6 +796,13 @@ def _cartesian(svg: _Svg, fig: Figure, box, theme: dict) -> None:
                 axis.stretch(other.unit() * r)
             else:
                 other.stretch(axis.unit() / r)
+    return traces, pairs, axes, stacks
+
+
+def _cartesian(svg: _Svg, fig: Figure, box, theme: dict) -> None:
+    """Every (xaxis, yaxis) pair the traces use is its own plot area, placed by the axes' ``domain``."""
+    lay = fig.layout
+    traces, pairs, axes, stacks = _cartesian_axes(fig, box)
     for n, (xr, yr) in enumerate(pairs):
         ax, ay = axes[xr], axes[yr]
         left, right = sorted((ax.lo_px, ax.hi_px))
@@ -821,27 +853,191 @@ def _cartesian(svg: _Svg, fig: Figure, box, theme: dict) -> None:
         _annotation(svg, note, box, axes)
 
 
+def _axis_label_metrics(axis: _Axis, base_size: float, horizontal: bool):
+    """Resolve the same tick/title spacing used by measurement and actual SVG text."""
+    spec = axis.spec
+    size = (spec.get('tickfont') or {}).get('size') or base_size
+    gap = max(2, (spec.get('ticklen', 5) if spec.get('ticks') == 'outside' else 0)
+              + (8 if horizontal else 6) + (spec.get('ticklabelstandoff') or 0))
+    ticks = axis.ticks()
+    texts = [text for _p, text in ticks]
+    width = max((_text_width(text, size) for text in texts), default=0)
+    height = max((size * (1 + 1.3 * (len(_lines(text)) - 1)) for text in texts), default=0)
+    angle = math.radians(spec.get('tickangle') or 0) if horizontal else 0
+    extent = abs(math.sin(angle)) * width + abs(math.cos(angle)) * height if horizontal else width
+    title = spec.get('title', {})
+    title = title if isinstance(title, dict) else {'text': title}
+    title_size = (title.get('font') or {}).get('size') or 14
+    title_half = title_size / 2
+    if title.get('standoff') is not None:
+        title_offset = gap + extent + max(0, title['standoff']) + title_half
+        if horizontal and _title(spec) and texts:
+            # SVG middle-baseline positioning uses em size, but fallback fonts
+            # can have a 1.5em glyph box (13px ticks measured 19px in Chromium).
+            # A level tick's centre is half an em from the nominal edge:
+            # 0.5em + 0.75em outward plus rounding room. A rotated tick needs
+            # the full glyph box. Keep the requested gap when sufficient.
+            glyph_height = height + size * (0.5 if angle else 0.3)
+            glyph_extent = abs(math.sin(angle)) * width + abs(math.cos(angle)) * glyph_height
+            title_half = title_size * (0.75 + 0.65 * (len(_lines(_title(spec))) - 1))
+            title_offset = max(title_offset, gap + glyph_extent + 2 + title_half)
+            extent = glyph_extent
+    else:  # no authored spacing: exactly the previous layout
+        title_offset = gap + (26 if horizontal else width + 18)
+    outward = max(gap + extent, title_offset + title_half if _title(spec) else 0)
+    return gap, size, title_size, title_offset, outward, width, height, ticks
+
+
+def apply_spacing(spec: dict, spacing: str = 'normal', *, preserve_margin: bool = True) -> dict:
+    """Return Plotly-compatible display settings without mutating the input.
+
+    Explicit numeric margins and already placed topology/animated geometry stay
+    intact. For ordinary Cartesian figures, the existing actual axis and legend
+    calculations measure labels first. Explicit normal keeps its ordinary
+    native margins and raises them only when text needs more room. Narrow uses smaller gaps and title type, never below
+    12 px unless explicitly supplied by the caller. If a fixed-size plot has
+    insufficient room, keep its authored/default geometry rather than squeeze
+    the data or remove text.
+    """
+    chosen = spacing_margin(spacing)
+    original = spec.get('layout', {})
+    if preserve_margin and 'margin' in original:
+        return spec
+    if any(t.get('type', 'scatter') not in _TRACES for t in spec.get('data', ())):
+        return spec  # a 3D host or a different renderer owns this geometry
+    if (original.get('xaxis', {}).get('visible') is False
+            and original.get('yaxis', {}).get('visible') is False):
+        return spec   # graph collision geometry must be rebuilt by its constructor
+    if isinstance(original.get('meta'), dict) and original['meta'].get('gif'):
+        return spec   # animation has a fixed screen
+    out = deepcopy(spec)
+    layout = out.setdefault('layout', {})
+    if not preserve_margin and 'margin' in original:
+        old = {**spacing_margin('normal'), **original['margin']}
+        normal = spacing_margin('normal')
+        chosen = {k: max(16, old[k] + chosen[k] - normal[k]) for k in chosen}
+    baseline = dict(chosen)
+    normal_title_adjusted = False
+    cartesian = not any(t.get('type') in ('pie', 'sankey') for t in out.get('data', ()))
+    if cartesian:
+        # Plotly's native automargin is a second guard when its real font metrics differ.
+        for direction in ('x', 'y'):
+            refs = tuple(dict.fromkeys(str(t.get(direction + 'axis', direction)) for t in out['data'])) or (direction,)
+            for ref in refs:
+                axis = layout.setdefault(_axis_key(ref), {})
+                if axis.get('visible') is False or spacing == 'normal':
+                    continue
+                axis.setdefault('automargin', True)
+                axis.setdefault('ticklabelstandoff', -4 if spacing == 'narrow' else 4)
+                title = axis.get('title', {})
+                title = title if isinstance(title, dict) else {'text': title}
+                if title.get('text'):
+                    axis['title'] = title
+                    title.setdefault('standoff', 4 if spacing == 'narrow' else 22)
+                    if spacing == 'narrow' and 'size' not in layout.get('font', {}):
+                        title.setdefault('font', {}).setdefault('size', 12)
+        fig = Figure(out)
+        w, h = int(layout.get('width', 700)), int(layout.get('height', 500))
+        size = layout.get('font', {}).get('size', 12)
+        # The existing renderer's range/tick calculation, not a parallel label parser.
+        _, _, axes, _ = _cartesian_axes(fig, (chosen['l'], chosen['t'],
+                                             max(32, w-chosen['l']-chosen['r']),
+                                             max(32, h-chosen['t']-chosen['b'])))
+        for ref, axis in axes.items():
+            horizontal = ref.startswith('x')
+            if axis.spec.get('visible') is False:
+                continue
+            gap, tick_size, title_size, offset, outward, width, height, _ticks_ = _axis_label_metrics(axis, size, horizontal)
+            if spacing == 'normal' and horizontal and _title(axis.spec):
+                title = axis.spec.get('title', {})
+                title = dict(title) if isinstance(title, dict) else {'text': title}
+                if title.get('standoff') is None and _ticks_:
+                    angle = math.radians(axis.spec.get('tickangle') or 0)
+                    extent = abs(math.sin(angle)) * width + abs(math.cos(angle)) * height
+                    # Preserve the ordinary nominal offset where it already
+                    # clears the glyph boxes. Explicit normal uses the same
+                    # measured safeguard as narrow when it does not.
+                    title['standoff'] = max(0, offset - gap - extent - title_size / 2)
+                    previous = axis.spec.get('title')
+                    axis.spec['title'] = title
+                    measured = _axis_label_metrics(axis, size, horizontal)
+                    if measured[3] > offset:
+                        layout[_axis_key(ref)]['title'] = title
+                        gap, tick_size, title_size, offset, outward, width, height, _ticks_ = measured
+                        normal_title_adjusted = True
+                    else:
+                        axis.spec['title'] = previous
+            if horizontal:
+                side = 't' if axis.spec.get('side') == 'top' else 'b'
+                chosen[side] = max(chosen[side], math.ceil(outward + 8))
+                angle = math.radians(axis.spec.get('tickangle') or 0)
+                half = width / 2 if not angle else abs(math.cos(angle)) * width + abs(math.sin(angle)) * height
+                for end in ('l', 'r'):
+                    chosen[end] = max(chosen[end], math.ceil(half + 8))
+            else:
+                chosen['l'] = max(chosen['l'], math.ceil(outward + 8))
+        # Outside bar values are text, not extra observations. Reserve room on
+        # the relevant side rather than cutting or formatting the value.
+        for trace in out['data']:
+            if trace.get('type') == 'bar' and trace.get('textposition') == 'outside':
+                labels = trace.get('text', [])
+                labels = labels if isinstance(labels, (list, tuple)) else [labels]
+                if trace.get('orientation') == 'h':
+                    extent = max((_text_width(label, size) for label in labels), default=0)
+                    chosen['r'] = max(chosen['r'], math.ceil(extent + 12))
+                else:
+                    chosen['t'] = max(chosen['t'], math.ceil(size * 1.5 + 12))
+    else:
+        w, h = int(layout.get('width', 700)), int(layout.get('height', 500))
+    title = layout.get('title', {})
+    title = title if isinstance(title, dict) else {'text': title}
+    if title.get('text'):
+        title_size = title.get('font', {}).get('size', 17)
+        chosen['t'] = max(chosen['t'], math.ceil(title_size * (1 + 1.3 * (len(_lines(title['text'])) - 1)) + 16))
+    # The renderer adds these actual legend/colorbar reserves, so do not
+    # bake them into Plotly's margin twice. Account for a colorbar title
+    # that extends to the right of its scale.
+    for trace in out['data']:
+        if trace.get('type') == 'heatmap' and trace.get('showscale', True):
+            title = trace.get('colorbar', {}).get('title', {})
+            label = title.get('text', '') if isinstance(title, dict) else title
+            size = layout.get('font', {}).get('size', 12)
+            chosen['r'] = max(chosen['r'], math.ceil(_text_width(label, size) + 20 - 64))
+    if spacing == 'normal' and chosen == baseline and not normal_title_adjusted:
+        return spec  # sufficient explicit normal geometry stays unchanged
+    fig = Figure(out)
+    side = dict(chosen)
+    _reserve_plot_space(fig, _theme(layout), w, side, layout.get('font', {}).get('size', 12))
+    if w-side['l']-side['r'] < 64 or h-side['t']-side['b'] < 64:
+        return spec
+    layout['margin'] = chosen
+    if spacing == 'normal' and cartesian:
+        # Only explicit normal resolution with an actually insufficient
+        # native margin gets a Plotly text guard; ordinary normal stays intact.
+        for key, axis in layout.items():
+            if re.fullmatch(r'[xy]axis[0-9]*', key) and axis.get('visible') is not False:
+                axis.setdefault('automargin', True)
+    return out
+
+
 def _axis_labels(svg: _Svg, ax: _Axis, ay: _Axis, area) -> None:
     left, top, right, bottom = area
     xs, ys = ax.spec, ay.spec
-    gap_x = (xs.get('ticklen', 5) if xs.get('ticks') == 'outside' else 0) + 8
-    gap_y = (ys.get('ticklen', 5) if ys.get('ticks') == 'outside' else 0) + 6
-    x_size = xs.get('tickfont', {}).get('size')
-    y_size = ys.get('tickfont', {}).get('size')
+    gap_x, x_size, x_title_size, x_offset, _, _, _, xticks = _axis_label_metrics(ax, svg.size, True)
+    gap_y, y_size, y_title_size, y_offset, _, _, _, yticks = _axis_label_metrics(ay, svg.size, False)
     angle, on_top = xs.get('tickangle'), xs.get('side') == 'top'
-    for px, text in ax.ticks():  # tickangle rotates the labels about their top end, as in plotly
+    for px, text in xticks:  # tickangle rotates the labels about their top end, as in plotly
         y = top - gap_x if on_top else bottom + gap_x
         if angle:
             svg.text(px, y, text, anchor='end' if angle < 0 else 'start', rotate=angle, size=x_size)
         else:
             svg.text(px, y, text, size=x_size, valign='bottom' if on_top else 'top')
-    for py, text in ay.ticks():
+    for py, text in yticks:
         svg.text(left - gap_y, py, text, anchor='end', size=y_size)
     if _title(xs):
-        svg.text((left + right) / 2, (top - gap_x - 28) if on_top else (bottom + gap_x + 26), _title(xs), size=14)
+        svg.text((left + right) / 2, (top - x_offset) if on_top else (bottom + x_offset), _title(xs), size=x_title_size)
     if _title(ys):
-        width = max((_text_width(text, y_size or svg.size) for _p, text in ay.ticks()), default=0)
-        svg.text(left - gap_y - width - 18, (top + bottom) / 2, _title(ys), size=14, rotate=-90)
+        svg.text(left - y_offset, (top + bottom) / 2, _title(ys), size=y_title_size, rotate=-90)
 
 
 def _cell_edges(values: list) -> list:
