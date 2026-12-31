@@ -287,6 +287,14 @@ class StatusTests(unittest.TestCase):
         self.assertEqual(out.getvalue().splitlines(),
                          ["one PR #7 COMPLETE | ✅×1", "two main COMPLETE | ✅×1", "broken UNKNOWN | ❓RuntimeError"])
 
+    def test_retired_refresh_option_is_rejected_without_observation(self):
+        err = io.StringIO()
+        with patch.object(ci, "observe") as observe, redirect_stderr(err), self.assertRaises(SystemExit) as raised:
+            ci.main(["Ironmate", "--refresh"])
+        self.assertEqual(raised.exception.code, 2)
+        self.assertIn("unrecognized arguments: --refresh", err.getvalue())
+        observe.assert_not_called()
+
     def test_plain_check_is_not_an_alias(self):
         with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:
             ci.main(["Ironmate", "--check"])
