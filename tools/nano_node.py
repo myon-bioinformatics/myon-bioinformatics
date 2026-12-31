@@ -26,12 +26,6 @@ BTK_DOCUMENT_MIRROR_PATHS = frozenset("node_modules/" + path for path in (
     "playwright-core", "punycode.js", "uc.micro", "uhyphen",
 ))
 BTK_NODE26_PROFILES = {
-    "browser-test-kit-document-mirrors-node26": (
-        "3216fee24405b7bce4942bd64771ec7912c2fc9c",
-        {"package.json": "b7e2f2c68a7cb171a5431e65b63e2f30821b74c2", "package-lock.json": "7737df9a5806789c1cff16ba0bfffed4b39642ee"},
-        {"@playwright/test": ">=1.66.0", "linkedom": "^0.18.15", "markdown-it": "^15.0.3", "marked": "^18.3.0"},
-        BTK_DOCUMENT_MIRROR_PATHS,
-    ),
     "browser-test-kit-document-mirrors-node26-20270101": (
         "99dbf2705687b48533269193039d68c9b8adfabe",
         {"package.json": "b7701c368e9ff553efa1308192c89dbbe6b0b2d1", "package-lock.json": "b22ab5f345d640cc2dbcd32303881cfc68714a54"},
