@@ -888,7 +888,7 @@ def _axis_label_metrics(axis: _Axis, base_size: float, horizontal: bool):
     return gap, size, title_size, title_offset, outward, width, height, ticks
 
 
-def apply_spacing(spec: dict, spacing: str = 'normal', *, preserve_margin: bool = True) -> dict:
+def apply_spacing(spec: dict, spacing: str = 'normal', *, preserve_margin: bool = True, require_plot_area: bool = False) -> dict:
     """Return Plotly-compatible display settings without mutating the input.
 
     Explicit numeric margins and already placed topology/animated geometry stay
@@ -1003,13 +1003,36 @@ def apply_spacing(spec: dict, spacing: str = 'normal', *, preserve_margin: bool 
             label = title.get('text', '') if isinstance(title, dict) else title
             size = layout.get('font', {}).get('size', 12)
             chosen['r'] = max(chosen['r'], math.ceil(_text_width(label, size) + 20 - 64))
-    if spacing == 'normal' and chosen == baseline and not normal_title_adjusted:
+    if spacing == 'normal' and chosen == baseline and not normal_title_adjusted and not require_plot_area:
         return spec  # sufficient explicit normal geometry stays unchanged
     fig = Figure(out)
     side = dict(chosen)
     _reserve_plot_space(fig, _theme(layout), w, side, layout.get('font', {}).get('size', 12))
     if w-side['l']-side['r'] < 64 or h-side['t']-side['b'] < 64:
+        if require_plot_area:
+            raise ValueError('figure dimensions leave insufficient room for data and labels')
         return spec
+    if require_plot_area and cartesian:
+        # For explicitly sized charts, choose from the existing numeric tick
+        # count using the actual reserved area and measured labels. Authored
+        # intervals and category labels are never coarsened.
+        _, _, axes, _ = _cartesian_axes(fig, (side['l'], side['t'],
+            w-side['l']-side['r'], h-side['t']-side['b']))
+        for ref, axis in axes.items():
+            if axis.categories is not None or 'dtick' in axis.spec or 'tickvals' in axis.spec:
+                continue
+            key = _axis_key(ref)
+            for count in range(6, 1, -1):
+                axis.spec['nticks'] = count
+                ticks = sorted(axis.ticks())
+                size = (axis.spec.get('tickfont') or {}).get('size') or layout.get('font', {}).get('size', 12)
+                extent = (lambda label: _text_width(label, size)) if ref.startswith('x') else (lambda label: 1.5 * size)
+                if all(b-a >= (extent(x)+extent(y))/2 + 4
+                       for (a, x), (b, y) in zip(ticks, ticks[1:])):
+                    break
+            else:
+                raise ValueError('figure dimensions leave insufficient room for automatic axis labels')
+            layout[key]['nticks'] = count
     layout['margin'] = chosen
     if spacing == 'normal' and cartesian:
         # Only explicit normal resolution with an actually insufficient

@@ -40,11 +40,11 @@
     {
       "repository": "myon-bioinformatics/markdown",
       "ref": "main",
-      "commit": "e560bb365f5b63a37e83dfdf8f80e8202561df05",
+      "commit": "e84e25e269c8dee5cee13a7280763335b0789f4b",
       "source": "markdown.py",
       "destination": "vendor/markdown.py",
-      "blob_sha": "492d30521214d45f73c7d123cc23b47054a32e40",
-      "sha256": "186ebc1229104a907711a4fdaedea2c0d624198c22f4cae1fc704e55185a4616"
+      "blob_sha": "5e343705dde3822bc3bdc37040a1c3b895404fa0",
+      "sha256": "9e89c32550138ac39cc67b18bf3879f1017591f7908fb642e39be7d151c4e843"
     },
     {
       "repository": "myon-bioinformatics/markdown",
@@ -121,11 +121,11 @@
     {
       "repository": "myon-bioinformatics/ONTO",
       "ref": "main",
-      "commit": "e5df2c9abbc44b5c380eecfd1e2b6509f51569a5",
+      "commit": "9318743862e951027f4a34fb0907d6c4e22c445a",
       "source": "ontolib/graph_algorithms.py",
       "destination": "vendor/onto_graph_algorithms.py",
-      "blob_sha": "186c2e533558357691cdbb9358d4422746e96702",
-      "sha256": "e444fe49e6c601bf89f995134977ba4cef34af55e320e8dca34d39f457f3d21d"
+      "blob_sha": "6ee70caa0ae97615ae1ed0b254d6281f4feacaae",
+      "sha256": "846db0ccad75fc98167a5ee7e2ac92002358ec5b2f0a614fd64a8351f2a6a489"
     },
     {
       "repository": "myon-bioinformatics/ONTO",
@@ -247,11 +247,11 @@
     {
       "repository": "myon-bioinformatics/DRAgoWing",
       "ref": "main",
-      "commit": "c798d61374789a473006431dbb67f4dc8ebf3867",
+      "commit": "68a8c8aee4109a882a212845a30226fc4364f032",
       "source": "dragolib/static_svg.py",
       "destination": "vendor/static_svg.py",
-      "blob_sha": "4c4304ce3a3190470d964cd05321e24bbfe6061f",
-      "sha256": "d6708f4a7f35936904dc418eb6329d6fee9e0720918508427b42d7045b50c5e0"
+      "blob_sha": "d1cb71b7b371d0271eeaa042227d11135702dfc6",
+      "sha256": "19d0094db60dc439458706a734d1175868cca0a9665ebb3b3a28913c1697c5f9"
     },
     {
       "repository": "myon-bioinformatics/DRAgoWing",

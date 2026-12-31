@@ -6119,11 +6119,14 @@ _INLINE_MATH: contextvars.ContextVar[Callable[[str], str | None] | None] = conte
 _INLINE_MATH_RE = re.compile(r"(?<![\\$\w])\$(?!\s)([^$\n]+?)(?<!\s)\$(?![\d$])|\\\((.+?)\\\)")
 # 🔗 linkify=True: GFM-style bare links, stdlib only (no linkify-it-py). Candidate first, then trim/validate.
 _LINKIFY: contextvars.ContextVar[bool] = contextvars.ContextVar("markdown_linkify", default=False)
+# CJK punctuation ends a bare URL (remend's cjkAutolinkBoundary, always on here): Japanese/Chinese
+# sentence marks and brackets are never part of the address, so text after them stays outside.
+_LINKIFY_CJK = "、。・：；！？，．‥…「」『』（）【】〈〉《》〔〕〖〗〘〙〚〛〝〞〟‘’“”［］｛｝｡､﹐﹑﹒﹔﹕﹖﹗﹙﹚﹛﹜﹝﹞«»‹›"
 _LINKIFY_RE = re.compile(
-    r"(?<![A-Za-z0-9_@./-])(?:https?://|www\.)[^\s<>\"'、。・：；！？「」『』（）【】]+"
+    r'(?<![A-Za-z0-9_@./-])(?:https?://|www\.)[^\s<>"' + "'" + _LINKIFY_CJK + r"]+"
     r"|(?<![A-Za-z0-9_.%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
     re.IGNORECASE)
-_LINKIFY_TRAIL = "?!.,:*_~、。・：；！？"
+_LINKIFY_TRAIL = "?!.,:*_~" + _LINKIFY_CJK
 _LINKIFY_PAIRS = {")": "(", "]": "[", "}": "{"}
 
 
@@ -6397,7 +6400,9 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
       ``caption_labels`` without ``captions=True`` raises ``ValueError``.
     - ``linkify=True``: bare ``https://…`` / ``http://…`` /
       ``www.example.com`` / ``name@example.com`` become links, GFM autolink
-      style (trailing punctuation and unmatched ``)`` / ``]`` stay outside;
+      style (trailing punctuation, CJK punctuation such as ``、。！？，．…〉`` and
+      unmatched ``)`` / ``]`` stay outside, so emphasis around a bare URL
+      followed by CJK punctuation is kept;
       ``www.`` gains ``http://`` and an email ``mailto:`` in the href only).
       Standard library only: no markdown-it-py / linkify-it-py is involved, so
       their version breaks cannot reach this. Code spans, links, images and
