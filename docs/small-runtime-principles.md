@@ -544,6 +544,47 @@ and side effects, then remove the superseded recipe/import/entry; retain no
 compatibility shim or duplicate build path. Preserve existing schedules,
 workflow boundaries, frozen evidence and independent parallel work.
 
+### AR-ready input and shared operations (RFP)
+
+Owner direction (2026-12-31): camera tracking is an optional **local input**
+method, not a camera display. The goal is accessible manipulation of virtual
+objects, not recognition of a human hand. Apply the same established operation
+contract to touch, mouse, keyboard, single-pointer placement and coordinate
+input from hands, assistive devices, tools or other controllers.
+
+- Keep authored geometry, dimensions, source data and print scale separate
+  from placement and in-progress operations. Reuse the same selection,
+  hold/move/rotate/scale/place, drawing and undo/restore contracts in 2D,
+  3D, images/slides, video, PDF and application top-level views. Centralize
+  tracking configuration and calibration in the AR workshop, not each consumer.
+- Tracking and voice are explicitly enabled, with visible status and a
+  camera-free keyboard/single-pointer alternative (WCAG 2.5.7). Process only
+  necessary tracking information locally; never display, record, retain or
+  transmit raw camera frames. Stop all tracks on disable, navigation,
+  backgrounding, permission withdrawal or a late grant after cancellation.
+  Loss of tracking cancels the uncommitted operation, preserving the original
+  and last committed state. Recognized handwriting remains a candidate until
+  confirmed; do not silently overwrite document input.
+- Reuse PSWB's shared controls, input adapters and camera lifecycle;
+  MAKIMONO owns reviewed external module adoption, licenses and pinned
+  assets. Consumers compose the existing controls; use Aoi/SSIS/DRAgoWing
+  for existing math, geometry and rendering, and BrowserTestKit for actual
+  interaction, lifecycle, accessibility and communication evidence. Do not add
+  an independent tracker, renderer or history manager in each workshop.
+- Verify synthetic coordinates and real browser behavior first, and distinguish
+  them from device-camera evidence. Check local-only processing, authorization,
+  no-camera alternatives and preserved exports before adoption. No additional
+  dependency or page is implied by this policy.
+
+Implementation and acceptance tracking remain in
+[parent #907](https://github.com/myon-bioinformatics/myon-bioinformatics/issues/907)
+and its responsibility-specific issues:
+[PSWB #885](https://github.com/myon-bioinformatics/PySaiyanWeBoo/issues/885),
+[MAKIMONO #499](https://github.com/myon-bioinformatics/MAKIMONO/issues/499),
+[BTK #519](https://github.com/myon-bioinformatics/BrowserTestKit/issues/519),
+[Portfolio #1141](https://github.com/myon-bioinformatics/myon-bioinformatics.github.io/issues/1141).
+These are planned capabilities, not proof of implementation or device support.
+
 ### CI composition and responsibility boundaries (RFP)
 
 **Centralize reusable contracts, not all implementations or all workflows.**
