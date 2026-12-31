@@ -15,6 +15,11 @@ on:
         required: false
         type: string
         default: ""
+      artifact_secondary:
+        description: "Optional second same-run artifact (artifact mode only), extracted beside the primary at ../evidence-secondary; both sets of files are committed together"
+        required: false
+        type: string
+        default: ""
       files:
         description: "With artifact: space-separated REPO_PATH=ARTIFACT_PATH pairs (gh_ops commit-files --file); ARTIFACT_PATH is relative to the artifact root and may be a glob, whose last match in name order (the newest UTC-stamped recording) is used"
         required: false
@@ -155,10 +160,19 @@ jobs:
             vendor/cli_args.py
             vendor/gh_identity.py
           sparse-checkout-cone-mode: false
+      - name: Require a distinct primary artifact when a second artifact is supplied
+        if: ${{ inputs.artifact_secondary != '' && (inputs.gif != '' || inputs.artifact == '' || inputs.artifact == inputs.artifact_secondary) }}
+        run: exit 1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ inputs.gif != '' && 'evidence-record' || inputs.artifact }}
           path: ${{ runner.temp }}/evidence
+      - name: Download the second artifact separately
+        if: ${{ inputs.artifact_secondary != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.artifact_secondary }}
+          path: ${{ runner.temp }}/evidence-secondary
       - name: 🎞️ Commit the renewed direct recording
         if: ${{ inputs.gif != '' }}
         working-directory: ${{ runner.temp }}/evidence

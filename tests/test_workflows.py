@@ -2384,7 +2384,7 @@ def test_consolidated_document_changes_trigger_existing_checks():
 def test_reusable_evidence_commit_writes_only_through_gh_ops_on_the_default_branch():
     doc = yaml.safe_load((ROOT / ".github/workflows/reusable-evidence-commit.yml").read_text(encoding="utf-8"))
     assert doc["permissions"] == {}
-    assert set(doc[True]["workflow_call"]["inputs"]) == {"artifact", "files", "artifact_source_sha", "gif", "receipt", "record", "prepare", "node", "message"}
+    assert set(doc[True]["workflow_call"]["inputs"]) == {"artifact", "artifact_secondary", "files", "artifact_source_sha", "gif", "receipt", "record", "prepare", "node", "message"}
     record, job = doc["jobs"]["record"], doc["jobs"]["commit"]
     # 🎞️ Recording runs the caller's code read-only; only the commit job can write, and never on a pull request.
     assert record["permissions"] == {"contents": "read"} and job["permissions"] == {"contents": "write"}
@@ -2397,6 +2397,13 @@ def test_reusable_evidence_commit_writes_only_through_gh_ops_on_the_default_bran
     tools = job["steps"][0]["with"]
     assert tools["ref"] == "${{ job.workflow_sha }}" and tools["persist-credentials"] is False
     assert set(tools["sparse-checkout"].split()) == {"tools/gh_ops.py", "vendor/cli_args.py", "vendor/gh_identity.py"}
+    refuse, primary, secondary = job["steps"][-6:-3]
+    assert all(guard in refuse["if"] for guard in ("inputs.artifact_secondary != ''", "inputs.gif != ''", "inputs.artifact == ''", "inputs.artifact == inputs.artifact_secondary"))
+    assert refuse["run"] == "exit 1"
+    assert primary["with"]["path"] == "${{ runner.temp }}/evidence"
+    assert secondary["uses"] == primary["uses"]
+    assert secondary["if"] == "${{ inputs.artifact_secondary != '' }}"
+    assert secondary["with"] == {"name": "${{ inputs.artifact_secondary }}", "path": "${{ runner.temp }}/evidence-secondary"}
     direct, artifact, guarded = job["steps"][-3:]
     assert "format('{0}={0} {1}={1}', inputs.gif, inputs.receipt)" in direct["env"]["FILES"]
     for writer in (direct, artifact, guarded):

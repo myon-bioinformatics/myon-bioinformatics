@@ -3942,6 +3942,8 @@ def run_command(args: argparse.Namespace, client: Client | None = None) -> dict:
         files = _stdin_commit_files(sys.stdin.buffer) if args.stdin_json else {}
         for spec in [*args.file, *(args.files or "").split()]:
             path, data = commit_file_spec(spec)
+            if path in files:
+                raise GhOpsError(f"duplicate repository path: {path}")
             files[path] = data
         return commit_files(args.repo, args.branch, files, args.message, deletes=tuple(args.delete),
                             expect_head=args.expect_head, skip_if_head_moved=args.skip_if_head_moved,
