@@ -1773,7 +1773,7 @@ def site_chrome(ui, page, path='index.html'):
     pages = [(label.partition(' '), at(href)) for label, href in SITE_PAGES]
     return add_site_chrome(page, [{'label': ' '.join(label[::2]), 'href': href} for label, href in back], title='AUDIT',
                               site={'door': [{'emoji': label[0], 'label': label[2], 'href': href} for label, href in pages + back],   # 🚪 this site's pages first (its own home leads), then the way out
-                                    'here': at(path)})
+                                    'here': at(path), 'favicon': at('favicon.png')})
 
 
 def dashboard_page(ui, data, *, verdicts, theme='green', head=''):

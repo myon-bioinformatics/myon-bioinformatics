@@ -191,6 +191,17 @@ class PublicationTests(unittest.TestCase):
                 document = texts[name] if name in texts else (out / name).read_text(encoding='utf-8')
                 tree = blueprobe.HtmlTree(document)
                 self.assertEqual((len(tree.css('[data-ui-chrome]')), len(tree.css('.ui-door-foot')), len(tree.css('footer'))), (1, 1, 1), name)   # 🦶 one footer landmark (#687)
+                home = tree.css('a.ui-world-home')
+                self.assertEqual(len(home), 1, name)
+                self.assertEqual(home[0].attributes.get('href'), 'https://myon-bioinformatics.github.io/', name)
+                self.assertEqual(home[0].attributes.get('aria-label'), 'ホーム', name)
+                icons = tree.css('a.ui-world-home > img.ui-world-favicon')
+                self.assertEqual(len(icons), 1, name)
+                icon = icons[0].attributes
+                expected = '../' * name.count('/') + 'favicon.png' if '/' in name else './favicon.png'
+                self.assertEqual({key: icon.get(key) for key in ('src', 'width', 'height', 'alt')},
+                                 {'src': expected, 'width': '24', 'height': '24', 'alt': ''}, name)
+                self.assertEqual((out / name).parent.joinpath(icon['src']).resolve(), (out / 'favicon.png').resolve(), name)
                 options = tree.css('.ui-door-foot option')
                 ways = [o.attributes.get('value') or '' for o in options]
                 pages = [way for way in ways if way.endswith('.html')]                                # 🏠 🐙 lead off the site
@@ -272,7 +283,7 @@ class PublicationTests(unittest.TestCase):
                 build.build(out)
             with btk.serve_static(out) as base:
                 steps = [{'emoji': label.split()[0], 'route': '/' + name, 'url': base + '/' + name,
-                          'ready': {'selector': '.ui-chrome[data-js]'}} for label, name in SITE_PAGES]
+                          'ready': {'selector': '.ui-chrome[data-js] a.ui-world-home img.ui-world-favicon'}} for label, name in SITE_PAGES]
                 result = route_trail.run_plan(steps, viewport={'width': 392, 'height': 800}, page_checks=True)
         self.assertTrue(result['ok'], result.get('error'))
         self.assertEqual(result['completed'], len(SITE_PAGES))
