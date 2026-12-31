@@ -160,11 +160,9 @@ jobs:
             vendor/cli_args.py
             vendor/gh_identity.py
           sparse-checkout-cone-mode: false
-      - name: Refuse conflicting artifact inputs
+      - name: Require a distinct primary artifact when a second artifact is supplied
         if: ${{ inputs.artifact_secondary != '' && (inputs.gif != '' || inputs.artifact == '' || inputs.artifact == inputs.artifact_secondary) }}
-        run: |
-          echo "A second artifact requires a distinct primary artifact in artifact mode." >&2
-          exit 1
+        run: exit 1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ inputs.gif != '' && 'evidence-record' || inputs.artifact }}

@@ -2399,7 +2399,7 @@ def test_reusable_evidence_commit_writes_only_through_gh_ops_on_the_default_bran
     assert set(tools["sparse-checkout"].split()) == {"tools/gh_ops.py", "vendor/cli_args.py", "vendor/gh_identity.py"}
     refuse, primary, secondary = job["steps"][-6:-3]
     assert all(guard in refuse["if"] for guard in ("inputs.artifact_secondary != ''", "inputs.gif != ''", "inputs.artifact == ''", "inputs.artifact == inputs.artifact_secondary"))
-    assert "exit 1" in refuse["run"]
+    assert refuse["run"] == "exit 1"
     assert primary["with"]["path"] == "${{ runner.temp }}/evidence"
     assert secondary["uses"] == primary["uses"]
     assert secondary["if"] == "${{ inputs.artifact_secondary != '' }}"
