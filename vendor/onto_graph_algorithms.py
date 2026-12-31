@@ -63,12 +63,16 @@ __all__ = [
     "edge_cycle_basis",
     "edge_directed_cycle",
     "edge_dominators",
+    "edge_potential_drops",
+    "edge_signed_balance",
     "edge_transitivity_witness",
     "eigenvector_centrality",
     "eulerian_trail",
     "filtered_node_similarity",
     "floyd_warshall",
     "fast_random_projection",
+    "graph_anti_automorphism",
+    "graph_automorphism",
     "graph_isomorphism",
     "graph_matrices",
     "global_minimum_cut",
@@ -191,6 +195,52 @@ def _occurrence_input(edges, keys):
     if len(keys) != len(edges):
         raise ValueError("one ordering key required per edge occurrence")
     return edges, keys
+
+
+def edge_potential_drops(edges, potentials):
+    """Return source minus target scalar value in the original occurrence order.
+
+    Reversing one reference edge negates that entry; a self-loop has zero drop.
+    Values must be finite and present for both endpoints. This is only an
+    oriented difference, not a constitutive flow law or a unit conversion.
+    """
+    edges, _ = _occurrence_input(edges, None)
+    if not isinstance(potentials, dict) or any(not isinstance(node, str) or not node for node in potentials):
+        raise ValueError("expected a map of nonempty node IDs to scalar values")
+    values = {node: _number(value) for node, value in potentials.items()}
+    if any(node not in values for source, _, target in edges for node in (source, target)):
+        raise ValueError("missing endpoint potential")
+    return [_number(values[source] - values[target]) for source, _, target in edges]
+
+
+def edge_signed_balance(edges, fluxes, *, nodes=()):
+    """Net signed inflow at each node, retaining every edge occurrence.
+
+    Positive flux means source-to-target; negative means the reverse.
+    Each occurrence subtracts its flux at source and adds it at target.
+    Reversing a reference edge and negating its value preserves the balance.
+    Self-loops contribute zero; optional extra nodes represent isolates.
+    Inputs have common units chosen by the caller; no physical law is inferred.
+    """
+    edges, _ = _occurrence_input(edges, None)
+    if isinstance(nodes, (str, bytes)) or isinstance(fluxes, (str, bytes)):
+        raise ValueError("nodes and fluxes must be collections")
+    nodes, fluxes = list(nodes), [_number(value) for value in fluxes]
+    if any(not isinstance(node, str) or not node for node in nodes):
+        raise ValueError("nonempty string node IDs required")
+    if len(fluxes) != len(edges):
+        raise ValueError("one signed flux required per edge occurrence")
+    terms = {node: [] for node in nodes}
+    for (source, _, target), flux in zip(edges, fluxes, strict=True):
+        terms.setdefault(source, [])
+        terms.setdefault(target, [])
+        if source != target:
+            terms[source].append(-flux)
+            terms[target].append(flux)
+    try:
+        return {node: _number(math.fsum(values)) for node, values in terms.items()}
+    except OverflowError as exc:
+        raise ValueError("node balance must be finite") from exc
 
 
 def edge_collapse_reciprocal(edges, directions, *, keys=None):
@@ -660,13 +710,21 @@ def edge_articulation_points(edges, *, nodes=()):
     return sorted(undirected_low_links(adj)["articulation_points"])
 
 
-def _edges(graph, predicates):
-    graph.validate()
+def _predicate_selection(predicates):
     if isinstance(predicates, (str, bytes)):
         raise ValueError("predicates must be a collection of relation names")
-    allowed = None if predicates is None else frozenset(predicates)
+    try:
+        allowed = None if predicates is None else frozenset(predicates)
+    except TypeError as exc:
+        raise ValueError("predicates must be a collection of relation names") from exc
     if allowed is not None and any(not isinstance(p, str) or not p for p in allowed):
         raise ValueError("invalid predicate")
+    return allowed
+
+
+def _edges(graph, predicates):
+    graph.validate()
+    allowed = _predicate_selection(predicates)
     return [edge for edge in graph.edges if allowed is None or edge[1] in allowed]
 
 
@@ -2669,6 +2727,86 @@ def graph_isomorphism(left, right, *, predicates=None, match_types=True, max_sta
     """Exact full typed directed graph isomorphism via the induced matcher."""
     return _match_graphs(left, right, predicates=predicates, induced=True,
                          match_types=match_types, max_states=max_states, full=True)
+
+
+
+def graph_automorphism(graph, mapping, *, predicates=None, match_types=True, direction="out"):
+    """Check a supplied bijection of the graph's node IDs, with no group search.
+
+    A typed Graph checks its stored unique triples, whereas a raw JSON graph
+    (nodes/edges arrays) retains every edge occurrence. By default each
+    directed, labelled triple and node type must be preserved. Explicit
+    direction="both" forgets endpoint orientation but *not* occurrence count:
+    reciprocal records remain two occurrences and loops remain one each.
+
+    Predicate and match_types selections restrict only the stated projection.
+    Other node/edge metadata, evidence and record order are not matched.
+    Malformed graphs/mappings raise ValueError; a valid permutation that
+    fails preservation returns False. Expected O(V+E) time and memory.
+    """
+    if direction not in ("out", "both"):
+        raise ValueError("direction must be out or both")
+    return _graph_permutation_matches(graph, mapping, predicates=predicates,
+                                      match_types=match_types, orientation=direction)
+
+
+def graph_anti_automorphism(graph, mapping, *, predicates=None, match_types=True):
+    """Check whether a supplied vertex bijection reverses every selected arrow.
+
+    An original occurrence (s, p, t) must match (mapping[t], p, mapping[s]).
+    Types, predicate labels, loops and occurrence multiplicity are preserved
+    exactly as in graph_automorphism. Unlike direction="both", reversing only
+    some arrows is not sufficient. A symmetric directed graph can satisfy
+    both tests. Numerical flow signs, arbitrary metadata and molecular
+    stereochemistry are not inferred or transformed.
+    """
+    return _graph_permutation_matches(graph, mapping, predicates=predicates,
+                                      match_types=match_types, orientation="reverse")
+
+
+def _graph_permutation_matches(graph, mapping, *, predicates, match_types, orientation):
+    if type(match_types) is not bool:
+        raise ValueError("match_types must be bool")
+    allowed = _predicate_selection(predicates)
+
+    if isinstance(graph, dict):
+        from ontolib.knowledgegraph import build_graph
+        data = build_graph(graph.get("nodes"), graph.get("edges"))
+        nodes = {node["id"]: node for node in data["nodes"]}
+        edges, _ = _occurrence_input(
+            [(edge["source"], edge.get("relation"), edge["target"]) for edge in data["edges"]], None)
+    else:
+        from onto import Graph
+        if not isinstance(graph, Graph):
+            raise ValueError("expected a typed Graph or raw nodes/edges graph")
+        nodes = graph.nodes
+        edges, _ = _occurrence_input(_edges(graph, None), None)
+
+    if any(not isinstance(n, str) or not n or not isinstance(node, dict) or not isinstance(node.get("type"), str)
+           or not node["type"] for n, node in nodes.items()):
+        raise ValueError("each graph vertex needs a nonempty string id and type")
+    if (not isinstance(mapping, dict) or set(mapping) != set(nodes)
+            or any(not isinstance(target, str) for target in mapping.values())
+            or set(mapping.values()) != set(nodes)):
+        raise ValueError("mapping must be a bijection of all graph node ids")
+    if match_types and any(nodes[n]["type"] != nodes[target]["type"]
+                           for n, target in mapping.items()):
+        return False
+
+    def key(s, p, t):
+        if orientation == "both" and s > t:
+            s, t = t, s
+        return s, p, t
+
+    counts, moved = Counter(), Counter()
+    for s, p, t in edges:
+        if allowed is None or p in allowed:
+            counts[key(s, p, t)] += 1
+            a, b = mapping[s], mapping[t]
+            if orientation == "reverse":
+                a, b = b, a
+            moved[key(a, p, b)] += 1
+    return counts == moved
 
 
 def density(graph, *, predicates=None, direction="both"):
