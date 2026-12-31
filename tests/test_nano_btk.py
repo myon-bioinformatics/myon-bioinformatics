@@ -11,7 +11,8 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 import nano_node as nano
-SOURCE = ROOT / "tests/fixtures/btk-node26"   # exact package inputs of the registered profile
+SOURCE = ROOT / "tests/fixtures/btk-node26"   # exact package inputs of the original profile
+UPDATED = ROOT / "tests/fixtures/btk-node26-20270101"
 
 
 class ProfileTests(unittest.TestCase):
@@ -39,11 +40,40 @@ class ProfileTests(unittest.TestCase):
             (source / name).write_bytes((SOURCE / name).read_bytes())
         return source
 
-    def test_one_profile_for_the_exact_input_pair_with_thirty_records(self):
-        self.assertEqual(list(nano.BTK_NODE26_PROFILES), [self.feature])
+    def test_original_profile_for_the_exact_input_pair_with_thirty_records(self):
+        self.assertIn(self.feature, nano.BTK_NODE26_PROFILES)
         self.assertEqual(len(self.paths), 30)
         nano.validate_original(self.manifest, self.lock, feature=self.feature)
         nano.validate_projection(self.lock, self.projected(), feature=self.feature)
+
+    def test_updated_exact_pair_keeps_thirty_records_and_rejects_mixed_inputs(self):
+        feature = nano.select_btk_node26_profile(UPDATED)
+        self.assertNotEqual(feature, self.feature)
+        self.assertEqual(set(nano.BTK_NODE26_PROFILES), {self.feature, feature})
+        _, blobs, selected, paths = nano.BTK_NODE26_PROFILES[feature]
+        snapshot = nano.read_snapshot(UPDATED, blobs=blobs)
+        manifest, lock = (json.loads(snapshot[n]) for n in ("package.json", "package-lock.json"))
+        self.assertEqual(paths, self.paths)
+        self.assertEqual(len(paths), 30)
+        self.assertEqual(lock["packages"].keys(), self.lock["packages"].keys())
+        self.assertEqual({p for p in paths if lock["packages"][p] != self.lock["packages"][p]}, {
+            "node_modules/argparse", "node_modules/linkify-it", "node_modules/markdown-it",
+            "node_modules/marked", "node_modules/@playwright/test", "node_modules/playwright",
+            "node_modules/playwright-core",
+        })
+        nano.validate_original(manifest, lock, feature=feature)
+        projected = self.projected()
+        projected["packages"].update({p: lock["packages"][p] for p in paths})
+        projected["packages"][""]["devDependencies"] = selected
+        nano.validate_projection(lock, projected, feature=feature)
+        source = self.copy_source()
+        for name in snapshot:
+            path = source / name
+            original = path.read_bytes()
+            path.write_bytes(snapshot[name])
+            with self.assertRaisesRegex(ValueError, "no reviewed Node 26 BTK profile"):
+                nano.select_btk_node26_profile(source)
+            path.write_bytes(original)
 
     def test_changed_mixed_missing_or_symlinked_inputs_fail_before_npm(self):
         source = self.copy_source()
