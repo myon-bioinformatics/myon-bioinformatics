@@ -2159,8 +2159,12 @@ def footnote(ident: str, text: str = "") -> str:
 
 
 def inline_code(text: str) -> str:
-    """Wrap ``text`` in single backticks for inline code."""
-    return f"`{text}`"
+    """Wrap inline code with a delimiter longer than any backtick run inside."""
+    tick = "`"
+    fence = tick * (1 + max((len(run) for run in re.findall(tick + "+", text)), default=0))
+    if text.startswith(tick) or text.endswith(tick) or (text.startswith(" ") and text.endswith(" ") and text.strip()):
+        text = " " + text + " "
+    return fence + text + fence
 
 
 _FENCE_CHARS = ("`", "~")
@@ -4547,7 +4551,7 @@ def markdown_to_blocks(content: str) -> list[dict[str, Any]]:
 
     A block is ``{kind: heading, level, text, runs}``, ``{kind: text | quote, text, runs}``,
     ``{kind: item, depth, mark, text, runs}`` (``mark`` is ``•``, ``1.``, ``☐`` or ``☑``),
-    ``{kind: table, rows}`` (cells are plain words), ``{kind: code, lang, text}`` or ``{kind: rule}``.
+    ``{kind: table, rows}`` (plain words, with optional cell_runs aligned to rows; null for plain cells), ``{kind: code, lang, text}`` or ``{kind: rule}``.
     ``runs`` is the text in pieces, each ``{text}`` with ``bold``, ``italic``, ``strike``, ``code`` (true) and
     ``href`` where they apply; ``text`` is the same words without them. What a block cannot say stays as the
     Markdown that was typed, so :func:`blocks_to_markdown` gives it back: an image (``![alt](src)``), a footnote
@@ -4584,7 +4588,7 @@ def markdown_to_blocks(content: str) -> list[dict[str, Any]]:
                 merged.append(run)
         return merged
 
-    def said(kind: str, nodes: list[HtmlNode], **more: Any) -> None:
+    def trimmed_runs(nodes: list[HtmlNode]) -> list[dict[str, Any]]:
         runs = runs_of(nodes)
         while runs and not runs[0]["text"].lstrip():
             runs.pop(0)
@@ -4593,6 +4597,10 @@ def markdown_to_blocks(content: str) -> list[dict[str, Any]]:
         if runs:
             runs[0]["text"] = runs[0]["text"].lstrip()
             runs[-1]["text"] = runs[-1]["text"].rstrip()
+        return runs
+
+    def said(kind: str, nodes: list[HtmlNode], **more: Any) -> None:
+        runs = trimmed_runs(nodes)
         if runs or kind == "item":
             blocks.append({"kind": kind, **more, "text": "".join(run["text"] for run in runs), "runs": runs})
 
@@ -4625,9 +4633,26 @@ def markdown_to_blocks(content: str) -> list[dict[str, Any]]:
                 else:
                     listed(node, 0)
             elif node.tag == "table":
-                rows = [[html_text_content(cell).strip() for cell in row.children if cell.tag in ("th", "td")]
-                        for part in node.children for row in ([part] if part.tag == "tr" else part.children) if row.tag == "tr"]
-                blocks.append({"kind": "table", "rows": [row for row in rows if row]})
+                cells = [[cell for cell in row.children if cell.tag in ("th", "td")]
+                         for part in node.children for row in ([part] if part.tag == "tr" else part.children)
+                         if row.tag == "tr"]
+                rows, cell_runs = [], []
+                for row in filter(None, cells):
+                    words_row, runs_row = [], []
+                    for cell in row:
+                        plain = html_text_content(cell).strip()
+                        runs = trimmed_runs(cell.children)
+                        words_row.append(plain)
+                        # Keep the established plain projection (CSV/XLSX), and
+                        # retain only supported inline runs over those same words.
+                        runs_row.append(runs if any(run.keys() - {"text"} for run in runs)
+                                        and "".join(run["text"] for run in runs) == plain else None)
+                    rows.append(words_row)
+                    cell_runs.append(runs_row)
+                block = {"kind": "table", "rows": rows}
+                if any(cell is not None for row in cell_runs for cell in row):
+                    block["cell_runs"] = cell_runs
+                blocks.append(block)
             elif node.tag == "pre":
                 code = next((child for child in node.children if child.tag == "code"), node)
                 lang = next((name[9:] for name in code.attrs.get("class", "").split() if name.startswith("language-")), "")
@@ -4701,7 +4726,22 @@ def blocks_to_markdown(blocks: list[dict[str, Any]]) -> str:
         elif kind == "quote":
             text = "\n".join("> " + line for line in words(block).split("\n"))
         elif kind == "table":
-            rows = [[str(cell).replace("\n", " ") for cell in row] for row in block["rows"]]
+            rows = block["rows"]
+            cell_runs = block.get("cell_runs")
+            if cell_runs is not None:
+                if (not isinstance(cell_runs, list) or len(cell_runs) != len(rows)
+                        or any(not isinstance(runs_row, list) or len(runs_row) != len(row)
+                               for row, runs_row in zip(rows, cell_runs))):
+                    raise ValueError("cell_runs must match table rows")
+                for row, runs_row in zip(rows, cell_runs):
+                    for cell, runs in zip(row, runs_row):
+                        if runs is not None and (not isinstance(runs, list)
+                                or any(not isinstance(run, dict) or not isinstance(run.get("text"), str) for run in runs)
+                                or "".join(run["text"] for run in runs) != cell):
+                            raise ValueError("cell runs must describe the same words as the table cell")
+                rows = [[words({"text": cell, "runs": runs}) for cell, runs in zip(row, runs_row)]
+                        for row, runs_row in zip(rows, cell_runs)]
+            rows = [[str(cell).replace("\n", " ") for cell in row] for row in rows]
             text = table(rows[0], rows[1:]).rstrip("\n")
         elif kind == "code":
             text = code_block(block["text"], block.get("lang", "")).rstrip("\n")
