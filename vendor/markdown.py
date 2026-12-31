@@ -7367,7 +7367,14 @@ _SPAN_STYLESHEET = ("".join(f"{rule} {{ --md-tone: {light}; }}\n" for rule, (lig
 .md-underline { text-decoration: underline; text-underline-offset: 0.2em; }
 .md-large { font-size: 1.25em; }
 .md-small { font-size: 0.85em; }
-.md-marker { background: color-mix(in srgb, var(--md-tone, #e3b341) 30%, transparent); color: inherit; padding: 0 0.15em; border-radius: 0.2em; }
+/* Keep a nested unit or tone legible on a highlight as well as on the page. */
+mark, .md-marker {
+  background: rgba(227, 179, 65, 0.10);
+  background: color-mix(in srgb, var(--md-tone, #e3b341) 10%, transparent);
+  color: inherit;
+  padding: 0 0.15em;
+  border-radius: 0.2em;
+}
 .md-badge {
   display: inline-block;
   max-width: 100%;
@@ -7385,11 +7392,13 @@ _SPAN_STYLESHEET = ("".join(f"{rule} {{ --md-tone: {light}; }}\n" for rule, (lig
 def span_stylesheet() -> str:
     """Return compact CSS for the spans of ``markdown_to_html(bracketed_spans=True)`` and the units of ``units=``.
 
-    One color per tone (six) and one more hue for units, each a pair chosen by ``light-dark()``: the used
+    Also styles ``<mark>`` from ``inline_marks=True``. One color per tone (six) and one more hue for units,
+    each a pair chosen by ``light-dark()``: the used
     ``color-scheme`` decides, so a dark page declares ``color-scheme: dark`` (or sets it on a part). A color sets only
     the color; ``bold`` and the other looks are words of their own. ``marker`` tints the ground in the tone and keeps the
-    text's color. Badges are pills that wrap long labels. Static, no external URLs, and not part of
-    ``default_stylesheet()``: embed it only when the HTML has a ``class="md-…"`` span::
+    text's color. The tint stays light enough for nested unit and tone colors; ``==text==`` uses the same highlight.
+    Badges are pills that wrap long labels. Static, no external URLs, and not part of
+    ``default_stylesheet()``: embed it when the HTML has a ``class="md-…"`` span or a ``<mark>``::
 
         <style>{span_stylesheet()}</style>
     """
