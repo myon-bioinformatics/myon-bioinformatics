@@ -44,7 +44,7 @@ blocks[3]:
                     items[2]: 未実装,→ 測定ケース
               - type: card
                 title: 04 PSWB共通部品を継続利用
-                text: PSWB の web-ui-page/1（tabs・table・🧾 journal）だけで組む。圧縮固有の比較・辞退・回帰判定は記録帳の項目と 🆚 表で扱う。
+                text: PSWB の pswb-page/1（tabs・table・🧾 journal）だけで組む。圧縮固有の比較・辞退・回帰判定は記録帳の項目と 🆚 表で扱う。
                 blocks[1]:
                   - type: badges
                     items[2]: 反映候補,→ 採用条件
