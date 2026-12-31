@@ -38,15 +38,14 @@ This is package preparation, not process/container isolation.
 
 ## BTK Node 26 profile
 
-`BTK_NODE26_PROFILES` holds one entry per reviewed input pair. The original
-`browser-test-kit-document-mirrors-node26` profile (BrowserTestKit `3216fee`)
-is retained during the coordinated migration because the live consumer still uses
-its exact inputs. The new `browser-test-kit-document-mirrors-node26-20270101`
-profile combines the reviewed versions from BrowserTestKit #529–531: markdown-it
-15.2.2, marked 18.4.4, Playwright 1.66.1, linkify-it 6.1.3 and argparse 3.0.5.
-The full 118-record lock has the same paths, overrides and other records; both
-profiles retain exactly the same 30 browser records. Remove the superseded profile
-after the live consumer migration is verified, not before.
+`BTK_NODE26_PROFILES` holds one entry per reviewed input pair. The current
+`browser-test-kit-document-mirrors-node26-20270101` profile combines the reviewed
+versions from BrowserTestKit #529–531: markdown-it 15.2.2, marked 18.4.4,
+Playwright 1.66.1, linkify-it 6.1.3 and argparse 3.0.5. The full 118-record
+lock retains exactly 30 browser records. BrowserTestKit #532 has merged and its
+full post-merge CI passed, so the superseded input pair is no longer accepted by
+this helper. Historical reproduction remains available at the
+[immutable previous helper and fixtures](https://github.com/myon-bioinformatics/myon-bioinformatics/tree/a797cfa8bb0ee0b4ffc449cc49534ed9bfec68fc).
 
 ExcelJS stays in the full lock and its separate smoke lane, not in this browser subset.
 After pinning a reviewed parent revision and checking the helper SHA-256, consumers
