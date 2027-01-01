@@ -58,7 +58,7 @@ Apply the [portable rich Markdown policy](https://github.com/myon-bioinformatics
 
 ## 🎯 ascii_artist: own role and boundaries
 
-- 🎯 Role: strict diagram structure and rendering (`ascii_artist.py`: `Diagram`, `figure_template`, `make_figure`, `figure_html`).
+- 🎯 Role: strict diagram structure and rendering (`ascii_artist.py`: `Diagram`, `figure_template`, `make_figure`, `figure_html`); TOON `ui-mock` screen figures (`docs/ui-mocks.md`, 129 examples at 2026-12-31, including the `chart`/`formula`/`code`/`flow`/`box` parts and table `foot`/`tones` from #349), drawn to HTML and the terminal from values supplied as-is.
 - 🚫 Not here: generic numeric matrix statistics (SakAnalytics `matrix_summary`, `correlation_matrix`) or graph topology inventory (ONTO `dag_inventory`). Keep only validation and layout required by the single-file renderer; use those providers at the composition boundary.
-- ✅ Required when: a schematic, checklist or number line is shown through the existing figure contract.
+- ✅ Required when: a schematic, checklist or number line is shown through the existing figure contract, or a screen-shaped mock is drawn in TOON `ui-mock` notation.
 - 📏 No `examples/` and no standalone example CLIs. Compose reports from canonical providers in existing workflows and their regression helpers, with fixed inputs in `tests/fixtures/`. Use the existing capture lane, and keep illustrative fixture values distinct from measured CI or browser evidence.

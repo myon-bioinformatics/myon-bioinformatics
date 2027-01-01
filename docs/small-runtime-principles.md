@@ -746,7 +746,15 @@ order **where applicable**:
    and `figure_fence_html()`. Use markdown's already-supported
    `markdown_to_html(..., fence_renderers={"ascii-figure": figure_fence_html})`
    to opt in. Markdown must not import a figure-specific renderer, parse
-   provider JSON, or fetch files to reinterpret a fence.
+   provider JSON, or fetch files to reinterpret a fence. For screen-shaped
+   material, use ascii_artist's TOON `ui-mock` parts instead of a bespoke
+   page: the catalogue in its `docs/ui-mocks.md` held 129 examples at
+   2026-12-31, including the `chart`/`formula`/`code`/`flow`/`box` parts
+   and the table `foot`/`tones` extensions added in
+   [ascii_artist #349](https://github.com/myon-bioinformatics/ascii_artist/pull/349),
+   rendered to HTML (SVG) and to the terminal. Values are drawn as
+   supplied; calculation and judgement stay with their producers, and
+   real-browser appearance of the examples remains unverified.
 4. DRAgoWing's existing Plotly/interactive figure functions when interaction
    or specialty visualization is actually required. Domain judgments and
    evidence stay with their producers; storage/cache retrieval belongs to
