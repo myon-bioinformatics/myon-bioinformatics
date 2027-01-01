@@ -929,7 +929,7 @@ def longest_selected_shortest_path(graph, nodes, *, predicates=None, direction="
     Each earlier node is a source for the later nodes, as in nested calls to
     shortest_path without weights. Unreachable pairs are ignored; equal
     lengths retain the first pair and the same Dijkstra predecessor choices.
-    One projection and one search per source suffice. No result is cached.
+    One projection and one search per distinct source suffice. No result is cached.
     """
     selected = tuple(nodes)
     if len(selected) < 2:
@@ -939,7 +939,13 @@ def longest_selected_shortest_path(graph, nodes, *, predicates=None, direction="
         _require_node(adj, node)
     best_distance = -1
     chosen = None
+    seen_sources = set()
     for index, left in enumerate(selected[:-1]):
+        # A repeated source has only a subset of its first occurrence's
+        # later targets, so it cannot improve the strict first-pair maximum.
+        if left in seen_sources:
+            continue
+        seen_sources.add(left)
         result = _dijkstra(adj, left)
         for right in selected[index + 1:]:
             distance = result["distance"][right]
@@ -996,9 +1002,16 @@ def multi_source_dijkstra(graph, sources, *, predicates=None, direction="out", w
 
 
 def all_pairs_shortest_paths(graph, *, predicates=None, direction="out", weights=None):
-    """Exact repeated Dijkstra for nonnegative costs, intended for small graphs."""
+    """All-pairs distances using BFS for unit costs, Dijkstra otherwise."""
     adj = _adjacency(graph, predicates, direction, weights, nonnegative=True)
-    return {node: _dijkstra(adj, node)["distance"] for node in adj}
+    if weights is not None:
+        return {node: _dijkstra(adj, node)["distance"] for node in adj}
+    result = {}
+    for node in adj:
+        _, depth = _breadth_first(adj, node)
+        result[node] = {other: float(depth[other]) if other in depth else None
+                        for other in adj}
+    return result
 
 
 def bellman_ford(graph, start, *, predicates=None, direction="out", weights=None):
@@ -1276,7 +1289,10 @@ def _path_centralities(graph, predicates, direction, measures):
     harmonic = results.get("harmonic")
     betweenness = results.get("betweenness")
     for start in adj:
-        distances, sigma, parents, order = _unweighted(adj, start)
+        if betweenness is None:
+            _, distances = _breadth_first(adj, start)
+        else:
+            distances, sigma, parents, order = _unweighted(adj, start)
         if closeness is not None:
             reached, total = len(distances) - 1, sum(distances.values())
             closeness[start] = reached / total * reached / (len(adj) - 1) if total else 0.0
@@ -2646,9 +2662,7 @@ def _match_graphs(pattern, target, *, predicates, induced, match_types, max_stat
     _integer(max_states, "max_states", 1)
     if not isinstance(induced, bool) or not isinstance(match_types, bool):
         raise ValueError("matching flags must be bool")
-    if isinstance(predicates, (str, bytes)):
-        raise ValueError("predicates must be a collection")
-    selected = None if predicates is None else tuple(predicates)
+    selected = _predicate_selection(predicates)
     left, right = _relation_pairs(pattern, selected), _relation_pairs(target, selected)
     if len(pattern.nodes) > len(target.nodes) or (full and len(pattern.nodes) != len(target.nodes)):
         return None
@@ -2835,7 +2849,8 @@ def distance_summary(graph, *, predicates=None, direction="both", weights=None):
     values = {}
     for source in adj:
         if weights is None:
-            dist = _unweighted(adj, source)[0]
+            # Eccentricity needs only distances, not shortest-path multiplicities.
+            _, dist = _breadth_first(adj, source)
             values[source] = max(dist.values()) if len(dist) == len(adj) else None
         else:
             dist = _dijkstra(adj, source)["distance"]
@@ -2903,10 +2918,8 @@ def weakly_connected_components(graph, *, predicates=None):
     Ignore edge direction for connectivity; preserve node insertion order
     within and among components. Parallel edges do not increase membership.
     """
-    if isinstance(predicates, (str, bytes)):
-        raise ValueError("predicates must be a collection of relation names")
-    selected = None if predicates is None else tuple(predicates)
-    _edges(graph, selected)  # validate the selected relation names and dangling edges
+    selected = _predicate_selection(predicates)
+    graph.validate()  # traversal uses the existing indexes; no edge list is needed
     remaining = set(graph.nodes)
     rank = {node: i for i, node in enumerate(graph.nodes)}
     components = []
@@ -3045,9 +3058,7 @@ def dag_inventory(graph, *, predicates=None):
     triples count separately. A cyclic projection raises CycleError.
     This reports topology, not coordinates, labels, or rendering.
     """
-    if isinstance(predicates, (str, bytes)):
-        raise ValueError("predicates must be a collection of relation names")
-    selected = None if predicates is None else tuple(predicates)
+    selected = _predicate_selection(predicates)
     # Unit-edge distances are mathematically integral; the numeric path
     # provider represents weights as finite floats.
     distance = dag_longest_paths(graph, predicates=selected)["distance"]

@@ -121,11 +121,11 @@
     {
       "repository": "myon-bioinformatics/ONTO",
       "ref": "main",
-      "commit": "9318743862e951027f4a34fb0907d6c4e22c445a",
+      "commit": "a622c2d3a0f6e6e72fb1465b97ae8bd9c6fcc6f0",
       "source": "ontolib/graph_algorithms.py",
       "destination": "vendor/onto_graph_algorithms.py",
-      "blob_sha": "6ee70caa0ae97615ae1ed0b254d6281f4feacaae",
-      "sha256": "846db0ccad75fc98167a5ee7e2ac92002358ec5b2f0a614fd64a8351f2a6a489"
+      "blob_sha": "ea6e5d690d153e3b18182d61a3e4b08209496632",
+      "sha256": "f41f91ad9cc2ced6cf0383235fcb46729a6305e4a39fea5b54a38f2daea26ba5"
     },
     {
       "repository": "myon-bioinformatics/ONTO",
