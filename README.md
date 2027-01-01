@@ -111,7 +111,7 @@ A diagram summarizing the flow of activity and the value it aims for. "This site
 
 ### [SciSeqInfSuites](https://github.com/myon-bioinformatics/SciSeqInfSuites)
 
-Standard-library Python CLI for DNA and protein sequences: finds patterns whose front and back are fixed while the spacer in between varies, and writes CSV/JSONL. Also reads FASTA/FASTQ/GenBank, compares and translates sequences, gives RNA-fold and protein hints, and fetches from NCBI/PDB. CI-tested on Python 3.12–3.14.
+Standard-library Python CLI for DNA, RNA and protein sequences: finds patterns whose front and back are fixed while the spacer in between varies, and writes CSV/JSONL. Also reads FASTA/FASTQ/GenBank, aligns and compares sequences, builds phylogenies, gives RNA-fold and protein hints, handles FFT and WAV signals, and fetches from NCBI/PDB.
 
 `bioinformatics` `dna` `protein` `cli`
 
@@ -123,13 +123,13 @@ Baseball (NPB) research framework that looks for better questions rather than an
 
 ### [QueRyu](https://github.com/myon-bioinformatics/QueRyu)
 
-Reproducible, polite fetching of NPB pages with conditional-GET caching and provenance, used to build observation datasets for Aoi.
+Reproducible, polite web fetching with conditional-GET caching and per-fetch provenance, writing JSONL observation datasets such as the NPB pages Aoi studies.
 
 `baseball` `data-acquisition` `reproducibility`
 
 ### [BlueProbe](https://github.com/myon-bioinformatics/BlueProbe)
 
-Observes and extracts the HTML/CSS/DOM structure of NPB pages before any interpretation (observe first, interpret later).
+Observes and extracts the HTML/CSS/DOM structure of saved pages before any interpretation (observe first, interpret later): accessible names, headings, references and structure differences, with optional NPB parsers.
 
 `baseball` `html` `data-extraction`
 
@@ -159,7 +159,7 @@ Defines a research pipeline once in TOML and runs it with the same standard-libr
 
 ### [gh_identity](https://github.com/myon-bioinformatics/gh_identity)
 
-Single-file, standard-library Python interface over the GitHub CLI for observing repositories, pull requests, checks and workflow runs, with explicit identity and bounded output.
+Single-file, standard-library Python interface for GitHub repositories, pull requests, issues and Actions, through the GitHub CLI or REST, with explicit identity, bounded output and dry-run guarded writes.
 
 `github` `cli` `single-file`
 
@@ -177,25 +177,25 @@ Single-file, standard-library tool that reports host, OS and runtime facts read-
 
 ### [cli_args](https://github.com/myon-bioinformatics/cli_args)
 
-Single-file, standard-library toolkit for reusable CLI argument definitions, validation, command construction, execution and JSON/text output.
+Single-file, standard-library toolkit for reusable CLI argument definitions, validation with typo hints, command construction, execution and JSON/text output.
 
 `cli` `validation` `single-file`
 
 ### [markdown](https://github.com/myon-bioinformatics/markdown)
 
-Lightweight, function-focused Markdown utilities built with the Python standard library only.
+Single-file, standard-library Markdown library: Markdown to HTML with opt-in rich notations (tables, colored spans, ruby, captions), HTML to Markdown, section extraction and conversions with TOON and TOML.
 
 `markdown` `library` `single-file`
 
 ### [ascii_artist](https://github.com/myon-bioinformatics/ascii_artist)
 
-Python utilities for ASCII art generation, conversion, layout and text-based diagrams. CI-tested on Python 3.12–3.14.
+Single-file, standard-library toolkit for ASCII art, text diagrams and rich figures written in JSON or TOON, drawn as static HTML, Markdown, plain text or ANSI.
 
 `ascii-art` `diagram` `single-file`
 
 ### [Err-o-RoadRunner](https://github.com/myon-bioinformatics/Err-o-RoadRunner)
 
-Error-triggered triage for Python, Node and CI failures: does nothing until something fails, then prints FOUND / NOT FOUND / HINT reports. Python standard library only.
+Error-triggered triage for Python, Node, Go, TypeScript and CI failures: does nothing until something fails, then prints FOUND / NOT FOUND / HINT reports. Python standard library only.
 
 `debugging` `ci` `cli`
 
@@ -207,25 +207,25 @@ Single-file, standard-library client for the NVD CVE API 2.0: fetches known vuln
 
 ### [BrowserTestKit](https://github.com/myon-bioinformatics/BrowserTestKit)
 
-Cross-browser testing reference kit: Playwright Node and Python lanes on Chromium, Firefox and WebKit (desktop and mobile), screenshot evidence and OS/browser matrices on GitHub Actions, plus standard-library engineering utilities.
+Cross-browser testing reference kit: Playwright Node and Python lanes on Chromium, Firefox and WebKit (desktop and mobile), screenshot and GIF evidence, comparison of two builds, and copyable standard-library Python tools.
 
 `playwright` `cross-browser` `testing`
 
 ### [PySaiyanWeBoo](https://github.com/myon-bioinformatics/PySaiyanWeBoo)
 
-One standard-library Python module that builds the shared CSS themes, UI components and small browser modules for the static pages of these projects (all kept as Python data, build-free), including layout presets that switch without reloading.
+Shared CSS themes, UI components and small browser modules for the static pages of these projects, built by standard-library Python (build-free), including rich Markdown with TOON figures and layouts that switch without reloading.
 
 `css` `ui-components` `static-site`
 
 ### [MAKIMONO](https://github.com/myon-bioinformatics/MAKIMONO)
 
-Cross-runtime capability integration. Summon the tools you need.
+Cross-runtime capability integration. Summon the tools you need: reusable tools and data sources across browsers, Node.js, CPython and local services, by direct call, CLI, HTTP or MCP.
 
 `llm` `mcp` `open-webui`
 
 ### [Ironmate](https://github.com/myon-bioinformatics/Ironmate)
 
-Python toolkit for converting documents and images: a Markdown-to-PPTX pipeline, text and color editing of existing PPTX, browser-based Image Studio and Slide Studio, and pixel-grid art prototypes.
+Python toolkit for documents and images: generates and edits PPTX, XLSX and DOCX, turns Markdown into PPTX, converts and checks HTML, XML, MathML and SVG, and powers the browser-based image and slide studio.
 
 `pptx` `markdown` `image`
 
