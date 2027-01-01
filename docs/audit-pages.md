@@ -110,6 +110,7 @@ Markdownは総括・リポジトリ別の記録数と次の対応、C004提供�
 TOONは既存Ironmate固定版 `vendor/json_structure.py` の `dump_toon` / `parse_toon` を使用し、
 `schema: integrated-operations/1` の監査データ全体（queue・run・証跡・履歴・欠測を含む）を返す。
 値・null・履歴・全根拠を保持し、集約表示の記録数を合格数として扱わない。
+生のTOONが必要な場合も同じ `audit.md` の単一ブロックを既存Markdownパーサーの `extract_code_blocks()` で取り出す。完全な監査データの別ファイルを重複公開しない。
 大きな重複明細表は不要。HTMLは既存PSWBの監査表示を維持し、別責務の提供元・原本契約は維持する。
 独自TOON/CSV/TSV/Base64デコーダーは移植しない。
 生のExcel・添付・Base64・原本は提供元の成果物として維持する。私的なSites台帳の内容は公開しない。
@@ -449,12 +450,12 @@ REST件数は親側の `collect_repository_counts()` でリポジトリ情報・
 
 ## Aoi研究監査
 
-`index.html#research` は 🛰️ 継続監査の 🧬 ビュー（🔎・📍・✅ 完了も で絞る）。`site/ui/research-audit.json` の保存済み観測を、一般監査のビルド時刻と分けて表示する。登録状態・理由・構造化根拠、E/P契約、JSONL/表示/cache整合、成立率/判例不変、Q5原文/span・undetermined・理由コード・三経路・cache迂回をケース単位で確認する。
+`index.html#research` は 🛰️ 継続監査の 🧬 ビュー（🔎・📍・✅ 完了も で絞る）。`site/ui/research-audit.toon` の保存済み観測を、一般監査のビルド時刻と分けて表示する。登録状態・理由・構造化根拠、E/P契約、JSONL/表示/cache整合、成立率/判例不変、Q5原文/span・undetermined・理由コード・三経路・cache迂回をケース単位で確認する。
 
 - PR #42のDraft・未マージ・main未導入は2026-10-16時点の履歴。後継#46のマージと現mainの祖先包含は別イベント。
-- CI成功はケース専用実行や研究の独立確認を意味しない。保存済み監査mainとビルドmainが異なる場合は再検証を表示する。
-- 5状態・検索・表・横スクロール・JSON書出しは既存UIを再利用。PSWB追加API・依存追加は不要。研究データは一般PR一覧の件数へ加算しない。
-- 更新時は一次資料と対象SHAを固定しJSONのケース/共通証跡を更新する。Pagesの一般監査ビルドはケース実験を自動再実行しない。
+- CI成功はケース専用実行や研究の独立確認を意味しない。保存済み監査mainと一般監査で観測したAoi mainが異なる場合は再検証を表示し、一般監査のmainが未取得なら明示する。
+- 5状態・検索・表・横スクロールは既存UIを再利用。TOON原本を公開し、従来の公開 `research-audit.json` は同じTOONから生成する機械用の派生形式として維持する。PSWB追加API・依存追加は不要。研究データは一般PR一覧の件数へ加算しない。
+- 更新時は一次資料と対象SHAを固定しTOONのケース/共通証跡を更新する。形式の移行だけでは2026-11-14の観測日時・対象SHA・判定を更新しない。Pagesの一般監査ビルドはケース実験を自動再実行しない。
 
 
 ## OnTautoLogy設計と連携JSON

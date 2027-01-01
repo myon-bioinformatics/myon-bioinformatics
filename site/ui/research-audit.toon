@@ -1,0 +1,365 @@
+schema: aoi-research-audit/1
+observed_at: "2026-11-14T07:57:03.841Z"
+head_sha: b0d668b20dbd8c29b80596a13a5fb2d90e97015b
+main_sha: 9d88aa6c72678bc8d999c922af38d8b238cd7f44
+sources[9:]{title,url,sha,result}:
+  issue30: Issue #30 / 開発台帳,"https://github.com/myon-bioinformatics/Aoi/issues/30",null,研究登録監査は未完了。未解釈入力の10/16実装・検証記録を保持。当時のmain未導入記述は現在の導入状態と別管理。
+  pr42: PR #42 / 実装・検証head,"https://github.com/myon-bioinformatics/Aoi/pull/42",b0d668b20dbd8c29b80596a13a5fb2d90e97015b,現在closed・Draft・未マージ。後継#46へ履歴統合。
+  validation: 10/16 修正・検証記録,"https://github.com/myon-bioinformatics/Aoi/pull/42#issuecomment-6215611968",b0d668b20dbd8c29b80596a13a5fb2d90e97015b,"本文報告：947 passed / 28 skipped / 23 subtests。新規41、192問比較、5,000入力のspan検証。今回再実行なし。"
+  ci42: CI 38901455408,"https://github.com/myon-bioinformatics/Aoi/actions/runs/38901455408",b0d668b20dbd8c29b80596a13a5fb2d90e97015b,同一head / success（今回API再取得）。Python 3.11〜3.15は検証記録に記載。
+  links42: Links 38901454777,"https://github.com/myon-bioinformatics/Aoi/actions/runs/38901454777",b0d668b20dbd8c29b80596a13a5fb2d90e97015b,同一head / success（今回API再取得）。
+  pr46: 後継 PR #46,"https://github.com/myon-bioinformatics/Aoi/pull/46",c37c7bd3b5eac16ef24d7e7b95d936aed755eee5,"2026-10-17T02:39:49Z merged。merge SHA 0ea4814c84cffc6162c7f997feccf54bc15baab4"
+  ancestry: "#42 head → 現main / compare","https://github.com/myon-bioinformatics/Aoi/compare/b0d668b20dbd8c29b80596a13a5fb2d90e97015b...9d88aa6c72678bc8d999c922af38d8b238cd7f44",9d88aa6c72678bc8d999c922af38d8b238cd7f44,ahead / behind_by=0 / merge-base=#42 head。現在mainに履歴包含。
+  mainCode: 現main ask.py,"https://github.com/myon-bioinformatics/Aoi/blob/9d88aa6c72678bc8d999c922af38d8b238cd7f44/queryu/ask/ask.py",9d88aa6c72678bc8d999c922af38d8b238cd7f44,raw_text / unread_spans / undetermined / 理由コードの実装あり。registration_status()は既存日本語ラベル関数。構造化登録監査の完了証拠にはしない。
+  mainChecks: 現main checks,"https://github.com/myon-bioinformatics/Aoi/commit/9d88aa6c72678bc8d999c922af38d8b238cd7f44/checks",9d88aa6c72678bc8d999c922af38d8b238cd7f44,127個別checks取得。pytest Python 3.11〜3.15 success。intake/labelやskippedは別check。Q5専用実行結果・実ログの再採取は未実施。
+cases[12]:
+  - id: E10
+    title: E10 登録メタデータ監査
+    state: 調査中
+    registration_status: unknown
+    reason: "登録根拠・計画commitの独立照合が未完了。posthoc:falseや項目欠落から事前登録を推定しない。"
+    registration_evidence: []
+    independently_confirmed: null
+    contract: "E/P共通: posthoc | preregistered | unknown。reasonと構造化evidence[{note_id, plan_path, commit, ref, url}]を分離。現在値unknownは監査上の暫定値であり実JSONLを変更しない。"
+    consistency: 未検証：JSONL → 直接表示 → 実体のあるknown生成/再利用 → 回答cache。登録ファイル・表示moduleのhash変更もcache keyへ含める。
+    invariance: 未検証：n / hold / 成立率 / 判例集合を変更前後で比較。メタデータ変更を正式判定の再解釈にしない。
+    source_ids[2]: issue30,mainCode
+    gaps[4]: 計画・研究ノートの一次根拠,構造化evidence未取得,結果ref・JSONL/表示/cacheの比較,成立率・判例の不変証跡
+    next: 計画commit・研究ノート・結果refを固定して照合
+    steps[4]: E10の計画・研究ノート（E25はR72/R73）を固定commitで取得。結果閲覧前の記録か確認。,registration_status / registration_reason / registration_evidenceを別項目として照合。独立確認は別軸。,同じ結果SHAでJSONL・表示・known実体・回答cacheを比較。空のknownを成功扱いしない。,登録メタデータだけ変えた場合のcache失効とn/hold/判例集合の不変を確認。
+    history[2]{at,state,summary,scope,head_sha,main_sha}:
+      2026-10-14,調査中,"登録根拠・計画commitの独立照合が未完了。posthoc:falseや項目欠落から事前登録を推定しない。",Issue #30に移管。closeは修正完了を意味しない。,null,7084f4bd8463dc8b4732f020ff96c431c7172bf8
+      "2026-11-14T07:57:03.841Z",調査中,構造化登録監査の完了証拠は未取得。unknownで保持。,今回の監査観測。数値・原本・結果refの再評価なし。,null,9d88aa6c72678bc8d999c922af38d8b238cd7f44
+  - id: E12
+    title: E12 登録メタデータ監査
+    state: 調査中
+    registration_status: unknown
+    reason: "登録根拠・計画commitの独立照合が未完了。posthoc:falseや項目欠落から事前登録を推定しない。"
+    registration_evidence: []
+    independently_confirmed: null
+    contract: "E/P共通: posthoc | preregistered | unknown。reasonと構造化evidence[{note_id, plan_path, commit, ref, url}]を分離。現在値unknownは監査上の暫定値であり実JSONLを変更しない。"
+    consistency: 未検証：JSONL → 直接表示 → 実体のあるknown生成/再利用 → 回答cache。登録ファイル・表示moduleのhash変更もcache keyへ含める。
+    invariance: 未検証：n / hold / 成立率 / 判例集合を変更前後で比較。メタデータ変更を正式判定の再解釈にしない。
+    source_ids[2]: issue30,mainCode
+    gaps[4]: 計画・研究ノートの一次根拠,構造化evidence未取得,結果ref・JSONL/表示/cacheの比較,成立率・判例の不変証跡
+    next: 計画commit・研究ノート・結果refを固定して照合
+    steps[4]: E12の計画・研究ノート（E25はR72/R73）を固定commitで取得。結果閲覧前の記録か確認。,registration_status / registration_reason / registration_evidenceを別項目として照合。独立確認は別軸。,同じ結果SHAでJSONL・表示・known実体・回答cacheを比較。空のknownを成功扱いしない。,登録メタデータだけ変えた場合のcache失効とn/hold/判例集合の不変を確認。
+    history[2]{at,state,summary,scope,head_sha,main_sha}:
+      2026-10-14,調査中,"登録根拠・計画commitの独立照合が未完了。posthoc:falseや項目欠落から事前登録を推定しない。",Issue #30に移管。closeは修正完了を意味しない。,null,7084f4bd8463dc8b4732f020ff96c431c7172bf8
+      "2026-11-14T07:57:03.841Z",調査中,構造化登録監査の完了証拠は未取得。unknownで保持。,今回の監査観測。数値・原本・結果refの再評価なし。,null,9d88aa6c72678bc8d999c922af38d8b238cd7f44
+  - id: E14
+    title: E14 登録メタデータ監査
+    state: 調査中
+    registration_status: unknown
+    reason: "登録根拠・計画commitの独立照合が未完了。posthoc:falseや項目欠落から事前登録を推定しない。"
+    registration_evidence: []
+    independently_confirmed: null
+    contract: "E/P共通: posthoc | preregistered | unknown。reasonと構造化evidence[{note_id, plan_path, commit, ref, url}]を分離。現在値unknownは監査上の暫定値であり実JSONLを変更しない。"
+    consistency: 未検証：JSONL → 直接表示 → 実体のあるknown生成/再利用 → 回答cache。登録ファイル・表示moduleのhash変更もcache keyへ含める。
+    invariance: 未検証：n / hold / 成立率 / 判例集合を変更前後で比較。メタデータ変更を正式判定の再解釈にしない。
+    source_ids[2]: issue30,mainCode
+    gaps[4]: 計画・研究ノートの一次根拠,構造化evidence未取得,結果ref・JSONL/表示/cacheの比較,成立率・判例の不変証跡
+    next: 計画commit・研究ノート・結果refを固定して照合
+    steps[4]: E14の計画・研究ノート（E25はR72/R73）を固定commitで取得。結果閲覧前の記録か確認。,registration_status / registration_reason / registration_evidenceを別項目として照合。独立確認は別軸。,同じ結果SHAでJSONL・表示・known実体・回答cacheを比較。空のknownを成功扱いしない。,登録メタデータだけ変えた場合のcache失効とn/hold/判例集合の不変を確認。
+    history[2]{at,state,summary,scope,head_sha,main_sha}:
+      2026-10-14,調査中,"登録根拠・計画commitの独立照合が未完了。posthoc:falseや項目欠落から事前登録を推定しない。",Issue #30に移管。closeは修正完了を意味しない。,null,7084f4bd8463dc8b4732f020ff96c431c7172bf8
+      "2026-11-14T07:57:03.841Z",調査中,構造化登録監査の完了証拠は未取得。unknownで保持。,今回の監査観測。数値・原本・結果refの再評価なし。,null,9d88aa6c72678bc8d999c922af38d8b238cd7f44
+  - id: E20
+    title: E20 登録メタデータ監査
+    state: 調査中
+    registration_status: unknown
+    reason: "登録根拠・計画commitの独立照合が未完了。posthoc:falseや項目欠落から事前登録を推定しない。"
+    registration_evidence: []
+    independently_confirmed: null
+    contract: "E/P共通: posthoc | preregistered | unknown。reasonと構造化evidence[{note_id, plan_path, commit, ref, url}]を分離。現在値unknownは監査上の暫定値であり実JSONLを変更しない。"
+    consistency: 未検証：JSONL → 直接表示 → 実体のあるknown生成/再利用 → 回答cache。登録ファイル・表示moduleのhash変更もcache keyへ含める。
+    invariance: 未検証：n / hold / 成立率 / 判例集合を変更前後で比較。メタデータ変更を正式判定の再解釈にしない。
+    source_ids[2]: issue30,mainCode
+    gaps[4]: 計画・研究ノートの一次根拠,構造化evidence未取得,結果ref・JSONL/表示/cacheの比較,成立率・判例の不変証跡
+    next: 計画commit・研究ノート・結果refを固定して照合
+    steps[4]: E20の計画・研究ノート（E25はR72/R73）を固定commitで取得。結果閲覧前の記録か確認。,registration_status / registration_reason / registration_evidenceを別項目として照合。独立確認は別軸。,同じ結果SHAでJSONL・表示・known実体・回答cacheを比較。空のknownを成功扱いしない。,登録メタデータだけ変えた場合のcache失効とn/hold/判例集合の不変を確認。
+    history[2]{at,state,summary,scope,head_sha,main_sha}:
+      2026-10-14,調査中,"登録根拠・計画commitの独立照合が未完了。posthoc:falseや項目欠落から事前登録を推定しない。",Issue #30に移管。closeは修正完了を意味しない。,null,7084f4bd8463dc8b4732f020ff96c431c7172bf8
+      "2026-11-14T07:57:03.841Z",調査中,構造化登録監査の完了証拠は未取得。unknownで保持。,今回の監査観測。数値・原本・結果refの再評価なし。,null,9d88aa6c72678bc8d999c922af38d8b238cd7f44
+  - id: E25
+    title: E25 登録メタデータ監査
+    state: 調査中
+    registration_status: unknown
+    reason: "R72/R73と結果JSONL posthoc:falseの不整合が旧台帳で報告。今回、計画原本・結果refを再照合していない。"
+    registration_evidence: []
+    independently_confirmed: null
+    contract: "E/P共通: posthoc | preregistered | unknown。reasonと構造化evidence[{note_id, plan_path, commit, ref, url}]を分離。現在値unknownは監査上の暫定値であり実JSONLを変更しない。"
+    consistency: 未検証：JSONL → 直接表示 → 実体のあるknown生成/再利用 → 回答cache。登録ファイル・表示moduleのhash変更もcache keyへ含める。
+    invariance: 未検証：n / hold / 成立率 / 判例集合を変更前後で比較。メタデータ変更を正式判定の再解釈にしない。
+    source_ids[2]: issue30,mainCode
+    gaps[4]: 計画・研究ノートの一次根拠,構造化evidence未取得,結果ref・JSONL/表示/cacheの比較,成立率・判例の不変証跡
+    next: 計画commit・研究ノート・結果refを固定して照合
+    steps[4]: E25の計画・研究ノート（E25はR72/R73）を固定commitで取得。結果閲覧前の記録か確認。,registration_status / registration_reason / registration_evidenceを別項目として照合。独立確認は別軸。,同じ結果SHAでJSONL・表示・known実体・回答cacheを比較。空のknownを成功扱いしない。,登録メタデータだけ変えた場合のcache失効とn/hold/判例集合の不変を確認。
+    history[2]{at,state,summary,scope,head_sha,main_sha}:
+      2026-10-14,調査中,"R72/R73と結果JSONL posthoc:falseの不整合が旧台帳で報告。今回、計画原本・結果refを再照合していない。",Issue #30に移管。closeは修正完了を意味しない。,null,7084f4bd8463dc8b4732f020ff96c431c7172bf8
+      "2026-11-14T07:57:03.841Z",調査中,構造化登録監査の完了証拠は未取得。unknownで保持。,今回の監査観測。数値・原本・結果refの再評価なし。,null,9d88aa6c72678bc8d999c922af38d8b238cd7f44
+  - id: P117
+    title: P117 登録メタデータ監査
+    state: 調査中
+    registration_status: unknown
+    reason: "登録根拠・計画commitの独立照合が未完了。posthoc:falseや項目欠落から事前登録を推定しない。"
+    registration_evidence: []
+    independently_confirmed: null
+    contract: "E/P共通: posthoc | preregistered | unknown。reasonと構造化evidence[{note_id, plan_path, commit, ref, url}]を分離。現在値unknownは監査上の暫定値であり実JSONLを変更しない。"
+    consistency: 未検証：JSONL → 直接表示 → 実体のあるknown生成/再利用 → 回答cache。登録ファイル・表示moduleのhash変更もcache keyへ含める。
+    invariance: 未検証：n / hold / 成立率 / 判例集合を変更前後で比較。メタデータ変更を正式判定の再解釈にしない。
+    source_ids[2]: issue30,mainCode
+    gaps[4]: 計画・研究ノートの一次根拠,構造化evidence未取得,結果ref・JSONL/表示/cacheの比較,成立率・判例の不変証跡
+    next: 計画commit・研究ノート・結果refを固定して照合
+    steps[4]: P117の計画・研究ノート（E25はR72/R73）を固定commitで取得。結果閲覧前の記録か確認。,registration_status / registration_reason / registration_evidenceを別項目として照合。独立確認は別軸。,同じ結果SHAでJSONL・表示・known実体・回答cacheを比較。空のknownを成功扱いしない。,登録メタデータだけ変えた場合のcache失効とn/hold/判例集合の不変を確認。
+    history[2]{at,state,summary,scope,head_sha,main_sha}:
+      2026-10-14,調査中,"登録根拠・計画commitの独立照合が未完了。posthoc:falseや項目欠落から事前登録を推定しない。",Issue #30に移管。closeは修正完了を意味しない。,null,7084f4bd8463dc8b4732f020ff96c431c7172bf8
+      "2026-11-14T07:57:03.841Z",調査中,構造化登録監査の完了証拠は未取得。unknownで保持。,今回の監査観測。数値・原本・結果refの再評価なし。,null,9d88aa6c72678bc8d999c922af38d8b238cd7f44
+  - id: Q5
+    title: 未解釈入力・原文/span保持
+    state: 調査中
+    parse_status: undetermined
+    reason: 実装・旧head検証は完了。現main動作とCLI/ログ/受領記録の再照合が残る。
+    input_contract:
+      raw_text: P121 は 2026 年で確かめられた？
+      unread_spans[1]{start,end,raw_text}:
+        7,20,2026 年で確かめられた
+      "span単位": Python Unicode code point / 0始まり / endを含まない。/ask 接頭辞を除いた入力。UTF-16 offsetとして扱わない。
+      parse_status: undetermined
+      "理由コード"[2]: unrecognized_ask,unsupported_text
+      answer: 判定不能
+      rows: []
+      target: P121（P121/2026暫定結果へ対応付けない）
+      "CLI・ログ・受領記録": 10/16同一head検証記録で一致。現mainの実CLI JSON / ログJSONL / 保存済み受領記録は今回再採取なし。
+      "cache迂回": 10/16検証：known生成/参照と回答cache read/writeを迂回。同一fallback Queryを事前保存しても汚染しない。現main専用再実行待ち。
+      "候補提示": 候補は回答ではない。閾値0でもanswer / Query.targetへ昇格しない。
+      "成立率・判例不変": 旧head記録で命題定義・正式評価器・保存判定・整数得点変更なし。現在mainとの差分同値検証は未実施。
+    source_ids[9]: issue30,pr42,validation,ci42,links42,pr46,ancestry,mainCode,mainChecks
+    gaps[3]: 現main Q5専用実行,実CLI・ログ・受領記録の比較,現main cache迂回の証跡
+    next: 現mainを固定してQ5・三経路・cache迂回を再検証
+    steps[5]: 現main 9d88aa6c72678bc8d999c922af38d8b238cd7f44を固定して実行環境・入力・結果ref/hashを記録。,"Q5のcode point slice [7,20)と原文・undetermined・rows=[]を確認。",CLI JSON・JSONLログ・受領記録のraw_text/unread_spans/parse_diagnosticsを照合。,同一fallback Queryのknown/cacheを用意しても生成/参照/read/writeを迂回することを確認。,Q1〜Q4・既存3件とUnicode境界を比較。候補を答えに昇格しない。
+    history[3]{at,state,summary,scope,head_sha,main_sha}:
+      "2026-10-16T12:35:58Z",完了,PR #42で実装・同一head検証済み。Draft・未マージ・main未導入。,実装・旧head検証の完了。main導入や研究登録監査の完了を意味しない。,b0d668b20dbd8c29b80596a13a5fb2d90e97015b,22838d87ddf4b9b8b6298c8ef070b722fa4edd86
+      "2026-10-17T02:39:49Z",完了,後継#46がマージ。#42自体はclosed・未マージ。,導入経路の記録。今回#42 headが現mainに包含されることをAPIで確認。,c37c7bd3b5eac16ef24d7e7b95d936aed755eee5,0ea4814c84cffc6162c7f997feccf54bc15baab4
+      "2026-11-14T07:57:03.841Z",調査中,現mainに原文/span保持コードあり。現mainでのQ5実行・三経路照合は再検証待ち。,現mainソース確認・CI取得と、ケース専用の動作実測を区別。,b0d668b20dbd8c29b80596a13a5fb2d90e97015b,9d88aa6c72678bc8d999c922af38d8b238cd7f44
+  - id: Q1
+    title: Q1 parse回帰
+    state: 調査中
+    parse_status: 原入力・Queryの現main照合待ち
+    reason: 10/16検証記録では既存parse不変。現mainのケース別再実行は今回未実施。
+    input_contract:
+      "原入力": 今回未取得。受付Issue #9の固定ケースを取得して比較する。
+      "旧head検証": 検証記録：Q1〜Q4/既存3件、192問のQuery・受付可否が一致。
+      "現main": 関連pytestは成功。個別ケースのログ・受領記録による再確認は未実施。
+      "cache・表示": Query・回答経路・機械値・理由コード・説明を分けて比較。
+    source_ids[3]: validation,ci42,mainChecks
+    gaps[2]: 原入力と期待Queryの固定記録,現mainケース別実行結果
+    next: Issue #9の原入力・期待Queryを固定して現mainと照合
+    steps[2]: 受付Issue #9から原入力・期待Query・受領記録を取得し対象SHAへ関連付ける。,現mainのCLI・ログ・受領記録でQueryと受付可否・回答経路を照合する。
+    history[2]{at,state,summary,scope,head_sha,main_sha}:
+      "2026-10-16T12:35:58Z",完了,PR #42で実装・同一head検証済み。Draft・未マージ・main未導入。,実装・旧head検証の完了。main導入や研究登録監査の完了を意味しない。,b0d668b20dbd8c29b80596a13a5fb2d90e97015b,22838d87ddf4b9b8b6298c8ef070b722fa4edd86
+      "2026-11-14T07:57:03.841Z",調査中,旧head回帰記録は維持。現mainケース別証跡は不足。,一般CI成功を個別受入完了としない。,b0d668b20dbd8c29b80596a13a5fb2d90e97015b,9d88aa6c72678bc8d999c922af38d8b238cd7f44
+  - id: Q2
+    title: Q2 parse回帰
+    state: 調査中
+    parse_status: 原入力・Queryの現main照合待ち
+    reason: 10/16検証記録では既存parse不変。現mainのケース別再実行は今回未実施。
+    input_contract:
+      "原入力": 今回未取得。受付Issue #9の固定ケースを取得して比較する。
+      "旧head検証": 検証記録：Q1〜Q4/既存3件、192問のQuery・受付可否が一致。
+      "現main": 関連pytestは成功。個別ケースのログ・受領記録による再確認は未実施。
+      "cache・表示": Query・回答経路・機械値・理由コード・説明を分けて比較。
+    source_ids[3]: validation,ci42,mainChecks
+    gaps[2]: 原入力と期待Queryの固定記録,現mainケース別実行結果
+    next: Issue #9の原入力・期待Queryを固定して現mainと照合
+    steps[2]: 受付Issue #9から原入力・期待Query・受領記録を取得し対象SHAへ関連付ける。,現mainのCLI・ログ・受領記録でQueryと受付可否・回答経路を照合する。
+    history[2]{at,state,summary,scope,head_sha,main_sha}:
+      "2026-10-16T12:35:58Z",完了,PR #42で実装・同一head検証済み。Draft・未マージ・main未導入。,実装・旧head検証の完了。main導入や研究登録監査の完了を意味しない。,b0d668b20dbd8c29b80596a13a5fb2d90e97015b,22838d87ddf4b9b8b6298c8ef070b722fa4edd86
+      "2026-11-14T07:57:03.841Z",調査中,旧head回帰記録は維持。現mainケース別証跡は不足。,一般CI成功を個別受入完了としない。,b0d668b20dbd8c29b80596a13a5fb2d90e97015b,9d88aa6c72678bc8d999c922af38d8b238cd7f44
+  - id: Q3
+    title: Q3 parse回帰
+    state: 調査中
+    parse_status: 原入力・Queryの現main照合待ち
+    reason: 10/16検証記録では既存parse不変。現mainのケース別再実行は今回未実施。
+    input_contract:
+      "原入力": 今回未取得。受付Issue #9の固定ケースを取得して比較する。
+      "旧head検証": 検証記録：Q1〜Q4/既存3件、192問のQuery・受付可否が一致。
+      "現main": 関連pytestは成功。個別ケースのログ・受領記録による再確認は未実施。
+      "cache・表示": Query・回答経路・機械値・理由コード・説明を分けて比較。
+    source_ids[3]: validation,ci42,mainChecks
+    gaps[2]: 原入力と期待Queryの固定記録,現mainケース別実行結果
+    next: Issue #9の原入力・期待Queryを固定して現mainと照合
+    steps[2]: 受付Issue #9から原入力・期待Query・受領記録を取得し対象SHAへ関連付ける。,現mainのCLI・ログ・受領記録でQueryと受付可否・回答経路を照合する。
+    history[2]{at,state,summary,scope,head_sha,main_sha}:
+      "2026-10-16T12:35:58Z",完了,PR #42で実装・同一head検証済み。Draft・未マージ・main未導入。,実装・旧head検証の完了。main導入や研究登録監査の完了を意味しない。,b0d668b20dbd8c29b80596a13a5fb2d90e97015b,22838d87ddf4b9b8b6298c8ef070b722fa4edd86
+      "2026-11-14T07:57:03.841Z",調査中,旧head回帰記録は維持。現mainケース別証跡は不足。,一般CI成功を個別受入完了としない。,b0d668b20dbd8c29b80596a13a5fb2d90e97015b,9d88aa6c72678bc8d999c922af38d8b238cd7f44
+  - id: Q4
+    title: Q4 parse回帰
+    state: 調査中
+    parse_status: 原入力・Queryの現main照合待ち
+    reason: 10/16検証記録では既存parse不変。現mainのケース別再実行は今回未実施。
+    input_contract:
+      "原入力": 今回未取得。受付Issue #9の固定ケースを取得して比較する。
+      "旧head検証": 検証記録：Q1〜Q4/既存3件、192問のQuery・受付可否が一致。
+      "現main": 関連pytestは成功。個別ケースのログ・受領記録による再確認は未実施。
+      "cache・表示": Query・回答経路・機械値・理由コード・説明を分けて比較。
+    source_ids[3]: validation,ci42,mainChecks
+    gaps[2]: 原入力と期待Queryの固定記録,現mainケース別実行結果
+    next: Issue #9の原入力・期待Queryを固定して現mainと照合
+    steps[2]: 受付Issue #9から原入力・期待Query・受領記録を取得し対象SHAへ関連付ける。,現mainのCLI・ログ・受領記録でQueryと受付可否・回答経路を照合する。
+    history[2]{at,state,summary,scope,head_sha,main_sha}:
+      "2026-10-16T12:35:58Z",完了,PR #42で実装・同一head検証済み。Draft・未マージ・main未導入。,実装・旧head検証の完了。main導入や研究登録監査の完了を意味しない。,b0d668b20dbd8c29b80596a13a5fb2d90e97015b,22838d87ddf4b9b8b6298c8ef070b722fa4edd86
+      "2026-11-14T07:57:03.841Z",調査中,旧head回帰記録は維持。現mainケース別証跡は不足。,一般CI成功を個別受入完了としない。,b0d668b20dbd8c29b80596a13a5fb2d90e97015b,9d88aa6c72678bc8d999c922af38d8b238cd7f44
+  - id: 既存3件
+    title: 既存3件 parse回帰
+    state: 調査中
+    parse_status: 原入力・Queryの現main照合待ち
+    reason: 10/16検証記録では既存parse不変。現mainのケース別再実行は今回未実施。
+    input_contract:
+      "原入力": 今回未取得。受付Issue #9の固定ケースを取得して比較する。
+      "旧head検証": 検証記録：Q1〜Q4/既存3件、192問のQuery・受付可否が一致。
+      "現main": 関連pytestは成功。個別ケースのログ・受領記録による再確認は未実施。
+      "cache・表示": Query・回答経路・機械値・理由コード・説明を分けて比較。
+    source_ids[3]: validation,ci42,mainChecks
+    gaps[2]: 原入力と期待Queryの固定記録,現mainケース別実行結果
+    next: Issue #9の原入力・期待Queryを固定して現mainと照合
+    steps[2]: 受付Issue #9から原入力・期待Query・受領記録を取得し対象SHAへ関連付ける。,現mainのCLI・ログ・受領記録でQueryと受付可否・回答経路を照合する。
+    history[2]{at,state,summary,scope,head_sha,main_sha}:
+      "2026-10-16T12:35:58Z",完了,PR #42で実装・同一head検証済み。Draft・未マージ・main未導入。,実装・旧head検証の完了。main導入や研究登録監査の完了を意味しない。,b0d668b20dbd8c29b80596a13a5fb2d90e97015b,22838d87ddf4b9b8b6298c8ef070b722fa4edd86
+      "2026-11-14T07:57:03.841Z",調査中,旧head回帰記録は維持。現mainケース別証跡は不足。,一般CI成功を個別受入完了としない。,b0d668b20dbd8c29b80596a13a5fb2d90e97015b,9d88aa6c72678bc8d999c922af38d8b238cd7f44
+checks[127]{name,head_sha,status,conclusion,url,started_at,completed_at}:
+  intake,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43573122120/job/132381552993","2026-11-14T07:52:35Z","2026-11-14T07:52:53Z"
+  intake,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43571998807/job/132378183913","2026-11-14T07:37:56Z","2026-11-14T07:38:13Z"
+  intake,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43570861744/job/132374724107","2026-11-14T07:23:17Z","2026-11-14T07:23:36Z"
+  intake,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43570026643/job/132372177169","2026-11-14T07:12:57Z","2026-11-14T07:13:15Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43569463252/job/132370447618","2026-11-14T07:05:53Z","2026-11-14T07:05:52Z"
+  Action use style and release hashes,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43569435601/job/132370362954","2026-11-14T07:05:34Z","2026-11-14T07:05:49Z"
+  intake,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43568470574/job/132367406652","2026-11-14T06:53:03Z","2026-11-14T06:53:24Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43567941976/job/132365824694","2026-11-14T06:46:18Z","2026-11-14T06:46:10Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43567724135/job/132365113354","2026-11-14T06:43:25Z","2026-11-14T06:43:24Z"
+  intake,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43567388810/job/132364087336","2026-11-14T06:39:16Z","2026-11-14T06:39:36Z"
+  intake,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43566724250/job/132362077151","2026-11-14T06:31:07Z","2026-11-14T06:31:26Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43566661730/job/132361892118","2026-11-14T06:30:25Z","2026-11-14T06:31:31Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43566599091/job/132361734612","2026-11-14T06:29:47Z","2026-11-14T06:29:41Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43566514862/job/132361474285","2026-11-14T06:28:44Z","2026-11-14T06:28:37Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43566431242/job/132361232214","2026-11-14T06:27:44Z","2026-11-14T06:27:34Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43566438573/job/132361215529","2026-11-14T06:27:40Z","2026-11-14T06:27:40Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43566413284/job/132361189681","2026-11-14T06:27:34Z","2026-11-14T06:27:33Z"
+  intake,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43565771464/job/132359179551","2026-11-14T06:19:32Z","2026-11-14T06:19:48Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43564176638/job/132354277877","2026-11-14T06:00:15Z","2026-11-14T06:01:25Z"
+  intake,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43563646022/job/132352611142","2026-11-14T05:53:07Z","2026-11-14T05:53:25Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43563635709/job/132352577599","2026-11-14T05:52:58Z","2026-11-14T05:53:56Z"
+  intake,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43562448125/job/132348897930","2026-11-14T05:37:43Z","2026-11-14T05:37:59Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43562433873/job/132348853158","2026-11-14T05:37:30Z","2026-11-14T05:37:29Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43562388077/job/132348710620","2026-11-14T05:36:55Z","2026-11-14T05:36:55Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43562309814/job/132348603402","2026-11-14T05:36:29Z","2026-11-14T05:36:22Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43562136552/job/132347942641","2026-11-14T05:33:50Z","2026-11-14T05:33:49Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43562078777/job/132347766193","2026-11-14T05:33:08Z","2026-11-14T05:33:07Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43561997764/job/132347681436","2026-11-14T05:32:47Z","2026-11-14T05:32:47Z"
+  intake,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43561300298/job/132345345990","2026-11-14T05:23:28Z","2026-11-14T05:23:44Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43561004193/job/132344440986","2026-11-14T05:19:56Z","2026-11-14T05:20:43Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43560734855/job/132343601410","2026-11-14T05:16:32Z","2026-11-14T05:16:32Z"
+  intake,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43560413435/job/132342602200","2026-11-14T05:12:40Z","2026-11-14T05:12:54Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43560081233/job/132341587020","2026-11-14T05:08:42Z","2026-11-14T05:08:42Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43559773375/job/132340634859","2026-11-14T05:05:03Z","2026-11-14T05:05:03Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43559743793/job/132340585301","2026-11-14T05:04:52Z","2026-11-14T05:04:41Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43559616456/job/132340362466","2026-11-14T05:03:59Z","2026-11-14T05:03:51Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43559591009/job/132340088440","2026-11-14T05:03:03Z","2026-11-14T05:03:50Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43559470331/job/132339726225","2026-11-14T05:02:03Z","2026-11-14T05:02:55Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43558907228/job/132337947210","2026-11-14T04:54:12Z","2026-11-14T04:54:11Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43558898000/job/132337919657","2026-11-14T04:54:05Z","2026-11-14T04:54:04Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43558802713/job/132337641989","2026-11-14T04:52:57Z","2026-11-14T04:52:50Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43558792338/job/132337639498","2026-11-14T04:52:56Z","2026-11-14T04:52:48Z"
+  intake,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43558790175/job/132337575455","2026-11-14T04:52:54Z","2026-11-14T04:53:09Z"
+  intake,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43557610220/job/132333895492","2026-11-14T04:37:56Z","2026-11-14T04:38:12Z"
+  intake,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43556456025/job/132330285070","2026-11-14T04:24:00Z","2026-11-14T04:24:15Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43556286111/job/132329756447","2026-11-14T04:21:59Z","2026-11-14T04:21:59Z"
+  Shared tool hashes,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43556256946/job/132329664492","2026-11-14T04:21:40Z","2026-11-14T04:21:54Z"
+  intake,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43555606269/job/132327651230","2026-11-14T04:14:07Z","2026-11-14T04:14:26Z"
+  intake,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43553880467/job/132322224841","2026-11-14T03:53:10Z","2026-11-14T03:53:32Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43553593457/job/132321340036","2026-11-14T03:49:43Z","2026-11-14T03:50:25Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43553543348/job/132321160330","2026-11-14T03:49:01Z","2026-11-14T03:49:40Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43553494240/job/132321007402","2026-11-14T03:48:24Z","2026-11-14T03:48:54Z"
+  intake,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43552626110/job/132318275596","2026-11-14T03:37:55Z","2026-11-14T03:38:11Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43552332125/job/132317371144","2026-11-14T03:34:29Z","2026-11-14T03:34:28Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43552304611/job/132317286050","2026-11-14T03:34:09Z","2026-11-14T03:34:09Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43552244921/job/132317098199","2026-11-14T03:33:26Z","2026-11-14T03:33:26Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43552238277/job/132317078142","2026-11-14T03:33:22Z","2026-11-14T03:33:21Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43552230875/job/132317055749","2026-11-14T03:33:17Z","2026-11-14T03:33:17Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43552220511/job/132317029151","2026-11-14T03:33:11Z","2026-11-14T03:33:11Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43551863054/job/132315933862","2026-11-14T03:29:08Z","2026-11-14T03:29:07Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43551853650/job/132315904071","2026-11-14T03:29:01Z","2026-11-14T03:29:01Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43551767368/job/132315693080","2026-11-14T03:28:13Z","2026-11-14T03:28:06Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43551739150/job/132315549392","2026-11-14T03:27:41Z","2026-11-14T03:27:35Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43551742165/job/132315532415","2026-11-14T03:27:42Z","2026-11-14T03:28:05Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43551725597/job/132315510519","2026-11-14T03:27:32Z","2026-11-14T03:27:24Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43551733575/job/132315503319","2026-11-14T03:27:31Z","2026-11-14T03:27:31Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43551733104/job/132315502286","2026-11-14T03:27:31Z","2026-11-14T03:27:30Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43551731113/job/132315495143","2026-11-14T03:27:29Z","2026-11-14T03:27:29Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43551730219/job/132315492550","2026-11-14T03:27:28Z","2026-11-14T03:27:28Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43551706804/job/132315472619","2026-11-14T03:27:24Z","2026-11-14T03:27:23Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43551615713/job/132315120926","2026-11-14T03:26:10Z","2026-11-14T03:27:07Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43551576171/job/132315061777","2026-11-14T03:25:54Z","2026-11-14T03:25:53Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43551533079/job/132314858017","2026-11-14T03:25:18Z","2026-11-14T03:25:53Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43551528956/job/132314848333","2026-11-14T03:25:07Z","2026-11-14T03:25:06Z"
+  intake,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43551507024/job/132314779971","2026-11-14T03:24:54Z","2026-11-14T03:25:14Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43551437377/job/132314560847","2026-11-14T03:24:04Z","2026-11-14T03:24:04Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43550754644/job/132312405785","2026-11-14T03:16:22Z","2026-11-14T03:16:21Z"
+  intake,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43550609443/job/132311965170","2026-11-14T03:14:50Z","2026-11-14T03:15:09Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43549856330/job/132309547502","2026-11-14T03:06:20Z","2026-11-14T03:06:19Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43549835472/job/132309480166","2026-11-14T03:06:06Z","2026-11-14T03:06:05Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43549822766/job/132309438950","2026-11-14T03:05:57Z","2026-11-14T03:05:56Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43549728240/job/132309145683","2026-11-14T03:04:56Z","2026-11-14T03:04:56Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43549727971/job/132309143911","2026-11-14T03:04:56Z","2026-11-14T03:04:56Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43549727391/job/132309142988","2026-11-14T03:04:56Z","2026-11-14T03:04:55Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43549725921/job/132309138169","2026-11-14T03:04:55Z","2026-11-14T03:04:54Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43549722630/job/132309128952","2026-11-14T03:04:53Z","2026-11-14T03:04:52Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43549705967/job/132309121172","2026-11-14T03:04:51Z","2026-11-14T03:04:41Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43549718442/job/132309115019","2026-11-14T03:04:50Z","2026-11-14T03:04:49Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43549717688/job/132309111926","2026-11-14T03:04:49Z","2026-11-14T03:04:49Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43549697144/job/132309089894","2026-11-14T03:04:44Z","2026-11-14T03:04:34Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43549707600/job/132309080921","2026-11-14T03:04:42Z","2026-11-14T03:04:42Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43549706608/job/132309077431","2026-11-14T03:04:42Z","2026-11-14T03:04:41Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43549703908/job/132309068917","2026-11-14T03:04:40Z","2026-11-14T03:04:39Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43549696716/job/132309044738","2026-11-14T03:04:34Z","2026-11-14T03:04:34Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43549694914/job/132309040047","2026-11-14T03:04:33Z","2026-11-14T03:04:33Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43549670215/job/132308980325","2026-11-14T03:04:21Z","2026-11-14T03:04:20Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43549569008/job/132308639998","2026-11-14T03:03:08Z","2026-11-14T03:03:08Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43549399933/job/132308152353","2026-11-14T03:01:26Z","2026-11-14T03:01:16Z"
+  failure-identity / collect,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43547971059/job/132307984070","2026-11-14T03:00:55Z","2026-11-14T03:01:11Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43549173373/job/132307407199","2026-11-14T02:58:45Z","2026-11-14T02:58:45Z"
+  intake,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43548696039/job/132305881091","2026-11-14T02:53:01Z","2026-11-14T02:53:19Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43548167853/job/132304226535","2026-11-14T02:46:55Z","2026-11-14T02:46:54Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43548023307/job/132303817732","2026-11-14T02:45:27Z","2026-11-14T02:45:18Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43548019776/job/132303761823","2026-11-14T02:45:16Z","2026-11-14T02:45:16Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43548004244/job/132303745888","2026-11-14T02:45:13Z","2026-11-14T02:45:06Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43548003588/job/132303713319","2026-11-14T02:45:06Z","2026-11-14T02:45:05Z"
+  label,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43547999574/job/132303701887","2026-11-14T02:45:03Z","2026-11-14T02:45:03Z"
+  actionlint,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,skipped,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43547971059/job/132303664126","2026-11-14T02:44:55Z","2026-11-14T02:44:55Z"
+  pytest (Python 3.12),9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43547971059/job/132303662768","2026-11-14T02:45:04Z","2026-11-14T02:56:55Z"
+  pytest (Python 3.13),9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43547971059/job/132303662726","2026-11-14T02:45:01Z","2026-11-14T03:00:53Z"
+  pytest (Python 3.15),9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43547971059/job/132303662706","2026-11-14T02:44:57Z","2026-11-14T02:58:10Z"
+  pytest (Python 3.11),9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43547971059/job/132303662704","2026-11-14T02:45:02Z","2026-11-14T02:55:33Z"
+  pytest (Python 3.14),9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43547971059/job/132303662681","2026-11-14T02:44:56Z","2026-11-14T02:57:20Z"
+  Offline Chrome export (Python 3.15),9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43547971059/job/132303662636","2026-11-14T02:44:58Z","2026-11-14T02:45:48Z"
+  Offline research digest (real c001 inputs),9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43547971059/job/132303662634","2026-11-14T02:44:57Z","2026-11-14T02:45:09Z"
+  Offline lab integration (Python 3.15),9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43547971059/job/132303662621","2026-11-14T02:44:57Z","2026-11-14T02:45:15Z"
+  update-uv-graph,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43547975671/job/132303627050","2026-11-14T02:44:49Z","2026-11-14T02:45:40Z"
+  Change detection / changes,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43547971059/job/132303609903","2026-11-14T02:44:45Z","2026-11-14T02:44:55Z"
+  Child heads (subtree children),9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43547971059/job/132303609836","2026-11-14T02:44:45Z","2026-11-14T02:44:56Z"
+  Vendor lock,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43547971059/job/132303609779","2026-11-14T02:44:46Z","2026-11-14T02:45:04Z"
+  Vendor dispatch,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43547971059/job/132303609476","2026-11-14T02:44:45Z","2026-11-14T02:45:01Z"
+  Markdown links (local + checked-out commit),9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43547970642/job/132303607897","2026-11-14T02:44:45Z","2026-11-14T02:46:51Z"
+  Provenance and related pytest (Python 3.14.8),9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43547970600/job/132303607750","2026-11-14T02:44:45Z","2026-11-14T02:45:13Z"
+  build,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43547970580/job/132303607731","2026-11-14T02:44:45Z","2026-11-14T02:45:03Z"
+  Shared tool hashes,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43547970606/job/132303607696","2026-11-14T02:44:45Z","2026-11-14T02:45:00Z"
+  Action use style and release hashes,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43547970588/job/132303607624","2026-11-14T02:44:45Z","2026-11-14T02:45:02Z"
+  regenerate,9d88aa6c72678bc8d999c922af38d8b238cd7f44,completed,success,"https://github.com/myon-bioinformatics/Aoi/actions/runs/43547970625/job/132303607570","2026-11-14T02:44:45Z","2026-11-14T02:45:12Z"
+statuses[5]: 調査中,着手中,完了,保留,ブロッカー
+external_changes: 0
+merges: 0
+scope: 保存済み研究監査スナップショット。ビルドの一般監査・現main取得と別時刻。ケース専用の自動再実行なし。
+pswb_reuse:
+  main_sha: 9409afad48eb388f0c6353299b504b05c1897262
+  blob_sha: 0ad781a7364d02d80c7199020f26039d6e95219b
+  additional_api_needed: false
