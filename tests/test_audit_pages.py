@@ -245,12 +245,29 @@ class PublicationTests(unittest.TestCase):
             for name in ('scroll.js', 'records.js'):
                 self.assertEqual((out/('pswb-' + name)).read_text(), _psw_sources.js_source(name))
             self.assertEqual(data['schema'], 'integrated-operations/1')
+            # The historical research data is one native TOON original. Preserve the
+            # old public JSON bytes and every typed field in the integrated audit.
+            from hashlib import sha256
+            source_research = build.ROOT / 'site/ui/research-audit.toon'
+            self.assertFalse(source_research.with_suffix('.json').exists())
+            self.assertEqual((out/'research-audit.toon').read_bytes(), source_research.read_bytes())
+            research = ci.load_vendor_module('json_structure').parse_toon(source_research.read_bytes())
+            self.assertEqual(data['research'], research)
+            self.assertEqual(json.loads((out/'research-audit.json').read_text(encoding='utf-8')), research)
+            self.assertEqual(sha256((out/'research-audit.json').read_bytes()).hexdigest(),
+                             'e8214ba6cd07d60b9265bd5a52de72af53ee89ad0d22e0b734299209049c49dc')
+            self.assertEqual(research['observed_at'], '2026-11-14T07:57:03.841Z')
+            self.assertEqual((len(research['cases']), len(research['sources']), len(research['checks'])), (12, 9, 127))
+            self.assertIn('href="./research-audit.toon" download', html)
+            self.assertIn('href="./research-audit.json" download', html)
             for retired in ('integration-audit.md', 'unified-data.json'):
                 self.assertFalse((out/retired).exists(), retired)
             self.assertNotIn('Repository Observatory', html)
             import zipfile
             with zipfile.ZipFile(out/'pages-source.zip') as archive:
                 self.assertEqual(archive.read('site/ui/compaction.page.toon'), (build.ROOT/'site/ui/compaction.page.toon').read_bytes())
+                self.assertEqual(archive.read('site/ui/research-audit.toon'), source_research.read_bytes())
+                self.assertNotIn('site/ui/research-audit.json', archive.namelist())
                 self.assertFalse(any(name.startswith('site/component-ops/') for name in archive.namelist()))
                 self.assertEqual(archive.read('site/' + source.name), source.read_bytes())
             compaction = (out/'compaction.html').read_text()                                   # 🗜️ drawn from the page data by PSWB

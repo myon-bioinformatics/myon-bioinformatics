@@ -408,7 +408,9 @@ class UnifiedOperationsTests(unittest.TestCase):
         snap,ev=self.values();ev['records'][1]['title']='</script><script>alert(1)</script>'
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp);ui=root/'site/ui';ui.mkdir(parents=True);stage=root/'out';stage.mkdir()
-            (ui/'research-audit.json').write_text(json.dumps({'note': '</script><script>alert(2)</script>', 'sources': {}, 'cases': []}))
+            from repo_cli import load_vendor_module
+            (ui/'research-audit.toon').write_text(load_vendor_module('json_structure').dump_toon(
+                {'schema': 'aoi-research-audit/1', 'note': '</script><script>alert(2)</script>', 'sources': {}, 'cases': []}), encoding='utf-8')
             (ui/'operations-data.toon').write_text('[0]:\n')
             expected = write_workspace(snap,ev,{'weeks':[]},stage,root,ui=pswb)
             page=(stage/'index.html').read_text()
@@ -419,6 +421,8 @@ class UnifiedOperationsTests(unittest.TestCase):
             self.assertFalse((stage/'unified-data.json').exists())
             self.assertFalse((stage/'integration-audit.md').exists())
             self.assertEqual(published['research']['note'], '</script><script>alert(2)</script>')
+            self.assertEqual(json.loads((stage/'research-audit.json').read_text(encoding='utf-8')), published['research'])
+            self.assertEqual(_read_toon(stage/'research-audit.toon'), published['research'])
             self.assertEqual(published['records'][1]['title'], ev['records'][1]['title'])
             self.assertEqual(next(row['title'] for row in published['queue'] if row['id'] == 'demo#2'),
                              ev['records'][1]['title'])
@@ -847,7 +851,7 @@ class DashboardTests(unittest.TestCase):
         snap, ev = self.values()
         operations = _read_toon(Path(__file__).resolve().parents[1] / 'site/ui/operations-data.toon')
         data = view_data(snap, ev, {'weeks': [{'week': '2026-W47', 'at': '2026-11-20T00:00:00Z'}]}, operations)
-        data['research'] = json.loads((Path(__file__).resolve().parents[1] / 'site/ui/research-audit.json').read_text(encoding='utf-8'))
+        data['research'] = _read_toon(Path(__file__).resolve().parents[1] / 'site/ui/research-audit.toon')
         verdicts = prepare_queue(data)
         return data, dashboard_page(pswb, data, verdicts=verdicts)
 
@@ -858,6 +862,33 @@ class DashboardTests(unittest.TestCase):
                           {'id': 'Aoi#2', 'repository': 'Aoi', 'number': 2, 'kind': 'issue', 'github_state': 'closed', 'title': 'second', 'events': []}],
               'repository_counts': [{'repository': 'demo', 'open_issues_count': 3, 'issues': 2, 'pull_requests': 1, 'complete': True}], 'changes': []}
         return snap, ev
+
+    def test_research_current_head_uses_the_current_repository_observation(self):
+        from scripts.unified_operations import _research_view
+        data, _ = self.page()
+        recorded = data['research']['main_sha']
+        stale = 'b' * 40
+        current = 'c' * 40
+        data['records'].append({'id': 'Aoi#old', 'repository': 'Aoi', 'main_sha': stale})
+        data['integrations'] = [{'repository': 'Aoi', 'branch': 'main', 'head_sha': current}]
+        html = _research_view(pswb, data)
+        self.assertIn(f'研究監査main {recorded} / ビルドmain {current}', html)
+        self.assertNotIn(f'ビルドmain {stale}', html)
+        self.assertIn('ケース専用再検証が必要', html)
+        data['integrations'] = []
+        html = _research_view(pswb, data)
+        self.assertIn('一般監査でAoi mainを取得できません', html)
+        self.assertIn('保存時点main：pytest', html)
+        for ambiguous in ([{'repository': 'Aoi', 'branch': 'main', 'head_sha': 'invalid'}],
+                          [{'repository': 'Aoi', 'branch': 'release', 'head_sha': recorded}],
+                          [{'repository': 'Aoi', 'head_sha': recorded}],
+                          [{'repository': 'Aoi', 'branch': 'main', 'head_sha': current}, {'repository': 'Aoi', 'branch': 'main', 'head_sha': recorded}]):
+            data['integrations'] = ambiguous
+            self.assertIn('一般監査でAoi mainを取得できません', _research_view(pswb, data))
+        data['integrations'] = [{'repository': 'Aoi', 'branch': 'main', 'head_sha': recorded}]
+        html = _research_view(pswb, data)
+        self.assertNotIn('ケース専用再検証が必要', html)
+        self.assertNotIn('一般監査でAoi mainを取得できません', html)
 
     def test_the_page_is_pswb_views_with_records_boards_and_no_script_of_its_own(self):
         import re

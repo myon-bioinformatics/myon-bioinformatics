@@ -1628,22 +1628,28 @@ def _research_view(ui, data):
     from pswlib import parts as _psw_parts
     a = data.get('research')
     if not a:
-        return '<p>研究監査データ未取得。保存済みJSONの時刻を確認してください。</p>'
+        return '<p>研究監査データ未取得。保存済みTOONの時刻を確認してください。</p>'
     rank, sources = {'ブロッカー': 0, '調査中': 1, '着手中': 2, '保留': 3, '完了': 4}, a.get('sources') or {}
     source_url = lambda key: (sources.get(key) or {}).get('url')
-    current = next((r.get('main_sha') for r in data['records'] if r['repository'] == 'Aoi'), None)
+    from repo_cli import load_vendor_module
+    toon = load_vendor_module('json_structure')
+    observed = [r for r in data.get('integrations', []) if r['repository'] == 'Aoi']
+    current = (observed[0]['head_sha'] if len(observed) == 1 and observed[0].get('branch') == 'main'
+               and _full_sha(observed[0].get('head_sha')) else None)
     issue30 = ('<a href="#rec-Aoi-i30">共通台帳 Issue #30</a>' if any(r['id'] == 'Aoi#i30' for r in data['records'])
                else _link(source_url('issue30'), '共通台帳 Issue #30'))
     html = (_psw_parts.notice(f"⚠ 研究監査後にAoi mainが変わっています。研究監査main {a.get('main_sha')} / ビルドmain {current}。ケース専用再検証が必要です。", tone='warn')
-            if current and current != a.get('main_sha') else '')
+            if current and current != a.get('main_sha') else
+            _psw_parts.notice("一般監査でAoi mainを取得できません。保存記録を現mainの検証証跡にはできません。", tone='warn')
+            if current is None else '')
     html += (f"<article class=\"ui-card\"><h2>🧬 研究登録・未解釈入力</h2><p>ケースごとに判定・根拠・導入・検証を分けて追跡。共通のPR・Issue・CI証跡は1件に集約。</p>"
-             f"<p>{_psw_parts.badge('登録監査 6件・未完了', status='changed')} {_psw_parts.badge('Q5 現main再検証待ち', status='changed')} {_psw_parts.badge('外部変更 0件')}</p>"
+             f"<p>{_psw_parts.badge('登録監査 6件・未完了', status='changed')} {_psw_parts.badge('Q5 保存時点の再検証待ち', status='changed')} {_psw_parts.badge('外部変更 0件')}</p>"
              f"<p><small>研究監査 🕒 {_e(_when(a.get('observed_at')))} · 親子監査 🕒 {_e(_when(data.get('built_at')))}。研究ケースの再実行は含まない。</small></p></article>"
              '<article class="ui-card"><h2>⚠ #42：当時と現在を区別</h2><p><b>2026-10-16の検証記録：</b>実装・同一head検証済み。Draft・未マージ・main未導入。</p>'
-             '<p><b>保存済み監査時点のGitHub確認：</b>#42はclosed / Draft / 未マージ。後継#46は10月17日にマージ済み。#42のheadは現在のmainの祖先で、原文/span保持コードも存在します。「main未導入」を現在の状態としては扱いません。</p>'
+             '<p><b>保存済み監査時点のGitHub確認：</b>#42はclosed / Draft / 未マージ。後継#46は10月17日にマージ済み。#42のheadは保存時点のmainの祖先で、原文/span保持コードも存在します。「main未導入」を現在の状態としては扱いません。</p>'
              f"<p>{_link(source_url('pr42'), 'Aoi #42')} · {_link(source_url('pr46'), '後継 #46')} · {issue30}</p>"
              f"<dl class=\"ui-facts\"><dt>#42 検証対象head</dt><dd><code>{_e(a.get('head_sha'))}</code></dd><dt>研究監査で確認したmain</dt><dd><code>{_e(a.get('main_sha'))}</code></dd></dl>"
-             '<p><small>旧head CI：CI / Links success。現main：pytest 3.11〜3.15 success（個別check取得）。ケースごとの新規実行・CLI／ログ／受領記録の採取は未実施。</small></p></article>')
+             '<p><small>旧head CI：CI / Links success。保存時点main：pytest 3.11〜3.15 success（個別check取得）。ケースごとの新規実行・CLI／ログ／受領記録の採取は未実施。</small></p></article>')
     cards = []
     for c in sorted(a.get('cases') or [], key=lambda c: (rank.get(c.get('state'), 1), c['id'])):
         fields = ({'registration_status': c.get('registration_status'), 'registration_reason': c.get('reason'), 'registration_evidence': c.get('registration_evidence'),
@@ -1661,18 +1667,18 @@ def _research_view(ui, data):
                      f"<h3>{_e(c['id'])} · {_e(c.get('title'))}</h3><p>{_tag(ui, c.get('state'))} {_e(c.get('registration_status') or c.get('parse_status') or '未確認')}"
                      f" <small>{_e(c.get('reason'))}</small></p><p><small>🧾 {_e(' / '.join(c.get('gaps') or []))}<br>➡️ {_e(c.get('next'))}</small></p>"
                      f"<details{' open' if c['id'] == 'E25' else ''}><summary>🔍 監査項目・手順・時系列</summary>"
-                     + _grid(ui, ('監査項目', '値・確認範囲'), [(_e(k), f'<pre class="ui-output">{_e(json.dumps(v, ensure_ascii=False, indent=2) if isinstance(v, (dict, list)) else v)}</pre>')
+                     + _grid(ui, ('監査項目', '値・確認範囲'), [(_e(k), f'<pre class="ui-output">{_e(toon.dump_toon(v) if isinstance(v, (dict, list)) else v)}</pre>')
                                                           for k, v in fields.items()], label='監査項目')
                      + '<h4>➡️ 次の確認手順</h4><ol>' + ''.join(f'<li>{_e(s)}</li>' for s in c.get('steps') or []) + '</ol>'
                      + f"<p>🔗 {' / '.join(_link(s.get('url'), s.get('title')) for s in related)}</p><h4>🕰️ 時系列（前回から変わった欄に印）</h4>"
                      + _grid(ui, ('状態', '日時・要約', '範囲', 'head / main'), timeline, label='時系列') + '</details></article>')
     html += ('<h2>🔎 未完了・証跡不足から確認</h2>'
              + _psw_parts.records_board(_toolbar(ui, 'research-list', 'research', past=('open', '✅ 完了も', 'open'))
-                                + '<p><a href="research-audit.json" download>⬇️ 研究監査JSON</a></p><div id="research-list" class="ui-grid">' + ''.join(cards) + '</div>', id='research-board'))
+                                + '<p><a href="research-audit.toon" download>⬇️ 研究監査TOON</a> · <a href="research-audit.json" download>JSON（同じTOONから生成）</a></p><div id="research-list" class="ui-grid">' + ''.join(cards) + '</div>', id='research-board'))
     html += ('<h2>🧾 共通証跡 / 同一head・main</h2><p><small>各ケースから参照する共通記録。CI成功だけで登録監査や研究の独立確認を完了にしない。</small></p>'
              + _grid(ui, ('証跡', '対象SHA / 範囲', '結果・限界'), [(_link(s.get('url'), s.get('title')), f"<code>{_e(s.get('sha') or '番号で関連付け / SHAなし')}</code>", _e(s.get('result')))
                                                          for s in sources.values()], label='共通証跡')
-             + f"<details><summary>✅ 現mainの個別checks（{len(a.get('checks') or [])}件）</summary>"
+             + f"<details><summary>✅ 保存時点mainの個別checks（{len(a.get('checks') or [])}件）</summary>"
              + _grid(ui, ('check', '結果', '対象SHA'), [(_link(c.get('url'), c.get('name')), _e(c.get('conclusion') or c.get('status')), f"<code>{_e(c.get('head_sha'))}</code>")
                                                      for c in a.get('checks') or []], label='checks') + '</details>')
     return html
@@ -1958,9 +1964,15 @@ def write_workspace(snapshot, evidence, history, stage, source_root, previous=No
     folder = Path(source_root) / 'site/ui'
     operations = _read_toon(folder / 'operations-data.toon') if (folder / 'operations-data.toon').exists() else []
     data = view_data(snapshot, evidence, history, operations, previous)
-    research = folder / 'research-audit.json'
+    research = folder / 'research-audit.toon'
     if research.exists():
-        data['research'] = json.loads(research.read_text(encoding='utf-8'))
+        data['research'] = _read_toon(research)
+        if not isinstance(data['research'], dict) or data['research'].get('schema') != 'aoi-research-audit/1':
+            raise ValueError('invalid research audit TOON')
+        # The Pages JSON download is a derived format, not another authored record.
+        (Path(stage) / research.name).write_bytes(research.read_bytes())
+        (Path(stage) / 'research-audit.json').write_text(
+            json.dumps(data['research'], ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     task_snapshot = folder / 'development-tasks.toon'
     if task_snapshot.exists():
         data['development_tasks'] = load_development_tasks(task_snapshot)
