@@ -26,7 +26,9 @@ IGNORE = ("README.md", "LICENSE", "LICENSE.md", "LICENSE.txt", "__init__.py", "c
           # to the parent's template, or a repository's own).
           "CLAUDE.md", ".python-version", "fixtures/repos/sources/*", "tests/fixtures/siblings/*")
 # This audit inventories the whole fleet in one bounded operation.
-FLEET_MAX_ITEMS = 15_000
+# 2027-01-02: 30 public repositories required 15,778 tree entries, plus
+# the owner listing. Keep a finite 20,000-item limit with headroom for growth.
+FLEET_MAX_ITEMS = 20_000
 LOCK_PATHS = ("vendor.lock.json", "tool/python/vendor.lock.json", "python/vendor.lock.json")
 GUIDE_DEMOS = "docs/guide-demos.jsonl"
 
