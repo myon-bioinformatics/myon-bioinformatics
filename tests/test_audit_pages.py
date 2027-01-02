@@ -903,3 +903,50 @@ class BuildTimingsTests(unittest.TestCase):
         final = json.loads(out.getvalue())
         self.assertEqual(final['timings']['schema'], 'build-timings/1')
         self.assertEqual(final['timings']['phases'], [])
+
+    def test_page_head_tags_and_canonical_urls(self):
+        tags = build.page_head_tags(page='index.html', title='A & "B"', description='<desc>')
+        for expected in (
+            'href="favicon.ico"',
+            'href="favicon.png"',
+            'rel="apple-touch-icon" href="icon.png"',
+            '<meta name="description" content="&lt;desc&gt;">',
+            f'<link rel="canonical" href="{build.BASE_URL}/">',
+            '<meta property="og:type" content="website">',
+            '<meta property="og:title" content="A &amp; &quot;B&quot;">',
+            '<meta property="og:description" content="&lt;desc&gt;">',
+            f'<meta property="og:url" content="{build.BASE_URL}/">',
+            f'<meta property="og:image" content="{build.BASE_URL}/icon.png">',
+        ):
+            self.assertIn(expected, tags)
+
+        nested = build.page_head_tags(base='../../', page='tools/format-lab/index.html', title='Lab')
+        self.assertIn('rel="apple-touch-icon" href="../../icon.png"', nested)
+        self.assertIn(f'<link rel="canonical" href="{build.BASE_URL}/tools/format-lab/">', nested)
+
+        single = build.page_head_tags(page='nano-environment-benchmarks.html', title='Bench')
+        self.assertIn(f'<link rel="canonical" href="{build.BASE_URL}/nano-environment-benchmarks.html">', single)
+
+    def test_publish_markdown_and_workspace_emit_head_metadata(self):
+        from scripts.unified_operations import write_workspace
+        ui = ci._load_pysaiyanweboo()
+        with tempfile.TemporaryDirectory() as tmp:
+            stage = Path(tmp) / 'dist'
+            stage.mkdir()
+            src = Path(tmp) / 'sample.md'
+            src.write_text('# Hello\n\nBody.\n', encoding='utf-8')
+            build.publish_markdown(stage, src, ui, 'nested/index.html', title='Nested Page')
+            md_html = (stage / 'nested/index.html').read_text(encoding='utf-8')
+            self.assertIn('rel="apple-touch-icon" href="../icon.png"', md_html)
+            self.assertIn(f'<link rel="canonical" href="{build.BASE_URL}/nested/">', md_html)
+            self.assertIn('property="og:image"', md_html)
+
+            head = build.page_head_tags(page='index.html', title='🛰️ 継続監査', description='継続監査ダッシュボード')
+            write_workspace(snapshot(), {'repositories': []}, {'entries': []}, stage, build.ROOT, ui=ui, head=head)
+            index_html = (stage / 'index.html').read_text(encoding='utf-8')
+            self.assertIn('rel="apple-touch-icon" href="icon.png"', index_html)
+            self.assertIn(f'<link rel="canonical" href="{build.BASE_URL}/">', index_html)
+            self.assertIn(f'<meta property="og:image" content="{build.BASE_URL}/icon.png">', index_html)
+            build.publish_brand_assets(stage, build.ROOT)
+            self.assertTrue((stage / 'icon.png').is_file())
+
