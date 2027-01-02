@@ -34,8 +34,8 @@
 ---
 
 <!-- PROFILE:START -->
-> **Canonical source:** [profile.json](https://github.com/myon-bioinformatics/myon-bioinformatics.github.io/blob/main/profile.json)
-> This section is generated automatically. Edit the canonical JSON instead of this README block.
+> **Canonical source:** [front-profile-projects.toon](https://github.com/myon-bioinformatics/myon-bioinformatics.github.io/blob/main/docs/front-profile-projects.toon) · [profile.json](https://myon-bioinformatics.github.io/profile.json)
+> This section is generated automatically. Edit the canonical TOON instead of this README block.
 
 ## 👋 Summary / 自己紹介
 
@@ -107,7 +107,7 @@ A diagram summarizing the flow of activity and the value it aims for. "This site
 <!-- PROJECTS:START -->
 ## 📦 Featured Repositories
 
-> **Selection source:** [projects.json](https://github.com/myon-bioinformatics/myon-bioinformatics.github.io/blob/main/projects.json) · **Repository facts:** [api/repos.json](https://myon-bioinformatics.github.io/api/repos.json)
+> **Selection source:** [front-profile-projects.toon](https://github.com/myon-bioinformatics/myon-bioinformatics.github.io/blob/main/docs/front-profile-projects.toon) · [projects.json](https://myon-bioinformatics.github.io/projects.json) · **Repository facts:** [api/repos.json](https://myon-bioinformatics.github.io/api/repos.json)
 
 ### [SciSeqInfSuites](https://github.com/myon-bioinformatics/SciSeqInfSuites)
 
