@@ -30,7 +30,7 @@ CC0-1.0. Anything else (GPL, LGPL such as libheif, unknown) is refused unless
 
 ```bash
 python -S tools/js_adopt.py add cure53/DOMPurify 3.4.17 dist/purify.min.js --dest vendor/js --license "MPL-2.0 OR Apache-2.0"
-python -S tools/js_adopt.py add-npm js-yaml 5.5.0 dist/browser/js-yaml.umd.min.js --dest vendor/js --license MIT
+python -S tools/js_adopt.py add-npm js-yaml 5.7.0 dist/browser/js-yaml.umd.min.js --dest vendor/js --license MIT
 python -S tools/js_adopt.py add-npm smol-toml 1.9.1 dist/index.cjs --dest vendor/js --as smol-toml.cjs --license BSD-3-Clause
 python -S tools/js_adopt.py check [--remote]
 python -S tools/js_adopt.py tag purify [--cdn] [--base ../]
