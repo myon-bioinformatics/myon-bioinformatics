@@ -1571,7 +1571,7 @@ def test_parent_validates_guide_backlinks_by_calling_the_reusable_workflow(tmp_p
 
 
 def test_readme_sync_is_python_and_writes_the_four_blocks():
-    """🔁 sync-readme.yml runs scripts/sync_readme.py (no Node): the blocks come from the portfolio's JSON, between their markers."""
+    """🔁 sync-readme.yml runs scripts/sync_readme.py (no Node): the blocks come from the portfolio's native TOON and derived metadata, between their markers."""
     import importlib.util
     spec = importlib.util.spec_from_file_location("sync_readme", ROOT / "scripts/sync_readme.py")
     sync_readme = importlib.util.module_from_spec(spec)
@@ -1586,10 +1586,58 @@ def test_readme_sync_is_python_and_writes_the_four_blocks():
     assert "### [feat](https://github.com/o/feat)\n\nNo description.\n\n`t`" in blocks["PROJECTS"]
     assert "* [a_b](https://github.com/o/a_b)\n* [a-b](https://github.com/o/a-b)\n* [Aoi](https://github.com/o/Aoi)\n* [zz]" in blocks["PROJECTS"]   # localeCompare's order
     assert "a  \nb" in blocks["PROFILE"] and "[Twitter](https://x.test/me)" in blocks["PROFILE"] and 'o.github.io</a>' in blocks["FOOTER"]
+    assert "blob/main/docs/front-profile-projects.toon" in blocks["PROFILE"] and "https://o.github.io/profile.json" in blocks["PROFILE"]
+    assert "blob/main/docs/front-profile-projects.toon" in blocks["PROJECTS"] and "https://o.github.io/projects.json" in blocks["PROJECTS"]
     readme = "".join(f"x<!-- {n}:START -->old<!-- {n}:END -->" for n in blocks) + "y"
     assert sync_readme.sync(readme, blocks).count("old") == 0 and sync_readme.sync(readme, blocks).endswith("<!-- FOOTER:END -->y")
     with pytest.raises(ValueError):
         sync_readme.sync("no markers", blocks)
+
+def test_readme_sync_fetches_front_toon_from_one_immutable_revision(monkeypatch):
+    import importlib.util
+    import io
+    from repo_cli import load_json_structure
+
+    spec = importlib.util.spec_from_file_location("sync_readme", ROOT / "scripts/sync_readme.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module._codec is load_json_structure()
+    assert Path(module._codec.__file__).resolve() == ROOT / "vendor/json_structure.py"
+    dump_toon = module._codec.dump_toon
+    sha = "a" * 40
+    pin = f"{module.RAW}/{sha}"
+    profile = {"headline": "見出し", "career": [], "skills": []}
+    projects = [{"name": "repo", "topics": ["日本語", "python"]}]
+    repos, registry = {"repos": []}, {"owner": "owner"}
+    doc = {"schema": "portfolio-front/1", "profile": profile, "projects": projects}
+    responses = {
+        module.MAIN_REF: json.dumps({"ref": "refs/heads/main", "object": {"type": "commit", "sha": sha}}).encode(),
+        f"{pin}/{module.FRONT}": dump_toon(doc).encode(),
+        f"{pin}/api/repos.json": json.dumps(repos).encode(),
+        f"{pin}/services.json": json.dumps(registry).encode(),
+    }
+    asked = []
+
+    def fetch(request, timeout):
+        assert timeout == 30
+        asked.append(request.full_url)
+        return io.BytesIO(responses[request.full_url])
+
+    monkeypatch.setattr(module.urllib.request, "urlopen", fetch)
+    assert module.fetch_canonical() == {"profile": profile, "projects": projects, "repos": repos, "registry": registry}
+    assert asked == list(responses)  # never mutable /main paths or retired tracked JSON mirrors
+    for wrong in ({**doc, "schema": "wrong"}, {**doc, "projects": [{"name": "repo", "topics": "python"}]}):
+        responses[f"{pin}/{module.FRONT}"] = dump_toon(wrong).encode()
+        with pytest.raises(ValueError):
+            module.fetch_canonical()
+    responses[f"{pin}/{module.FRONT}"] = b"x" * (module.MAX_SOURCE_BYTES + 1)
+    with pytest.raises(ValueError, match="size limit"):
+        module.fetch_canonical()
+    asked.clear()
+    responses[module.MAIN_REF] = b'{"ref":"refs/heads/main","object":{"type":"commit","sha":"main"}}'
+    with pytest.raises(ValueError, match="main commit"):
+        module.fetch_canonical()
+    assert asked == [module.MAIN_REF]
 
 PARENT_GUIDE_PR = ("inputs.guide_cache && inputs.build == '' && "
                    "inputs.guide_page == 'tests/fixtures/guide-backlinks/guide.page.toon' && "
