@@ -1099,7 +1099,7 @@ def _slug(text):
     return re.sub(r'[^A-Za-z0-9_-]+', '-', str(text)).strip('-') or 'x'
 
 
-def _toolbar(ui, target, prefix, *, repos=(), risks=(), past=None, states=True, records=None):
+def _toolbar(ui, target, prefix, *, repos=(), risks=(), verdicts=(), past=None, states=True, records=None):
     """🔎 text, 📍 state, 🏷️ facets and the shown count for one list; ↓↑ JSON of its drafts when ``records`` names the file."""
     from pswlib import parts as _psw_parts
     parts = [_psw_parts.filter_input(target, id=f'{prefix}-q', label='🔎', count_id=f'{prefix}-n')]
@@ -1109,6 +1109,8 @@ def _toolbar(ui, target, prefix, *, repos=(), risks=(), past=None, states=True, 
         parts.append(_psw_parts.facet_filter(target, 'repo', repos, id=f'{prefix}-repo', label='📦', all_label='全リポジトリ'))
     if risks:
         parts.append(_psw_parts.facet_filter(target, 'risk', risks, id=f'{prefix}-risk', label='⚠️', all_label='全リスク'))
+    if verdicts:
+        parts.append(_psw_parts.facet_filter(target, 'verdict', verdicts, id=f'{prefix}-verdict', label='⚖️', all_label='全整合状態'))
     if past:
         parts.append(_psw_parts.facet_toggle(target, past[0], id=f'{prefix}-past', label=past[1], off=past[2]))
     parts.append(f'<output id="{prefix}-n"></output>')
@@ -1570,18 +1572,20 @@ def _ontology(ui, data):
 def _audit_view(ui, data):
     from pswlib import parts as _psw_parts
     counts = data['counts']
-    rows = []
+    rows, counts_facets = [], []
     for c in counts:
         total = (c.get('issues') or 0) + (c.get('pull_requests') or 0)
         verdict = '未取得・部分取得' if not c.get('complete') else '合算一致' if c.get('open_issues_count') == total and c.get('get_issues') == total else '差分あり'
         rows.append((_link('https://github.com/myon-bioinformatics/' + str(c['repository']), c['repository']), _e(c.get('open_issues_count')), _e(c.get('get_issues')),
                      _e(c.get('issues')), _e(c.get('pull_requests')),
                      f"{_tag(ui, verdict)}<br><small>{'取得範囲内で完了' if c.get('complete') else '継続取得が必要'} / {'今回' if c.get('fresh') else '保存済み'}</small>", _e(_when(c.get('checked')))))
+        counts_facets.append({'verdict': [verdict] if verdict == '合算一致' else ['anomaly', verdict]})
     plan = data['plan']
     pins = data['pins']
+    verdict_options = (('anomaly', '不一致・取得不能のみ'), ('合算一致', '合算一致'), ('差分あり', '差分あり'), ('未取得・部分取得', '未取得・部分取得'))
     html = ('<h2>🧮 Issue / PRの分離</h2><p><small>ℹ️ 合算 = Issue + PR。純IssueはPRを除外。</small></p>'
-            + _psw_parts.records_board(_toolbar(ui, 'counts-list', 'counts', states=False)
-                               + _grid(ui, ('リポジトリ', 'open_issues_count', 'GET /issues', '純Issue', 'open PR', '整合', '🕒'), rows, label='件数', id='counts-list'), id='counts-board')
+            + _psw_parts.records_board(_toolbar(ui, 'counts-list', 'counts', states=False, verdicts=verdict_options)
+                               + _grid(ui, ('リポジトリ', 'open_issues_count', 'GET /issues', '純Issue', 'open PR', '整合', '🕒'), rows, label='件数', id='counts-list', row_facets=counts_facets), id='counts-board')
             + '<h2 id="dependencies">🔗 依存順序</h2>' + _psw_parts.notice('⚠️ 順序案。承認・CIは別確認。更新後に再計算。', tone='warn')
             + _plain(ui, ('順序', '対象', '前提'), [(i + 1, n, ', '.join(plan['edges'].get(n) or []) or '登録された前提なし') for i, n in enumerate(plan['order'])])
             + (f"<p>{_tag(ui, '循環')} {_e(' → '.join(plan['cycle']))}</p>" if plan['cycle'] else '')
@@ -1685,30 +1689,54 @@ def _research_view(ui, data):
 
 
 def _records_view(ui, data):
+    from pswlib import parts as _psw_parts
     c = data.get('comparison') or {}
     if c.get('available'):
-        diffs = ([(_link(r.get('url'), r.get('id')), '➕ 追加', '—', _e(r.get('title'))) for r in c['added']]
-                 + [(_link(r.get('url'), r.get('id')), _e(k), f"<code>{_e(v.get('before'))}</code>", f"<code>{_e(v.get('after'))}</code>") for r in c['changed'] for k, v in (r.get('changes') or {}).items()]
-                 + [(_link(r.get('url'), r.get('id')), '❔ 一覧から不在', _e(r.get('title')), 'closureは証跡で確認') for r in c['absent']])
+        diff_entries = (
+            [(r.get('repository'), (_link(r.get('url'), r.get('id')), '➕ 追加', '—', _e(r.get('title')))) for r in c['added']]
+            + [(r.get('repository'), (_link(r.get('url'), r.get('id')), _e(k), f"<code>{_e(v.get('before'))}</code>", f"<code>{_e(v.get('after'))}</code>"))
+               for r in c['changed'] for k, v in (r.get('changes') or {}).items()]
+            + [(r.get('repository'), (_link(r.get('url'), r.get('id')), '❔ 一覧から不在', _e(r.get('title')), 'closureは証跡で確認')) for r in c['absent']]
+        )
+        diffs = [row for _, row in diff_entries]
+        diff_repos = sorted({repo for repo, _ in diff_entries if repo}, key=str.lower)
+        diff_facets = [{'repo': [repo]} if repo else {} for repo, _ in diff_entries]
+        diff_block = (
+            _psw_parts.records_board(
+                _toolbar(ui, 'records-diff-list', 'records-diff', states=False, repos=diff_repos)
+                + _grid(ui, ('対象', '差分', '前回', '今回'), diffs, label='差分', id='records-diff-list', row_facets=diff_facets),
+                id='records-diff-board')
+            if diffs else _grid(ui, ('対象', '差分', '前回', '今回'), diffs, label='差分')
+        )
         html = (f"<h2>🆚 前回公開との差分</h2><p><small>{_e(_when(c.get('previous_at')))} → {_e(_when(c.get('current_at')))}。不在はclosed・mergedと断定しない。</small></p>"
-                + _grid(ui, ('対象', '差分', '前回', '今回'), diffs, label='差分') + '<h2>🔢 件数の変化</h2>'
+                + diff_block + '<h2>🔢 件数の変化</h2>'
                 + _plain(ui, ('repo', '集計', '前回', '今回'), [(r.get('repository'), k, v.get('before'), v.get('after')) for r in c.get('counts') or [] for k, v in (r.get('changes') or {}).items()]))
     else:
         html = '<h2>🆚 前回公開との差分</h2><p>比較元なし。次回公開から比較します。</p>'
+    changes = [(_e(x.get('id')), _e(x.get('change')), f"<code>{_e(x.get('before'))}</code>", f"<code>{_e(x.get('after'))}</code>") for x in data['changes']]
+    changes_block = (
+        _psw_parts.records_board(
+            _toolbar(ui, 'records-list', 'records', states=False)
+            + _grid(ui, ('対象', '差分', '前回', '今回'), changes, label='証跡の差分', id='records-list'),
+            id='records-board')
+        if changes else _grid(ui, ('対象', '差分', '前回', '今回'), changes, label='証跡の差分')
+    )
     html += ('<h2>🧾 保存済み証跡との差分</h2>'
-             + _grid(ui, ('対象', '差分', '前回', '今回'), [(_e(x.get('id')), _e(x.get('change')), f"<code>{_e(x.get('before'))}</code>", f"<code>{_e(x.get('after'))}</code>") for x in data['changes']], label='証跡の差分')
+             + changes_block
              + '<h2>📍 作業記録</h2><p>📍 状態と ➡️ 次アクションはこのブラウザに残る（GitHub状態とは別）。持ち出しは 🔎 優先確認・▶️ 実行手順の ↓ JSON、戻すのは ↑ JSON。</p>'
              + '<h2 id="history">🗓️ 週次スナップショット</h2>' + _plain(ui, ('週', '🕒'), [(w.get('week'), _when(w.get('at'))) for w in (data.get('history') or {}).get('weeks') or []]))
     return html
 
 
 def _plan_view(ui, data):
+    from pswlib import parts as _psw_parts
     steps = (('調査中', '取得範囲とSHAを固定', '🔎 ビルド時の監査値。消失PRのclosureを確認。'), ('ブロッカー', '失敗・競合・レビューを先に確認', '🔎 head・run/attempt/job・必須CI・承認・期待SHA。'),
              ('調査中', '依存順序を再計算', '🔗 TopologicalSorter：順序・循環。重複ファイル・統合先を確認。'),
              ('着手中', 'CLIの受渡しを確認', '▶️ ErrorRoadRunner → olnm → BlueProbe → QueRyu/xprobe → 分析 → DRAgoWing。'),
              ('完了', '共通UIで組む', '🧰 PySaiyanWeBoo の views・records（🔎 🏷️ 📍 ↓↑）・code block、サイト共通のヘッダーと 🚪。この画面の独自スクリプト・独自のリンク列なし。GitHub判定は親で管理。'),
              ('保留', '受入検証とPages差分確認', '🔎 Node 26 / Python 3.12+ / setup-uv / 狭幅 / 公開後CI。'))
-    return ('<div class="ui-grid">' + ''.join(f'<article class="ui-card"><p>{i + 1}. {_tag(ui, s)}</p><h3>{_e(t)}</h3><p>{_e(n)}</p></article>' for i, (s, t, n) in enumerate(steps)) + '</div>'
+    cards = ''.join(f'<article class="ui-card" data-ui-item><p>{i + 1}. {_tag(ui, s)}</p><h3>{_e(t)}</h3><p>{_e(n)}</p></article>' for i, (s, t, n) in enumerate(steps))
+    return (_psw_parts.records_board(_toolbar(ui, 'plan-list', 'plan', states=False) + '<div id="plan-list" class="ui-grid">' + cards + '</div>', id='plan-board')
             + '<h2>🧭 画面・担当</h2>'
             + _plain(ui, ('表示', '統合先 / 所有する情報', '再利用・移管先'), (('GitHub証跡・PR一覧', 'Issue/PR：repo・番号。証跡：SHA・run/attempt/job。', 'GitHub固有のモデルは利用側'),
                                                                      ('親子監査', '件数・固定SHA・vendor・ビルダー・カタログ', '既存の監査データとTopologicalSorterを再利用'),
@@ -1720,6 +1748,7 @@ def _plan_view(ui, data):
 
 
 def _artifacts_view(ui, data):
+    from pswlib import parts as _psw_parts
     report = data.get('pages_links')
     html = '<h2>🔗 Pagesサイト間のリンク検証</h2>'
     if not report:
@@ -1728,20 +1757,40 @@ def _artifacts_view(ui, data):
         statuses = {'available': '取得済み', 'partial': '一部検証', 'unavailable': '取得不能', 'missing_file': 'ファイルなし', 'missing_anchor': 'アンカーなし',
                     'target_unavailable': '参照先Artifact取得不能', 'anchor_unverified': 'アンカー未検証'}
         s = report['summary']
+        sites = report['sites']
+        site_rows = [(_e(r.get('repository') or r.get('base_url')), _e(statuses.get(r.get('status'))), _e(r.get('file_count')), _e(r.get('html_count')), _e(r.get('head_sha') or '—'),
+                      _link(r['artifact_url'], 'Artifact') if r.get('artifact_url') else '—') for r in sites]
+        site_repos = sorted({r['repository'] for r in sites if r.get('repository')}, key=str.lower)
+        site_facets = [{'repo': [r['repository']]} if r.get('repository') else {} for r in sites]
+        sites_block = (
+            _psw_parts.records_board(
+                _toolbar(ui, 'artifacts-sites-list', 'artifacts-sites', states=False, repos=site_repos)
+                + _grid(ui, ('サイト', 'Artifact', 'ファイル', 'HTML', '対象SHA', '証跡'), site_rows, label='サイト', id='artifacts-sites-list', row_facets=site_facets),
+                id='artifacts-sites-board')
+            if site_rows else _grid(ui, ('サイト', 'Artifact', 'ファイル', 'HTML', '対象SHA', '証跡'), site_rows, label='サイト')
+        )
         html += (f"<p>🕒 {_e(_when(report.get('generated_at')))} · {_e(s.get('in_scope_references'))} 参照 · ファイルなし {_e(s.get('missing_file'))} · アンカーなし {_e(s.get('missing_anchor'))}"
                  f" · 参照先未検証 {_e((s.get('target_unavailable') or 0) + (s.get('anchor_unverified') or 0))}</p>"
-                 + _grid(ui, ('サイト', 'Artifact', 'ファイル', 'HTML', '対象SHA', '証跡'),
-                         [(_e(r.get('repository') or r.get('base_url')), _e(statuses.get(r.get('status'))), _e(r.get('file_count')), _e(r.get('html_count')), _e(r.get('head_sha') or '—'),
-                           _link(r['artifact_url'], 'Artifact') if r.get('artifact_url') else '—') for r in report['sites']], label='サイト')
+                 + sites_block
                  + _grid(ui, ('判定', '参照元', '参照先'), [(_e(statuses.get(r.get('status'))), _link(r.get('source_url'), r.get('source_url')), _e(r.get('target_url'))) for r in report['findings']], label='判定'))
+    inspections = data.get('pages_inspections') or []
     rows = [(_e(r.get('repository')), _e(r.get('status')), _e(r.get('head_sha') or '未取得') + ('（過去SHA）' if r.get('current_main') is False else ''), _e(r.get('workflow_status') or '未取得'),
              _e(r.get('browser_status')), _link(r['report_url'], '報告Artifact') if r.get('report_url') else _link(r['url'], 'Actions') if r.get('url') else '未取得')
-            for r in data.get('pages_inspections') or []]
-    return html + '<h2>📦 公開Artifact検査</h2>' + _grid(ui, ('リポジトリ', '検査報告', '対象SHA', 'CI', '公開後ブラウザ', '証跡'), rows, label='公開Artifact')
+            for r in inspections]
+    repo_options = sorted({r['repository'] for r in inspections if r.get('repository')}, key=str.lower)
+    inspection_facets = [{'repo': [r['repository']]} if r.get('repository') else {} for r in inspections]
+    inspections_block = (
+        _psw_parts.records_board(
+            _toolbar(ui, 'artifacts-list', 'artifacts', states=False, repos=repo_options)
+            + _grid(ui, ('リポジトリ', '検査報告', '対象SHA', 'CI', '公開後ブラウザ', '証跡'), rows, label='公開Artifact', id='artifacts-list', row_facets=inspection_facets),
+            id='artifacts-board')
+        if rows else _grid(ui, ('リポジトリ', '検査報告', '対象SHA', 'CI', '公開後ブラウザ', '証跡'), rows, label='公開Artifact')
+    )
+    return html + '<h2>📦 公開Artifact検査</h2>' + inspections_block
 
 
 def _tasks_view(ui, data):
-    from pswlib import forms as _psw_forms
+    from pswlib import forms as _psw_forms, parts as _psw_parts
     d = data.get('development_tasks')
     if not d or d.get('schema') != 'development-tasks/1':
         return '<p>公開用スナップショット未取得。ChatGPTタスクのライブ状態ではありません。</p>'
@@ -1750,15 +1799,32 @@ def _tasks_view(ui, data):
     free = limit - used if all(isinstance(n, int) and not isinstance(n, bool) for n in (used, limit)) and limit >= used else '未確認'
     tasks = [(f"<b>{_e(t.get('title'))}</b><br><small>{_e(t.get('schedule') or '')}</small>", _tag(ui, t.get('state')), _e(t.get('summary') or ''), _e(' / '.join(t.get('merged_from') or []) or '—'))
              for t in d.get('tasks') or []]
+    pr_tracking = d.get('pr_tracking') or []
     prs = []
-    for p in d.get('pr_tracking') or []:
+    for p in pr_tracking:
         live = next((r for r in data['records'] if r['repository'] == p.get('repository') and r['number'] == p.get('number') and r.get('kind') == 'pr'), None)
         progress = ('GitHub観測：マージ済み' if live.get('merged') else 'GitHub観測：open' if live.get('github_state') == 'open' else 'GitHub観測：' + str(live.get('github_state') or '不明')) if live else '今回のPR観測なし'
         prs.append((_link(p.get('url'), f"{p.get('repository')} #{p.get('number')}"), _tag(ui, p.get('state')), f"<code>{_e(p.get('expected_sha') or '—')}</code>", _e(p.get('next')), _e(progress)))
+    tasks_block = (
+        _psw_parts.records_board(
+            _toolbar(ui, 'tasks-list', 'tasks', states=False)
+            + _grid(ui, ('タスク / 頻度', '状態', '対象', '集約元（停止済み）'), tasks, label='タスク', id='tasks-list'),
+            id='tasks-board')
+        if tasks else _grid(ui, ('タスク / 頻度', '状態', '対象', '集約元（停止済み）'), tasks, label='タスク')
+    )
+    pr_repos = sorted({p['repository'] for p in pr_tracking if p.get('repository')}, key=str.lower)
+    pr_facets = [{'repo': [p['repository']]} if p.get('repository') else {} for p in pr_tracking]
+    prs_block = (
+        _psw_parts.records_board(
+            _toolbar(ui, 'tasks-pr-list', 'tasks-pr', states=False, repos=pr_repos)
+            + _grid(ui, ('対象', '作業状態', '承認対象SHA', '残る確認', 'PR取得状況'), prs, label='PR監視', id='tasks-pr-list', row_facets=pr_facets),
+            id='tasks-pr-board')
+        if prs else _grid(ui, ('対象', '作業状態', '承認対象SHA', '残る確認', 'PR取得状況'), prs, label='PR監視')
+    )
     return (f"<p><small>公開GitHub開発関連のみ。{_e(d.get('captured_at'))} 時点の手動記録（ChatGPTの自動化API・GitHubの現在状態と同期しない）。作業状態とPRのCI結論は別。</small></p>"
             + _psw_forms.stat_tiles((('🗂️ 登録済み（記録時点）', f'{used} / {limit}'), ('🪑 空き枠（記録時点）', free)))
-            + '<h3>🧺 集約済みタスク</h3>' + _grid(ui, ('タスク / 頻度', '状態', '対象', '集約元（停止済み）'), tasks, label='タスク')
-            + '<h3>👀 PR監視・公開後検証</h3>' + _grid(ui, ('対象', '作業状態', '承認対象SHA', '残る確認', 'PR取得状況'), prs, label='PR監視')
+            + '<h3>🧺 集約済みタスク</h3>' + tasks_block
+            + '<h3>👀 PR監視・公開後検証</h3>' + prs_block
             + '<p><small>更新は 📜 site/ui/development-tasks.toon を編集し、次回のPagesビルドで反映。非公開のタスクID・指示本文・認証情報は収録しない。</small></p>')
 
 

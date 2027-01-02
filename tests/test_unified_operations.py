@@ -911,6 +911,71 @@ class DashboardTests(unittest.TestCase):
         self.assertIn('data-ui-draft="demo#1:state"', page)
         self.assertIn('id="dependencies"', page)
         self.assertIn('id="integration-summary"', page)                     # 🔀 統合後の確認 in ▥ overview
+        self.assertIn('data-ui-filter-facet="#counts-list" data-ui-facet="verdict"', page)
+        self.assertIn('value="anomaly"', page)
+        self.assertIn('data-ui-filter="#plan-list"', page)
+
+    def test_audit_anomaly_facet_and_view_search_boards(self):
+        from scripts.unified_operations import _artifacts_view, _audit_view, _records_view, _tasks_view
+        counts = [
+            {'repository': 'OkRepo', 'open_issues_count': 3, 'get_issues': 3, 'issues': 2, 'pull_requests': 1, 'complete': True, 'fresh': True, 'checked': None},
+            {'repository': 'DiffRepo', 'open_issues_count': 5, 'get_issues': 3, 'issues': 2, 'pull_requests': 1, 'complete': True, 'fresh': True, 'checked': None},
+            {'repository': 'PartRepo', 'open_issues_count': 1, 'get_issues': 1, 'issues': 1, 'pull_requests': 0, 'complete': False, 'fresh': False, 'checked': None},
+        ]
+        audit_html = _audit_view(pswb, {
+            'counts': counts,
+            'plan': {'order': [], 'edges': {}, 'cycle': [], 'blocked': []},
+            'pins': [],
+            'catalog': {},
+            'convergence': {},
+            'ontology': {},
+        })
+        self.assertIn('data-ui-filter-facet="#counts-list" data-ui-facet="verdict"', audit_html)
+        self.assertIn('data-facet-verdict="合算一致"', audit_html)
+        self.assertIn('data-facet-verdict="anomaly|差分あり"', audit_html)
+        self.assertIn('data-facet-verdict="anomaly|未取得・部分取得"', audit_html)
+
+        records_html = _records_view(pswb, {
+            'comparison': {
+                'available': True, 'previous_at': None, 'current_at': None,
+                'added': [{'repository': 'Alpha', 'id': 'Alpha#1', 'url': 'https://github.com/myon-bioinformatics/Alpha/issues/1', 'title': 'new'}],
+                'changed': [], 'absent': [], 'counts': [],
+            },
+            'changes': [{'id': 'Alpha#1', 'change': 'state', 'before': 'open', 'after': 'closed'}],
+            'history': {'weeks': []},
+        })
+        self.assertIn('data-ui-filter="#records-diff-list"', records_html)
+        self.assertIn('data-ui-filter-facet="#records-diff-list" data-ui-facet="repo"', records_html)
+        self.assertIn('data-facet-repo="Alpha"', records_html)
+        self.assertIn('data-ui-filter="#records-list"', records_html)
+
+        artifacts_html = _artifacts_view(pswb, {
+            'pages_links': {
+                'generated_at': None,
+                'summary': {'in_scope_references': 1, 'missing_file': 0, 'missing_anchor': 0, 'target_unavailable': 0, 'anchor_unverified': 0},
+                'sites': [{'repository': 'Beta', 'status': 'available', 'file_count': 2, 'html_count': 1, 'head_sha': 'abc1234', 'artifact_url': None}],
+                'findings': [],
+            },
+            'pages_inspections': [{'repository': 'Gamma', 'status': 'ok', 'head_sha': 'def5678', 'current_main': True, 'workflow_status': 'success', 'browser_status': 'pass'}],
+        })
+        self.assertIn('data-ui-filter="#artifacts-sites-list"', artifacts_html)
+        self.assertIn('data-ui-filter-facet="#artifacts-sites-list" data-ui-facet="repo"', artifacts_html)
+        self.assertIn('data-ui-filter="#artifacts-list"', artifacts_html)
+        self.assertIn('data-ui-filter-facet="#artifacts-list" data-ui-facet="repo"', artifacts_html)
+        self.assertIn('data-facet-repo="Gamma"', artifacts_html)
+
+        tasks_html = _tasks_view(pswb, {
+            'development_tasks': {
+                'schema': 'development-tasks/1', 'captured_at': '2027-01-02', 'capacity': {'active': 1, 'limit': 2},
+                'tasks': [{'title': 'T1', 'schedule': 'daily', 'state': '調査中', 'summary': 's', 'merged_from': []}],
+                'pr_tracking': [{'repository': 'Delta', 'number': 9, 'url': 'https://github.com/myon-bioinformatics/Delta/pull/9', 'state': '調査中', 'expected_sha': '1234567', 'next': 'check'}],
+            },
+            'records': [],
+        })
+        self.assertIn('data-ui-filter="#tasks-list"', tasks_html)
+        self.assertIn('data-ui-filter="#tasks-pr-list"', tasks_html)
+        self.assertIn('data-ui-filter-facet="#tasks-pr-list" data-ui-facet="repo"', tasks_html)
+        self.assertIn('data-facet-repo="Delta"', tasks_html)
 
     def test_dashboard_in_a_phone_browser(self):
         """📱 392×800: every view fits the width, the queue's facets, state and ↓ JSON work; PSWB_GIFS keeps a GIF of it."""
