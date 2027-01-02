@@ -11,8 +11,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 import nano_node as nano
-SOURCE = ROOT / "tests/fixtures/btk-node26-20270101"  # exact current package inputs
-UPDATED = ROOT / "tests/fixtures/btk-node26-20270102"
+SOURCE = ROOT / "tests/fixtures/btk-node26-20270102"  # exact current package inputs
 
 
 class ProfileTests(unittest.TestCase):
@@ -41,43 +40,15 @@ class ProfileTests(unittest.TestCase):
         return source
 
     def test_one_profile_for_the_exact_input_pair_with_thirty_records(self):
-        self.assertIn(self.feature, nano.BTK_NODE26_PROFILES)
+        self.assertEqual(list(nano.BTK_NODE26_PROFILES), [self.feature])
         self.assertEqual(len(self.paths), 30)
         nano.validate_original(self.manifest, self.lock, feature=self.feature)
         nano.validate_projection(self.lock, self.projected(), feature=self.feature)
 
-    def test_updated_exact_pair_keeps_thirty_records_and_rejects_mixed_inputs(self):
-        feature = nano.select_btk_node26_profile(UPDATED)
-        self.assertEqual(feature, "browser-test-kit-document-mirrors-node26-20270102")
-        self.assertEqual(set(nano.BTK_NODE26_PROFILES), {self.feature, feature})
-        _, blobs, selected, paths = nano.BTK_NODE26_PROFILES[feature]
-        snapshot = nano.read_snapshot(UPDATED, blobs=blobs)
-        manifest, lock = (json.loads(snapshot[n]) for n in ("package.json", "package-lock.json"))
-        self.assertEqual(paths, self.paths)
-        self.assertEqual(len(paths), 30)
-        self.assertEqual(lock["packages"].keys(), self.lock["packages"].keys())
-        self.assertEqual(
-            {p for p in paths if lock["packages"][p] != self.lock["packages"][p]},
-            {"node_modules/markdown-it"},
-        )
-        nano.validate_original(manifest, lock, feature=feature)
-        projected = self.projected()
-        projected["packages"].update({p: lock["packages"][p] for p in paths})
-        projected["packages"][""]["devDependencies"] = selected
-        nano.validate_projection(lock, projected, feature=feature)
-        source = self.copy_source()
-        for name in snapshot:
-            path = source / name
-            original = path.read_bytes()
-            path.write_bytes(snapshot[name])
-            with self.assertRaisesRegex(ValueError, "no reviewed Node 26 BTK profile"):
-                nano.select_btk_node26_profile(source)
-            path.write_bytes(original)
-
     def test_retired_and_mixed_profile_blob_pairs_are_rejected(self):
         # Historical input hashes are rejection vectors only, not a registered
         # profile or another checked-in dependency fixture.
-        old = ("b7e2f2c68a7cb171a5431e65b63e2f30821b74c2", "7737df9a5806789c1cff16ba0bfffed4b39642ee")
+        old = ("b7701c368e9ff553efa1308192c89dbbe6b0b2d1", "b22ab5f345d640cc2dbcd32303881cfc68714a54")
         current = tuple(self.blobs[name] for name in ("package.json", "package-lock.json"))
         for pair in (old, (old[0], current[1]), (current[0], old[1])):
             with self.subTest(pair=pair), patch.object(nano, "git_blob", side_effect=pair), \
@@ -86,7 +57,7 @@ class ProfileTests(unittest.TestCase):
                     nano.select_btk_node26_profile(SOURCE)
                 run.assert_not_called()
         with self.assertRaisesRegex(ValueError, "unsupported named feature"):
-            nano.validate_original(self.manifest, self.lock, feature="browser-test-kit-document-mirrors-node26")
+            nano.validate_original(self.manifest, self.lock, feature="browser-test-kit-document-mirrors-node26-20270101")
 
     def test_changed_mixed_missing_or_symlinked_inputs_fail_before_npm(self):
         source = self.copy_source()
