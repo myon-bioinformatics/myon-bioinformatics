@@ -1,8 +1,9 @@
 """Strict JSON values, streaming JSON Lines and TOON originals for document and data readers."""
-import _imp, contextlib, importlib.util, json, math, re, sys
+import _imp, contextlib, hashlib, importlib.util, json, math, re, sys
 from pathlib import Path
 
-__all__ = ["dump_toon", "fix_toon", "iter_jsonl", "parse_json", "parse_json_or_toon", "parse_toon"]
+__all__ = ["dump_toon", "fix_toon", "iter_jsonl", "parse_json", "parse_json_or_toon", "parse_toon",
+           "project_typed_json", "restore_typed_json", "typed_json_text", "verify_projected_json"]
 
 
 def _unique(pairs):
@@ -212,7 +213,7 @@ def parse_json_or_toon(source, *, preserve_numbers=False):
         return parse_toon(text, preserve_numbers=preserve_numbers)
 
 
-def dump_toon(value, *, delimiter=",", list_over=None):
+def dump_toon(value, *, delimiter=",", list_over=None, require_native_types=False):
     """Write one JSON value as a TOON document, refusing anything that would not read back as the same value.
 
     delimiter ("," "\\t" or "|") separates array items and table cells; a tab is the most compact for tables of
@@ -220,11 +221,20 @@ def dump_toon(value, *, delimiter=",", list_over=None):
     list_over (characters, default None = the codec's own forms, byte for byte) writes an inline array or a table
     whose header or row line would be longer than that as a list instead: one "- " item per line, so long text
     stays readable and diffs line by line (0 lists every non-empty array and table).
+
+    The canonical codec may write an integral float as an integer token. By default
+    the writer retains the canonical numeric-value contract and its existing bytes.
+    require_native_types=True also requires identical Python types, object order
+    and float bits (including signed zero). It refuses lossy native TOON; use
+    project_typed_json(source) for exact JSON number tokens and typed restoration.
+    This option does not preserve the spelling of numbers already parsed to float.
     """
     if delimiter not in (",", "\t", "|"):
         raise ValueError("TOON delimiter must be a comma, a tab or a pipe")
     if list_over is not None and (type(list_over) is not int or list_over < 0):
         raise ValueError("list_over must be None or a character count of 0 or more")
+    if type(require_native_types) is not bool:
+        raise ValueError("require_native_types must be a boolean")
     with _limits("TOON"):
         _check_model(value)
         if list_over is None:
@@ -234,8 +244,11 @@ def dump_toon(value, *, delimiter=",", list_over=None):
             encoder.limit = list_over
             encoder.root(value)
             text = "\n".join(encoder.lines)
-        if parse_toon(text) != value:
+        restored = parse_toon(text)
+        if restored != value:
             raise ValueError("value does not round-trip through TOON")
+        if require_native_types and not _same_native_model(value, restored):
+            raise ValueError("native types do not round-trip through TOON; use project_typed_json for JSON source")
     return text if text.endswith("\n") or not text else text + "\n"
 
 
@@ -356,3 +369,168 @@ def _json_text(value):
     if type(value) is list:
         return "[" + ",".join(_json_text(item) for item in value) + "]"
     return json.dumps(value, ensure_ascii=False, allow_nan=False)
+
+
+# Canonical number tokens are semantically native; exact numeric spelling is separate.
+_TYPED_JSON_SCHEMA = "ironmate-typed-json/1"
+
+
+def _digest_text(text):
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _same_native_model(left, right):
+    if type(left) is not type(right):
+        return False
+    if type(left) is dict:
+        return list(left) == list(right) and all(_same_native_model(left[k], right[k]) for k in left)
+    if type(left) is list:
+        return len(left) == len(right) and all(_same_native_model(a, b) for a, b in zip(left, right))
+    if type(left) is float:
+        return left.hex() == right.hex()
+    return left == right
+
+
+def project_typed_json(source):
+    """Project one finite JSON value to native TOON data plus only changed number lexemes.
+
+    The lexical digest binds normalized compact JSON with exact numeric tokens, key order,
+    structure and strings. The source digest additionally binds the original UTF-8 bytes;
+    an existing consumer formatter can verify byte identity with verify_projected_json().
+    Canonical TOON may change integral float tokens to integers or erase the sign
+    of negative zero; the number annotations restore the original types and tokens.
+    Arbitrary source whitespace or string escape spelling is not duplicated in this schema.
+    """
+    source_text = _text(source, "JSON")
+    original = parse_json(source_text, preserve_numbers=True)
+    native = parse_json(source_text)  # finite numbers must be valid even in lexical mode
+    encoded = dump_toon(native)
+    canonical = parse_toon(encoded, preserve_numbers=True)
+    value = parse_toon(encoded)
+    annotations = []
+
+    def visit(before, after, path):
+        if type(before) is tuple:
+            if type(after) is not tuple:
+                raise ValueError("native number changed kind")
+            if before != after:
+                annotations.append({"path": list(path), "token": before[0]})
+        elif type(before) is dict:
+            if type(after) is not dict or list(before) != list(after):
+                raise ValueError("native object changed keys or order")
+            for key in before:
+                visit(before[key], after[key], path + (key,))
+        elif type(before) is list:
+            if type(after) is not list or len(before) != len(after):
+                raise ValueError("native array changed length")
+            for index, item in enumerate(before):
+                visit(item, after[index], path + (index,))
+        elif type(before) is not type(after) or before != after:
+            raise ValueError("native non-numeric value changed")
+
+    with _limits("typed JSON"):
+        visit(original, canonical, ())
+        result = {"schema": _TYPED_JSON_SCHEMA, "value": value, "number_tokens": annotations,
+                  "lexical_sha256": _digest_text(_json_text(original)),
+                  "source_sha256": _digest_text(source_text)}
+        restored = restore_typed_json(result, preserve_numbers=True)
+        if restored != original:
+            raise ValueError("typed JSON failed lexical round-trip")
+        return result
+
+
+def restore_typed_json(document, *, preserve_numbers=False):
+    """Restore a typed JSON projection using its exact number-token annotations.
+
+    With preserve_numbers=True return the same lexical tuple model as parse_json.
+    Paths are arrays with string object keys and integer array indices; no inferred
+    coercions, duplicate paths, non-numbers or value-changing annotations are accepted.
+    """
+    fields = {"schema", "value", "number_tokens", "lexical_sha256", "source_sha256"}
+    if (type(preserve_numbers) is not bool or type(document) is not dict or set(document) != fields
+            or document["schema"] != _TYPED_JSON_SCHEMA or type(document["number_tokens"]) is not list
+            or any(type(document[k]) is not str or not re.fullmatch(r"[0-9a-f]{64}", document[k])
+                   for k in ("lexical_sha256", "source_sha256"))):
+        raise ValueError("invalid typed JSON projection")
+    with _limits("typed JSON"):
+        encoded = dump_toon(document["value"])
+        if not _same_native_model(document["value"], parse_toon(encoded)):
+            raise ValueError("typed JSON native value is not canonical")
+        canonical = parse_toon(encoded, preserve_numbers=True)
+
+        def number_count(node):
+            if type(node) is tuple:
+                return 1
+            if type(node) is dict:
+                return sum(number_count(item) for item in node.values())
+            if type(node) is list:
+                return sum(number_count(item) for item in node)
+            return 0
+
+        if len(document["number_tokens"]) > number_count(canonical):
+            raise ValueError("too many number token annotations")
+        annotations = {}
+        token_cache = {}  # repeated exact spellings only within this restore
+        for row in document["number_tokens"]:
+            if (type(row) is not dict or set(row) != {"path", "token"} or type(row["path"]) is not list
+                    or len(row["path"]) > 1000 or any(type(part) not in (str, int) or (type(part) is int and part < 0) for part in row["path"])
+                    or type(row["token"]) is not str):
+                raise ValueError("invalid number token annotation")
+            path = tuple(row["path"])
+            if path in annotations:
+                raise ValueError("duplicate number token path")
+            token = row["token"]
+            if token not in token_cache:
+                lexical = parse_json(token, preserve_numbers=True)
+                native = parse_json(token)
+                if lexical != (token,) or type(native) not in (int, float):
+                    raise ValueError("annotation is not one exact finite number token")
+                token_cache[token] = (lexical, parse_toon(dump_toon(native), preserve_numbers=True))
+            annotations[path] = token_cache[token]
+
+        # Walking canonical tokens once preserves order, verifies typed path components
+        # and refuses unmatched/out-of-order annotations without a second data parser.
+        used = []
+
+        def restore(node, path):
+            if path in annotations:
+                token, expected = annotations[path]
+                if type(node) is not tuple or node != expected or node == token:
+                    raise ValueError("number token annotation changed value or is redundant")
+                used.append(path)
+                return token
+            if type(node) is dict:
+                return {key: restore(item, path + (key,)) for key, item in node.items()}
+            if type(node) is list:
+                return [restore(item, path + (index,)) for index, item in enumerate(node)]
+            return node
+
+        restored = restore(canonical, ())
+        if used != list(annotations):
+            raise ValueError("unmatched or unordered number token path")
+        text = _json_text(restored)
+        if _digest_text(text) != document["lexical_sha256"]:
+            raise ValueError("typed JSON lexical digest mismatch")
+        return restored if preserve_numbers else parse_json(text)
+
+
+def typed_json_text(document):
+    """Compact JSON text with the exact number lexemes (not source whitespace)."""
+    return _json_text(restore_typed_json(document, preserve_numbers=True))
+
+
+def verify_projected_json(document, source):
+    """Verify an existing formatter's exact original bytes and lexical projection.
+
+    No arbitrary whitespace reconstruction is guessed: the original source SHA-256
+    must match the actual text the existing formatter produced. These digests check
+    integrity against an expected source, not authentication of an untrusted document.
+    """
+    text = _text(source, "JSON")
+    with _limits("typed JSON"):
+        original = parse_json(text, preserve_numbers=True)
+        if type(document) is not dict or _digest_text(text) != document.get("source_sha256"):
+            raise ValueError("typed JSON source digest mismatch")
+        if _json_text(original) != typed_json_text(document):
+            raise ValueError("typed JSON source lexical value or order mismatch")
+        return True
