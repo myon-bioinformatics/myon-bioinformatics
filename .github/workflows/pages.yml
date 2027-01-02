@@ -51,7 +51,8 @@ on:
       - .github/workflows/pages.yml
       - .github/workflows/reusable-pages-static.yml
   schedule:
-    - cron: "17 21 * * *" # 06:17 JST; daily observations (PRs/CI and the vendor fleet audit), first successful build per ISO week retained
+    - cron: "17 6 * * *" # 06:17 JST; daily observations (PRs/CI and the vendor fleet audit), first successful build per ISO week retained
+      timezone:  "Asia/Tokyo"
 
 permissions:
   contents: read

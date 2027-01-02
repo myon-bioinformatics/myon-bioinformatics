@@ -3,7 +3,8 @@ name: Weekly note
 # 🗓️ Every Monday (00:07 JST): docs/weekly-view.md, last week's merged pull requests across myon-bioinformatics.
 on:
   schedule:
-    - cron: '7 15 * * 0'
+    - cron: '7 0 * * 1'
+      timezone: "Asia/Tokyo"
   push:
     branches:
       - main
