@@ -1596,11 +1596,14 @@ def test_readme_sync_is_python_and_writes_the_four_blocks():
 def test_readme_sync_fetches_front_toon_from_one_immutable_revision(monkeypatch):
     import importlib.util
     import io
-    from vendor.json_structure import dump_toon
+    from repo_cli import load_json_structure
 
     spec = importlib.util.spec_from_file_location("sync_readme", ROOT / "scripts/sync_readme.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    assert module._codec is load_json_structure()
+    assert Path(module._codec.__file__).resolve() == ROOT / "vendor/json_structure.py"
+    dump_toon = module._codec.dump_toon
     sha = "a" * 40
     pin = f"{module.RAW}/{sha}"
     profile = {"headline": "見出し", "career": [], "skills": []}

@@ -13,8 +13,12 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-from vendor.json_structure import parse_json, parse_toon
+# Select the reviewed checkout, not a caller's ambient vendor package.
+sys.path.insert(0, str(ROOT / 'tools'))
+from repo_cli import load_json_structure
+
+_codec = load_json_structure()
+parse_json, parse_toon = _codec.parse_json, _codec.parse_toon
 
 RAW = 'https://raw.githubusercontent.com/myon-bioinformatics/myon-bioinformatics.github.io'
 CANONICAL = RAW + '/main'
