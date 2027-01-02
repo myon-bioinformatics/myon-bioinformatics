@@ -12,6 +12,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 import gzip
+import html
 import re
 import datetime as dt
 import json
@@ -232,6 +233,36 @@ def favicon_link_tags(base=""):
     )
 
 
+def _canonical_url(page="", *, base_url=BASE_URL):
+    origin = base_url.rstrip("/")
+    clean = (page or "").lstrip("/")
+    if not clean or clean == "index.html":
+        return origin + "/"
+    if clean.endswith("/index.html"):
+        return f"{origin}/{clean[:-len('index.html')]}"
+    return f"{origin}/{clean}"
+
+
+def page_head_tags(*, base="", page="", title="", description="", base_url=BASE_URL):
+    """Shared <head> links and social/canonical metadata for published audit Pages."""
+    origin = base_url.rstrip("/")
+    canonical = _canonical_url(page, base_url=origin)
+    summary = (description or title or "myon-bioinformatics 継続監査").strip()
+    heading = (title or "myon-bioinformatics 継続監査").strip()
+    esc = lambda value: html.escape(str(value), quote=True)
+    return (
+        favicon_link_tags(base)
+        + f'<link rel="apple-touch-icon" href="{esc(base + "icon.png")}">'
+        + f'<meta name="description" content="{esc(summary)}">'
+        + f'<link rel="canonical" href="{esc(canonical)}">'
+        + '<meta property="og:type" content="website">'
+        + f'<meta property="og:title" content="{esc(heading)}">'
+        + f'<meta property="og:description" content="{esc(summary)}">'
+        + f'<meta property="og:url" content="{esc(canonical)}">'
+        + f'<meta property="og:image" content="{esc(origin + "/icon.png")}">'
+    )
+
+
 def publish_brand_assets(stage, source_root):
     """Publish the profile icon and favicons from their original brand files."""
     brand = Path(source_root) / "assets/brand"
@@ -258,7 +289,7 @@ def rich_markdown(manuscript, *, terminal=False, color=True, width=80, heading_i
                                      fence_renderers=render_market.fence_renderers(markdown=markdown, toon=toon))
 
 
-def publish_markdown(stage, source, ui, page, *, title, contents='目次', table_label='表', css='', bundle=None, beside=()):
+def publish_markdown(stage, source, ui, page, *, title, description='', contents='目次', table_label='表', css='', bundle=None, beside=()):
     """📝 One Markdown＋TOON manuscript (``source``) as the PSWB document ``stage/page`` beside its 📝 original, with its
     contents and every Markdown table and code block in its own sideways scroll box. ``beside`` (files next to the manuscript, such as the CLIs
     the page describes) are copied next to the page; ``bundle`` also zips them with the manuscript as 📦 an offline ZIP."""
@@ -283,7 +314,8 @@ def publish_markdown(stage, source, ui, page, *, title, contents='目次', table
                                   title=title, theme=THEME, css=_psw_theme.core_css(THEME) + _psw_sources.css_source('scroll.css') + css)
     target = Path(stage) / page
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(document.replace('</title>', '</title>' + favicon_link_tags(root), 1), encoding='utf-8')
+    head_tags = page_head_tags(base=root, page=page, title=title, description=description or title)
+    target.write_text(document.replace('</title>', '</title>' + head_tags, 1), encoding='utf-8')
     for name in (source.name, *beside):
         shutil.copyfile(source.parent / name, target.parent / name)
     if bundle:
@@ -712,7 +744,9 @@ def _build(out, *, repos, previous, previous_history, source_root, fleet,
             from scripts.unified_operations import write_workspace
             workspace_snapshot = dict(snapshot, ci_failure_evidence=failure_evidence)
             write_workspace(workspace_snapshot, evidence, history, stage, source_root, previous=before,
-                                        ui=ci._load_pysaiyanweboo(), head=favicon_link_tags())
+                                        ui=ci._load_pysaiyanweboo(),
+                                        head=page_head_tags(page='index.html', title='🛰️ 継続監査',
+                                                            description='myon-bioinformatics 公開リポジトリ群の継続監査・CI・vendor整合・公開Artifactダッシュボード'))
         with timings.phase('generate_pages'):
             from pswlib.page import page_document
 
@@ -728,7 +762,12 @@ def _build(out, *, repos, previous, previous_history, source_root, fleet,
             compaction = source_root / 'site/ui/compaction.page.toon'
             if compaction.exists():
                 page = ci.load_vendor_module('json_structure').parse_toon(compaction.read_bytes())
-                (stage / 'compaction.html').write_text(page_document(page), encoding='utf-8')
+                rendered = page_document(page)
+                if '</title>' in rendered:
+                    c_title = page.get('title') or 'compaction'
+                    c_desc = page.get('description') or c_title
+                    rendered = rendered.replace('</title>', '</title>' + page_head_tags(page='compaction.html', title=c_title, description=c_desc), 1)
+                (stage / 'compaction.html').write_text(rendered, encoding='utf-8')
             from scripts.unified_operations import SITE_PAGES, site_chrome
             for _, name in SITE_PAGES[1:]:                      # 🧰 one header, side and foot for the site (🏠 index.html has its own from dashboard_page)
                 if (stage / name).exists():
