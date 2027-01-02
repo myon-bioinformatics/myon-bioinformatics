@@ -838,6 +838,7 @@ def _cartesian(svg: _Svg, fig: Figure, box, theme: dict) -> None:
         clip_group = f'<g clip-path="url(#{clip})">'
         mine = [t for t in traces if (t.get('xaxis', 'x'), t.get('yaxis', 'y')) == (xr, yr)]
         bars = [t for t in mine if t['type'] in ('bar', 'waterfall')]
+        native_values = []
         clipped = False
         for t in mine:
             outside = t['type'] == 'scatter' and t.get('cliponaxis') is False
@@ -851,11 +852,18 @@ def _cartesian(svg: _Svg, fig: Figure, box, theme: dict) -> None:
             if t['type'] == 'heatmap':
                 _heatmap(svg, t, ax, ay)
             elif t['type'] in ('bar', 'waterfall'):
-                _bars(svg, t, i, ax, ay, bars.index(t), len(bars), lay, stacks.get(id(t)), theme)
+                # Explicit native bars honor their outside text contract;
+                # the bars stay clipped but their values are painted once
+                # after leaving the plot clip.
+                outside_text = native_values if _native_bar_labels(lay, t) else None
+                _bars(svg, t, i, ax, ay, bars.index(t), len(bars), lay,
+                      stacks.get(id(t)), theme, outside_text=outside_text)
             elif t['type'] == 'scatter':
                 _scatter(svg, t, i, ax, ay, theme, line_clip=clip if outside else None)
         if clipped:
             svg.raw('</g>')
+        for x, y, label, anchor in native_values:
+            svg.text(x, y, label, anchor=anchor)
         _axis_labels(svg, ax, ay, (left, top, right, bottom))
     full = {'paper': box, **{ref: a for ref, a in axes.items()}}
     for s in sorted(lay.get('shapes', []), key=lambda s: s.get('layer', 'above') != 'below'):
@@ -930,7 +938,7 @@ class _NativeTextBounds:
 
 
 def _require_native_text(fig, w, h, box, legend, show_legend, legend_size):
-    traces, pairs, axes, _ = _cartesian_axes(fig, box)
+    traces, pairs, axes, stacks = _cartesian_axes(fig, box)
     size = fig.layout.get('font', {}).get('size', 12)
     measure = _NativeTextBounds(w, h, size)
     for xr, yr in pairs:
@@ -960,6 +968,28 @@ def _require_native_text(fig, w, h, box, legend, show_legend, legend_size):
         pts = [(ax.pos(x), ay.pos(y)) for x, y in zip(xs, ys) if x is not None and y is not None]
         for x, y, label in _scatter_text_positions(trace, pts, size):
             measure.text(x, y, label, size=trace.get('textfont', {}).get('size'))
+    # Measure the same outside bar labels that are painted by _bars, not
+    # a second approximation of bar groups or signed endpoints.
+    start = len(measure.bounds)
+    for xr, yr in pairs:
+        bars = [t for t in traces if t['type'] in ('bar', 'waterfall') and
+                (t.get('xaxis', 'x'), t.get('yaxis', 'y')) == (xr, yr)]
+        for slot, trace in enumerate(bars):
+            if trace.get('textposition') == 'outside' and trace.get('text') is not None:
+                _bars(measure, trace, fig.data.index(trace), axes[xr], axes[yr], slot, len(bars),
+                      fig.layout, stacks.get(id(trace)), _theme(fig.layout), draw_shapes=False)
+    bar_bounds = measure.bounds[start:]
+    if any(min(a[2], b[2]) > max(a[0], b[0]) + 1 and
+           min(a[3], b[3]) > max(a[1], b[1]) + 1
+           for i, a in enumerate(bar_bounds) for b in axis_bounds + bar_bounds[:i]):
+        raise ValueError('figure dimensions leave insufficient room for data and labels')
+    # The figure constructors expose unboxed, arrowless paper annotations.
+    # Their supplied positions and text must remain inside a native canvas.
+    for note in fig.layout.get('annotations', []):
+        if (note.get('xref') == note.get('yref') == 'paper'
+                and note.get('showarrow') is False and not note.get('bgcolor')
+                and not note.get('borderwidth')):
+            _annotation(measure, note, box, axes)
 
 
 def _require_native_room(fig, w, h, side, legend, show_legend, legend_size, *, check_text=False):
@@ -992,6 +1022,60 @@ def _require_native_room(fig, w, h, side, legend, show_legend, legend_size, *, c
     if check_text:
         _require_native_text(fig, w, h, box, legend, show_legend, legend_size)
     return axes
+
+
+def _reserve_native_negative_bar_labels(out, original, fig, w, h, side):
+    """Keep outside negative bar values clear of the opposite category axis.
+
+    Plotly puts a negative outside label beyond the negative endpoint. The
+    static renderer reserves the other margin, so the ordinary automatic
+    range is not enough on a compact native canvas. Reserve that label's
+    measured extent within the existing numeric axis, without moving data.
+    """
+    traces = out.get('data', [])
+    if len(traces) != 1:
+        return fig
+    trace = traces[0]
+    if (trace.get('type') != 'bar' or trace.get('textposition') != 'outside'
+            or 'base' in trace):
+        return fig
+    horizontal = trace.get('orientation', 'v') == 'h'
+    ref = trace.get('xaxis', 'x') if horizontal else trace.get('yaxis', 'y')
+    key = _axis_key(ref)
+    authored = original.get(key, {})
+    if 'range' in authored or authored.get('autorange') == 'reversed':
+        return fig
+    axis_spec = out['layout'][key]
+    # Recompute from the unsized range if actual margins changed on a later
+    # native-fit iteration; never accumulate padding.
+    if 'range' in axis_spec:
+        axis_spec.pop('range')
+        fig = Figure(out)
+    values = trace.get('x' if horizontal else 'y', [])
+    labels = trace.get('text', [])
+    if not isinstance(labels, (list, tuple)):
+        labels = [labels] * len(values)
+    negative = [(float(v), labels[i]) for i, v in enumerate(values)
+                if v is not None and v < 0 and i < len(labels)]
+    if not negative:
+        return fig
+    box = (side['l'], side['t'], w-side['l']-side['r'], h-side['t']-side['b'])
+    axis = _cartesian_axes(fig, box)[2][ref]
+    size = out['layout'].get('font', {}).get('size', 12)
+    pixels = abs(axis.hi_px - axis.lo_px)
+    low, high = axis.range
+    for value, label in negative:
+        extent = (_text_width(label, size) if horizontal else
+                  size * (1.5 + 1.3 * (len(_lines(label))-1))) + 12
+        if pixels-extent < 64:
+            raise ValueError('figure dimensions leave insufficient room for data and labels')
+        fraction = extent / pixels
+        required_low = (value - fraction * high) / (1-fraction)
+        if not math.isfinite(required_low):
+            raise ValueError('figure dimensions leave insufficient room for data and labels')
+        low = min(low, required_low)
+    axis_spec['range'] = [low, high]
+    return Figure(out)
 
 
 def apply_spacing(spec: dict, spacing: str = 'normal', *, preserve_margin: bool = True, require_plot_area: bool = False) -> dict:
@@ -1146,6 +1230,7 @@ def apply_spacing(spec: dict, spacing: str = 'normal', *, preserve_margin: bool 
         _, _, legend, show_legend, legend_size = _reserve_plot_space(
             fig, _theme(layout), w, side, layout.get('font', {}).get('size', 12))
     if require_plot_area:
+        fig = _reserve_native_negative_bar_labels(out, original, fig, w, h, side)
         native_axes = _require_native_room(fig, w, h, side, legend, show_legend, legend_size)
     elif w-side['l']-side['r'] < 64 or h-side['t']-side['b'] < 64:
         return spec
@@ -1201,6 +1286,7 @@ def apply_spacing(spec: dict, spacing: str = 'normal', *, preserve_margin: bool 
                 chosen['b'] += needed - legend_reserve
                 side['b'] += needed - legend_reserve
                 legend_reserve = needed
+            fig = _reserve_native_negative_bar_labels(out, original, fig, w, h, side)
             native_axes = _require_native_room(fig, w, h, side, legend, show_legend, legend_size)
         else:
             raise ValueError('figure dimensions leave insufficient room for automatic axis labels')
@@ -1294,8 +1380,15 @@ def _bar_parts(t: dict, stacked=None) -> tuple[list, tuple[list, list]]:
     return cats, ([float(s) for s in starts], vals)
 
 
+def _native_bar_labels(lay, trace):
+    meta = lay.get('meta', {})
+    return (isinstance(meta, dict) and meta.get('native_bar_labels') is True
+            and trace['type'] == 'bar' and trace.get('textposition') == 'outside'
+            and trace.get('cliponaxis') is False)
+
+
 def _bars(svg: _Svg, t: dict, index: int, ax: _Axis, ay: _Axis, slot: int, count: int, lay: dict, stacked,
-          theme: dict) -> None:
+          theme: dict, *, draw_shapes=True, outside_text=None) -> None:
     horizontal = t.get('orientation', 'v') == 'h'
     cats, (starts, lengths) = _bar_parts(t, stacked)
     cat_axis, val_axis = (ay, ax) if horizontal else (ax, ay)
@@ -1320,12 +1413,12 @@ def _bars(svg: _Svg, t: dict, index: int, ax: _Axis, ay: _Axis, slot: int, count
         mid = cat_axis.pos(c) + shift
         a, b = sorted((val_axis.pos(s), val_axis.pos(s + v)))
         point = f'{stroke} class="point" data-curve="{index}" data-point="{k}"'   # plotly's curveNumber / pointNumber
-        if v != 0 or t['type'] == 'waterfall':
+        if draw_shapes and (v != 0 or t['type'] == 'waterfall'):
             if horizontal:
                 svg.rect(a, mid - width / 2, b - a, width, color, point)
             else:
                 svg.rect(mid - width / 2, a, width, b - a, color, point)
-        if t['type'] == 'waterfall' and prev is not None:  # connector from the last bar's end
+        if draw_shapes and t['type'] == 'waterfall' and prev is not None:  # connector from the last bar's end
             if horizontal:
                 svg.line(prev[0], prev[1], prev[0], mid - width / 2, '#444', 1)
             else:
@@ -1341,6 +1434,17 @@ def _bars(svg: _Svg, t: dict, index: int, ax: _Axis, ay: _Axis, slot: int, count
                 if _text_width(label, svg.size) + 8 <= wide and len(_lines(label)) * svg.size * 1.3 <= tall:
                     x, y = ((a + b) / 2, mid) if horizontal else (mid, (a + b) / 2)
                     svg.text(x, y, label, color=_ink_on(color))
+            elif _native_bar_labels(lay, t):
+                if horizontal:
+                    forward = end >= val_axis.pos(s)
+                    x, y, anchor = end + (4 if forward else -4), mid, 'start' if forward else 'end'
+                else:
+                    forward = end <= val_axis.pos(s)
+                    x, y, anchor = mid, end + (-8 if forward else 8), 'middle'
+                if outside_text is None:
+                    svg.text(x, y, label, anchor=anchor)
+                else:
+                    outside_text.append((x, y, label, anchor))
             elif horizontal:
                 svg.text(max(a, b) + 4, mid, label, anchor='start')
             else:
